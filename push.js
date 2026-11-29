@@ -183,7 +183,8 @@
   // ---------- Toque na notificação "cobranças para enviar" → abre a fila "Cobrar em sequência" ----------
   // Chega de dois jeitos: o app abre com ?acao=cobrar, ou já estava aberto e o service worker avisa.
   var cobrarPendente = false;
-  function pedirFila() { cobrarPendente = true; tentarFila(Date.now()); }
+  var acaoPendente = 'cobrar'; // 'cobrar' abre a fila de cobrança; 'pesquisa' abre a pesquisa pós-suporte
+  function pedirFila(acao) { acaoPendente = acao || 'cobrar'; cobrarPendente = true; tentarFila(Date.now()); }
   function tentarFila(desde) {
     if (!cobrarPendente) return;
     var u = (typeof auth !== 'undefined' && auth.currentUser) || null;
@@ -200,20 +201,23 @@
       if (typeof showToast === 'function') showToast('Feche a janela aberta e toque em "Cobrar em sequência".');
       return;
     }
+    if (acaoPendente === 'pesquisa') { if (typeof window.openSurveys === 'function') window.openSurveys(); return; }
     if (typeof window.startDailyQueueBilling === 'function') window.startDailyQueueBilling();
   }
   try {
     var qs = new URLSearchParams(location.search);
-    if (qs.get('acao') === 'cobrar') {
+    if (qs.get('acao') === 'cobrar' || qs.get('acao') === 'pesquisa') {
+      var acaoUrl = qs.get('acao');
       qs.delete('acao');
       history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs.toString() : '') + location.hash);
-      pedirFila();
+      pedirFila(acaoUrl);
     }
   } catch (e) {}
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', function (ev) {
       var d = ev.data || {};
-      if (d.tipo === 'notificacao' && /[?&]acao=cobrar\b/.test(String(d.url || ''))) pedirFila();
+      var m = d.tipo === 'notificacao' && /[?&]acao=(cobrar|pesquisa)\b/.exec(String(d.url || ''));
+      if (m) pedirFila(m[1]);
     });
   }
 
