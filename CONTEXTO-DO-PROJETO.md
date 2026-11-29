@@ -49,6 +49,7 @@
 | `ai-config.js` / `ai-report.js` | Endereço do Worker de IA / Análise da carteira com IA (só Master) |
 | `support-report.js` | Relatório de suportes com IA (só Master) |
 | `app-groups.js` | "📺 Clientes por App": agrupa por aplicativo, mensagem em sequência |
+| `survey.js` | "⭐ Pesquisa pós-suporte": lista quem teve atendimento fechado há 7–30 dias, envia a pergunta pelo WhatsApp e deixa anotar a nota (1 a 5). **A regra de quem entra está repetida no Worker (`pesquisaPendente`)** |
 | `push.js` | Cartão de notificações em Ajustes; abre a fila de cobrança vinda da notificação (`?acao=cobrar`) |
 | `whatsnew.js` | Tour de novidades |
 | `sw.js` | Service worker: cache offline, recebe notificações. **Suba `CACHE_VERSION` a cada publicação** e inclua arquivos novos em `STATIC_ASSETS`. |
@@ -62,7 +63,7 @@
 
 ## 4. Dados no Firestore (principais)
 
-- `clients/{id}`: `ownerId`, `name`, `username`, `phone`, `dueDate` (AAAA-MM-DD), `price`, `assignedServer`/`serverId`, `macApp` (aplicativo, texto livre), `macAddress`, `serverPassword`, `isArchived`, `isTrial`, `isDeleted`, `isBlocked`, `paymentHistory[]`, `supportHistory[]` (`date`, `reason`, `notes`, `durationHours`…), `supportOpenAt/Reason/Notes`, `lastChargedAt` (dia em que foi cobrado), `lastAppCheckAt` (dia em que recebeu a mensagem "está tudo bem?"), `portalLastAccess`, `referredBy`/`referredById`, `pendingDiscount`.
+- `clients/{id}`: `ownerId`, `name`, `username`, `phone`, `dueDate` (AAAA-MM-DD), `price`, `assignedServer`/`serverId`, `macApp` (aplicativo, texto livre), `macAddress`, `serverPassword`, `isArchived`, `isTrial`, `isDeleted`, `isBlocked`, `paymentHistory[]`, `supportHistory[]` (`date`, `reason`, `notes`, `durationHours`…), `supportOpenAt/Reason/Notes`, `lastChargedAt` (dia em que foi cobrado), `lastAppCheckAt` (dia em que recebeu a mensagem "está tudo bem?"), `lastSurveyFor` (chave do atendimento já pesquisado: `closedAt` ou `date time`), `lastSurveyAt`, `surveyHistory[]` (`for`, `at`, `nota` 1–5, `reason`), `lastSurveyNota`, `deviceChangedAt`/`deviceChangedByClient`/`deviceHistory[]` (troca de aparelho pelo portal), `portalLastAccess`, `referredBy`/`referredById`, `pendingDiscount`.
 - `settings/{uid}`: `pixKey`, `pixKeyType`, `supportWhatsapp`, `servers[]`, `portalSettings`, `portalTutorials`, `referralGoal/Discount/FirstDiscount`, notificações: `pushEnabled`, `pushDaily`, `pushHelp`, `pushSubs{ s<hash>: {endpoint, p256dh, auth, device, at} }`.
 - Outras coleções: `resellers`, `reseller_invites`, `portal_tokens` (hash do link do portal), `portal_ai_usage` (limite diário da ajuda com IA), `custom_apps`, `feedback`, `public_config`.
 
@@ -106,12 +107,13 @@
 
 ## 9. Onde paramos
 
-- Tudo está publicado **e** no `main` (último: troca de aparelho pelo portal, 29/11 — site versão 121).
+- Tudo está publicado **e** no `main` (último: pesquisa pós-suporte, 29/11 — site versão 122).
 - Nada pendente em andamento.
 - Ideias que o dono ainda não pediu para fazer: APK de verdade (TWA via PWABuilder) para notificações dentro do APK; backup automático diário dos clientes no R2; mais avisos (cadastro de revendedor, fim de teste, feedback); conferir se `firestore.rules` do repositório é a versão publicada no Firebase; apagar `notepadd++` e os `.txt` antigos do repositório.
 
 ## 10. Histórico (mais recente primeiro — acrescente uma linha a cada sessão)
 
+- **29/11/2026** — Pesquisa pós-suporte (`survey.js`, menu ⭐): 7 a 30 dias após fechar um atendimento, pergunta pelo WhatsApp "como está o app?" com resposta de 1 a 5; aba para anotar a nota (nota 1–2 sugere abrir atendimento). O resumo das 8h conta as pesquisas pendentes (toque abre a pesquisa quando não há cobrança: `?acao=pesquisa`). Decisão do dono: resposta pelo WhatsApp (não por link). Cache v62.
 - **29/11/2026** — Portal: cliente pode trocar o aplicativo e o MAC (rota `POST ?t=…&acao=aparelho` no `gestaopro-portal`, limite de 5 trocas/dia, histórico em `deviceHistory`, notificação ao dono). Ajustes → Portal ganhou a chave "Cliente pode trocar o aplicativo e o MAC" (`allowDeviceEdit`); o cartão do cliente mostra "📲 Trocou o aparelho pelo portal" por 7 dias. Cache v61.
 - **28/11/2026** — Criado este arquivo de contexto (+ `GEMINI.md`, `AGENTS.md`, `CLAUDE.md` apontando para ele).
 - **27/11/2026** — Dono conectou o Gemini ao MCP da Cloudflare (recomendado acesso "Read only"). Mudanças feitas pelo Gemini nos Workers precisam ser copiadas para o repositório.

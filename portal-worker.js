@@ -642,9 +642,24 @@ function avisarAjuda(env, ctx, tdoc, client, aparelho, descricao, resultado) {
 }
 
 // Mesma regra das "Ações do Dia" do app
+// Pesquisa pós-suporte: último atendimento FECHADO há 7 a 30 dias, ainda sem pesquisa, sem atendimento aberto,
+// cliente ativo e com telefone. Mesma regra de survey.js (app): se mudar lá, mude aqui.
+function pesquisaPendente(c, hoje) {
+  if (!c || c.isArchived === true || c.isTrial === true || c.isDeleted === true || c.supportOpenAt) return false;
+  if (String(c.phone || '').replace(/\D/g, '').length < 8) return false;
+  const hist = (Array.isArray(c.supportHistory) ? c.supportHistory : []).filter((h) => h && /^\d{4}-\d{2}-\d{2}/.test(String(h.date || '')));
+  if (!hist.length) return false;
+  const chave = (h) => String(h.closedAt || (h.date + ' ' + (h.time || '')));
+  const h = hist.slice().sort((a, b) => chave(a).localeCompare(chave(b)))[hist.length - 1];
+  const dias = -diffDaysFrom(hoje, String(h.date).slice(0, 10));
+  if (dias < 7 || dias > 30) return false;
+  return c.lastSurveyFor !== chave(h);
+}
+
 function resumoDoDono(clientes, hoje) {
-  let atraso = 0, venceHoje = 0, breve = 0, antigos = 0, pendentes = 0;
+  let atraso = 0, venceHoje = 0, breve = 0, antigos = 0, pendentes = 0, pesquisas = 0;
   for (const c of clientes) {
+    if (pesquisaPendente(c, hoje)) pesquisas++;
     if (c.isArchived === true || c.isTrial === true || c.isDeleted === true || !c.dueDate) continue;
     const d = diffDaysFrom(hoje, c.dueDate);
     if (d < -7) antigos++;
@@ -659,7 +674,7 @@ function resumoDoDono(clientes, hoje) {
   if (atraso) partes.push(`${atraso} em atraso`);
   if (breve) partes.push(`${breve} vence${breve > 1 ? 'm' : ''} em até 2 dias`);
   if (antigos) partes.push(`${antigos} atrasado${antigos > 1 ? 's' : ''} há mais de 7 dias`);
-  return { total: atraso + venceHoje + breve, partes, pendentes };
+  return { total: atraso + venceHoje + breve, partes, pendentes, pesquisas };
 }
 
 async function resumoDiario(env) {
@@ -675,17 +690,19 @@ async function resumoDiario(env) {
     try {
       const clientes = await runQuery(env, {
         from: [{ collectionId: 'clients' }],
-        select: { fields: ['dueDate', 'isArchived', 'isTrial', 'isDeleted', 'lastChargedAt', 'phone'].map((f) => ({ fieldPath: f })) },
+        select: { fields: ['dueDate', 'isArchived', 'isTrial', 'isDeleted', 'lastChargedAt', 'phone', 'supportHistory', 'supportOpenAt', 'lastSurveyFor'].map((f) => ({ fieldPath: f })) },
         where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: s.id } } },
       });
       const r = resumoDoDono(clientes, hoje);
-      if (!r.partes.length) continue; // nada pendente: não incomoda
+      if (!r.partes.length && !r.pesquisas) continue; // nada pendente: não incomoda
+      const pesq = r.pesquisas ? `${r.pesquisas} pesquisa${r.pesquisas > 1 ? 's' : ''} pós-suporte` : '';
       await pushToOwner(env, s.id, s, {
         // Com cobrança pendente, o toque abre o app direto na fila "Cobrar em sequência"
-        title: r.pendentes ? `💬 ${r.pendentes} cobrança${r.pendentes > 1 ? 's' : ''} para enviar hoje` : (r.total ? `📋 ${r.total} cobrança${r.total > 1 ? 's' : ''} para hoje` : '📋 Resumo do dia'),
-        body: r.partes.join(' · ') + (r.pendentes ? ' — toque para abrir a fila de cobrança' : ''),
+        title: r.pendentes ? `💬 ${r.pendentes} cobrança${r.pendentes > 1 ? 's' : ''} para enviar hoje` : (r.pesquisas ? `⭐ ${pesq} para enviar` : (r.total ? `📋 ${r.total} cobrança${r.total > 1 ? 's' : ''} para hoje` : '📋 Resumo do dia')),
+        // Cobrança tem prioridade no toque; a pesquisa fica no menu ⭐ do app
+        body: [r.partes.join(' · '), pesq].filter(Boolean).join(' · ') + (r.pendentes ? ' — toque para abrir a fila de cobrança' : (r.pesquisas ? ' — toque para enviar' : '')),
         tag: 'resumo-diario',
-        url: r.pendentes ? './?acao=cobrar' : './',
+        url: r.pendentes ? './?acao=cobrar' : (r.pesquisas ? './?acao=pesquisa' : './'),
       });
     } catch (e) { console.warn('resumo', s.id, e && e.message); }
   }
