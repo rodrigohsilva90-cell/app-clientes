@@ -2,7 +2,7 @@
 // SERVICE WORKER - PWA, CACHE OFFLINE & SAME-ORIGIN SECURITY
 // ============================================================
 
-const CACHE_VERSION = 'v60';
+const CACHE_VERSION = 'v61';
 const CACHE_NAME = `gestao-clientes-${CACHE_VERSION}`;
 
 const STATIC_ASSETS = [

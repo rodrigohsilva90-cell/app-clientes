@@ -2036,6 +2036,7 @@ function renderClients() {
             <div>📱 <strong>WhatsApp:</strong> ${safeMaskPhone(client.phone, priv)}</div>
             ${client.macAddress ? `<div style="grid-column: 1 / -1; display:flex; align-items:center; gap:6px;">📟 <strong>MAC:</strong> <span style="font-family:monospace;">${safeEsc(client.macAddress)}</span> <button type="button" class="btn-copy-mac" aria-label="Copiar MAC" style="margin-left:auto; padding:5px 11px; font-size:0.72rem; font-weight:700; border:1px solid var(--border); background:var(--surface); color:var(--text-main); border-radius:6px; cursor:pointer;">📋 Copiar MAC</button></div>` : ''}
             ${client.macApp ? `<div>📱 <strong>App:</strong> ${safeEsc(client.macApp)}</div>` : ''}
+            ${deviceChangedNote(client)}
             ${client.isBlocked ? `<div style="grid-column: 1 / -1; font-size: 0.7rem; color: #b45309; opacity: .9;">⚠️ <strong>Bloqueado</strong> <span style="opacity:.8;">— acesso suspenso (portal indisponível)</span></div>` : ''}
           </div>
 
@@ -2354,7 +2355,16 @@ window.portalSettings = Object.assign({
 }, window.portalSettings || {});
 window.portalSupportWhatsapp = window.portalSupportWhatsapp || '';
 
-const PORTAL_FLAGS = ['showUser','showPassword','showMac','showDnsIp','showDnsUrl','showM3u','showFinance','showTutorials','showWhatsapp','showReferral'];
+// Aviso no cartão: o cliente trocou o app/MAC pelo portal nos últimos 7 dias (lembrete para ativar no painel)
+function deviceChangedNote(client) {
+  if (!client.deviceChangedByClient || !client.deviceChangedAt) return '';
+  const d = client.deviceChangedAt.toDate ? client.deviceChangedAt.toDate() : new Date(client.deviceChangedAt);
+  if (isNaN(d) || Date.now() - d.getTime() > 7 * 86400000) return '';
+  const quando = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return `<div style="grid-column: 1 / -1; font-size: 0.72rem; color: #4338ca; font-weight: 700;">📲 Trocou o aparelho pelo portal em ${quando} — confira se já ativou no painel</div>`;
+}
+
+const PORTAL_FLAGS = ['showUser','showPassword','showMac','showDnsIp','showDnsUrl','showM3u','showFinance','showTutorials','showWhatsapp','showReferral','allowDeviceEdit'];
 
 window.fillPortalSettingsForm = function() {
   PORTAL_FLAGS.forEach(f => { const el = document.getElementById('portal_' + f); if (el) el.checked = window.portalSettings[f] !== false; });

@@ -247,6 +247,7 @@ function buildPixPayload(rawKey, type, amount, merchantName) {
 const DEFAULT_PORTAL = {
   showUser: true, showPassword: true, showMac: true, showDnsIp: true, showDnsUrl: true,
   showM3u: true, showFinance: true, showTutorials: true, showWhatsapp: true, showReferral: true, brandName: '',
+  allowDeviceEdit: true,
 };
 
 function json(env, body, status = 200) {
@@ -710,6 +711,110 @@ async function handlePushTest(request, env) {
 }
 
 
+// ---------- Troca de aparelho pelo cliente (portal → "Troquei de aparelho ou de aplicativo") ----------
+// O cliente informa o aplicativo novo e o MAC novo; o Worker valida, grava no cadastro
+// (com histórico em deviceHistory) e avisa o dono por notificação para ele ativar no painel.
+// Liga/desliga em Ajustes → Portal → "Cliente pode trocar o app e o MAC" (allowDeviceEdit).
+const KNOWN_APPS = ['Quick Player', 'IBO Player', 'SmartOne IPTV', 'Clouddy'];
+const DEVICE_DAILY_MAX = 5;
+
+// "001a79abcdef", "00-1A-79-AB-CD-EF", "00:1a:79:ab:cd:ef" → "00:1A:79:AB:CD:EF". Vazio = app sem MAC.
+function normMac(v) {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  const hex = s.replace(/[^0-9a-fA-F]/g, '');
+  if (hex.length !== 12 || /[^0-9a-fA-F:.\-\s]/.test(s)) return null;
+  return hex.toUpperCase().match(/.{2}/g).join(':');
+}
+function cleanAppName(v) {
+  return String(v || '').replace(/[^\p{L}\p{N} ._+\/-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+// Lista sugerida no portal: apps conhecidos + os cadastrados pelo dono em "Sites dos aplicativos"
+async function appSuggestions(env, ownerId) {
+  const nomes = new Set(KNOWN_APPS);
+  try {
+    const rows = await runQuery(env, {
+      from: [{ collectionId: 'custom_apps' }],
+      select: { fields: [{ fieldPath: 'name' }] },
+      where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: ownerId } } },
+      limit: 30,
+    });
+    rows.forEach((r) => { const n = cleanAppName(r.name); if (n) nomes.add(n); });
+  } catch (e) {}
+  return [...nomes].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+async function handleDevice(request, env, t, ctx) {
+  const auth = await authPortal(env, request, t);
+  if (auth.err) return auth.err;
+  const { tdoc, client } = auth;
+  const settings = (await getDoc(env, `settings/${tdoc.ownerId}`)) || {};
+  const ps = { ...DEFAULT_PORTAL, ...(settings.portalSettings || {}) };
+  if (ps.allowDeviceEdit === false) return json(env, { error: 'desativado' }, 403);
+  if (client.isBlocked === true) return json(env, { error: 'bloqueado' }, 403);
+
+  const raw = await request.text();
+  if (raw.length > 2000) return json(env, { error: 'grande' }, 413);
+  let body = null;
+  try { body = JSON.parse(raw); } catch (e) {}
+  const app = cleanAppName(body && body.app);
+  const mac = normMac(body && body.mac);
+  if (!app) return json(env, { error: 'app_invalido' }, 400);
+  if (mac === null) return json(env, { error: 'mac_invalido' }, 400);
+
+  const prevApp = String(client.macApp || '');
+  const prevMac = String(client.macAddress || '');
+  if (app === prevApp && mac === prevMac) return json(env, { ok: true, semMudanca: true, app, mac });
+
+  // Limite de trocas por dia (evita abuso do link)
+  const day = todayInTz(env.TZ_NAME || 'America/Sao_Paulo');
+  const limKey = `dev:${tdoc.clientId}:${day}`;
+  let usadas = 0;
+  if (env.PIN_KV) { try { usadas = Number(await env.PIN_KV.get(limKey)) || 0; } catch (e) {} }
+  if (usadas >= DEVICE_DAILY_MAX) return json(env, { error: 'limite' }, 429);
+
+  const { token, base } = await firestoreBase(env);
+  const name = base.replace('https://firestore.googleapis.com/v1/', '') + `/clients/${tdoc.clientId}`;
+  const agora = new Date().toISOString();
+  const res = await fetch(`${base}:commit`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ writes: [{
+      update: { name, fields: {
+        macApp: { stringValue: app },
+        macAddress: { stringValue: mac },
+        deviceChangedAt: { timestampValue: agora },
+        deviceChangedByClient: { booleanValue: true },
+      } },
+      updateMask: { fieldPaths: ['macApp', 'macAddress', 'deviceChangedAt', 'deviceChangedByClient'] },
+      currentDocument: { exists: true },
+      updateTransforms: [{ fieldPath: 'deviceHistory', appendMissingElements: { values: [{ mapValue: { fields: {
+        at: { timestampValue: agora }, app: { stringValue: app }, mac: { stringValue: mac },
+        prevApp: { stringValue: prevApp }, prevMac: { stringValue: prevMac }, by: { stringValue: 'cliente' },
+      } } }] } }],
+    }] }),
+  });
+  if (!res.ok) { console.warn('troca aparelho', res.status); return json(env, { error: 'unavailable' }, 502); }
+  if (env.PIN_KV) { try { await env.PIN_KV.put(limKey, String(usadas + 1), { expirationTtl: 2 * 86400 }); } catch (e) {} }
+
+  // Aviso para o dono (mesma preferência dos avisos do portal)
+  if (env.VAPID_PRIVATE_JWK && settings.pushHelp !== false && settings.pushSubs) {
+    const nome = String(client.name || client.username || 'Um cliente').slice(0, 40);
+    const partes = [`App: ${app}${prevApp && prevApp !== app ? ` (antes: ${prevApp})` : ''}`];
+    if (mac !== prevMac) partes.push(mac ? `MAC novo: ${mac}` : 'sem MAC');
+    const job = pushToOwner(env, tdoc.ownerId, settings, {
+      title: `📲 ${nome} trocou o aparelho no portal`,
+      body: partes.join(' · ') + ' — ative no painel',
+      tag: 'aparelho-' + tdoc.clientId,
+      url: './',
+    }).catch((e) => console.warn('aviso aparelho', e && e.message));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(job);
+  }
+  return json(env, { ok: true, app, mac });
+}
+
+
 // Teste geral de notificação (disparado uma vez por um agendamento "* * * * *" temporário).
 // Grava o resultado no KV e não repete: a trava 'push-teste-feito' impede reenvio a cada minuto.
 async function testeGeralPush(env) {
@@ -756,7 +861,7 @@ export default {
     const url = new URL(request.url);
     // Diagnóstico: só diz se as chaves existem (nunca mostra o valor)
     if (request.method === 'GET' && url.searchParams.get('diagnostico') === '1') {
-      return json(env, { ok: true, versao: 'foto-3-push', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
+      return json(env, { ok: true, versao: 'foto-3-push-aparelho', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
     }
     // Exportação para backup no GitHub: devolve (uma vez) o texto que o administrador gravou no KV.
     // Exige a chave de uso único 'export-chave' (some em 10 min); tudo é apagado depois da leitura.
@@ -787,8 +892,12 @@ export default {
     const t = url.searchParams.get('t') || '';
     if (!/^[A-Za-z0-9_-]{32,128}$/.test(t)) return json(env, { error: 'not_found' }, 404);
 
-    // Ajuda com a tela: POST ?t=…&acao=foto
+    // Ajuda com a tela: POST ?t=…&acao=foto · Troca de aparelho: POST ?t=…&acao=aparelho
     if (request.method === 'POST') {
+      if (url.searchParams.get('acao') === 'aparelho') {
+        try { return await handleDevice(request, env, t, ctx); }
+        catch (e) { console.error('portal aparelho', e && e.message); return json(env, { error: 'unavailable' }, 502); }
+      }
       if (url.searchParams.get('acao') !== 'foto') return json(env, { error: 'method' }, 405);
       try { return await handlePhoto(request, env, t, ctx); }
       catch (e) { console.error('portal foto', e && e.message); return json(env, { error: 'unavailable' }, 502); }
@@ -809,7 +918,12 @@ export default {
       // o cliente precisa pertencer ao mesmo dono do token (impede cruzar dados); excluído = link morto
       if (!client || client.ownerId !== tdoc.ownerId || client.isDeleted === true) return json(env, { error: 'not_found' }, 404);
       // indicados: a regra usa o nome e o usuário do cliente (cadastro antigo)
-      const referredCount = await countReferred(env, tdoc.ownerId, tdoc.clientId, client).catch(() => 0);
+      const settingsPs = { ...DEFAULT_PORTAL, ...((settingsDoc || {}).portalSettings || {}) };
+      const podeTrocar = settingsPs.allowDeviceEdit !== false && client.isBlocked !== true;
+      const [referredCount, appsSugeridos] = await Promise.all([
+        countReferred(env, tdoc.ownerId, tdoc.clientId, client).catch(() => 0),
+        podeTrocar ? appSuggestions(env, tdoc.ownerId).catch(() => KNOWN_APPS) : Promise.resolve(null),
+      ]);
 
       const settings = settingsDoc || {};
       const ps = { ...DEFAULT_PORTAL, ...(settings.portalSettings || {}) };
@@ -855,6 +969,7 @@ export default {
         },
         support: (ps.showWhatsapp && digits) ? { whatsapp: digits } : null,
         access: null, server: null, dns: null, m3u: [], finance: null, tutorials: null,
+        deviceEdit: podeTrocar ? { apps: appsSugeridos || KNOWN_APPS, app: client.macApp || '', mac: client.macAddress || '' } : null,
       };
 
       // Cliente bloqueado: nada de credenciais, DNS ou M3U
