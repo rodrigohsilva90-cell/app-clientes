@@ -1019,3 +1019,7 @@ body.pagina-site .app-container { max-width: none; padding: 0; }
 .st-rodape { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; padding: 22px; font-size: 14px; color: var(--text-muted); }
 .st-rodape a { color: var(--text-muted); }
 .st-aviso-conta { flex-basis: 100%; font-size: 14px; color: var(--text-muted); margin-bottom: 4px; }
+/* Endereço preenchido pelo pino: pergunta se está certo */
+.chk-pergunta, .ce-pergunta { display: block; font-size: 14px; margin-bottom: 8px; line-height: 1.4; }
+.ce-pergunta-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+#chk-corrigir-btn { width: 100%; margin-top: 6px; }

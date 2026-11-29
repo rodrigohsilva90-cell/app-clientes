@@ -985,7 +985,7 @@ function abrirModalCheckout() {
       preencherCampos(e ? (e.campos || { rua: e.endereco }) : {});
       const radio = content.querySelector(`input[name="chk-apelido"][value="${e ? e.apelido : (APELIDOS.find(a => !enderecos.some(x => x.apelido === a)) || 'Outro')}"]`);
       if (radio) radio.checked = true;
-      destino = null; pinoConfirmado = false; pinoManual = false;
+      destino = null; pinoConfirmado = false; pinoManual = false; preenchidoPeloPino = null;
       const c = lerCampos();
       ultimaBusca = '';
       if (e && coordsValidas(e.destino)) {
@@ -1090,6 +1090,8 @@ function abrirModalCheckout() {
     const chave = [c.rua, c.numero, c.bairro, soDigitos(c.cep)].join('|').toLowerCase();
     if (chave === ultimaBusca) return;
     ultimaBusca = chave;
+    // Rua e bairro vieram do pino: digitar o número não tira o pino do lugar que a pessoa escolheu
+    if (preenchidoPeloPino && destino && normal(c.rua) === normal(preenchidoPeloPino.rua) && normal(c.bairro) === normal(preenchidoPeloPino.bairro)) { desenharConfirmacao(); return; }
     const seq = ++buscaSeq;
     statusMapa('🔎 Procurando o endereço no mapa...');
     const p = await localizarEndereco(c, loja.localizacao);
@@ -1182,7 +1184,7 @@ function abrirModalCheckout() {
 
   // O pino fica FIXO no centro do mapa: o cliente arrasta o mapa por baixo dele.
   // marcar() leva o mapa até o ponto (endereço digitado, GPS ou endereço salvo).
-  function marcar(p, { manual = false, confirmado = false } = {}) {
+  function marcar(p, { manual = false, confirmado = false, preencher = false } = {}) {
     destino = { lat: Number(p.lat), lng: Number(p.lng) };
     pinoManual = manual;
     pinoConfirmado = confirmado;
@@ -1194,7 +1196,7 @@ function abrirModalCheckout() {
     lembrarPino();
     atualizarPino();
     atualizarTotais();
-    agendarRuaDetectada();
+    agendarRuaDetectada(preencher);
   }
   function atualizarPino() {
     document.getElementById('chk-pino')?.classList.toggle('inativo', !destino);
@@ -1203,7 +1205,10 @@ function abrirModalCheckout() {
   // Embaixo do mapa: qual rua o pino está apontando + botão obrigatório de confirmar
   let ruaDetectada = '';
   let timerRua = null;
-  function agendarRuaDetectada() {
+  // Pino posto pelo mapa ou GPS: o endereço escrito é preenchido sozinho (menos o número) e o app pergunta se está certo
+  let preenchidoPeloPino = null;   // { rua, bairro } que o mapa preencheu
+  const normal = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  function agendarRuaDetectada(preencher = false) {
     ruaDetectada = '';
     clearTimeout(timerRua);
     if (!destino) return;
@@ -1211,7 +1216,20 @@ function abrirModalCheckout() {
     timerRua = setTimeout(async () => {
       const e = await enderecoDoPonto(alvo);
       if (!destino || destino.lat !== alvo.lat || destino.lng !== alvo.lng) return;
-      ruaDetectada = e && e.rua ? `${e.rua}${e.numero ? ', ' + e.numero : ''}${e.bairro ? ' – ' + e.bairro : ''}` : 'rua não identificada no mapa';
+      ruaDetectada = e && e.rua ? `${e.rua}${e.bairro ? ' – ' + e.bairro : ''}` : 'rua não identificada no mapa';
+      if (preencher && e && e.rua) {
+        const atual = lerCampos();
+        const ruaMudou = normal(atual.rua) !== normal(e.rua);
+        preencherCampos({ ...atual, rua: e.rua, bairro: e.bairro || atual.bairro, numero: ruaMudou ? '' : atual.numero,
+          cep: e.cep && e.cep.length === 8 ? `${e.cep.slice(0, 5)}-${e.cep.slice(5)}` : (ruaMudou ? '' : atual.cep) });
+        cidadeUf = { cidade: e.cidade || cidadeUf.cidade, uf: cidadeUf.uf };
+        preenchidoPeloPino = { rua: e.rua, bairro: e.bairro || atual.bairro };
+        const c = lerCampos();
+        ultimaBusca = [c.rua, c.numero, c.bairro, soDigitos(c.cep)].join('|').toLowerCase(); // não procura de novo pelo texto
+        marcarEnderecoAtivo();
+        statusMapa(c.numero ? '📍 Endereço preenchido pelo mapa. Confira e confirme.' : '📍 Endereço preenchido pelo mapa. Coloque o <strong>número</strong> e confirme.');
+        if (!c.numero) document.getElementById('chk-numero').focus({ preventScroll: true });
+      }
       desenharConfirmacao();
     }, 700);
   }
@@ -1222,12 +1240,25 @@ function abrirModalCheckout() {
     if (!f || f.fora || f.bloqueado || f.precisaLocal) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
     const rua = ruaDetectada ? `<small>📍 O pino está em: <strong>${esc(ruaDetectada)}</strong></small>` : '<small>📍 Identificando a rua...</small>';
+    const c = lerCampos();
+    const doPino = preenchidoPeloPino && normal(c.rua) === normal(preenchidoPeloPino.rua);
     box.classList.toggle('ok', pinoConfirmado);
     box.innerHTML = pinoConfirmado
-      ? `<span>✅ <strong>Local confirmado.</strong> Se mexer no mapa, confirme de novo.</span>${rua}`
-      : `${rua}<button type="button" class="btn-primary" id="chk-confirmar-btn">✅ Confirmar este local no mapa</button><small>É aqui o seu portão? Se não for, arraste o mapa antes de confirmar.</small>`;
+      ? `<span>✅ <strong>Endereço e local confirmados.</strong> Se mexer no mapa, confirme de novo.</span>${rua}`
+      : doPino
+        ? `<span class="chk-pergunta">📍 Preenchemos pelo mapa: <strong>${esc([c.rua, c.bairro].filter(Boolean).join(' – '))}</strong>${cidadeUf.cidade ? ` (${esc(cidadeUf.cidade)})` : ''}.<br><strong>O endereço está certo?</strong>${c.numero ? '' : ' Falta só o <strong>número</strong>.'}</span>
+           <button type="button" class="btn-primary" id="chk-confirmar-btn">✅ Sim, está certo</button>
+           <button type="button" class="btn-outline-sm" id="chk-corrigir-btn">✏️ Não, quero corrigir</button>`
+        : `${rua}<button type="button" class="btn-primary" id="chk-confirmar-btn">✅ Confirmar este local no mapa</button><small>É aqui o seu portão? Se não for, arraste o mapa antes de confirmar.</small>`;
     const b = document.getElementById('chk-confirmar-btn');
-    if (b) b.onclick = () => { pinoConfirmado = true; lembrarPino(); atualizarTotais(); statusMapa('✅ Local confirmado!'); };
+    if (b) b.onclick = () => {
+      if (doPino && !lerCampos().numero) { showToast('Coloque o número da casa e toque de novo.'); document.getElementById('chk-numero').focus(); return; }
+      pinoConfirmado = true; lembrarPino(); atualizarTotais(); statusMapa('✅ Endereço confirmado!');
+    };
+    document.getElementById('chk-corrigir-btn')?.addEventListener('click', () => {
+      statusMapa('✏️ Corrija a rua ou o bairro abaixo, ou arraste o mapa até a sua casa.');
+      document.getElementById('chk-rua').focus(); document.getElementById('chk-rua').select();
+    });
   }
 
   function iniciarMapa() {
@@ -1247,11 +1278,11 @@ function abrirModalCheckout() {
       destino = { lat: c.lat, lng: c.lng };
       pinoManual = true; pinoConfirmado = false;
       lembrarPino();
-      atualizarPino(); atualizarTotais(); agendarRuaDetectada();
-      statusMapa('📍 Pino ajustado. Confira e toque em <strong>Confirmar este local</strong>.');
+      atualizarPino(); atualizarTotais(); agendarRuaDetectada(true);
+      statusMapa('📍 Pino ajustado. Preenchendo o endereço...');
     });
     // Tocar num ponto leva o mapa até ele (o pino fica em cima)
-    mapa.on('click', (e) => { buscaSeq++; marcar(e.latlng, { manual: true }); statusMapa('📍 Pino ajustado. Confira e toque em <strong>Confirmar este local</strong>.'); });
+    mapa.on('click', (e) => { buscaSeq++; marcar(e.latlng, { manual: true, preencher: true }); statusMapa('📍 Pino ajustado. Preenchendo o endereço...'); });
     atualizarPino();
     setTimeout(() => mapa && mapa.invalidateSize(), 200);
   }
@@ -1264,17 +1295,8 @@ function abrirModalCheckout() {
         const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         if (mapa) mapa.setView([p.lat, p.lng], 18);
         buscaSeq++; // cancela uma busca por texto em andamento
-        marcar(p);
-        statusMapa('✅ Pino na sua localização. Confira e complete o endereço.');
-        if (!document.getElementById('chk-rua').value.trim()) {
-          enderecoDoPonto(p).then(e => {
-            if (!e || document.getElementById('chk-rua').value.trim()) return;
-            preencherCampos({ ...lerCampos(), rua: e.rua, numero: e.numero, bairro: e.bairro, cep: e.cep.length === 8 ? `${e.cep.slice(0, 5)}-${e.cep.slice(5)}` : '' });
-            cidadeUf = { cidade: e.cidade, uf: '' };
-            marcarEnderecoAtivo();
-            document.getElementById(e.numero ? 'chk-compl' : 'chk-numero').focus();
-          });
-        }
+        marcar(p, { preencher: true });
+        statusMapa('✅ Pino na sua localização. Preenchendo o endereço...');
       },
       (erro) => {
         // Sem GPS o pedido continua: CEP/rua + arrastar o mapa

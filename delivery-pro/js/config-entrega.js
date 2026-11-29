@@ -424,15 +424,25 @@ export function abrirConfigEntrega() {
       if (minha !== ultimaBuscaReversa || !d || !d.address) return;
       const a = d.address;
       const uf = (a['ISO3166-2-lvl4'] || '').replace(/^BR-/, '');
+      if (a.road && $('#ce-rua').value.trim().toLowerCase() !== a.road.toLowerCase()) $('#ce-num').value = ''; // outra rua: o número antigo não vale
       if (a.road) $('#ce-rua').value = a.road;
-      if (a.house_number) $('#ce-num').value = a.house_number;
       const bairro = a.suburb || a.neighbourhood || a.quarter || a.city_district;
       if (bairro) $('#ce-bairro').value = bairro;
       const cidade = a.city || a.town || a.village || a.municipality;
       if (cidade) $('#ce-cidade').value = cidade;
       if (uf) $('#ce-uf').value = uf;
       if (a.postcode) $('#ce-cep').value = a.postcode;
-      statusEnd(`📍 Endereço preenchido pelo mapa${a.house_number ? '' : ' — confira o número'}.`);
+      const resumo = [a.road, bairro, [cidade, uf].filter(Boolean).join('/')].filter(Boolean).join(' – ');
+      statusEnd(`<span class="ce-pergunta">📍 Preenchemos pelo mapa: <strong>${esc(resumo || 'local marcado')}</strong>.<br><strong>O endereço está certo?</strong> Coloque só o <strong>número</strong>.</span>
+        <span class="ce-pergunta-botoes"><button type="button" class="btn-primary" data-end-ok style="width:auto;">✅ Sim, está certo</button>
+        <button type="button" class="btn-outline-sm" data-end-corrigir>✏️ Corrigir</button></span>`);
+      const st = $('#ce-end-status');
+      st.querySelector('[data-end-ok]').onclick = () => {
+        if (!$('#ce-num').value.trim()) { showToast('Coloque o número da loja.'); $('#ce-num').focus(); return; }
+        statusEnd('✅ Endereço confirmado. Toque em 💾 Salvar para guardar.');
+      };
+      st.querySelector('[data-end-corrigir]').onclick = () => { statusEnd('✏️ Corrija os campos acima ou arraste o pino até a porta da loja.'); $('#ce-rua').focus(); };
+      if (!$('#ce-num').value.trim()) $('#ce-num').focus({ preventScroll: true });
     } catch (_) { /* sem internet: o endereço escrito fica como está */ }
   }
 
