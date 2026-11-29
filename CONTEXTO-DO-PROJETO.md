@@ -106,8 +106,8 @@
 
 ## 9. Onde paramos
 
-- ⚠️ **29/11/2026 — troca de aparelho pelo portal: pronta e testada, mas AINDA NÃO PUBLICADA** (as conexões com GitHub e Cloudflare caíram). Para publicar: (1) publicar `portal-worker.js` no Worker `gestaopro-portal` mantendo as ligações; (2) publicar no `muddy-cake-74a0` os arquivos `portal.html`, `index.html`, `clients.js`, `sw.js`; (3) juntar ao `main`. Publique o Worker ANTES do site.
-- Até 28/11 tudo está publicado **e** no `main` (último merge: pull request #4).
+- Tudo está publicado **e** no `main` (último: troca de aparelho pelo portal, 29/11 — site versão 121).
+- Nada pendente em andamento.
 - Ideias que o dono ainda não pediu para fazer: APK de verdade (TWA via PWABuilder) para notificações dentro do APK; backup automático diário dos clientes no R2; mais avisos (cadastro de revendedor, fim de teste, feedback); conferir se `firestore.rules` do repositório é a versão publicada no Firebase; apagar `notepadd++` e os `.txt` antigos do repositório.
 
 ## 10. Histórico (mais recente primeiro — acrescente uma linha a cada sessão)
