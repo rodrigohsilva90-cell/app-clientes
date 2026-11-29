@@ -2526,6 +2526,8 @@ async function painelMaster(request, env) {
 
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    // Só confere se a conta é Master (a página inicial usa para levar ao painel certo depois do login)
+    if (corpo.acao === 'souMaster') return jsonResponse({ ok: true });
     const fs = await firestore(env);
 
     if (corpo.acao === 'listar') {

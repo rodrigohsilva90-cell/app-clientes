@@ -1,4 +1,4 @@
-import { auth, db, showToast, lerRapido } from './config.js';
+import { auth, db, showToast, lerRapido, esc } from './config.js';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 // Cada tela baixa só o código dela (o cliente não precisa baixar o painel do balcão, do motoboy ou do Master)
@@ -198,7 +198,20 @@ async function renderizarLandingSaaS(root) {
           <button class="st-btn st-btn-sec" id="btn-landing-sair">Sair</button>
         `;
         document.getElementById('btn-landing-sair').onclick = () => signOut(auth).then(() => window.location.reload());
+      } else {
+        // Entrou, mas a conta não tem loja: Master vai para o painel dele; os outros podem criar a loja
+        const master = await ehMaster();
+        const acoes = document.getElementById('st-acoes');
+        if (acoes) acoes.innerHTML = master
+          ? `<a class="st-btn" href="/master">🛡️ Abrir o Painel Master</a><button class="st-btn st-btn-sec" id="btn-landing-sair">Sair</button>`
+          : `<p class="st-aviso-conta">Você entrou como <strong>${esc(auth.currentUser.email || '')}</strong>, mas essa conta ainda não tem loja.</p>
+             <button class="st-btn" id="btn-landing-criar">🚀 Criar minha loja</button><button class="st-btn st-btn-sec" id="btn-landing-sair">Sair</button>`;
+        document.getElementById('btn-landing-criar')?.addEventListener('click', abrirCadastroLoja);
+        document.getElementById('btn-landing-sair')?.addEventListener('click', () => signOut(auth).then(() => window.location.reload()));
       }
+      // Topo do site: com a conta aberta, "Entrar" vira "Sair"
+      const topo = document.querySelector('.st-btn-link[data-entrar]');
+      if (topo) { topo.textContent = 'Sair'; topo.onclick = () => signOut(auth).then(() => window.location.reload()); }
     } catch (_) {}
   }
 }
@@ -210,6 +223,16 @@ function renderizarPlaceholder(titulo, descricao) {
       <p style="color: var(--text-muted); margin-top: 8px;">${descricao}</p>
     </div>
   `;
+}
+
+// A conta logada é do administrador do Delivery Pro? (o Worker confere a lista de Masters)
+async function ehMaster() {
+  try {
+    const u = auth.currentUser;
+    if (!u) return false;
+    const r = await fetch('/api/master', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ acao: 'souMaster' }) });
+    return r.ok;
+  } catch (_) { return false; }
 }
 
 // 5. Monitoramento de Autenticação e Alternador de Perfil
@@ -310,6 +333,8 @@ function abrirModalLogin() {
             window.location.href = `/${perfil.data().slug}/${perfil.data().inicio === 'motoboy' ? 'motoboy' : 'painel'}`;
             return;
           }
+          // Sem loja: se for a conta do administrador, vai para o Painel Master
+          if (await ehMaster()) { window.location.href = '/master'; return; }
         } catch (_) {}
       }
       window.location.reload();

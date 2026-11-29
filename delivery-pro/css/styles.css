@@ -1018,3 +1018,4 @@ body.pagina-site .app-container { max-width: none; padding: 0; }
 .st-zap { display: inline-block; margin-top: 16px; color: #86efac; font-weight: 700; }
 .st-rodape { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; padding: 22px; font-size: 14px; color: var(--text-muted); }
 .st-rodape a { color: var(--text-muted); }
+.st-aviso-conta { flex-basis: 100%; font-size: 14px; color: var(--text-muted); margin-bottom: 4px; }
