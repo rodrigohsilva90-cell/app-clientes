@@ -95,6 +95,7 @@ const tabButtons = {
   apps: document.getElementById('tabNavApps'),
   finance: document.getElementById('tabNavFinance'),
   servers: document.getElementById('tabNavServers'),
+  support: document.getElementById('tabNavSupport'),
   settings: document.getElementById('tabNavSettings')
 };
 
@@ -103,6 +104,7 @@ const tabContents = {
   apps: document.getElementById('tabContentApps'),
   servers: document.getElementById('tabContentServers'),
   finance: document.getElementById('tabContentFinance'),
+  support: document.getElementById('tabContentSupport'),
   settings: document.getElementById('tabContentSettings')
 };
 
@@ -126,6 +128,8 @@ window.switchAppTab = function(tabKey) {
     updateDashboard();
   } else if (tabKey === 'servers' && typeof renderServersTab === 'function') {
     renderServersTab();
+  } else if (tabKey === 'support' && typeof renderSupportHub === 'function') {
+    renderSupportHub();
   }
 
   closeFabMenu();

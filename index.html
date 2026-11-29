@@ -410,6 +410,7 @@
         <button type="button" id="tabNavClients" class="main-nav-tab active" onclick="switchAppTab('clients')">📋 Carteira</button>
         <button type="button" id="tabNavServers" class="main-nav-tab" onclick="switchAppTab('servers')">🌐 Servidores</button>
         <button type="button" id="tabNavFinance" class="main-nav-tab" onclick="switchAppTab('finance')">📊 Financeiro</button>
+        <button type="button" id="tabNavSupport" class="main-nav-tab" onclick="switchAppTab('support')">🛠️ Suporte</button>
         <button type="button" id="tabNavSettings" class="main-nav-tab" onclick="switchAppTab('settings')">⚙️ Ajustes</button>
       </nav>
     </header>
@@ -859,6 +860,11 @@
       </section>
     </div>
 
+    <!-- ABA: SUPORTE (montada por support-hub.js) -->
+    <div id="tabContentSupport" class="tab-page-content" style="display: none;">
+      <div id="supportHubBody"></div>
+    </div>
+
     <!-- ABA 4: AJUSTES -->
     <div id="tabContentSettings" class="tab-page-content" style="display: none;">
       <section class="settings-card">
@@ -1119,6 +1125,7 @@
   <script src="./support-report.js"></script>
   <script src="./app-groups.js"></script>
   <script src="./survey.js"></script>
+  <script src="./support-hub.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
