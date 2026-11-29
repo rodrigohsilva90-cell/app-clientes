@@ -106,12 +106,13 @@
 
 ## 9. Onde paramos
 
-- Tudo que foi feito está publicado **e** no `main` (último merge: pull request #3 + este arquivo).
-- Nada pendente em andamento.
+- ⚠️ **29/11/2026 — troca de aparelho pelo portal: pronta e testada, mas AINDA NÃO PUBLICADA** (as conexões com GitHub e Cloudflare caíram). Para publicar: (1) publicar `portal-worker.js` no Worker `gestaopro-portal` mantendo as ligações; (2) publicar no `muddy-cake-74a0` os arquivos `portal.html`, `index.html`, `clients.js`, `sw.js`; (3) juntar ao `main`. Publique o Worker ANTES do site.
+- Até 28/11 tudo está publicado **e** no `main` (último merge: pull request #4).
 - Ideias que o dono ainda não pediu para fazer: APK de verdade (TWA via PWABuilder) para notificações dentro do APK; backup automático diário dos clientes no R2; mais avisos (cadastro de revendedor, fim de teste, feedback); conferir se `firestore.rules` do repositório é a versão publicada no Firebase; apagar `notepadd++` e os `.txt` antigos do repositório.
 
 ## 10. Histórico (mais recente primeiro — acrescente uma linha a cada sessão)
 
+- **29/11/2026** — Portal: cliente pode trocar o aplicativo e o MAC (rota `POST ?t=…&acao=aparelho` no `gestaopro-portal`, limite de 5 trocas/dia, histórico em `deviceHistory`, notificação ao dono). Ajustes → Portal ganhou a chave "Cliente pode trocar o aplicativo e o MAC" (`allowDeviceEdit`); o cartão do cliente mostra "📲 Trocou o aparelho pelo portal" por 7 dias. Cache v61.
 - **28/11/2026** — Criado este arquivo de contexto (+ `GEMINI.md`, `AGENTS.md`, `CLAUDE.md` apontando para ele).
 - **27/11/2026** — Dono conectou o Gemini ao MCP da Cloudflare (recomendado acesso "Read only"). Mudanças feitas pelo Gemini nos Workers precisam ser copiadas para o repositório.
 - **26/11/2026** — "📺 Clientes por App" + links no relatório de suportes (PR #3).

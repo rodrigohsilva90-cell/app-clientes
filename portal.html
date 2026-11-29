@@ -233,7 +233,7 @@
 
     /* Ajuda com a tela (foto do erro) */
     .photo-box { position: relative; display: flex; flex-direction: column; gap: 8px; }
-    .photo-box select, .photo-box input[type=file], .photo-box textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 10px; }
+    .photo-box select, .photo-box input[type=file], .photo-box input[type=text], .photo-box textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 10px; }
     .photo-label { margin: 4px 0 0; font-size: 0.82rem; font-weight: 600; }
     .photo-desc { resize: vertical; min-height: 64px; }
     .photo-prev { display: block; max-width: 100%; max-height: 240px; border-radius: 12px; }
@@ -1789,6 +1789,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         if (acc.mac) rows.push(copyRow('MAC do aparelho', acc.mac));
         if (rows.length) sheet.appendChild(block('Seus dados de acesso', 'Toque em uma linha para copiar.', rows, 'acesso'));
       }
+      if (d.deviceEdit) sheet.appendChild(deviceBlock(d));
 
       // ---- configurar no aparelho: o endereço principal aparece; os outros ficam em "Outros"
       var cfgParts = [];
@@ -2008,6 +2009,89 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         dock.appendChild(el('a', { class: 'btn wa', href: waLink(d.support.whatsapp, 'Olá! Estou acessando meu Portal do Assinante e preciso de ajuda.'), target: '_blank', rel: 'noopener', html: ICON.wa + '<span>Falar com o suporte</span>' }));
         dock.hidden = false;
       } else { dock.hidden = true; }
+    }
+
+    // ---- Troca de aparelho: o cliente informa o aplicativo e o MAC novos; o suporte é avisado
+    var DEV_ERR = {
+      mac_invalido: 'O MAC parece incompleto. Ele tem 12 letras e números, por exemplo 00:1A:79:AB:CD:EF.',
+      app_invalido: 'Escreva o nome do aplicativo.',
+      limite: 'Você já fez várias trocas hoje. Fale com o suporte.',
+      desativado: 'A troca pelo portal está desligada. Fale com o suporte.',
+      bloqueado: 'Fale com o suporte para trocar o aparelho.',
+      pin_required: 'Confirme o acesso ao portal e tente de novo.',
+      pin_wrong: 'Confirme o acesso ao portal e tente de novo.'
+    };
+    // Vai colocando os dois-pontos enquanto o cliente digita: 001a79ab → 00:1A:79:AB
+    function formatMac(v) {
+      var hex = String(v || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase().slice(0, 12);
+      return (hex.match(/.{1,2}/g) || []).join(':');
+    }
+    function deviceBlock(d) {
+      var de = d.deviceEdit;
+      var s = el('section', { class: 'blk', id: 'troca' }, [el('h2', { text: 'Trocou de aparelho ou de aplicativo?' })]);
+      s.appendChild(el('p', { class: 'hint', text: 'Informe aqui o aplicativo e o MAC do aparelho novo. O suporte recebe na hora para ativar.' }));
+      var atual = el('div', { class: 'group' }, [
+        staticRow('Aplicativo atual', de.app || 'não informado'),
+        de.mac ? copyRow('MAC atual', de.mac) : staticRow('MAC atual', 'não informado')
+      ]);
+      s.appendChild(atual);
+      var abrir = el('button', { type: 'button', class: 'btn', text: '✏️ Trocar aplicativo ou MAC' });
+      var form = el('div', { class: 'photo-box' });
+      form.hidden = true;
+      var listId = 'appsSugeridos';
+      var dl = el('datalist', { id: listId }, (de.apps || []).map(function (a) { return el('option', { value: a }); }));
+      var app = el('input', { type: 'text', list: listId, maxlength: '40', value: de.app || '', 'aria-label': 'Aplicativo', placeholder: 'Ex.: Quick Player', autocomplete: 'off', class: 'photo-desc', style: 'min-height:auto;' });
+      var mac = el('input', { type: 'text', maxlength: '17', value: de.mac || '', 'aria-label': 'MAC do aparelho', placeholder: '00:1A:79:AB:CD:EF', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', class: 'photo-desc', style: 'min-height:auto; font-family:monospace;' });
+      // Formata sem tirar o cursor do lugar (o cliente pode corrigir um caractere no meio)
+      mac.addEventListener('input', function () {
+        var pos = mac.selectionStart == null ? mac.value.length : mac.selectionStart;
+        var antes = mac.value.slice(0, pos).replace(/[^0-9a-fA-F]/g, '').length;
+        var novo = formatMac(mac.value);
+        if (novo === mac.value) return;
+        mac.value = novo;
+        var i = 0, n = 0;
+        while (i < novo.length && n < antes) { if (novo[i] !== ':') n++; i++; }
+        try { mac.setSelectionRange(i, i); } catch (e) {}
+      });
+      var salvar = el('button', { type: 'button', class: 'btn', text: 'Salvar e avisar o suporte' });
+      var cancelar = el('button', { type: 'button', class: 'btn', text: 'Cancelar', style: 'background:transparent; color:inherit; border:1px solid currentColor;' });
+      var out = el('div', { class: 'photo-out', role: 'status' });
+      form.appendChild(el('p', { class: 'photo-label', text: 'Aplicativo' }));
+      form.appendChild(app); form.appendChild(dl);
+      form.appendChild(el('p', { class: 'photo-label', text: 'MAC do aparelho' }));
+      form.appendChild(mac);
+      form.appendChild(el('p', { class: 'hint', text: 'O MAC aparece na tela inicial ou nas configurações do aplicativo. Deixe em branco se o seu aplicativo não usa MAC.' }));
+      form.appendChild(el('div', { class: 'photo-acoes' }, [salvar, cancelar]));
+      abrir.addEventListener('click', function () { form.hidden = false; abrir.hidden = true; app.focus(); });
+      cancelar.addEventListener('click', function () { form.hidden = true; abrir.hidden = false; out.innerHTML = ''; });
+      salvar.addEventListener('click', function () {
+        out.innerHTML = '';
+        var m = mac.value.trim();
+        if (!app.value.trim()) { out.appendChild(el('p', { text: DEV_ERR.app_invalido })); return; }
+        if (m && m.replace(/[^0-9A-F]/g, '').length !== 12) { out.appendChild(el('p', { text: DEV_ERR.mac_invalido })); return; }
+        salvar.disabled = true; salvar.textContent = 'Salvando…';
+        var headers = { 'Content-Type': 'application/json' };
+        if (PP.pin) headers['X-Portal-Pin'] = PP.pin;
+        fetch(PP.api + '/?t=' + encodeURIComponent(PP.id) + '&acao=aparelho', {
+          method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer', headers: headers,
+          body: JSON.stringify({ app: app.value.trim(), mac: m })
+        })
+          .then(function (r) { return r.json().catch(function () { return {}; }); })
+          .then(function (b) {
+            if (b && b.ok) {
+              out.appendChild(el('p', { text: b.semMudanca ? 'Nada mudou: esses já são os dados cadastrados.' : '✅ Pronto! O suporte foi avisado e vai ativar o aparelho novo. Se em alguns minutos não funcionar, fale com o suporte.' }));
+              if (!b.semMudanca) setTimeout(load, 2500);
+            } else {
+              out.appendChild(el('p', { text: DEV_ERR[(b && b.error) || ''] || 'Não consegui salvar agora. Tente de novo em instantes.' }));
+            }
+          })
+          .catch(function () { out.appendChild(el('p', { text: 'Não consegui falar com o servidor. Confira a internet e tente de novo.' })); })
+          .then(function () { salvar.disabled = false; salvar.textContent = 'Salvar e avisar o suporte'; });
+      });
+      s.appendChild(abrir);
+      s.appendChild(form);
+      s.appendChild(out);
+      return s;
     }
 
     // ---- Ajuda com a tela: o cliente tira foto do erro e a ajuda explica o passo a passo
