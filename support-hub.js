@@ -32,7 +32,8 @@
   function dados() {
     const hoje = dayNum(todayStr());
     const ativos = allClients().filter(c => c && !c.isDeleted);
-    const abertos = ativos.filter(c => c.supportOpenAt && !c.isArchived).map(c => ({ c, h: horasDesde(c.supportOpenAt) })).sort((a, b) => (b.h || 0) - (a.h || 0));
+    const reinc = (c) => (Array.isArray(c.supportHistory) ? c.supportHistory : []).filter(h => h && dayNum(h.date) != null && hoje - dayNum(h.date) <= 30).length;
+    const abertos = ativos.filter(c => c.supportOpenAt && !c.isArchived).map(c => ({ c, h: horasDesde(c.supportOpenAt), r: reinc(c) })).sort((a, b) => (b.h || 0) - (a.h || 0));
     const fechados = [];
     ativos.forEach(c => (Array.isArray(c.supportHistory) ? c.supportHistory : []).forEach(h => { if (h && dayNum(h.date) != null) fechados.push({ c, h }); }));
     fechados.sort((a, b) => String(b.h.closedAt || b.h.date + ' ' + (b.h.time || '')).localeCompare(String(a.h.closedAt || a.h.date + ' ' + (a.h.time || ''))));
@@ -64,6 +65,7 @@
         <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">
           ${c.supportOpenAt ? btn(`data-sh-fechar="${esc(c.id)}"`, '✅ Fechar atendimento', '#16a34a') : btn(`data-sh-abrir="${esc(c.id)}"`, '🤝 Abrir atendimento', '#0d9488')}
           ${btn(`data-sh-hist="${esc(c.id)}"`, '🕘 Histórico', '#475569')}
+          ${btn(`data-sh-receita="${esc(c.id)}"`, '📋 Enviar receita', '#2563eb')}
           ${btn(`data-sh-scripts="${esc(c.id)}"`, '📚 Scripts de ajuda', '#7c3aed')}
         </div>
       </div>`;
@@ -84,13 +86,14 @@
     </div>`;
 
     // Abertos
-    h += sec(`⏳ Atendimentos abertos (${d.abertos.length})`, d.abertos.length ? d.abertos.map(({ c, h: hr }) => `
+    h += sec(`⏳ Atendimentos abertos (${d.abertos.length})`, d.abertos.length ? d.abertos.map(({ c, h: hr, r }) => `
       <div style="display:flex; gap:8px; align-items:center; border:1px solid ${hr >= 24 ? '#fca5a5' : 'var(--border)'}; border-radius:10px; padding:8px 10px; margin-bottom:6px;">
-        <span style="flex:1; min-width:0; font-size:0.82rem;"><b>${esc(c.name || c.username)}</b>
+        <span style="flex:1; min-width:0; font-size:0.82rem;"><b>${esc(c.name || c.username)}</b>${r >= 2 ? ` <span style="font-size:0.66rem; background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:99px;">🔁 ${r}º em 30 dias</span>` : ''}
           <span style="display:block; font-size:0.7rem; color:${hr >= 24 ? '#b91c1c' : 'var(--text-muted)'};">${esc(c.supportOpenReason || 'Atendimento')} · aberto ${tempo(hr)}${c.supportOpenNotes ? ' · ' + esc(String(c.supportOpenNotes).slice(0, 60)) : ''}</span></span>
+        ${btn(`data-sh-receita="${esc(c.id)}"`, '📋', '#2563eb')}
         ${btn(`data-sh-fechar="${esc(c.id)}"`, '✅ Fechar', '#16a34a')}
       </div>`).join('') : '<p class="settings-card-desc" style="margin:0;">Nenhum atendimento aberto. 🎉</p>',
-      d.abertos.some(x => x.h >= 24) ? 'Os de borda vermelha estão abertos há mais de 24 horas.' : '');
+      d.abertos.some(x => x.h >= 24) ? 'Os de borda vermelha estão abertos há mais de 24 horas. 📋 manda uma receita.' : (d.abertos.length ? '📋 manda uma receita de suporte para o cliente.' : ''));
 
     // Buscar cliente
     h += sec('🔎 Atender um cliente', `<input type="search" id="shBusca" value="${esc(busca)}" placeholder="Nome, usuário ou telefone" autocomplete="off" style="width:100%; box-sizing:border-box; padding:9px 10px; border-radius:8px; border:1px solid var(--border); font:inherit; font-size:0.85rem;"><div id="shResultados">${resultadosBusca()}</div>`,
@@ -98,6 +101,8 @@
 
     // Ferramentas
     const ferr = [
+      ['data-sh-tool="receitas"', '📋 Receitas de suporte', '#16a34a', 'Passo a passo que você cadastra e manda com 1 toque (geral e por aplicativo).'],
+      ['data-sh-tool="aviso"', '📣 Avisar clientes de um servidor', '#dc2626', 'Trocou o DNS? Avise os clientes do servidor em lotes de 15.'],
       ['data-sh-tool="pesquisa"', `⭐ Pesquisa pós-suporte${d.pesquisas ? ` (${d.pesquisas})` : ''}`, '#7c3aed', 'Pergunte como está o app 7 dias depois do atendimento.'],
       ['data-sh-tool="apps"', '📺 Clientes por aplicativo', '#2563eb', 'Veja quem usa cada app e mande "está tudo bem?".'],
       isMasterOwn() ? ['data-sh-tool="relatorio"', '🤖 Relatório de suportes com IA', '#0d9488', 'Causas, padrões e roteiros prontos.'] : null,
@@ -125,14 +130,17 @@
 
   // Cliques (delegados: funcionam também nos resultados da busca, que são redesenhados)
   document.addEventListener('click', function (ev) {
-    const t = ev.target.closest && ev.target.closest('#supportHubBody [data-sh-abrir], #supportHubBody [data-sh-fechar], #supportHubBody [data-sh-hist], #supportHubBody [data-sh-scripts], #supportHubBody [data-sh-tool]');
+    const t = ev.target.closest && ev.target.closest('#supportHubBody [data-sh-abrir], #supportHubBody [data-sh-fechar], #supportHubBody [data-sh-hist], #supportHubBody [data-sh-scripts], #supportHubBody [data-sh-tool], #supportHubBody [data-sh-receita]');
     if (!t) return;
-    const id = t.getAttribute('data-sh-abrir') || t.getAttribute('data-sh-fechar') || t.getAttribute('data-sh-hist') || t.getAttribute('data-sh-scripts');
+    const id = t.getAttribute('data-sh-abrir') || t.getAttribute('data-sh-fechar') || t.getAttribute('data-sh-hist') || t.getAttribute('data-sh-scripts') || t.getAttribute('data-sh-receita');
+    if (t.hasAttribute('data-sh-receita') && window.openSendPlaybook) return window.openSendPlaybook(id);
     if (t.hasAttribute('data-sh-abrir') && window.openSupportReasonModal) return window.openSupportReasonModal(id);
     if (t.hasAttribute('data-sh-fechar') && window.openSupportCloseModal) return window.openSupportCloseModal(id);
     if (t.hasAttribute('data-sh-hist') && window.openSupportHistoryModal) return window.openSupportHistoryModal(id);
     if (t.hasAttribute('data-sh-scripts') && window.openSupportScriptsModal) return window.openSupportScriptsModal(id);
     const tool = t.getAttribute('data-sh-tool');
+    if (tool === 'receitas' && window.openPlaybooks) return window.openPlaybooks();
+    if (tool === 'aviso' && window.openServerNotice) return window.openServerNotice();
     if (tool === 'pesquisa' && window.openSurveys) return window.openSurveys();
     if (tool === 'apps' && window.openAppGroups) return window.openAppGroups();
     if (tool === 'relatorio' && window.openSupportReport) return window.openSupportReport();
