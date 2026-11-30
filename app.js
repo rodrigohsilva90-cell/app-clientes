@@ -644,6 +644,8 @@ function fillServerForm(s, title) {
   document.getElementById('srvFormPanel').value = s.panelUrl || '';
   document.getElementById('srvFormNotes').value = s.notes || '';
   document.getElementById('srvFormActive').checked = s.active !== false;
+  const m3uEl = document.getElementById('srvFormM3u'); if (m3uEl) m3uEl.value = ['ts', 'mpegts', 'm3u8'].includes(s.m3uFormat) ? s.m3uFormat : 'ts';
+  if (typeof window.updateServerPreview === 'function') window.updateServerPreview();
   const pasteArea = document.getElementById('srvPasteArea'); if (pasteArea) pasteArea.value = '';
   const pasteRes = document.getElementById('srvPasteResult'); if (pasteRes) pasteRes.textContent = '';
   const card = document.getElementById('serverFormCard');
@@ -677,10 +679,15 @@ window.saveServerForm = async function() {
   if (badUrl) return alert(`DNS por URL inválido: ${badUrl}\nUse o formato http://dns.exemplo.com:80 (IP vai nos campos numéricos).`);
   if (panelUrl && !/^https?:\/\/\S+$/i.test(panelUrl)) return alert('URL do painel inválida. Comece com http:// ou https://');
 
-  const rec = { id: id || generateServerId(), name, costPerCredit, creditStock, dnsIps, dnsUrls, dnsIp: dnsIps[0] || '', dnsUrl: dnsUrls[0] || '', panelUrl, notes, active };
+  const m3uRaw = (document.getElementById('srvFormM3u') || { value: 'ts' }).value;
+  const m3uFormat = ['ts', 'mpegts', 'm3u8'].includes(m3uRaw) ? m3uRaw : 'ts';
+  const rec = { id: id || generateServerId(), name, costPerCredit, creditStock, dnsIps, dnsUrls, dnsIp: dnsIps[0] || '', dnsUrl: dnsUrls[0] || '', panelUrl, notes, active, m3uFormat };
   rec.dns = serverDnsForM3u(rec);
 
   const prev = srvList().find(s => s.id === id);
+  // Data da troca do DNS principal (usada nos avisos por servidor e no portal)
+  if (prev && (prev.dns || serverDnsForM3u(prev)) !== rec.dns) rec.dnsUpdatedAt = new Date().toISOString();
+  else if (prev && prev.dnsUpdatedAt) rec.dnsUpdatedAt = prev.dnsUpdatedAt;
   const renamed = prev && prev.name !== name;
   // Estoque que o usuário não mexeu no formulário não é regravado: outro aparelho pode ter
   // renovado clientes (e descontado créditos) enquanto o formulário estava aberto.

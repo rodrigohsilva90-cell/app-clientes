@@ -182,6 +182,13 @@
 
       <div class="field" style="margin-bottom: 14px; text-align: left;">
         <label for="supportCloseNotes" style="font-weight: 700;">Como foi resolvido?</label>
+        <div style="display:flex; flex-wrap:wrap; gap:4px; margin:4px 0 6px;">
+          <button type="button" class="btn-tool" data-close-tag="Troca de DNS" style="background:#2563eb; padding:4px 8px; font-size:0.7rem;">Troca de DNS</button>
+          <button type="button" class="btn-tool" data-close-tag="Limpar cache" style="background:#2563eb; padding:4px 8px; font-size:0.7rem;">Limpar cache</button>
+          <button type="button" class="btn-tool" data-close-tag="Reinstalar app" style="background:#2563eb; padding:4px 8px; font-size:0.7rem;">Reinstalar app</button>
+          <button type="button" class="btn-tool" data-close-tag="Reiniciar roteador" style="background:#2563eb; padding:4px 8px; font-size:0.7rem;">Reiniciar roteador</button>
+          <button type="button" class="btn-tool" data-close-tag="Outro" style="background:#64748b; padding:4px 8px; font-size:0.7rem;">Outro</button>
+        </div>
         <textarea id="supportCloseNotes" rows="3" style="width: 100%; font-size: 0.78rem; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);" placeholder="Ex: DNS 1.1.1.1 configurado na TV Samsung. Testado e funcionando normal."></textarea>
       </div>
 
@@ -729,6 +736,16 @@
           </div>
           <div id="srvFormUrlList" style="display:flex; flex-direction:column; gap:4px;"></div>
         </div>
+        <div class="field">
+          <label for="srvFormM3u">Formato do link M3U</label>
+          <select id="srvFormM3u">
+            <option value="ts">ts (padrão — Bit)</option>
+            <option value="mpegts">mpegts (Alpha)</option>
+            <option value="m3u8">m3u8</option>
+          </select>
+          <div id="srvFormPreview" style="font-size:0.72rem; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:6px 8px; margin-top:6px;"></div>
+          <small style="color:var(--text-muted); font-size:0.7rem; margin-top:2px;">Prévia do que vai nas receitas e avisos: o DNS sempre com porta (:80) e o M3U sem :80. Ao trocar o DNS, o app guarda a data da troca.</small>
+        </div>
         <div class="field"><label for="srvFormPanel">URL do painel (opcional)</label><input type="text" id="srvFormPanel" inputmode="url" autocomplete="off" placeholder="Ex: http://painel.link.tv"></div>
         <div class="field"><label for="srvFormNotes">Observações internas</label><textarea id="srvFormNotes" rows="2" placeholder="Só você vê"></textarea></div>
         <div class="field-checkbox"><input type="checkbox" id="srvFormActive" checked><label for="srvFormActive">Servidor ativo</label></div>
@@ -1126,6 +1143,7 @@
   <script src="./app-groups.js"></script>
   <script src="./survey.js"></script>
   <script src="./support-hub.js"></script>
+  <script src="./playbooks.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
