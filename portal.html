@@ -266,6 +266,8 @@
     .guia-voltar { border: 0; background: transparent; color: var(--muted); font: inherit; padding: 4px 0; margin: 0 0 6px; cursor: pointer; }
     .guia-acoes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
     .guia-acoes .btn { margin: 0; text-align: center; }
+    .guia-video { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font-size: .85rem; font-weight: 700; text-decoration: none; }
+    .guia-teste { margin: 0 16px 6px; padding: 4px 10px; border-radius: 8px; background: #FDE68A; color: #6B4A00; font-size: .78rem; font-weight: 700; text-align: center; }
     .guia-manual { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: .85rem; padding: 8px; border-radius: 10px; border: 2px solid var(--pay); }
 
     /* Ajuda com a tela (foto do erro) */
@@ -1997,7 +1999,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
       }
 
       // ---- ajuda
-      if (d.tutorials !== null && sub.state !== 'blocked') {
+      if (d.tutorials !== null && sub.state !== 'blocked' && !d.guided) {
         var appName = (acc && acc.app) ? acc.app : 'o aplicativo';
         var tuts = (d.tutorials || []).map(function (t) { return { title: t.title || ('Tutorial ' + (t.app || '')), text: t.text || '' }; }).concat([
           { title: 'Como instalar o aplicativo', text: 'Procure ' + appName + ' na loja do seu aparelho (ou use o código ou link indicado pelo suporte) e instale.' },
@@ -2052,6 +2054,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
     // ---- Ajuda guiada (sem IA): 1 botão compacto → janela com Portão 1 (vencido/bloqueado: Pix e "Já paguei"),
     // Portão 2 (4 sintomas), passo a passo numerado (1. Copiar → 2. Abrir site), DNS alternativo progressivo
     // e fechamento "Deu certo!" / "Ainda não funcionou". Tudo é registrado no servidor (portalSupportLog) e o dono é avisado.
+    var TESTE = new URLSearchParams(location.search).get('teste') === '1'; // pré-visualização do dono: não registra nem avisa
     var SINT = {
       lista: { icone: '📺', titulo: 'Canais não abrem / erro na lista' },
       travando: { icone: '🔄', titulo: 'Travando ou rodando bolinha' },
@@ -2059,13 +2062,14 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
       troca: { icone: '📲', titulo: 'Troquei de TV ou de aplicativo' }
     };
     function guideLog(evento, info) {
+      if (TESTE) return;
       info = info || {};
       try {
         var headers = { 'Content-Type': 'application/json' };
         if (PP.pin) headers['X-Portal-Pin'] = PP.pin;
-        fetch(PP.api + '/?t=' + encodeURIComponent(PP.id) + '&acao=suporte-log', {
+        fetch(PP.api + '/?t=' + encodeURIComponent(PP.id) + '&acao=suporte-log' + (TESTE ? '&teste=1' : ''), {
           method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer', keepalive: true, headers: headers,
-          body: JSON.stringify({ evento: evento, receita: info.receita || '', sintoma: info.sintoma || '', detalhe: info.detalhe || '' })
+          body: JSON.stringify({ evento: evento, receita: info.receita || '', sintoma: info.sintoma || '', detalhe: info.detalhe || '', appEscolhido: info.appEscolhido || '' })
         }).catch(function () {});
       } catch (e) {}
     }
@@ -2099,7 +2103,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         el('span', { style: 'flex:1;' }, [
           document.createTextNode('🛠️ Ajuda e atualização do app'),
           g.dnsRecente && g.statusAcesso === 'ativo' ? el('span', { class: 'guia-tag', text: 'Atualização disponível' }) : null,
-          el('small', { text: g.statusAcesso !== 'ativo' ? 'Sua assinatura precisa de atenção.' : 'Canais, travamento, licença do app ou troca de TV.' })
+          el('small', { text: g.statusAcesso === 'teste' ? 'Dicas rápidas e contato com o suporte.' : (g.statusAcesso !== 'ativo' ? 'Sua assinatura precisa de atenção.' : 'Canais, travamento, licença do app ou troca de TV.') })
         ]),
         el('span', { text: '›', 'aria-hidden': 'true', style: 'color:var(--muted); font-size:1.3rem;' })
       ]);
@@ -2120,6 +2124,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
       x.addEventListener('click', fechar);
       ov.addEventListener('click', function (e) { if (e.target === ov) fechar(); });
       card.appendChild(el('div', { class: 'guia-head' }, [titulo, x]));
+      if (TESTE) card.appendChild(el('div', { class: 'guia-teste', text: 'Modo teste (não registra no log)' }));
       card.appendChild(body); card.appendChild(foot);
       ov.appendChild(card); document.body.appendChild(ov); document.body.style.overflow = 'hidden';
 
@@ -2145,6 +2150,8 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         foot.innerHTML = ''; foot.hidden = false;
         var ok = el('button', { type: 'button', class: 'btn', text: '✅ Deu certo!' });
         ok.addEventListener('click', function () {
+          if (ok.disabled) return;
+          ok.disabled = true; ok.textContent = 'Obrigado! Aviso enviado';
           guideLog('resolveu', { receita: st.receita ? st.receita.titulo : '', sintoma: st.sintoma, detalhe: st.testouReserva ? 'alternativo' : 'principal' });
           body.innerHTML = '';
           body.appendChild(el('div', { class: 'guia-aviso', style: 'border-left-color:var(--pay);', text: '🎉 Que bom! Se precisar de novo, é só abrir esta ajuda.' }));
@@ -2228,10 +2235,40 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
           else if (d.support && d.support.whatsapp) window.open(waLink(d.support.whatsapp, 'Olá! Troquei de TV ou de aplicativo e preciso atualizar meu acesso. App: ' + (g.app || '')), '_blank');
           return;
         }
+        // Conta em teste: só passos gerais; o resto vai para o suporte
+        if (g.statusAcesso === 'teste' && k !== 'travando') return testeSuporte(k);
         var lista = receitasDo(k, false);
         if (k === 'licenca' && !lista.length) return licencaPadrao();
+        // App cadastrado vazio/genérico (sem receita própria): pergunta qual app o cliente usa
+        if (k === 'lista' && !lista.some(function (r) { return r.grupo === 'app'; })) {
+          var doOutros = g.receitas.filter(function (r) { return r.grupo === 'outro' && r.sintoma === 'lista'; });
+          if (doOutros.length) return seletorApp(doOutros, lista);
+        }
         if (!lista.length) return emConstrucao(k);
         mostrarReceita(lista[0], lista.slice(1));
+      }
+      function testeSuporte(k) {
+        body.innerHTML = ''; foot.hidden = true;
+        body.appendChild(voltar(sintomas));
+        body.appendChild(el('div', { class: 'guia-aviso', text: 'Durante o teste, o suporte configura tudo para você. Toque abaixo e mande a mensagem.' }));
+        var w = botaoWa('💬 Falar com o suporte', ['Olá! ' + (nome ? 'Aqui é ' + nome + '. ' : '') + 'Estou no teste e preciso de ajuda: ' + SINT[k].titulo + '. App: ' + (g.app || 'não informado')]);
+        if (w) body.appendChild(w);
+      }
+      function seletorApp(doOutros, gerais) {
+        body.innerHTML = ''; foot.hidden = true;
+        body.appendChild(voltar(sintomas));
+        body.appendChild(el('p', { class: 'photo-label', style: 'margin:4px 0 8px;', text: 'Qual aplicativo você usa na TV?' }));
+        var vistos = {};
+        doOutros.forEach(function (r) {
+          var nomeApp = r.app || r.titulo;
+          if (vistos[nomeApp.toLowerCase()]) return; vistos[nomeApp.toLowerCase()] = 1;
+          var b = el('button', { type: 'button', class: 'guia-sint' }, [el('span', { style: 'flex:1;', text: nomeApp })]);
+          b.addEventListener('click', function () { guideLog('abriu', { sintoma: 'lista', appEscolhido: nomeApp }); mostrarReceita(r, [], true); });
+          body.appendChild(b);
+        });
+        var outro = el('button', { type: 'button', class: 'guia-sint' }, [el('span', { style: 'flex:1;', text: 'Outro / não sei' })]);
+        outro.addEventListener('click', function () { if (gerais.length) mostrarReceita(gerais[0], gerais.slice(1)); else emConstrucao('lista'); });
+        body.appendChild(outro);
       }
       function licencaPadrao() {
         body.innerHTML = ''; foot.hidden = true;
@@ -2247,8 +2284,8 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         if (k === 'lista' && (g.dnsAtual || g.m3uAtual)) {
           body.appendChild(el('p', { class: 'photo-label', text: 'Enquanto isso, seus dados atualizados:' }));
           var rows = [];
-          if (g.dnsAtual) rows.push(linhaCopiar('DNS do servidor', g.dnsAtual, 'principal'));
-          if (g.m3uAtual) rows.push(linhaCopiar('Link M3U', g.m3uAtual, 'principal'));
+          if (g.dnsAtual) rows.push(linhaCopiar('Endereço do servidor', g.dnsAtual, 'principal'));
+          if (g.m3uAtual) rows.push(linhaCopiar('Link da sua lista', g.m3uAtual, 'principal'));
           if (g.mac) rows.push(linhaCopiar('MAC do aparelho', g.mac, 'principal'));
           body.appendChild(el('div', { class: 'group' }, rows));
         }
@@ -2267,24 +2304,25 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         });
         body.appendChild(det);
       }
-      function mostrarReceita(r, extras) {
+      function mostrarReceita(r, extras, proprio) {
         st.receita = r;
         body.innerHTML = '';
         body.appendChild(voltar(sintomas));
         body.appendChild(el('p', { class: 'photo-label', style: 'margin:4px 0 2px;', text: 'Passo a passo — ' + (r.grupo === 'outro' ? (r.app || r.titulo) : (g.app || r.titulo)) }));
         body.appendChild(el('p', { class: 'hint', style: 'margin:0 0 6px;', text: r.titulo }));
-        var outroApp = r.grupo === 'outro';
+        if (r.video) body.appendChild(el('a', { class: 'guia-video', href: r.video, target: '_blank', rel: 'noopener noreferrer', text: '▶️ Ver vídeo de 30s' }));
+        var outroApp = r.grupo === 'outro' && !proprio;
         if (r.tipo === 'site') {
           body.appendChild(el('div', { class: 'guia-aviso', text: 'Antes de abrir o site, deixe o aplicativo aberto na TV para ver o código MAC / Chave na tela.' }));
           var usarM3u = !outroApp && g.m3uAtual;
           if (!usarM3u && !g.dnsAtual) {
             body.appendChild(el('div', { class: 'guia-aviso', text: 'Seu servidor está sem endereço cadastrado. Fale com o suporte.' }));
           } else {
-            body.appendChild(acaoCopiar(usarM3u ? '1. Copiar link M3U' : '1. Copiar DNS atualizado', usarM3u ? g.m3uAtual : g.dnsAtual, 'principal', true));
+            body.appendChild(acaoCopiar(usarM3u ? '1. Copiar link da sua lista' : '1. Copiar endereço do servidor', usarM3u ? g.m3uAtual : g.dnsAtual, 'principal', true));
           }
           if (!outroApp && g.faltaLogin) {
-            body.appendChild(el('div', { class: 'guia-aviso', text: 'Falta o usuário ou a senha no seu cadastro, por isso o link M3U não aparece.' }));
-            var wf = botaoWa('💬 Avisar o suporte', ['Olá! No portal está faltando o meu usuário ou a senha para montar o link M3U. App: ' + (g.app || '')]);
+            body.appendChild(el('div', { class: 'guia-aviso', text: 'Falta o usuário ou a senha no seu cadastro, por isso o link da sua lista não aparece.' }));
+            var wf = botaoWa('💬 Avisar o suporte', ['Olá! No portal está faltando o meu usuário ou a senha para montar o link da minha lista. App: ' + (g.app || '')]);
             if (wf) body.appendChild(wf);
           }
           if (g.mac) body.appendChild(acaoCopiar('Copiar MAC', g.mac, 'principal', false));
@@ -2293,7 +2331,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
           body.appendChild(avisoFinalTv());
         } else if (r.tipo === 'no_app') {
           var rows = [];
-          if (g.dnsAtual) rows.push(linhaCopiar('DNS', g.dnsAtual, 'principal'));
+          if (g.dnsAtual) rows.push(linhaCopiar('Endereço do servidor', g.dnsAtual, 'principal'));
           if (g.usuario) rows.push(linhaCopiar('Usuário', g.usuario, 'principal'));
           if (g.senha) rows.push(linhaCopiar('Senha', g.senha, 'principal'));
           if (rows.length) body.appendChild(el('div', { class: 'group' }, rows));
@@ -2324,7 +2362,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         body.innerHTML = '';
         body.appendChild(el('div', { class: 'guia-aviso', text: 'Sua operadora de internet pode estar bloqueando o endereço principal. Tente este endereço alternativo:' }));
         var usarM3u = r && r.tipo === 'site' && r.grupo !== 'outro' && g.m3uReserva;
-        body.appendChild(acaoCopiar(usarM3u ? '1. Copiar link alternativo' : '1. Copiar DNS alternativo', usarM3u ? g.m3uReserva : g.dnsReserva, 'alternativo', !!(r && r.siteUrl)));
+        body.appendChild(acaoCopiar(usarM3u ? '1. Copiar link alternativo da sua lista' : '1. Copiar endereço alternativo', usarM3u ? g.m3uReserva : g.dnsReserva, 'alternativo', !!(r && r.siteUrl)));
         if (r && r.siteUrl) body.appendChild(el('a', { class: 'guia-acao link', href: r.siteUrl, target: '_blank', rel: 'noopener noreferrer', text: '2. Abrir site do aplicativo' }));
         body.appendChild(el('div', { class: 'guia-final', text: '⚠️ Depois de salvar, tire a TV da tomada por 30 segundos e abra o aplicativo novamente.' }));
         var agora = botaoWa('💬 Chamar no WhatsApp agora', resumo());
@@ -2333,6 +2371,8 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         foot.innerHTML = ''; foot.hidden = false;
         var ok = el('button', { type: 'button', class: 'btn', text: '✅ Deu certo!' });
         ok.addEventListener('click', function () {
+          if (ok.disabled) return;
+          ok.disabled = true; ok.textContent = 'Obrigado! Aviso enviado';
           guideLog('resolveu', { receita: r ? r.titulo : '', sintoma: st.sintoma, detalhe: 'alternativo' });
           body.innerHTML = '';
           body.appendChild(el('div', { class: 'guia-aviso', style: 'border-left-color:var(--pay);', text: '🎉 Que bom! O endereço alternativo funcionou. Se precisar de novo, é só abrir esta ajuda.' }));
@@ -2342,7 +2382,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         foot.appendChild(ok);
       }
 
-      if (g.statusAcesso !== 'ativo') portao1(); else sintomas();
+      if (g.statusAcesso !== 'ativo' && g.statusAcesso !== 'teste') portao1(); else sintomas();
       x.focus();
     }
 
@@ -2439,6 +2479,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
       foto_invalida: 'Não consegui enviar esta foto. Tente de novo.',
       ia_indisponivel: 'A ajuda automática está indisponível agora. Tente mais tarde ou fale com o suporte.',
       ia_nao_configurada: 'A ajuda automática ainda não está ativa. Fale com o suporte.',
+      ia_desligada: 'Atualize a página para usar a nova ajuda guiada.',
       pin_required: 'Confirme o acesso ao portal e tente de novo.',
       pin_wrong: 'Confirme o acesso ao portal e tente de novo.',
       too_many: 'Muitas tentativas. Tente de novo depois.',
@@ -2600,7 +2641,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
       PP.id = id; PP.pin = pin; PP.api = api;
       var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
       var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
-      fetch(api + '/?t=' + encodeURIComponent(id) + (new URLSearchParams(location.search).get('a') === '1' ? '&a=1' : ''), { cache: 'no-store', referrerPolicy: 'no-referrer', headers: headers, signal: ctl ? ctl.signal : undefined })
+      fetch(api + '/?t=' + encodeURIComponent(id) + (new URLSearchParams(location.search).get('a') === '1' ? '&a=1' : '') + (new URLSearchParams(location.search).get('teste') === '1' ? '&teste=1' : ''), { cache: 'no-store', referrerPolicy: 'no-referrer', headers: headers, signal: ctl ? ctl.signal : undefined })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { status: r.status, body: b }; }); })
         .then(function (res) {
           clearTimeout(timer);

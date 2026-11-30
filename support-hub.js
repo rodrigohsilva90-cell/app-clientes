@@ -28,6 +28,7 @@
   function ddmm(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}` : ''; }
 
   let busca = '';
+  let filtroAtv = 'atencao';
 
   function dados() {
     const hoje = dayNum(todayStr());
@@ -67,6 +68,7 @@
           ${btn(`data-sh-hist="${esc(c.id)}"`, '🕘 Histórico', '#475569')}
           ${btn(`data-sh-receita="${esc(c.id)}"`, '📋 Enviar receita', '#2563eb')}
           ${btn(`data-sh-reserva="${esc(c.id)}"`, '🔁 DNS alternativo', '#0891b2')}
+          ${btn(`data-sh-vercliente="${esc(c.id)}"`, '👁 Ver como cliente', '#64748b')}
           ${btn(`data-sh-scripts="${esc(c.id)}"`, '📚 Scripts de ajuda', '#7c3aed')}
         </div>
       </div>`;
@@ -124,17 +126,21 @@
     }).filter(x => Date.now() - x.t <= 7 * 86400000).sort((a, b) => b.t - a.t);
     const COR = { resolveu: ['#16a34a', 'resolveu sozinho'], whatsapp: ['#dc2626', 'pediu WhatsApp'], copiou: ['#d97706', 'copiou e não confirmou'], abriu: ['#d97706', 'abriu e não confirmou'] };
     const SINT_TXT = { lista: 'canais não abrem', travando: 'travando', licenca: 'licença do app', troca: 'trocou de TV/app', pagamento: 'assinatura vencida' };
-    h += sec('📲 Atividades recentes no portal', sessoes.length ? sessoes.slice(0, 12).map(({ c, ult, t }) => {
+    const filtradas = filtroAtv === 'atencao' ? sessoes.filter(x => x.ult.evento !== 'resolveu') : sessoes;
+    const horaBr = (t) => new Date(t).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const filtroHtml = sessoes.length ? `<div style="display:flex; gap:6px; margin-bottom:8px;">${[['atencao', `Atenção (${sessoes.filter(x => x.ult.evento !== 'resolveu').length})`], ['todos', `Todos (${sessoes.length})`]].map(([k, t]) => `<button type="button" data-sh-filtro="${k}" class="btn-tool" style="flex:1; padding:5px; font-size:0.72rem; font-weight:700; background:${filtroAtv === k ? '#2563eb' : 'var(--surface-alt)'}; color:${filtroAtv === k ? '#fff' : 'var(--text-main)'}; border:1px solid var(--border);">${t}</button>`).join('')}</div>` : '';
+    h += sec('📲 Atividades recentes no portal', !sessoes.length ? '' : filtroHtml + (filtradas.length ? '' : '<p class="settings-card-desc" style="margin:0;">Ninguém precisando de atenção agora. 🎉</p>'), null).replace('</section>', '');
+    h += (sessoes.length ? filtradas : []).slice(0, 15).map(({ c, ult, t }) => {
       const [cor, txt] = COR[ult.evento] || COR.abriu;
       const h2 = Math.max(0, Math.round((Date.now() - t) / 3600000));
       return `<div style="display:flex; gap:8px; align-items:center; border:1px solid var(--border); border-left:4px solid ${cor}; border-radius:10px; padding:7px 10px; margin-bottom:6px;">
         <span style="flex:1; min-width:0; font-size:0.8rem;"><b>${esc(c.name || c.username)}</b>
-          <span style="display:block; font-size:0.7rem; color:${cor};">${txt}${SINT_TXT[ult.sintoma] ? ' · ' + SINT_TXT[ult.sintoma] : ''}${ult.receita ? ' · ' + esc(ult.receita) : ''}${ult.detalhe === 'alternativo' ? ' · testou o alternativo' : ''} · ${tempo(h2)}</span></span>
+          <span style="display:block; font-size:0.7rem; color:${cor};">${txt}${SINT_TXT[ult.sintoma] ? ' · ' + SINT_TXT[ult.sintoma] : ''}${ult.appEscolhido ? ' · usa ' + esc(ult.appEscolhido) : ''}${ult.receita ? ' · ' + esc(ult.receita) : ''}${ult.detalhe === 'alternativo' ? ' · testou o alternativo' : ''} · ${horaBr(t)}</span></span>
         ${ult.evento === 'whatsapp' ? (c.supportOpenAt ? btn(`data-sh-fechar="${esc(c.id)}"`, 'Ver atendimento aberto', '#475569') : btn(`data-sh-portal-abrir="${esc(c.id)}"`, '🤝 Abrir atendimento', '#dc2626')) : ''}
         ${ult.evento !== 'resolveu' && ult.evento !== 'whatsapp' && c.phone ? btn(`data-sh-chamar="${esc(c.id)}"`, '💬 Chamar', '#16a34a') : ''}
       </div>`;
-    }).join('') : '<p class="settings-card-desc" style="margin:0;">🚧 Em construção: aparece aqui quando um cliente usar o botão "🛠️ Ajuda e atualização do app" no portal.</p>',
-      'Verde = resolveu · amarelo = abriu ou copiou sem confirmar · vermelho = pediu WhatsApp.');
+    }).join('') + (sessoes.length ? '<p class="settings-card-desc" style="margin:6px 0 0;">Últimos 7 dias, horário de Brasília. Verde = resolveu · amarelo = parou no meio · vermelho = pediu WhatsApp.</p></section>' : '');
+    if (!sessoes.length) h += sec('📲 Atividades recentes no portal', '<p class="settings-card-desc" style="margin:0;">🚧 Em construção: aparece aqui quando um cliente usar o botão "🛠️ Ajuda e atualização do app" no portal.</p>');
 
     // Termômetro de eficácia por receita (30 dias): resolveu x pediu WhatsApp
     const porReceita = new Map();
@@ -168,10 +174,21 @@
 
   // Cliques (delegados: funcionam também nos resultados da busca, que são redesenhados)
   document.addEventListener('click', function (ev) {
-    const t = ev.target.closest && ev.target.closest('#supportHubBody [data-sh-abrir], #supportHubBody [data-sh-fechar], #supportHubBody [data-sh-hist], #supportHubBody [data-sh-scripts], #supportHubBody [data-sh-tool], #supportHubBody [data-sh-receita], #supportHubBody [data-sh-chamar], #supportHubBody [data-sh-reserva], #supportHubBody [data-sh-portal-abrir]');
+    const t = ev.target.closest && ev.target.closest('#supportHubBody [data-sh-abrir], #supportHubBody [data-sh-fechar], #supportHubBody [data-sh-hist], #supportHubBody [data-sh-scripts], #supportHubBody [data-sh-tool], #supportHubBody [data-sh-receita], #supportHubBody [data-sh-chamar], #supportHubBody [data-sh-reserva], #supportHubBody [data-sh-portal-abrir], #supportHubBody [data-sh-filtro], #supportHubBody [data-sh-vercliente]');
     if (!t) return;
     const id = t.getAttribute('data-sh-abrir') || t.getAttribute('data-sh-fechar') || t.getAttribute('data-sh-hist') || t.getAttribute('data-sh-scripts') || t.getAttribute('data-sh-receita');
     if (t.hasAttribute('data-sh-receita') && window.openSendPlaybook) return window.openSendPlaybook(id);
+    if (t.hasAttribute('data-sh-filtro')) { filtroAtv = t.getAttribute('data-sh-filtro'); return window.renderSupportHub(); }
+    // Pré-visualização do portal do cliente: &teste=1 não registra log nem notificação (o link enviado ao cliente nunca leva isso)
+    if (t.hasAttribute('data-sh-vercliente')) {
+      const c = allClients().find(x => x.id === t.getAttribute('data-sh-vercliente'));
+      if (!c) return;
+      const aba = window.open('about:blank', '_blank');
+      const abrir = (l) => { if (!l) { if (aba) aba.close(); return alert('Este cliente está com o portal desativado.'); } const u = l + (l.includes('?') ? '&' : '?') + 'teste=1&a=1'; if (aba) aba.location.href = u; else window.open(u, '_blank'); };
+      if (typeof window.portalLinkFor === 'function' && window.portalLinkFor(c)) abrir(window.portalLinkFor(c));
+      else if (window.ensurePortalLink) window.ensurePortalLink(c).then(abrir).catch(() => abrir(''));
+      return;
+    }
     if (t.hasAttribute('data-sh-reserva') && window.sendReserveDns) return window.sendReserveDns(t.getAttribute('data-sh-reserva'));
     // Cliente pediu WhatsApp pelo portal: abre atendimento já com o motivo (nunca por cima de um aberto)
     if (t.hasAttribute('data-sh-portal-abrir')) {
