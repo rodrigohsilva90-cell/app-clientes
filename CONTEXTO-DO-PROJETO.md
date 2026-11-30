@@ -61,7 +61,7 @@
 | `portal-worker.js`, `ai-worker.js` | **Cópias** do código dos Workers (não vão para o site) |
 | `firestore.rules` | Regras de segurança do Firestore (publicadas no console do Firebase) |
 | `referrals.js` | Vazio de propósito (lógica foi para `clients.js`) |
-| `appstore-images.zip`, `notepadd++`, `*.txt` | Sobras, não fazem parte do app (não publicar) |
+| `appstore-images.zip` | Imagens de ícones (sobra do PWABuilder), não faz parte do app (não publicar) |
 
 ## 4. Dados no Firestore (principais)
 
@@ -109,13 +109,15 @@
 
 ## 9. Onde paramos
 
-- Tudo está publicado **e** no `main` (último: suporte guiado — Entrega 1, 30/11 — site versão 124).
-- **Próximo combinado (Entrega 2 do relatório de suporte, só depois de o dono validar a Entrega 1 por alguns dias):** no `portal-worker.js` + `portal.html`: botão compacto "🛠️ Ajuda e atualização do app" com modal sanfona filtrado pelo app do cliente (só receitas `aprovada`), aviso de 7 dias após `dnsUpdatedAt`, "ver passo a passo de outro aplicativo", rodapé "Deu certo" / "Ainda não funcionou (WhatsApp)", **desligar a Ajuda com IA do portal**, pacote filtrado de saída (nunca mandar o `settings` bruto ao navegador; nada para `isBlocked`/`isArchived`), `portalSupportLog` (máx. 10, separado do `supportHistory`, 4 estados), push com trava de 1h por cliente/tema, bloco "Atividades recentes no portal" e Termômetro de Eficácia na aba Suporte. O M3U do portal deve passar a usar o `m3uFormat` do servidor (hoje o Worker usa `output=ts` fixo).
+- Tudo está publicado **e** no `main` (último: M3U do portal com a regra nova, 30/11 — Worker `foto-3-push-aparelho-m3u`, site versão 124).
+- ⚠️ O dono pediu o repositório **privado**, mas em 30/11 ele ainda estava **público** (só o dono muda: Settings → Danger Zone → Change visibility).
+- **Próximo combinado (Entrega 2 do relatório de suporte, só depois de o dono validar a Entrega 1 por alguns dias):** no `portal-worker.js` + `portal.html`: botão compacto "🛠️ Ajuda e atualização do app" com modal sanfona filtrado pelo app do cliente (só receitas `aprovada`), aviso de 7 dias após `dnsUpdatedAt`, "ver passo a passo de outro aplicativo", rodapé "Deu certo" / "Ainda não funcionou (WhatsApp)", **desligar a Ajuda com IA do portal**, pacote filtrado de saída (nunca mandar o `settings` bruto ao navegador; nada para `isBlocked`/`isArchived`), `portalSupportLog` (máx. 10, separado do `supportHistory`, 4 estados), push com trava de 1h por cliente/tema, bloco "Atividades recentes no portal" e Termômetro de Eficácia na aba Suporte.
 - Nada pendente em andamento.
-- Ideias que o dono ainda não pediu para fazer: APK de verdade (TWA via PWABuilder) para notificações dentro do APK; backup automático diário dos clientes no R2; mais avisos (cadastro de revendedor, fim de teste, feedback); conferir se `firestore.rules` do repositório é a versão publicada no Firebase; apagar `notepadd++` e os `.txt` antigos do repositório.
+- Ideias que o dono ainda não pediu para fazer: APK de verdade (TWA via PWABuilder) para notificações dentro do APK; backup automático diário dos clientes no R2; mais avisos (cadastro de revendedor, fim de teste, feedback); conferir se `firestore.rules` do repositório é a versão publicada no Firebase.
 
 ## 10. Histórico (mais recente primeiro — acrescente uma linha a cada sessão)
 
+- **30/11/2026** — Portal: link M3U passou a seguir a regra do app (sem `:80`, mantém outras portas, formato `m3uFormat` do servidor: `ts`/`mpegts`/`m3u8`; `ts` se não definido). Removidos do repositório `notepadd++` e os dois `.txt` antigos.
 - **30/11/2026** — Suporte guiado sem IA, **Entrega 1** (só site): `playbooks.js` (formatador DNS `:80`/M3U, receitas manuais, enviar receita, aviso por servidor em lotes de 15, tags no fechamento); aba Servidores com formato do M3U (`ts` Bit / `mpegts` Alpha / `m3u8`), prévia ao vivo e `dnsUpdatedAt`; aba Suporte com 📋 Receitas, 📣 Avisar servidor, 📋 Enviar receita e selo 🔁 de reincidente. Cache v64. Decisões do dono (relatório "Conselho de 5 Supermentes"): suporte sem IA, R$ 0, rastrear todo uso do portal, portal compacto.
 - **29/11/2026** — Nova aba **🛠️ Suporte** na barra de navegação (`support-hub.js`; `app.js` ganhou `support` em `tabButtons`/`tabContents`), juntando tudo de suporte. Os itens do menu rápido continuam lá também. Cache v63.
 - **29/11/2026** — Pesquisa pós-suporte (`survey.js`, menu ⭐): 7 a 30 dias após fechar um atendimento, pergunta pelo WhatsApp "como está o app?" com resposta de 1 a 5; aba para anotar a nota (nota 1–2 sugere abrir atendimento). O resumo das 8h conta as pesquisas pendentes (toque abre a pesquisa quando não há cobrança: `?acao=pesquisa`). Decisão do dono: resposta pelo WhatsApp (não por link). Cache v62.

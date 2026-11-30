@@ -878,7 +878,7 @@ export default {
     const url = new URL(request.url);
     // Diagnóstico: só diz se as chaves existem (nunca mostra o valor)
     if (request.method === 'GET' && url.searchParams.get('diagnostico') === '1') {
-      return json(env, { ok: true, versao: 'foto-3-push-aparelho', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
+      return json(env, { ok: true, versao: 'foto-3-push-aparelho-m3u', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
     }
     // Exportação para backup no GitHub: devolve (uma vez) o texto que o administrador gravou no KV.
     // Exige a chave de uso único 'export-chave' (some em 10 min); tudo é apagado depois da leitura.
@@ -1026,13 +1026,23 @@ export default {
           // O link carrega usuário E senha: só sai se os dois estiverem liberados no portal,
           // senão a senha escondida apareceria dentro do link.
           if (ps.showM3u && ps.showUser && ps.showPassword && client.username && client.serverPassword) {
+            // Mesma regra do app (playbooks.js): M3U sem :80 (mantém outra porta, ex.: :8080), sem caminho,
+            // e no formato do servidor (ts = Bit, mpegts = Alpha, m3u8). Usuário e senha codificados.
+            const formato = ['ts', 'mpegts', 'm3u8'].includes(srv.m3uFormat) ? srv.m3uFormat : 'ts';
+            const m3uBase = (v) => {
+              try {
+                const u = new URL(withScheme(String(v).trim().replace(/\s+/g, '')));
+                const porta = u.port && !(u.protocol === 'http:' && u.port === '80') ? ':' + u.port : '';
+                return `${u.protocol}//${u.hostname}${porta}`;
+              } catch (e) { return withScheme(v).replace(/\/+$/, ''); }
+            };
             const mk = (v, kind) => {
-              const base = withScheme(v).replace(/\/+$/, '');
+              const base = m3uBase(v);
               return {
                 kind,
                 host: base.replace(/^https?:\/\//i, ''),
                 base,
-                url: `${base}/get.php?username=${encodeURIComponent(client.username)}&password=${encodeURIComponent(client.serverPassword)}&type=m3u_plus&output=ts`,
+                url: `${base}/get.php?username=${encodeURIComponent(String(client.username).trim())}&password=${encodeURIComponent(String(client.serverPassword).trim())}&type=m3u_plus&output=${formato}`,
               };
             };
             body.m3u = [...urls.map((v) => mk(v, 'url')), ...ips.map((v) => mk(v, 'ip'))];
