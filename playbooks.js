@@ -57,6 +57,9 @@
     return `${p.proto}//${p.host}${porta}/get.php?username=${encodeURIComponent(u)}&password=${encodeURIComponent(s)}&type=m3u_plus&output=${out}`;
   }
   window.gpFormatDns = formatDns;
+  // Auditor: clientes ativos que não casam com nenhum servidor cadastrado
+  function semServidor() { return allClients().filter(c => c && !c.isArchived && !c.isDeleted && !c.isTrial && !serverOf(c)); }
+  window.gpClientesSemServidor = () => semServidor().length;
   window.gpFormatM3u = formatM3u;
   // Endereço "limpo" (domínio ou IP, porta opcional, sem anotações tipo "alternativo Vivo")
   function enderecoLimpo(raw) {
@@ -77,7 +80,9 @@
 
   function serverOf(c) {
     const l = servers();
-    return l.find(s => c && c.serverId && s.id === c.serverId) || l.find(s => c && s.name === c.assignedServer) || null;
+    const n = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return l.find(s => c && c.serverId && s.id === c.serverId) || l.find(s => c && s.name === c.assignedServer)
+      || (c && c.assignedServer ? l.find(s => n(s.name) === n(c.assignedServer)) : null) || null;
   }
   function dnsBase(srv) { try { return srv ? (window.serverDnsForM3u ? window.serverDnsForM3u(srv) : (srv.dns || '')) : ''; } catch (e) { return ''; } }
 
@@ -130,13 +135,15 @@
 
   // ---------- Receitas (settings/{uid}.supportPlaybooks) ----------
   let cache = null;
-  let portalCfg = { guidedHelp: true, pushPortalOpen: true };
+  let portalCfg = { guidedHelp: true, pushPortalOpen: true, pushPortalResolved: true };
+  let tutoriaisAntigos = [];
   async function carregar(forcar) {
     if (cache && !forcar) return cache;
     const snap = await fsdb().collection('settings').doc(ownerId()).get();
     const d = (snap.exists && snap.data()) || {};
     cache = Array.isArray(d.supportPlaybooks) ? d.supportPlaybooks : [];
-    portalCfg = { guidedHelp: d.guidedHelp !== false, pushPortalOpen: d.pushPortalOpen !== false };
+    portalCfg = { guidedHelp: d.guidedHelp !== false, pushPortalOpen: d.pushPortalOpen !== false, pushPortalResolved: d.pushPortalResolved !== false };
+    tutoriaisAntigos = Array.isArray(d.portalTutorials) ? d.portalTutorials : [];
     return cache;
   }
   async function salvar(lista) {
@@ -159,11 +166,16 @@
       'Ligue a TV e abra o {{app}} de novo.',
       'Se continuar, teste no celular com o 4G ligado (Wi-Fi desligado) para saber se o problema é a internet de casa.'
     ] },
-    { titulo: 'Atualizar o DNS no aplicativo (modelo — revise antes de aprovar)', camada: 'geral', tipo: 'no_app', status: 'rascunho', passos: [
-      'Abra o {{app}} e entre nas configurações (ou "Lista" / "Playlist").',
-      'Troque o endereço (DNS / URL do servidor) por: {{dns_atual}}',
-      'Usuário: {{usuario}} — Senha: {{senha}}',
-      'Salve, feche o aplicativo e abra de novo.'
+    { titulo: 'Atualizar o endereço no aplicativo da TV (modelo — revise antes de aprovar)', camada: 'geral', tipo: 'no_app', sintoma: 'lista', status: 'rascunho', passos: [
+      'Abra o {{app}} e toque em **Configurações** (ou **Lista**).',
+      'Troque o endereço do servidor por: {{dns_atual}}',
+      'Confira usuário {{usuario}} e senha {{senha}} e toque em **Salvar**.',
+      'Feche o aplicativo e abra de novo.'
+    ] },
+    { titulo: 'Atualizar pelo site do aplicativo (modelo — revise antes de aprovar)', camada: 'geral', tipo: 'site', sintoma: 'lista', status: 'rascunho', passos: [
+      'Abra o {{app}} na TV e anote o código **MAC** (ou **Chave**) que aparece na tela.',
+      'No site, cole o link da sua lista no campo **Playlist** (ou **URL**).',
+      'Toque em **Salvar** (ou **Enviar**).'
     ] }
   ];
 
@@ -203,8 +215,9 @@
         </button>`).join('') : '';
       const aprovadas = lista.filter(r => r.status === 'aprovada').length;
       let h = `<div class="ai-box" style="margin-bottom:10px;">
-        <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.82rem;"><input type="checkbox" data-cfg="guidedHelp" ${portalCfg.guidedHelp ? 'checked' : ''} style="margin-top:3px;"> <span><b>Ajuda guiada no portal</b> (botão "🛠️ Ajuda e atualização do app")<br><span style="font-size:0.72rem; color:var(--text-muted);">${!portalCfg.guidedHelp ? 'Desligada: o portal não mostra o botão.' : aprovadas ? `Ligada com ${aprovadas} receita(s) aprovada(s). A ajuda por IA saiu do portal.` : '🚧 Ligada, mas sem receita aprovada: o cliente vê DNS/M3U/MAC e "em construção" no passo a passo. A ajuda por IA continua até você aprovar a 1ª receita.'}</span></span></label>
-        <label style="display:flex; gap:8px; align-items:center; font-size:0.78rem; margin-top:6px;"><input type="checkbox" data-cfg="pushPortalOpen" ${portalCfg.pushPortalOpen ? 'checked' : ''}> Notificar quando o cliente só abrir a ajuda ou copiar o DNS (no máx. 1 vez por hora). "Deu certo" e "chamar no WhatsApp" sempre avisam.</label>
+        <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.82rem;"><input type="checkbox" data-cfg="guidedHelp" ${portalCfg.guidedHelp ? 'checked' : ''} style="margin-top:3px;"> <span><b>Ajuda guiada no portal</b> (botão "🛠️ Ajuda e atualização do app")<br><span style="font-size:0.72rem; color:var(--text-muted);">${!portalCfg.guidedHelp ? 'Desligada: o portal mostra os tutoriais antigos e o WhatsApp.' : aprovadas ? `Ligada com ${aprovadas} receita(s) aprovada(s).` : '🚧 Ligada, mas sem receita aprovada: o cliente vê os dados para copiar e "em construção" no passo a passo.'} A ajuda por IA está desligada no portal.</span></span></label>
+        <label style="display:flex; gap:8px; align-items:center; font-size:0.78rem; margin-top:6px;"><input type="checkbox" data-cfg="pushPortalOpen" ${portalCfg.pushPortalOpen ? 'checked' : ''}> Notificar quando o cliente só abrir a ajuda ou copiar o endereço (no máx. 1 vez por hora).</label>
+        <label style="display:flex; gap:8px; align-items:center; font-size:0.78rem; margin-top:4px;"><input type="checkbox" data-cfg="pushPortalResolved" ${portalCfg.pushPortalResolved ? 'checked' : ''}> Notificar quando o cliente tocar em "Deu certo!". "Ainda não funcionou" sempre avisa.</label>
       </div>`;
       h += `<div class="ai-hint" style="margin:0 0 8px;">Passos que você escreve uma vez e manda para o cliente com 1 toque. Só as <b>aprovadas</b> aparecem para enviar e no portal. Até ${MAX_RECEITAS} receitas.</div>`;
       h += `<div style="display:flex; gap:6px; margin-bottom:6px;">${botao('data-nova', '➕ Nova receita', '#2563eb', 'flex:1;')}${!lista.length ? botao('data-exemplos', '✨ Criar exemplos', '#7c3aed', 'flex:1;') : ''}</div>`;
@@ -212,6 +225,9 @@
       const porApp = lista.filter(r => r.camada === 'app').sort((a, b) => String(a.app).localeCompare(String(b.app), 'pt-BR'));
       h += grupo('📺 Por aplicativo', porApp);
       if (!lista.length) h += '<div class="ai-box">Nenhuma receita ainda. Toque em "Criar exemplos" para começar com 2 modelos.</div>';
+      const semSrv = semServidor().length;
+      if (semSrv) h = `<div class="ai-box" style="border-color:#fcd34d; color:#92400e; margin-bottom:8px;">⚠️ ${semSrv} cliente(s) ativo(s) sem servidor vinculado corretamente: eles não recebem endereço nas receitas nem no portal. Corrija o servidor no cadastro deles.</div>` + h;
+      if (tutoriaisAntigos.length) h += `<details style="margin-top:10px;"><summary style="cursor:pointer; font-size:0.78rem; font-weight:700;">📜 Ver tutoriais antigos do portal (para copiar texto) — ${tutoriaisAntigos.length}</summary>${tutoriaisAntigos.map(t => `<div class="ai-box" style="margin-top:6px; white-space:pre-wrap; font-size:0.76rem;"><b>${esc(t.title || t.app || 'Tutorial')}</b>${t.app ? ' · ' + esc(t.app) : ''}\n${esc(t.text || '')}</div>`).join('')}<div class="ai-hint">Continuam salvos. Com o suporte guiado ligado, o portal mostra as receitas no lugar deles.</div></details>`;
       h += `<div style="display:flex; gap:6px; margin-top:12px; border-top:1px solid var(--border); padding-top:10px;">${botao('data-exportar', '⬇️ Exportar receitas (.json)', '#475569', 'flex:1;')}${botao('data-importar', '⬆️ Importar receitas', '#475569', 'flex:1;')}</div>
         <div class="ai-hint" style="margin-top:4px;">O arquivo tem só as receitas e os sites dos apps — nenhum dado de cliente.</div>`;
       m.corpo.innerHTML = h;
@@ -242,9 +258,11 @@
           <label style="font-weight:700; font-size:0.8rem;">Site oficial do app (você confere e cola aqui)</label>
           <div style="display:flex; gap:6px;"><input data-f="siteUrl" inputmode="url" maxlength="200" value="${esc(r.siteUrl)}" placeholder="https://…" style="${campo} flex:1;">${botao('data-testar', '🔗 Testar link', '#475569')}</div>
         </div>
-        <label style="font-weight:700; font-size:0.8rem; display:block; margin-top:8px;">Passos (um por linha)</label>
+        <label style="font-weight:700; font-size:0.8rem; display:block; margin-top:8px;">Vídeo de 30s (opcional — link "Não listado" do YouTube, gravado com cliente-teste)</label>
+        <input data-f="linkVideo" inputmode="url" maxlength="200" value="${esc(r.linkVideo || '')}" placeholder="https://youtu.be/…" style="${campo}">
+        <label style="font-weight:700; font-size:0.8rem; display:block; margin-top:8px;">Passos (um por linha — ideal: até 4, uma frase curta cada)</label>
         <textarea data-f="passos" rows="7" style="${campo}" placeholder="1 passo por linha">${esc((r.passos || []).join('\n'))}</textarea>
-        <div class="ai-hint" style="margin-top:2px;">Etiquetas: {{nome}} {{app}} {{servidor}} {{dns_atual}} {{m3u_atual}} {{usuario}} {{senha}} {{mac}} {{site_app}} {{portal}}. Linha com etiqueta sem dado no cadastro do cliente não é enviada.</div>
+        <div class="ai-hint" style="margin-top:2px;">Escreva para leigo: em vez de "DNS"/"M3U", diga "endereço do servidor"/"link da sua lista". Use **negrito** só no nome do botão.<br>Etiquetas: {{nome}} {{app}} {{servidor}} {{dns_atual}} {{m3u_atual}} {{usuario}} {{senha}} {{mac}} {{site_app}} {{portal}}. Linha com etiqueta sem dado no cadastro do cliente não é enviada.</div>
         <details style="margin-top:8px;"${r.mensagemWhatsapp ? ' open' : ''}><summary style="cursor:pointer; font-size:0.8rem; font-weight:700;">Mensagem de WhatsApp personalizada (opcional)</summary>
           <textarea data-f="mensagemWhatsapp" rows="5" style="${campo} margin-top:4px;" placeholder="Vazio = o app monta a mensagem com os passos. Pode usar {nome}, {app}, {{dns_atual}}, {{m3u_atual}}, {{dns_reserva}}, {{site_app}}, {{mac}}…">${esc(r.mensagemWhatsapp || '')}</textarea></details>
         <div class="ai-hint" style="margin-top:4px;">${r.tipo === 'site' || true ? 'Receita "por site": o passo final "tire a TV da tomada por 30 segundos" entra sozinho na mensagem e no portal.' : ''}${r.revisadaEm ? ` · Revisada em ${new Date(r.revisadaEm).toLocaleDateString('pt-BR')}` : ''}</div>
@@ -271,12 +289,15 @@
           status: q('aprovada').checked ? 'aprovada' : 'rascunho', updatedAt: new Date().toISOString(),
           sintoma: SINTOMAS[q('sintoma').value] ? q('sintoma').value : 'geral',
           mensagemWhatsapp: q('mensagemWhatsapp').value.trim().slice(0, 1500),
+          linkVideo: q('linkVideo').value.trim().slice(0, 200),
           revisadaEm: q('aprovada').checked ? new Date().toISOString() : (r.revisadaEm || '')
         };
         if (!dados.titulo) return msg('Escreva um título.');
         if (!dados.passos.length) return msg('Escreva pelo menos 1 passo.');
         if (dados.camada === 'app' && !normApp(dados.app)) return msg('Escreva o nome do aplicativo.');
         if (dados.tipo === 'site' && dados.siteUrl && !/^https?:\/\//i.test(dados.siteUrl)) return msg('O site precisa começar com https:// ou http://');
+        if (dados.linkVideo && !/^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(dados.linkVideo)) return msg('O vídeo precisa ser um link do YouTube (https://youtu.be/… ou https://www.youtube.com/…).');
+        if (dados.passos.length > 4 && !confirm(`Esta receita tem ${dados.passos.length} passos. O ideal para o cliente é até 4. Salvar assim mesmo?`)) return;
         if (dados.tipo === 'site' && !dados.siteUrl && dados.status === 'aprovada') return msg('Receita "por site" precisa do site para ser aprovada.');
         dados.appKey = dados.camada === 'app' ? normApp(dados.app) : '';
         const i = lista.findIndex(x => x.id === dados.id);
@@ -347,6 +368,7 @@
     let lista;
     try { lista = await carregar(); } catch (e) { m.corpo.innerHTML = `<div class="ai-box">Não consegui carregar as receitas: ${esc(e.message)}</div>`; return; }
     const g = receitasPara(c, lista);
+    let receitaAtual = null;
     const item = (r) => `<button type="button" data-rec="${esc(r.id)}" style="display:block; width:100%; text-align:left; background:var(--surface-alt); border:1px solid var(--border); border-radius:10px; padding:8px 10px; margin-bottom:6px; cursor:pointer; color:var(--text-main);"><b style="font-size:0.82rem;">${esc(r.titulo)}</b><span style="display:block; font-size:0.7rem; color:var(--text-muted);">${TIPOS[r.tipo] || ''}${r.camada === 'app' ? ' · ' + esc(r.app) : ''}</span></button>`;
     function escolher() {
       let h = `<div class="ai-box" style="margin-bottom:8px;"><b>${esc(c.name || c.username)}</b><br><span style="font-size:0.74rem; color:var(--text-muted);">${esc(c.macApp || 'app não informado')} · ${esc((serverOf(c) || {}).name || c.assignedServer || 'sem servidor')}</span></div>`;
@@ -362,16 +384,31 @@
         ${faltando.length ? `<div class="ai-box" style="border-color:#fcd34d; color:#92400e;">⚠️ Fica de fora por falta de dado no cadastro: ${faltando.map(k => esc(NOMES_ETIQUETA[k] || k)).join(', ')}.</div>` : ''}
         <label style="font-weight:700; font-size:0.8rem;">Mensagem (pode editar antes de enviar)</label>
         <textarea data-txt rows="12" style="${campo}">${esc(texto)}</textarea>
-        <div style="display:flex; gap:6px; margin-top:8px;">${botao('data-enviar', '💬 Enviar no WhatsApp', '#16a34a', 'flex:1;')}${botao('data-copiar', '📋 Copiar', '#475569')}</div>`;
+        <div style="display:flex; gap:6px; margin-top:8px;">${botao('data-enviar', '💬 Enviar passo a passo', '#16a34a', 'flex:1;')}${botao('data-copiar', '📋 Copiar', '#475569')}</div>
+        ${enderecoIsolado(r) ? `${botao('data-isolado', '2️⃣ Enviar só o endereço (bolha separada)', '#0d9488', 'width:100%; margin-top:6px;')}<div class="ai-hint" style="margin-top:2px;">Manda <b>só</b> o link/endereço numa mensagem separada: o cliente segura o dedo e copia sem pegar o texto junto.</div>` : ''}
+        ${botao('data-portal', '🔗 Enviar só o link do portal (mensagem curta)', '#475569', 'width:100%; margin-top:6px;')}`;
+    }
+    function enderecoIsolado(r) {
+      const v = valores(c, r);
+      return (r && r.tipo === 'site' && v.m3u_atual) ? v.m3u_atual : v.dns_atual;
     }
     m.corpo.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-rec], [data-voltar], [data-enviar], [data-copiar], [data-gerenciar]');
+      const b = e.target.closest('[data-rec], [data-voltar], [data-enviar], [data-copiar], [data-gerenciar], [data-isolado], [data-portal]');
       if (!b) return;
-      if (b.hasAttribute('data-rec')) return previa(lista.find(x => x.id === b.getAttribute('data-rec')));
+      if (b.hasAttribute('data-rec')) { receitaAtual = lista.find(x => x.id === b.getAttribute('data-rec')); return previa(receitaAtual); }
       if (b.hasAttribute('data-voltar')) return escolher();
       if (b.hasAttribute('data-gerenciar')) { m.fechar(); return window.openPlaybooks(); }
+      if (!c.phone && (b.hasAttribute('data-enviar') || b.hasAttribute('data-isolado') || b.hasAttribute('data-portal'))) return alert('Este cliente está sem telefone.');
+      if (b.hasAttribute('data-isolado')) { openWhatsAppDirect(c.phone, enderecoIsolado(receitaAtual)); b.textContent = '✅ Endereço enviado'; return; }
+      if (b.hasAttribute('data-portal')) {
+        const link = typeof window.portalLinkFor === 'function' ? window.portalLinkFor(c) : '';
+        if (link) { openWhatsAppDirect(c.phone, `Olá, ${valores(c, null).nome}! Seu passo a passo e seus dados estão no seu portal: ${link}`); return; }
+        b.textContent = 'Gerando o link do portal…';
+        (window.ensurePortalLink ? window.ensurePortalLink(c) : Promise.resolve('')).then(l => { b.textContent = l ? '🔗 Link pronto: toque de novo para enviar' : 'Portal desativado para este cliente'; }).catch(() => { b.textContent = 'Não consegui gerar o link'; });
+        return;
+      }
       const txt = m.corpo.querySelector('[data-txt]').value;
-      if (b.hasAttribute('data-enviar')) { if (!c.phone) return alert('Este cliente está sem telefone.'); openWhatsAppDirect(c.phone, txt); m.fechar(); }
+      if (b.hasAttribute('data-enviar')) { openWhatsAppDirect(c.phone, txt); b.textContent = '✅ Passo a passo enviado'; }
       if (b.hasAttribute('data-copiar') && navigator.clipboard) navigator.clipboard.writeText(txt).then(() => { b.textContent = '✅ Copiado'; });
     });
     escolher();
@@ -408,10 +445,13 @@
       const lote = faltam.slice(0, LOTE);
       const dns = formatDns(dnsBase(s));
       const quando = s.dnsUpdatedAt ? new Date(s.dnsUpdatedAt).toLocaleDateString('pt-BR') : '';
+      const semApp = faltam.filter(c => !receitasPara(c, lista).doApp.length).length;
+      const semPortal = faltam.filter(c => !c.portalToken).length;
       m.corpo.innerHTML = `
         <label style="font-weight:700; font-size:0.8rem;">Servidor</label>
         <select data-srv style="${campo}">${ativos.map(x => `<option value="${esc(x.id)}" ${x.id === srvId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <div class="ai-box" style="margin-top:8px;">DNS atual: <b style="font-family:monospace;">${esc(dns || 'não cadastrado')}</b>${quando ? `<br><span style="font-size:0.72rem; color:var(--text-muted);">DNS alterado em ${quando}</span>` : ''}<br><span style="font-size:0.74rem;">${todos.length} cliente(s) com telefone · <b>${faltam.length}</b> ainda sem este aviso</span></div>
+        ${semApp || semPortal ? `<div class="ai-box" style="border-color:#fcd34d; color:#92400e;">Conferência: ${semApp ? `${semApp} sem aplicativo com receita (recebem "atualize seu aplicativo pelo link do portal")` : ''}${semApp && semPortal ? ' · ' : ''}${semPortal ? `${semPortal} sem link do portal (o app cria o link antes de enviar)` : ''}.</div>` : ''}
         ${!dns ? '<div class="ai-box" style="border-color:#fca5a5; color:#991b1b;">Cadastre o DNS deste servidor na aba Servidores antes de avisar.</div>' : ''}
         <label style="font-weight:700; font-size:0.8rem;">Mensagem</label>
         <div class="ai-hint" style="margin:2px 0 4px;">{{passos}} vira a receita aprovada do aplicativo de cada cliente (se houver).</div>
@@ -422,8 +462,11 @@
       const ta = m.corpo.querySelector('[data-txt]');
       ta.oninput = () => { try { localStorage.setItem('server_notice_msg_v1', ta.value); } catch (e) {} };
       const b = m.corpo.querySelector('[data-lote]');
-      if (b) b.onclick = () => {
+      if (b) b.onclick = async () => {
         const modelo = ta.value;
+        // Garante o link do portal de quem ainda não tem (antes de abrir o WhatsApp)
+        b.disabled = true; b.textContent = 'Preparando links do portal…';
+        if (window.ensurePortalLink) { for (const c of lote) { if (!c.portalToken && c.portalEnabled !== false) { try { await window.ensurePortalLink(c); } catch (e) {} } } }
         m.fechar();
         window.startDailyQueueBilling({
           list: lote,
@@ -433,8 +476,9 @@
           sub: (c) => `${c.macApp || 'app não informado'} · ${s.name}`,
           send: (c) => {
             const rec = receitasPara(c, lista).doApp[0];
-            const passos = rec ? (rec.passos || []).map((p, i) => `${i + 1}. ${p}`).join('\n') : '';
+            const passos = rec ? (rec.passos || []).map((p, i) => `${i + 1}. ${p}`).join('\n') : 'Atualize seu aplicativo pelo link do portal abaixo.';
             const v = valores(c, rec);
+            if (!rec) v.app = 'seu aplicativo'; // app vazio ou genérico ("TV Samsung"): não cita o texto estranho
             const { texto } = preencher(modelo.replace('{{passos}}', passos), v);
             openWhatsAppDirect(c.phone, texto);
             c.lastServerNoticeFor = chave;
@@ -475,13 +519,29 @@
     if (!b) return;
     const ta = document.getElementById('supportCloseNotes');
     if (!ta) return;
-    const tag = b.getAttribute('data-close-tag');
+    const tag = `[${b.getAttribute('data-close-tag')}]`;
     const atual = ta.value.trim();
     if (atual.toLowerCase().includes(tag.toLowerCase())) return;
-    ta.value = atual ? `${tag}. ${atual}` : `${tag}. `;
+    ta.value = atual ? `${tag} ${atual}` : `${tag} `;
     ta.focus();
   });
 
+  // ---------- Ajustes → Portal: chaves do suporte guiado ----------
+  const CHAVES = ['guidedHelp', 'pushPortalOpen', 'pushPortalResolved'];
+  async function carregarChaves() {
+    if (!document.getElementById('portal_guidedHelp') || !ownerId()) return;
+    try { await carregar(true); CHAVES.forEach(k => { const el = document.getElementById('portal_' + k); if (el) el.checked = portalCfg[k] !== false; }); } catch (e) {}
+  }
+  document.addEventListener('change', async (e) => {
+    const id = e.target && e.target.id;
+    const k = id && id.startsWith('portal_') ? id.slice(7) : '';
+    if (!CHAVES.includes(k)) return;
+    const v = e.target.checked;
+    try { await fsdb().collection('settings').doc(ownerId()).set({ [k]: v }, { merge: true }); portalCfg[k] = v; if (typeof showToast === 'function') showToast(k === 'guidedHelp' ? (v ? 'Suporte guiado LIGADO no portal.' : 'Suporte guiado DESLIGADO no portal.') : 'Salvo.'); }
+    catch (er) { e.target.checked = !v; alert('Não consegui salvar: ' + er.message); }
+  });
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#tabNavSettings')) setTimeout(carregarChaves, 300); });
+
   // exposto para testes
-  window.__playbooks = { partesEndereco, formatDns, formatM3u, preencher, valores, montarMensagem, receitasPara, normApp, reservaDe, enderecoLimpo };
+  window.__playbooks = { partesEndereco, formatDns, formatM3u, preencher, valores, montarMensagem, receitasPara, normApp, reservaDe, enderecoLimpo, serverOf, semServidor, carregarChaves };
 })();

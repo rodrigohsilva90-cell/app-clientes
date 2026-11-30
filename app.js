@@ -686,7 +686,8 @@ window.saveServerForm = async function() {
 
   const prev = srvList().find(s => s.id === id);
   // Data da troca do DNS principal (usada nos avisos por servidor e no portal)
-  if (prev && (prev.dns || serverDnsForM3u(prev)) !== rec.dns) rec.dnsUpdatedAt = new Date().toISOString();
+  const dnsNorm = v => String(v || '').trim().toLowerCase().replace(/\/+$/, '');
+  if (prev && dnsNorm(prev.dns || serverDnsForM3u(prev)) !== dnsNorm(rec.dns)) rec.dnsUpdatedAt = new Date().toISOString();
   else if (prev && prev.dnsUpdatedAt) rec.dnsUpdatedAt = prev.dnsUpdatedAt;
   const renamed = prev && prev.name !== name;
   // Estoque que o usuário não mexeu no formulário não é regravado: outro aparelho pode ter

@@ -445,7 +445,7 @@ async function handlePhoto(request, env, t, ctx) {
   if (auth.err) return auth.err;
   const { tdoc, client } = auth;
   // Com a ajuda guiada ligada, a ajuda por IA sai do portal (decisão do dono: suporte sem IA)
-  if (guiaAtiva(auth.settings)) return json(env, { error: 'ia_desligada' }, 403);
+  if ((auth.settings || {}).enablePortalAi !== true) return json(env, { error: 'ia_desligada', mensagem: 'Atualize a página para usar a nova ajuda guiada.' }, 403);
   if (!env.GEMINI_API_KEY) return json(env, { error: 'ia_nao_configurada' }, 503);
 
   const raw = await request.text();
@@ -900,6 +900,8 @@ function guiaDnsReserva(srv, principal) {
   return '';
 }
 const GUIA_SINTOMAS = ['lista', 'travando', 'licenca', 'geral'];
+// Vídeo opcional da receita: só link https do YouTube (não listado), senão é ignorado
+function guiaVideo(v) { const s = String(v || '').trim(); return /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(s) ? s.slice(0, 200) : ''; }
 // Receitas antigas sem sintoma: 'geral' vira travando; site/no_app viram lista
 function guiaSintoma(r) { return GUIA_SINTOMAS.includes(r.sintoma) ? r.sintoma : (r.tipo === 'geral' ? 'travando' : 'lista'); }
 
@@ -908,7 +910,15 @@ function montarGuiado(settings, client, srv, ps, state) {
   const statusAcesso = state === 'blocked' || state === 'inactive' ? 'bloqueado' : (state === 'expired' ? 'vencido' : 'ativo');
   const app = String(client.macApp || '').trim() || 'aplicativo';
   const servidor = srv ? String(srv.name || '') : '';
-  if (statusAcesso !== 'ativo') return { statusAcesso, app, servidor, dnsAtual: '', m3uAtual: '', dnsReserva: '', m3uReserva: '', mac: '', usuario: '', senha: '', faltaLogin: false, dnsUpdatedAt: '', dnsRecente: false, receitas: [] };
+  const vazio = { app, servidor, dnsAtual: '', m3uAtual: '', dnsReserva: '', m3uReserva: '', mac: '', usuario: '', senha: '', faltaLogin: false, dnsUpdatedAt: '', dnsRecente: false, receitas: [] };
+  if (statusAcesso !== 'ativo') return { statusAcesso, ...vazio };
+  // Conta em teste: só os passos gerais (internet/aparelho) e o WhatsApp — nenhum endereço de servidor
+  if (client.isTrial === true) {
+    const gerais = (Array.isArray(settings.supportPlaybooks) ? settings.supportPlaybooks : []).filter((r) => r && r.status === 'aprovada' && r.camada === 'geral' && r.tipo === 'geral').slice(0, 10)
+      .map((r) => ({ id: String(r.id || '').slice(0, 40), titulo: String(r.titulo || '').slice(0, 80), tipo: 'geral', sintoma: guiaSintoma(r), app: '', grupo: 'geral', siteUrl: '', video: guiaVideo(r.linkVideo), passos: (Array.isArray(r.passos) ? r.passos : []).slice(0, 15).map((x) => guiaPreencher(String(x).slice(0, 300), { app, nome: '' })).filter(Boolean) }))
+      .filter((r) => r.titulo && r.passos.length);
+    return { statusAcesso: 'teste', ...vazio, receitas: gerais };
+  }
   const principal = guiaLimpo(guiaDnsDoServidor(srv)) || guiaDnsDoServidor(srv);
   const reserva = guiaDnsReserva(srv, principal);
   const podeLogin = ps.showUser && ps.showPassword;
@@ -934,7 +944,7 @@ function montarGuiado(settings, client, srv, ps, state) {
     const site = /^https?:\/\//i.test(String(r.siteUrl || '')) ? String(r.siteUrl).slice(0, 200) : '';
     const vv = { ...v, site_app: site };
     const passos = (Array.isArray(r.passos) ? r.passos : []).slice(0, 15).map((p) => guiaPreencher(String(p).slice(0, 300), vv)).filter(Boolean);
-    return { id: String(r.id || '').slice(0, 40), titulo: String(r.titulo || '').slice(0, 80), tipo: ['site', 'no_app', 'geral'].includes(r.tipo) ? r.tipo : 'geral', sintoma: guiaSintoma(r), app: String(r.app || '').slice(0, 40), grupo, siteUrl: r.tipo === 'site' ? site : '', passos };
+    return { id: String(r.id || '').slice(0, 40), titulo: String(r.titulo || '').slice(0, 80), tipo: ['site', 'no_app', 'geral'].includes(r.tipo) ? r.tipo : 'geral', sintoma: guiaSintoma(r), app: String(r.app || '').slice(0, 40), grupo, siteUrl: r.tipo === 'site' ? site : '', video: guiaVideo(r.linkVideo), passos };
   }).filter((r) => r.titulo && r.passos.length);
   const ordem = { app: 0, geral: 1, outro: 2 };
   receitas.sort((a, b) => ordem[a.grupo] - ordem[b.grupo]);
@@ -957,6 +967,8 @@ async function handleSupportLog(request, env, t, ctx) {
   const { tdoc, client } = auth;
   const settings = auth.settings || {};
   if (!guiaAtiva(settings)) return json(env, { error: 'desativado' }, 403);
+  // Pré-visualização do dono (&teste=1): mostra a tela, mas não registra nem avisa
+  if (new URL(request.url).searchParams.get('teste') === '1') return json(env, { ok: true, teste: true });
   const raw = await request.text();
   if (raw.length > 1500) return json(env, { error: 'grande' }, 413);
   let b = null;
@@ -966,6 +978,7 @@ async function handleSupportLog(request, env, t, ctx) {
   const receita = String((b && b.receita) || '').replace(/[\u0000-\u001F]+/g, ' ').trim().slice(0, 80);
   const sintoma = ['lista', 'travando', 'licenca', 'troca', 'pagamento'].includes(b && b.sintoma) ? b.sintoma : '';
   const detalhe = ['principal', 'alternativo'].includes(b && b.detalhe) ? b.detalhe : '';
+  const appEscolhido = String((b && b.appEscolhido) || '').replace(/[^\p{L}\p{N} ._+\/-]/gu, '').trim().slice(0, 40);
   const desfecho = evento === 'resolveu' || evento === 'whatsapp';
 
   // Trava de 1h por cliente e tema (abriu/copiou). Desfecho sempre passa.
@@ -976,14 +989,14 @@ async function handleSupportLog(request, env, t, ctx) {
 
   const agora = new Date().toISOString();
   const atual = Array.isArray(client.portalSupportLog) ? client.portalSupportLog : [];
-  const nova = atual.concat([{ at: agora, evento, receita, app: String(client.macApp || '').slice(0, 40), sintoma, detalhe }]).slice(-10);
+  const nova = atual.concat([{ at: agora, evento, receita, app: String(client.macApp || '').slice(0, 40), sintoma, detalhe, appEscolhido }]).slice(-10);
   const { token, base } = await firestoreBase(env);
   const name = base.replace('https://firestore.googleapis.com/v1/', '') + `/clients/${tdoc.clientId}`;
   const res = await fetch(`${base}:commit`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ writes: [{
-      update: { name, fields: { portalSupportLog: { arrayValue: { values: nova.map((x) => fsMapa({ at: x.at, evento: x.evento, receita: x.receita, app: x.app, sintoma: x.sintoma || '', detalhe: x.detalhe || '' })) } } } },
+      update: { name, fields: { portalSupportLog: { arrayValue: { values: nova.map((x) => fsMapa({ at: x.at, evento: x.evento, receita: x.receita, app: x.app, sintoma: x.sintoma || '', detalhe: x.detalhe || '', appEscolhido: x.appEscolhido || '' })) } } } },
       updateMask: { fieldPaths: ['portalSupportLog'] },
       currentDocument: { exists: true },
     }] }),
@@ -991,7 +1004,8 @@ async function handleSupportLog(request, env, t, ctx) {
   if (!res.ok) { console.warn('suporte log', res.status); return json(env, { error: 'unavailable' }, 502); }
 
   // Aviso ao dono. "abriu"/"copiou" podem ser silenciados (pushPortalOpen === false); desfechos sempre avisam.
-  const querAviso = settings.pushHelp !== false && (desfecho || settings.pushPortalOpen !== false);
+  // "Ainda não funcionou" sempre avisa; "deu certo" pode ser silenciado (pushPortalResolved === false)
+  const querAviso = settings.pushHelp !== false && (evento === 'whatsapp' || (evento === 'resolveu' ? settings.pushPortalResolved !== false : settings.pushPortalOpen !== false));
   if (env.VAPID_PRIVATE_JWK && settings.pushSubs && querAviso) {
     const nome = String(client.name || client.username || 'Um cliente').slice(0, 40);
     const titulos = {
@@ -1002,7 +1016,7 @@ async function handleSupportLog(request, env, t, ctx) {
     };
     const job = pushToOwner(env, tdoc.ownerId, settings, {
       title: titulos[evento],
-      body: [client.macApp ? `App: ${String(client.macApp).slice(0, 40)}` : '', { lista: 'canais não abrem', travando: 'travando', licenca: 'app pedindo licença', troca: 'trocou de TV/app', pagamento: 'assinatura vencida' }[sintoma] || '', receita ? `Passo a passo: ${receita}` : '', detalhe === 'alternativo' ? 'testou o DNS alternativo' : ''].filter(Boolean).join(' · ') || 'Portal do assinante',
+      body: [client.macApp ? `App: ${String(client.macApp).slice(0, 40)}` : '', { lista: 'canais não abrem', travando: 'travando', licenca: 'app pedindo licença', troca: 'trocou de TV/app', pagamento: 'assinatura vencida' }[sintoma] || '', receita ? `Passo a passo: ${receita}` : '', detalhe === 'alternativo' ? 'testou o DNS alternativo' : '', appEscolhido ? `usa ${appEscolhido}` : ''].filter(Boolean).join(' · ') || 'Portal do assinante',
       tag: 'portal-ajuda-' + tdoc.clientId,
       url: './',
     }).catch((e) => console.warn('aviso portal', e && e.message));
@@ -1058,7 +1072,7 @@ export default {
     const url = new URL(request.url);
     // Diagnóstico: só diz se as chaves existem (nunca mostra o valor)
     if (request.method === 'GET' && url.searchParams.get('diagnostico') === '1') {
-      return json(env, { ok: true, versao: 'guiada-2-sintomas', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
+      return json(env, { ok: true, versao: 'guiada-3-blindagem', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
     }
     // Exportação para backup no GitHub: devolve (uma vez) o texto que o administrador gravou no KV.
     // Exige a chave de uso único 'export-chave' (some em 10 min); tudo é apagado depois da leitura.
@@ -1134,14 +1148,16 @@ export default {
       if (pinErr) return pinErr;
 
       // visita do próprio administrador (a=1) não conta como acesso do cliente
-      if (url.searchParams.get('a') !== '1') {
+      if (url.searchParams.get('a') !== '1' && url.searchParams.get('teste') !== '1') {
         const rec = recordAccess(env, tdoc.clientId, client.portalLastAccess).catch(() => {});
         if (ctx && ctx.waitUntil) ctx.waitUntil(rec);
       }
 
       const servers = Array.isArray(settings.servers) ? settings.servers : [];
+      const nomeNorm = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const srv = servers.find((s) => client.serverId && s.id === client.serverId)
-        || servers.find((s) => s.name === client.assignedServer) || null;
+        || servers.find((s) => s.name === client.assignedServer)
+        || (client.assignedServer ? servers.find((s) => nomeNorm(s.name) === nomeNorm(client.assignedServer)) : null) || null;
 
       const tz = env.TZ_NAME || 'America/Sao_Paulo';
       const diffDays = client.dueDate ? diffDaysFrom(todayInTz(tz), client.dueDate) : null;
@@ -1264,7 +1280,7 @@ export default {
       }
 
       // Ajuda guiada (ligada por padrão): pacote filtrado; nada para bloqueado/inativo
-      body.aiHelp = !guiaAtiva(settings);
+      body.aiHelp = settings.enablePortalAi === true;
       if (guiaAtiva(settings)) body.guided = montarGuiado(settings, client, srv, ps, state);
 
       return json(env, body);

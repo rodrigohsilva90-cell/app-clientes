@@ -615,13 +615,26 @@ window.buildM3uLinks = function(client, srv) {
   if (!client || !client.username || !srv) return [];
   const { ips, urls } = window.serverDnsLists(srv);
   const out = [], seen = new Set();
+  // Mesma regra do portal e das receitas: sem :80 (mantém outra porta, ex.: :8080), sem caminho,
+  // e no formato escolhido no servidor (ts = Bit, mpegts = Alpha, m3u8).
+  const formato = ['ts', 'mpegts', 'm3u8'].includes(srv.m3uFormat) ? srv.m3uFormat : 'ts';
+  const limpar = (raw) => {
+    const v = String(raw || '').trim().replace(/\s+/g, '');
+    const comProto = /^https?:\/\//i.test(v) ? v : 'http://' + v;
+    try {
+      const u = new URL(comProto);
+      const porta = u.port && !(u.protocol === 'http:' && u.port === '80') ? ':' + u.port : '';
+      return `${u.protocol}//${u.hostname}${porta}`;
+    } catch (e) { return comProto.replace(/\/+$/, ''); }
+  };
   const add = (raw, kind) => {
-    const base = (/^https?:\/\//i.test(raw) ? raw : 'http://' + raw).trim().replace(/\/+$/, '');
+    if (!String(raw || '').trim()) return;
+    const base = limpar(raw);
     if (!base || seen.has(base)) return;
     seen.add(base);
     out.push({
       kind, base,
-      url: `${base}/get.php?username=${encodeURIComponent(client.username)}&password=${encodeURIComponent(client.serverPassword || '')}&type=m3u_plus&output=ts`
+      url: `${base}/get.php?username=${encodeURIComponent(String(client.username).trim())}&password=${encodeURIComponent(String(client.serverPassword || '').trim())}&type=m3u_plus&output=${formato}`
     });
   };
   urls.forEach(v => add(v, 'URL'));
