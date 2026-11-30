@@ -445,7 +445,7 @@ async function handlePhoto(request, env, t, ctx) {
   if (auth.err) return auth.err;
   const { tdoc, client } = auth;
   // Com a ajuda guiada ligada, a ajuda por IA sai do portal (decisão do dono: suporte sem IA)
-  if (guiaSemIA(auth.settings)) return json(env, { error: 'ia_desligada' }, 403);
+  if (guiaAtiva(auth.settings)) return json(env, { error: 'ia_desligada' }, 403);
   if (!env.GEMINI_API_KEY) return json(env, { error: 'ia_nao_configurada' }, 503);
 
   const raw = await request.text();
@@ -836,8 +836,8 @@ async function handleDevice(request, env, t, ctx) {
 
 // ---------- Ajuda guiada no portal (Entrega 2 — sem IA) ----------
 // Ligada por padrão (desliga com settings.guidedHelp === false, chave em 🛠️ Suporte → 📋 Receitas).
-// Sem nenhuma receita aprovada, o portal mostra "em construção" no passo a passo e a ajuda por IA continua;
-// com pelo menos 1 receita aprovada, a ajuda por IA sai do portal (decisão do dono: suporte sem IA).
+// Com a ajuda guiada ligada, a ajuda por IA sai do portal (decisão do dono: suporte 100% sem IA).
+// O que ainda não tem receita aprovada aparece como "em construção" no portal.
 // - montarGuiado: pacote FILTRADO para o navegador (nunca o settings bruto): DNS/M3U já formatados,
 //   MAC e as receitas APROVADAS com as etiquetas já trocadas (linha sem dado é removida).
 // - handleSupportLog: registra no cliente (portalSupportLog, máx. 10) os 4 estados
@@ -884,15 +884,44 @@ function guiaPreencher(texto, v) {
   }).map((l) => l.replace(/\{\{(\w+)\}\}/g, (m, k) => v[k])).join('\n').trim();
 }
 
-function montarGuiado(settings, client, srv, ps) {
-  const base = guiaDnsDoServidor(srv);
+// Endereço "limpo" (domínio ou IP, porta opcional, sem anotações): senão é ignorado
+function guiaLimpo(raw) {
+  const s = String(raw || '').trim().replace(/\/+$/, '');
+  return /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z0-9-]+(:\d{1,5})?$/i.test(s) ? s : '';
+}
+// DNS alternativo = próximo endereço válido e diferente do principal (primeiro na lista de URLs, depois de IPs)
+function guiaDnsReserva(srv, principal) {
+  if (!srv) return '';
+  const urls = Array.isArray(srv.dnsUrls) ? srv.dnsUrls : (srv.dnsUrl ? [srv.dnsUrl] : []);
+  const ips = Array.isArray(srv.dnsIps) ? srv.dnsIps : (srv.dnsIp ? [srv.dnsIp] : []);
+  const chave = (v) => guiaDns(v).toLowerCase();
+  const p = chave(principal);
+  for (const v of urls.concat(ips)) { const l = guiaLimpo(v); if (l && chave(l) && chave(l) !== p) return l; }
+  return '';
+}
+const GUIA_SINTOMAS = ['lista', 'travando', 'licenca', 'geral'];
+// Receitas antigas sem sintoma: 'geral' vira travando; site/no_app viram lista
+function guiaSintoma(r) { return GUIA_SINTOMAS.includes(r.sintoma) ? r.sintoma : (r.tipo === 'geral' ? 'travando' : 'lista'); }
+
+function montarGuiado(settings, client, srv, ps, state) {
+  // Portão 1: vencido/bloqueado/inativo não recebe nada técnico (o portal mostra Pix e "Já paguei")
+  const statusAcesso = state === 'blocked' || state === 'inactive' ? 'bloqueado' : (state === 'expired' ? 'vencido' : 'ativo');
+  const app = String(client.macApp || '').trim() || 'aplicativo';
+  const servidor = srv ? String(srv.name || '') : '';
+  if (statusAcesso !== 'ativo') return { statusAcesso, app, servidor, dnsAtual: '', m3uAtual: '', dnsReserva: '', m3uReserva: '', mac: '', usuario: '', senha: '', faltaLogin: false, dnsUpdatedAt: '', dnsRecente: false, receitas: [] };
+  const principal = guiaLimpo(guiaDnsDoServidor(srv)) || guiaDnsDoServidor(srv);
+  const reserva = guiaDnsReserva(srv, principal);
   const podeLogin = ps.showUser && ps.showPassword;
+  const fmt = srv && srv.m3uFormat;
+  const faltaLogin = !String(client.username || '').trim() || !String(client.serverPassword || '').trim();
   const v = {
     nome: String(client.name || '').trim().split(/\s+/)[0] || '',
-    app: String(client.macApp || '').trim() || 'aplicativo',
-    servidor: srv ? String(srv.name || '') : '',
-    dns_atual: guiaDns(base),
-    m3u_atual: ps.showM3u && podeLogin ? guiaM3u(base, client.username, client.serverPassword, srv && srv.m3uFormat) : '',
+    app,
+    servidor,
+    dns_atual: guiaDns(principal),
+    m3u_atual: ps.showM3u && podeLogin ? guiaM3u(principal, client.username, client.serverPassword, fmt) : '',
+    dns_reserva: guiaDns(reserva),
+    m3u_reserva: ps.showM3u && podeLogin && reserva ? guiaM3u(reserva, client.username, client.serverPassword, fmt) : '',
     usuario: ps.showUser ? String(client.username || '').trim() : '',
     senha: ps.showPassword ? String(client.serverPassword || '').trim() : '',
     mac: String(client.macAddress || '').trim(),
@@ -905,13 +934,14 @@ function montarGuiado(settings, client, srv, ps) {
     const site = /^https?:\/\//i.test(String(r.siteUrl || '')) ? String(r.siteUrl).slice(0, 200) : '';
     const vv = { ...v, site_app: site };
     const passos = (Array.isArray(r.passos) ? r.passos : []).slice(0, 15).map((p) => guiaPreencher(String(p).slice(0, 300), vv)).filter(Boolean);
-    return { id: String(r.id || '').slice(0, 40), titulo: String(r.titulo || '').slice(0, 80), tipo: ['site', 'no_app', 'geral'].includes(r.tipo) ? r.tipo : 'geral', app: String(r.app || '').slice(0, 40), grupo, siteUrl: r.tipo === 'site' ? site : '', passos };
+    return { id: String(r.id || '').slice(0, 40), titulo: String(r.titulo || '').slice(0, 80), tipo: ['site', 'no_app', 'geral'].includes(r.tipo) ? r.tipo : 'geral', sintoma: guiaSintoma(r), app: String(r.app || '').slice(0, 40), grupo, siteUrl: r.tipo === 'site' ? site : '', passos };
   }).filter((r) => r.titulo && r.passos.length);
   const ordem = { app: 0, geral: 1, outro: 2 };
   receitas.sort((a, b) => ordem[a.grupo] - ordem[b.grupo]);
   let dnsRecente = false;
-  if (srv && srv.dnsUpdatedAt) { const t = Date.parse(srv.dnsUpdatedAt); dnsRecente = isFinite(t) && Date.now() - t < GUIA_DIAS_DNS * 86400000; }
-  return { app: v.app, servidor: v.servidor, dnsAtual: v.dns_atual, m3uAtual: v.m3u_atual, mac: v.mac, dnsRecente, receitas };
+  const dnsUpdatedAt = srv && srv.dnsUpdatedAt ? String(srv.dnsUpdatedAt) : '';
+  if (dnsUpdatedAt) { const t = Date.parse(dnsUpdatedAt); dnsRecente = isFinite(t) && Date.now() - t < GUIA_DIAS_DNS * 86400000; }
+  return { statusAcesso, app, servidor, dnsAtual: v.dns_atual, m3uAtual: v.m3u_atual, dnsReserva: v.dns_reserva, m3uReserva: v.m3u_reserva, mac: v.mac, usuario: v.usuario, senha: v.senha, faltaLogin, dnsUpdatedAt, dnsRecente, receitas };
 }
 
 // Valor do Firestore para gravar um mapa simples de textos
@@ -934,6 +964,8 @@ async function handleSupportLog(request, env, t, ctx) {
   const evento = b && b.evento;
   if (!GUIA_EVENTOS.includes(evento)) return json(env, { error: 'evento' }, 400);
   const receita = String((b && b.receita) || '').replace(/[\u0000-\u001F]+/g, ' ').trim().slice(0, 80);
+  const sintoma = ['lista', 'travando', 'licenca', 'troca', 'pagamento'].includes(b && b.sintoma) ? b.sintoma : '';
+  const detalhe = ['principal', 'alternativo'].includes(b && b.detalhe) ? b.detalhe : '';
   const desfecho = evento === 'resolveu' || evento === 'whatsapp';
 
   // Trava de 1h por cliente e tema (abriu/copiou). Desfecho sempre passa.
@@ -944,14 +976,14 @@ async function handleSupportLog(request, env, t, ctx) {
 
   const agora = new Date().toISOString();
   const atual = Array.isArray(client.portalSupportLog) ? client.portalSupportLog : [];
-  const nova = atual.concat([{ at: agora, evento, receita, app: String(client.macApp || '').slice(0, 40) }]).slice(-10);
+  const nova = atual.concat([{ at: agora, evento, receita, app: String(client.macApp || '').slice(0, 40), sintoma, detalhe }]).slice(-10);
   const { token, base } = await firestoreBase(env);
   const name = base.replace('https://firestore.googleapis.com/v1/', '') + `/clients/${tdoc.clientId}`;
   const res = await fetch(`${base}:commit`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ writes: [{
-      update: { name, fields: { portalSupportLog: { arrayValue: { values: nova.map((x) => fsMapa({ at: x.at, evento: x.evento, receita: x.receita, app: x.app })) } } } },
+      update: { name, fields: { portalSupportLog: { arrayValue: { values: nova.map((x) => fsMapa({ at: x.at, evento: x.evento, receita: x.receita, app: x.app, sintoma: x.sintoma || '', detalhe: x.detalhe || '' })) } } } },
       updateMask: { fieldPaths: ['portalSupportLog'] },
       currentDocument: { exists: true },
     }] }),
@@ -970,7 +1002,7 @@ async function handleSupportLog(request, env, t, ctx) {
     };
     const job = pushToOwner(env, tdoc.ownerId, settings, {
       title: titulos[evento],
-      body: [client.macApp ? `App: ${String(client.macApp).slice(0, 40)}` : '', receita ? `Passo a passo: ${receita}` : ''].filter(Boolean).join(' · ') || 'Portal do assinante',
+      body: [client.macApp ? `App: ${String(client.macApp).slice(0, 40)}` : '', { lista: 'canais não abrem', travando: 'travando', licenca: 'app pedindo licença', troca: 'trocou de TV/app', pagamento: 'assinatura vencida' }[sintoma] || '', receita ? `Passo a passo: ${receita}` : '', detalhe === 'alternativo' ? 'testou o DNS alternativo' : ''].filter(Boolean).join(' · ') || 'Portal do assinante',
       tag: 'portal-ajuda-' + tdoc.clientId,
       url: './',
     }).catch((e) => console.warn('aviso portal', e && e.message));
@@ -1026,7 +1058,7 @@ export default {
     const url = new URL(request.url);
     // Diagnóstico: só diz se as chaves existem (nunca mostra o valor)
     if (request.method === 'GET' && url.searchParams.get('diagnostico') === '1') {
-      return json(env, { ok: true, versao: 'foto-3-push-aparelho-m3u-guiada', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
+      return json(env, { ok: true, versao: 'guiada-2-sintomas', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
     }
     // Exportação para backup no GitHub: devolve (uma vez) o texto que o administrador gravou no KV.
     // Exige a chave de uso único 'export-chave' (some em 10 min); tudo é apagado depois da leitura.
@@ -1232,8 +1264,8 @@ export default {
       }
 
       // Ajuda guiada (ligada por padrão): pacote filtrado; nada para bloqueado/inativo
-      body.aiHelp = !guiaSemIA(settings);
-      if (guiaAtiva(settings) && state !== 'blocked' && state !== 'inactive') body.guided = montarGuiado(settings, client, srv, ps);
+      body.aiHelp = !guiaAtiva(settings);
+      if (guiaAtiva(settings)) body.guided = montarGuiado(settings, client, srv, ps, state);
 
       return json(env, body);
     } catch (e) {

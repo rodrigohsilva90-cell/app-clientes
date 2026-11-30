@@ -66,6 +66,7 @@
           ${c.supportOpenAt ? btn(`data-sh-fechar="${esc(c.id)}"`, '✅ Fechar atendimento', '#16a34a') : btn(`data-sh-abrir="${esc(c.id)}"`, '🤝 Abrir atendimento', '#0d9488')}
           ${btn(`data-sh-hist="${esc(c.id)}"`, '🕘 Histórico', '#475569')}
           ${btn(`data-sh-receita="${esc(c.id)}"`, '📋 Enviar receita', '#2563eb')}
+          ${btn(`data-sh-reserva="${esc(c.id)}"`, '🔁 DNS alternativo', '#0891b2')}
           ${btn(`data-sh-scripts="${esc(c.id)}"`, '📚 Scripts de ajuda', '#7c3aed')}
         </div>
       </div>`;
@@ -122,13 +123,15 @@
       return { c, ult, t: quando(ult.at), log };
     }).filter(x => Date.now() - x.t <= 7 * 86400000).sort((a, b) => b.t - a.t);
     const COR = { resolveu: ['#16a34a', 'resolveu sozinho'], whatsapp: ['#dc2626', 'pediu WhatsApp'], copiou: ['#d97706', 'copiou e não confirmou'], abriu: ['#d97706', 'abriu e não confirmou'] };
+    const SINT_TXT = { lista: 'canais não abrem', travando: 'travando', licenca: 'licença do app', troca: 'trocou de TV/app', pagamento: 'assinatura vencida' };
     h += sec('📲 Atividades recentes no portal', sessoes.length ? sessoes.slice(0, 12).map(({ c, ult, t }) => {
       const [cor, txt] = COR[ult.evento] || COR.abriu;
       const h2 = Math.max(0, Math.round((Date.now() - t) / 3600000));
       return `<div style="display:flex; gap:8px; align-items:center; border:1px solid var(--border); border-left:4px solid ${cor}; border-radius:10px; padding:7px 10px; margin-bottom:6px;">
         <span style="flex:1; min-width:0; font-size:0.8rem;"><b>${esc(c.name || c.username)}</b>
-          <span style="display:block; font-size:0.7rem; color:${cor};">${txt}${ult.receita ? ' · ' + esc(ult.receita) : ''} · ${tempo(h2)}</span></span>
-        ${ult.evento !== 'resolveu' && c.phone ? btn(`data-sh-chamar="${esc(c.id)}"`, '💬 Chamar', '#16a34a') : ''}
+          <span style="display:block; font-size:0.7rem; color:${cor};">${txt}${SINT_TXT[ult.sintoma] ? ' · ' + SINT_TXT[ult.sintoma] : ''}${ult.receita ? ' · ' + esc(ult.receita) : ''}${ult.detalhe === 'alternativo' ? ' · testou o alternativo' : ''} · ${tempo(h2)}</span></span>
+        ${ult.evento === 'whatsapp' ? (c.supportOpenAt ? btn(`data-sh-fechar="${esc(c.id)}"`, 'Ver atendimento aberto', '#475569') : btn(`data-sh-portal-abrir="${esc(c.id)}"`, '🤝 Abrir atendimento', '#dc2626')) : ''}
+        ${ult.evento !== 'resolveu' && ult.evento !== 'whatsapp' && c.phone ? btn(`data-sh-chamar="${esc(c.id)}"`, '💬 Chamar', '#16a34a') : ''}
       </div>`;
     }).join('') : '<p class="settings-card-desc" style="margin:0;">🚧 Em construção: aparece aqui quando um cliente usar o botão "🛠️ Ajuda e atualização do app" no portal.</p>',
       'Verde = resolveu · amarelo = abriu ou copiou sem confirmar · vermelho = pediu WhatsApp.');
@@ -136,13 +139,15 @@
     // Termômetro de eficácia por receita (30 dias): resolveu x pediu WhatsApp
     const porReceita = new Map();
     allClients().forEach(c => (Array.isArray(c && c.portalSupportLog) ? c.portalSupportLog : []).forEach(e => {
-      if (!e || !e.receita || Date.now() - quando(e.at) > 30 * 86400000 || (e.evento !== 'resolveu' && e.evento !== 'whatsapp')) return;
-      const o = porReceita.get(e.receita) || { ok: 0, wa: 0 }; if (e.evento === 'resolveu') o.ok++; else o.wa++; porReceita.set(e.receita, o);
+      if (!e || !e.receita || Date.now() - quando(e.at) > 30 * 86400000) return;
+      const o = porReceita.get(e.receita) || { ok: 0, wa: 0, acessos: 0 }; o.acessos++;
+      if (e.evento === 'resolveu') o.ok++; else if (e.evento === 'whatsapp') o.wa++;
+      porReceita.set(e.receita, o);
     }));
-    const termo = [...porReceita.entries()].map(([r, o]) => ({ r, ...o, taxa: o.ok / (o.ok + o.wa) })).sort((a, b) => a.taxa - b.taxa);
+    const termo = [...porReceita.entries()].filter(([, o]) => o.ok + o.wa > 0).map(([r, o]) => ({ r, ...o, taxa: o.ok / (o.ok + o.wa) })).sort((a, b) => a.taxa - b.taxa);
     h += sec('🌡️ Termômetro das receitas', termo.length ? termo.map(x => `
       <div style="display:flex; justify-content:space-between; gap:8px; font-size:0.8rem; padding:6px 0; border-bottom:1px solid var(--border);">
-        <span style="min-width:0;">${x.taxa < 0.5 ? '⚠️ ' : ''}<b>${esc(x.r)}</b><span style="display:block; font-size:0.7rem; color:var(--text-muted);">✅ ${x.ok} resolveram · 🆘 ${x.wa} pediram WhatsApp</span></span>
+        <span style="min-width:0;">${x.taxa < 0.5 ? '⚠️ ' : ''}<b>${esc(x.r)}</b><span style="display:block; font-size:0.7rem; color:var(--text-muted);">👆 ${x.acessos} registros · ✅ ${x.ok} resolveram · 🆘 ${x.wa} pediram WhatsApp</span></span>
         <b style="color:${x.taxa < 0.5 ? '#d97706' : '#16a34a'}; white-space:nowrap;">${Math.round(x.taxa * 100)}%</b>
       </div>`).join('') : '<p class="settings-card-desc" style="margin:0;">🚧 Em construção: mostra quanto cada receita resolve sozinha, assim que os clientes começarem a usar a ajuda do portal.</p>',
       termo.some(x => x.taxa < 0.5) ? '⚠️ Receita abaixo de 50% de resolução: vale revisar o passo a passo.' : 'Últimos 30 dias.');
@@ -163,10 +168,27 @@
 
   // Cliques (delegados: funcionam também nos resultados da busca, que são redesenhados)
   document.addEventListener('click', function (ev) {
-    const t = ev.target.closest && ev.target.closest('#supportHubBody [data-sh-abrir], #supportHubBody [data-sh-fechar], #supportHubBody [data-sh-hist], #supportHubBody [data-sh-scripts], #supportHubBody [data-sh-tool], #supportHubBody [data-sh-receita], #supportHubBody [data-sh-chamar]');
+    const t = ev.target.closest && ev.target.closest('#supportHubBody [data-sh-abrir], #supportHubBody [data-sh-fechar], #supportHubBody [data-sh-hist], #supportHubBody [data-sh-scripts], #supportHubBody [data-sh-tool], #supportHubBody [data-sh-receita], #supportHubBody [data-sh-chamar], #supportHubBody [data-sh-reserva], #supportHubBody [data-sh-portal-abrir]');
     if (!t) return;
     const id = t.getAttribute('data-sh-abrir') || t.getAttribute('data-sh-fechar') || t.getAttribute('data-sh-hist') || t.getAttribute('data-sh-scripts') || t.getAttribute('data-sh-receita');
     if (t.hasAttribute('data-sh-receita') && window.openSendPlaybook) return window.openSendPlaybook(id);
+    if (t.hasAttribute('data-sh-reserva') && window.sendReserveDns) return window.sendReserveDns(t.getAttribute('data-sh-reserva'));
+    // Cliente pediu WhatsApp pelo portal: abre atendimento já com o motivo (nunca por cima de um aberto)
+    if (t.hasAttribute('data-sh-portal-abrir')) {
+      const c = allClients().find(x => x.id === t.getAttribute('data-sh-portal-abrir'));
+      if (!c) return;
+      if (c.supportOpenAt) return window.openSupportCloseModal && window.openSupportCloseModal(c.id);
+      const ult = (c.portalSupportLog || []).slice(-1)[0] || {};
+      if (window.openSupportReasonModal) window.openSupportReasonModal(c.id);
+      setTimeout(() => {
+        const sel = document.getElementById('supportReasonSelect');
+        const motivo = { lista: 'Configuração de DNS', travando: 'Travamentos / Canais', licenca: 'Troca / Instalação de App' }[ult.sintoma] || 'Travamentos / Canais';
+        if (sel) sel.value = motivo;
+        const obs = document.getElementById('supportCustomReason');
+        if (obs && !obs.value) obs.value = `Pediu ajuda pelo portal${ult.receita ? ' (' + ult.receita + ')' : ''}${ult.detalhe === 'alternativo' ? ', já testou o DNS alternativo' : ''}.`;
+      }, 50);
+      return;
+    }
     if (t.hasAttribute('data-sh-chamar')) {
       const c = allClients().find(x => x.id === t.getAttribute('data-sh-chamar'));
       if (c && typeof openWhatsAppDirect === 'function') {
