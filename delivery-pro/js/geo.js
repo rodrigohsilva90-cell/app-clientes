@@ -261,7 +261,7 @@ export function criarLinhaRota(map) {
   async function garantirRota(pos, destino) {
     const proj = pontos ? projetarNoCaminho(pontos, pos) : null;
     const destinoMudou = !destinoUsado || destinoUsado.lat !== destino.lat || destinoUsado.lng !== destino.lng;
-    if (!pontos || destinoMudou || proj.distancia > 80 || Date.now() - buscadaEm > 90000) {
+    if (!pontos || destinoMudou || proj.distancia > 40 || Date.now() - buscadaEm > 90000) {
       buscadaEm = Date.now();
       destinoUsado = destino;
       const r = await buscarRotaComPassos(pos, destino);
@@ -295,10 +295,15 @@ export function criarLinhaRota(map) {
     const versaoAntes = versao;
     await garantirRota(pos, destino);
     const proj = projetarNoCaminho(pontos, pos);
+    // Só "encaixa" a moto na linha quando o GPS está de fato em cima da rua do caminho (até ~20 m).
+    // Mais longe que isso (rua paralela, atalho, posto), a moto aparece onde o GPS diz que ela está.
+    const encaixar = proj.distancia <= Math.max(20, Math.min(30, Number(pos.accuracy) || 0));
     if (moto) {
-      if (ultimaProj && versao === versaoAntes) moto.moverPeloCaminho(trechoDoCaminho(pontos, ultimaProj, proj).slice(1), duracaoMs);
+      if (!encaixar) moto.moverSuavemente(pos, duracaoMs);
+      else if (ultimaProj && ultimaProj.encaixada && versao === versaoAntes) moto.moverPeloCaminho(trechoDoCaminho(pontos, ultimaProj, proj).slice(1), duracaoMs);
       else moto.moverPeloCaminho([proj.ponto], duracaoMs);
     }
+    proj.encaixada = encaixar;
     ultimaProj = proj;
     desenhar(proj);
     avisarManobra(proj);

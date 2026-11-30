@@ -10,6 +10,8 @@ import {
 let watchId = null;
 let ultimaPosicao = null;
 let ultimaLeitura = null;      // última posição lida do GPS (mesmo as que não foram enviadas)
+let ultimaBoaEm = 0;           // hora da última leitura de GPS com boa precisão
+let circuloPrecisao = null;    // círculo azul claro: até onde o GPS pode estar errando
 let ultimoEnvioTimestamp = 0;
 let wakeLockMotoboy = null;
 let pedidoEmRotaAtual = null;
@@ -255,7 +257,15 @@ async function iniciarTelemetriaGPS(motoboyUid) {
       const { latitude, longitude, speed, accuracy } = pos.coords;
       const agora = Date.now();
       const coords = { lat: latitude, lng: longitude, accuracy: Math.round(accuracy || 0) };
+      // Leitura ruim (antena/wi-fi, erro de centenas de metros) logo depois de uma boa: ignora para a moto não "pular"
+      if (coords.accuracy > 120 && ultimaBoaEm && agora - ultimaBoaEm < 20000) {
+        const st = document.getElementById('gps-status-badge');
+        if (st) { st.textContent = `🟡 Sinal de GPS fraco agora (±${coords.accuracy} m) — usando a última posição boa`; st.style.color = 'var(--warning)'; }
+        return;
+      }
+      if (coords.accuracy <= 60) ultimaBoaEm = agora;
       ultimaLeitura = coords;
+      desenharPrecisao(coords);
 
       // Frequência adaptativa: 8s se velocidade > 1 m/s (~3.6 km/h), senão 30s
       const emMovimento = (speed !== null && speed > 1.0) ||
@@ -291,7 +301,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
         statusEl.style.color = 'var(--danger)';
       }
     },
-    { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 } // sempre uma leitura nova (nada de posição guardada)
   );
   };
   if (minhasEntregas.length) ligarGps();
@@ -546,6 +556,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   box.classList.toggle('mb-piloto', !lerJson('motoboy_detalhes', false)); // Modo Piloto: só o essencial
   box.classList.toggle('mb-tela-cheia', telaCheiaMapa && Boolean(pedido.destinoCoords)); // continua em tela cheia na próxima parada
   mapaMotoboy = null; // o HTML é recriado abaixo, então o mapa também
+  circuloPrecisao = null;
   marcadorMoto = null;
   linhaRotaMoto = null;
   const proximas = minhasEntregas.slice(1);
@@ -730,6 +741,15 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   ligarBotaoVoz();
   ultimaFala = { id: '', marcos: new Set() };
   document.getElementById('btn-ocorrencia-entrega').onclick = () => tentarFinalizarEntrega(pedido, 'ocorrencia');
+}
+
+// Círculo azul claro em volta da moto: mostra o tamanho do erro do GPS naquele momento (como no Google Maps)
+function desenharPrecisao(c) {
+  if (!mapaMotoboy || typeof L === 'undefined') return;
+  try {
+    if (!circuloPrecisao || !mapaMotoboy.hasLayer(circuloPrecisao)) circuloPrecisao = L.circle([c.lat, c.lng], { radius: c.accuracy || 10, color: '#2563eb', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(mapaMotoboy);
+    else { circuloPrecisao.setLatLng([c.lat, c.lng]); circuloPrecisao.setRadius(c.accuracy || 10); }
+  } catch (_) {}
 }
 
 // ===================== Navegação curva a curva (estilo GPS de carro) =====================
