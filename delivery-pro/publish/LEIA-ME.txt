@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 9c5c10e9984c84e76940ae4ef16c8c0ffb30e5b2d831ccf322ce45f5a4809f7a).
+worker.js = cópia EXATA do que está no ar (sha256 e28e28c7aab18302305461730220ced874b895a01425103aafbd8735d02a9be4).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -56,3 +56,4 @@ Navegação curva a curva no app do motoboy: geo.js buscarRotaComPassos (OSRM st
 Mapa em tela cheia no app do motoboy: botão "🗺️ Mapa em tela cheia" (também no Modo Piloto) põe #mapa-motoboy fixo na tela inteira (classe mb-tela-cheia + tela cheia do navegador quando permitido), faixa de navegação em cima, barra embaixo com #pedido, endereço, referência e valor a cobrar + "✕ Sair do mapa". Fica ligado entre uma parada e outra (telaCheiaMapa); zoom do mapa desce para não ficar atrás da faixa.
 Precisão da moto no mapa: a moto só encaixa na linha da rota quando o GPS está a até ~20–30 m dela (senão aparece na posição real); rota recalculada a partir de 40 m fora (antes 80); GPS com maximumAge 0 (sempre leitura nova); leitura ruim (>120 m) logo após uma boa é ignorada; círculo azul claro mostra o erro do GPS (desenharPrecisao). Vale também para o mapa do cliente (criarLinhaRota em geo.js).
 Checkout: bairro pelo mapa usa mais campos do OpenStreetMap e, se faltar, busca pelo CEP da rua no ViaCEP (também no endereço da loja). O botão "Enviar Pedido" não fica mais apagado sem explicação: fica com cara de pendente (btn-pendente) e, ao tocar, mostrarFaltando() lista o que falta acima do botão (Nome, WhatsApp, Rua, Número, Bairro, Marcar a casa no mapa, Confirmar o local, Endereço fora da área), marca cada campo em vermelho com a explicação embaixo e rola até o primeiro. Bairro passou a ser obrigatório na entrega.
+Mapa do motoboy gira com a moto (frente sempre para cima): complemento leaflet-rotate@0.2.8 (cdn.jsdelivr, carregado só no app do motoboy por carregarGiroMapa em geo.js); mapa criado com rotate:true; atualizarRumo usa o rumo do GPS (andando > 1,5 m/s) ou o ângulo entre posições a cada 12 m, só gira se mudar 10° ou mais (parado não gira); setBearing(-rumo). A moto vira uma seta azul ▲ (classe mb-girando). Botão no canto do mapa "🧭 Girando" / "⬆ Norte" (motoboy_girar no aparelho).

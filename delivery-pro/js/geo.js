@@ -45,8 +45,8 @@ export function validarCercaEntrega(motoCoords, destinoCoords, raioBaseMetros = 
 }
 
 // Inicializa o mapa Leaflet com OpenStreetMap padrão oficial
-export function criarMapaRastreamento(elementId, centroCoords, zoom = 15) {
-  const map = L.map(elementId).setView([centroCoords.lat, centroCoords.lng], zoom);
+export function criarMapaRastreamento(elementId, centroCoords, zoom = 15, opcoes = {}) {
+  const map = L.map(elementId, opcoes).setView([centroCoords.lat, centroCoords.lng], zoom);
 
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -54,6 +54,23 @@ export function criarMapaRastreamento(elementId, centroCoords, zoom = 15) {
   }).addTo(map);
 
   return map;
+}
+
+// Complemento que deixa o mapa GIRAR (navegação com a frente da moto sempre para cima).
+// Carregado só no app do motoboy, uma vez. Devolve true se o mapa pode girar.
+let giroCarregando = null;
+export function carregarGiroMapa() {
+  if (typeof L === 'undefined') return Promise.resolve(false);
+  if (L.Map.prototype.setBearing) return Promise.resolve(true);
+  if (!giroCarregando) giroCarregando = new Promise((ok) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js';
+    s.onload = () => ok(Boolean(L.Map.prototype.setBearing));
+    s.onerror = () => { giroCarregando = null; ok(false); };
+    document.head.appendChild(s);
+    setTimeout(() => ok(Boolean(L.Map.prototype.setBearing)), 6000); // sem internet: segue sem girar
+  });
+  return giroCarregando;
 }
 
 // ---- Geometria do caminho (plano local em metros, suficiente para distâncias de cidade) ----

@@ -2,7 +2,7 @@ import { auth, db, formatarCentavos, showToast, esc, saudacao, lerRapido } from 
 import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
-import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra } from './geo.js';
+import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, runTransaction, updateDoc, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -266,6 +266,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
       if (coords.accuracy <= 60) ultimaBoaEm = agora;
       ultimaLeitura = coords;
       desenharPrecisao(coords);
+      atualizarRumo(coords, pos.coords.heading, speed);
 
       // Frequência adaptativa: 8s se velocidade > 1 m/s (~3.6 km/h), senão 30s
       const emMovimento = (speed !== null && speed > 1.0) ||
@@ -693,11 +694,14 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   };
   setTimeout(atualizarCerca, 150);
 
-  setTimeout(() => {
+  setTimeout(async () => {
     const mapContainer = document.getElementById('mapa-motoboy');
-    if (mapContainer && !mapaMotoboy) {
+    // O mapa pode girar com a moto (frente sempre para cima): carrega o complemento antes de criar o mapa
+    const podeGirar = mapContainer ? await carregarGiroMapa() : false;
+    if (mapContainer && document.getElementById('mapa-motoboy') === mapContainer && !mapaMotoboy) {
       const inicio = ultimaPosicao || destinoCoords;
-      mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15);
+      mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15, podeGirar ? { rotate: true, rotateControl: false, touchRotate: false, bearing: 0 } : {});
+      ligarControleGiro(mapaMotoboy);
       L.marker([destinoCoords.lat, destinoCoords.lng]).addTo(mapaMotoboy).bindPopup('Destino do Cliente');
       marcadorMoto = criarMarcadorMoto(mapaMotoboy, inicio);
       mapaMotoboy.on('dragstart zoomstart', () => { mapaMexidoEm = Date.now(); });
@@ -750,6 +754,48 @@ function desenharPrecisao(c) {
     if (!circuloPrecisao || !mapaMotoboy.hasLayer(circuloPrecisao)) circuloPrecisao = L.circle([c.lat, c.lng], { radius: c.accuracy || 10, color: '#2563eb', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(mapaMotoboy);
     else { circuloPrecisao.setLatLng([c.lat, c.lng]); circuloPrecisao.setRadius(c.accuracy || 10); }
   } catch (_) {}
+}
+
+// ===================== Mapa que gira com a moto (frente sempre para cima) =====================
+let rumoAtual = null;   // para onde a moto está indo (graus, 0 = norte)
+let rumoDe = null;      // última posição usada para medir o rumo
+const girarLigado = () => lerJson('motoboy_girar', true);
+function aplicarRumo() {
+  const el = document.getElementById('mapa-motoboy');
+  if (!mapaMotoboy || typeof mapaMotoboy.setBearing !== 'function') return;
+  const girando = girarLigado() && rumoAtual !== null;
+  mapaMotoboy.setBearing(girando ? -rumoAtual : 0);
+  if (el) el.classList.toggle('mb-girando', girando);
+}
+function atualizarRumo(c, rumoGps, velocidade) {
+  if (!girarLigado()) return;
+  let rumo = null;
+  if (Number.isFinite(rumoGps) && velocidade > 1.5) rumo = rumoGps; // o próprio GPS diz a direção (andando)
+  else if (rumoDe && calcularDistanciaMetros(rumoDe.lat, rumoDe.lng, c.lat, c.lng) >= 12) rumo = calcularAnguloDirecao(rumoDe.lat, rumoDe.lng, c.lat, c.lng);
+  if (!rumoDe || rumo !== null) rumoDe = { lat: c.lat, lng: c.lng };
+  if (rumo === null) return; // parado: o mapa fica como está (não fica rodando no semáforo)
+  const diferenca = rumoAtual === null ? 999 : Math.abs(((rumo - rumoAtual + 540) % 360) - 180);
+  if (diferenca < 10) return;
+  rumoAtual = rumo;
+  aplicarRumo();
+}
+// Botão 🧭 no canto do mapa: liga/desliga o giro (desligado = norte sempre para cima)
+function ligarControleGiro(mapa) {
+  if (typeof mapa.setBearing !== 'function') return;
+  const Ctrl = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const b = L.DomUtil.create('button', 'mb-btn-giro');
+      b.type = 'button';
+      const desenhar = () => { b.textContent = girarLigado() ? '🧭 Girando' : '⬆ Norte'; b.title = girarLigado() ? 'O mapa gira com a moto. Toque para deixar o norte sempre para cima.' : 'Norte sempre para cima. Toque para o mapa girar com a moto.'; };
+      desenhar();
+      L.DomEvent.disableClickPropagation(b);
+      b.onclick = () => { gravarJson('motoboy_girar', !girarLigado()); desenhar(); aplicarRumo(); showToast(girarLigado() ? '🧭 O mapa gira com a moto: a frente fica sempre para cima.' : '⬆ Mapa parado com o norte para cima.'); };
+      return b;
+    }
+  });
+  new Ctrl().addTo(mapa);
+  setTimeout(aplicarRumo, 50); // mapa novo (próxima parada) já nasce virado para onde a moto vai
 }
 
 // ===================== Navegação curva a curva (estilo GPS de carro) =====================
