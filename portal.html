@@ -231,6 +231,30 @@
     .ref-how ol { margin: 0; padding-left: 1.3em; color: var(--muted); }
     .ref-how li { margin-bottom: 4px; }
 
+    /* Ajuda guiada (sem IA): botão compacto + janela com sanfona */
+    .guia-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; background: var(--sheet); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; font: inherit; font-weight: 700; font-size: .95rem; cursor: pointer; text-align: left; }
+    .guia-btn small { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; margin-top: 2px; }
+    .guia-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 3px rgba(229,72,77,.2); }
+    .guia-ov { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 9500; display: flex; align-items: flex-end; justify-content: center; }
+    .guia-card { background: var(--paper); color: var(--ink); width: 100%; max-width: 520px; max-height: 92vh; display: flex; flex-direction: column; border-radius: 18px 18px 0 0; }
+    .guia-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 8px; }
+    .guia-head h2 { margin: 0; font-size: 1.05rem; }
+    .guia-x { border: 0; background: transparent; color: var(--ink); font-size: 1.5rem; line-height: 1; padding: 6px 10px; cursor: pointer; }
+    .guia-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 16px 12px; }
+    .guia-foot { display: flex; gap: 8px; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--sheet); border-radius: 0; }
+    .guia-foot .btn { flex: 1; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; }
+    .guia-aviso { background: var(--sheet); border: 1px solid var(--line); border-left: 6px solid #FFB020; border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: .9rem; }
+    .guia-rec { background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; }
+    .guia-rec summary { padding: 12px; font-weight: 700; cursor: pointer; list-style: none; }
+    .guia-rec summary::-webkit-details-marker { display: none; }
+    .guia-rec summary::after { content: '＋'; float: right; color: var(--muted); }
+    .guia-rec[open] summary::after { content: '－'; }
+    .guia-rec ol { margin: 0; padding: 0 14px 12px 34px; }
+    .guia-rec li { margin: 6px 0; overflow-wrap: anywhere; }
+    .guia-rec .btn { margin: 0 12px 12px; width: calc(100% - 24px); }
+    .guia-outros { margin: 10px 0 0; font-size: .88rem; }
+    .guia-outros > summary { cursor: pointer; color: var(--muted); text-decoration: underline; }
+
     /* Ajuda com a tela (foto do erro) */
     .photo-box { position: relative; display: flex; flex-direction: column; gap: 8px; }
     .photo-box select, .photo-box input[type=file], .photo-box input[type=text], .photo-box textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 10px; }
@@ -1789,6 +1813,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         if (acc.mac) rows.push(copyRow('MAC do aparelho', acc.mac));
         if (rows.length) sheet.appendChild(block('Seus dados de acesso', 'Toque em uma linha para copiar.', rows, 'acesso'));
       }
+      if (d.guided) sheet.appendChild(guideBlock(d));
       if (d.deviceEdit) sheet.appendChild(deviceBlock(d));
 
       // ---- configurar no aparelho: o endereço principal aparece; os outros ficam em "Outros"
@@ -1979,7 +2004,7 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         sheet.appendChild(block(sub.state === 'blocked' ? 'O que fazer agora' : 'Sem dados disponíveis', msg, []));
       }
 
-      sheet.appendChild(photoBlock(d));
+      if (d.aiHelp !== false) sheet.appendChild(photoBlock(d)); // sai quando a ajuda guiada já tem receitas aprovadas
 
       // ---- atalhos (teclas) para ir direto a cada parte
       (function () {
@@ -2009,6 +2034,116 @@ return {make:function(text,level){var q=new QRCode(-1,EC[level||"M"]);q.addData(
         dock.appendChild(el('a', { class: 'btn wa', href: waLink(d.support.whatsapp, 'Olá! Estou acessando meu Portal do Assinante e preciso de ajuda.'), target: '_blank', rel: 'noopener', html: ICON.wa + '<span>Falar com o suporte</span>' }));
         dock.hidden = false;
       } else { dock.hidden = true; }
+    }
+
+    // ---- Ajuda guiada (sem IA): botão compacto + janela com o passo a passo do app do cliente.
+    // Registra no servidor: abriu → copiou → "Deu certo!" ou "chamar no WhatsApp" (o dono é avisado).
+    function guideLog(evento, receita) {
+      try {
+        var headers = { 'Content-Type': 'application/json' };
+        if (PP.pin) headers['X-Portal-Pin'] = PP.pin;
+        fetch(PP.api + '/?t=' + encodeURIComponent(PP.id) + '&acao=suporte-log', {
+          method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer', keepalive: true, headers: headers,
+          body: JSON.stringify({ evento: evento, receita: receita || '' })
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    function guideBlock(d) {
+      var g = d.guided;
+      var s = el('section', { class: 'blk', id: 'ajuda-app' });
+      var b = el('button', { type: 'button', class: 'guia-btn' }, [
+        g.dnsRecente ? el('span', { class: 'guia-dot', 'aria-hidden': 'true' }) : null,
+        el('span', { style: 'flex:1;' }, [
+          document.createTextNode('🛠️ Ajuda e atualização do app'),
+          el('small', { text: g.dnsRecente ? 'O endereço do servidor mudou: toque para atualizar o seu aplicativo.' : 'Passo a passo para o seu ' + (g.app || 'aplicativo') + ', DNS e MAC.' })
+        ]),
+        el('span', { text: '›', 'aria-hidden': 'true', style: 'color:var(--muted); font-size:1.3rem;' })
+      ]);
+      b.addEventListener('click', function () { openGuide(d); });
+      s.appendChild(b);
+      return s;
+    }
+    function openGuide(d) {
+      var g = d.guided;
+      var receitaAtual = '';
+      var copiouLog = false;
+      guideLog('abriu', '');
+      var ov = el('div', { class: 'guia-ov', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Ajuda e atualização do app' });
+      var card = el('div', { class: 'guia-card' });
+      var x = el('button', { type: 'button', class: 'guia-x', 'aria-label': 'Fechar', text: '✕' });
+      var body = el('div', { class: 'guia-body' });
+      var fechar = function () { ov.remove(); document.body.style.overflow = ''; };
+      x.addEventListener('click', fechar);
+      ov.addEventListener('click', function (e) { if (e.target === ov) fechar(); });
+      card.appendChild(el('div', { class: 'guia-head' }, [el('h2', { text: '🛠️ Ajuda e atualização do app' }), x]));
+
+      if (g.dnsRecente) body.appendChild(el('div', { class: 'guia-aviso', text: 'O endereço do servidor mudou nos últimos dias. Siga o passo a passo para atualizar o seu aplicativo.' }));
+      // dados para copiar
+      var rows = [];
+      var logCopia = function (row) {
+        var bt = row.querySelector('.row-copy');
+        if (bt) bt.addEventListener('click', function () { if (!copiouLog) { copiouLog = true; guideLog('copiou', receitaAtual); } });
+        return row;
+      };
+      if (g.dnsAtual) rows.push(logCopia(copyRow('DNS do servidor', g.dnsAtual)));
+      if (g.m3uAtual) rows.push(logCopia(copyRow('Link M3U', g.m3uAtual, { clamp: true })));
+      if (g.mac) rows.push(logCopia(copyRow('MAC do aparelho', g.mac)));
+      if (rows.length) body.appendChild(el('div', { class: 'group', style: 'margin-top:6px;' }, rows));
+
+      var meus = g.receitas.filter(function (r) { return r.grupo !== 'outro'; });
+      var outros = g.receitas.filter(function (r) { return r.grupo === 'outro'; });
+      var receitaEl = function (r, aberta) {
+        var det = el('details', { class: 'guia-rec' });
+        if (aberta) det.open = true;
+        det.appendChild(el('summary', { text: r.titulo + (r.grupo === 'outro' && r.app ? ' (' + r.app + ')' : '') }));
+        if (r.tipo === 'site') det.appendChild(el('p', { class: 'hint', style: 'margin:0 12px 8px;', text: '⚠️ Deixe o aplicativo ABERTO na TV para aparecer o MAC / Device Key.' }));
+        det.appendChild(el('ol', null, r.passos.map(function (p) { return el('li', { text: p }); })));
+        if (r.siteUrl) det.appendChild(el('a', { class: 'btn', href: r.siteUrl, target: '_blank', rel: 'noopener noreferrer', text: '🌐 Abrir site do app' }));
+        det.addEventListener('toggle', function () { if (det.open) receitaAtual = r.titulo; });
+        if (aberta) receitaAtual = r.titulo;
+        return det;
+      };
+      if (meus.length) {
+        body.appendChild(el('p', { class: 'photo-label', style: 'margin-top:12px;', text: 'Passo a passo' + (g.app ? ' para o ' + g.app : '') }));
+        meus.forEach(function (r, i) { body.appendChild(receitaEl(r, i === 0)); });
+      } else {
+        body.appendChild(el('div', { class: 'guia-aviso', style: 'border-left-color:#7C8A99;', text: '🚧 Em construção: o passo a passo do seu aplicativo vai aparecer aqui em breve. Enquanto isso, use os dados acima ou fale com o suporte.' }));
+      }
+      if (outros.length) {
+        var det = el('details', { class: 'guia-outros' });
+        det.appendChild(el('summary', { text: 'Ver passo a passo de outro aplicativo' }));
+        outros.forEach(function (r) { det.appendChild(receitaEl(r, false)); });
+        body.appendChild(det);
+      }
+      card.appendChild(body);
+
+      // rodapé obrigatório
+      var ok = el('button', { type: 'button', class: 'btn', text: '✅ Deu certo!' });
+      ok.addEventListener('click', function () {
+        guideLog('resolveu', receitaAtual);
+        body.innerHTML = '';
+        body.appendChild(el('div', { class: 'guia-aviso', style: 'border-left-color:var(--pay);', text: '🎉 Que bom! Se precisar de novo, é só abrir esta ajuda.' }));
+        foot.innerHTML = '';
+        var fim = el('button', { type: 'button', class: 'btn', text: 'Fechar' }); fim.addEventListener('click', fechar); foot.appendChild(fim);
+      });
+      var foot = el('div', { class: 'guia-foot' }, [ok]);
+      if (d.support && d.support.whatsapp) {
+        var wa = el('a', { class: 'btn wa', target: '_blank', rel: 'noopener', text: 'Ainda não funcionou' });
+        wa.addEventListener('click', function () {
+          guideLog('whatsapp', receitaAtual);
+          var linhas = ['Olá! Tentei a ajuda do portal e ainda não funcionou.', 'Aplicativo: ' + (g.app || 'não informado')];
+          if (g.servidor) linhas.push('Servidor: ' + g.servidor);
+          linhas.push('Passo que tentei: ' + (receitaAtual || 'nenhum'));
+          wa.href = waLink(d.support.whatsapp, linhas.join('\n'));
+        });
+        wa.href = waLink(d.support.whatsapp, 'Olá! Tentei a ajuda do portal e ainda não funcionou.');
+        foot.appendChild(wa);
+      }
+      card.appendChild(foot);
+      ov.appendChild(card);
+      document.body.appendChild(ov);
+      document.body.style.overflow = 'hidden';
+      x.focus();
     }
 
     // ---- Troca de aparelho: o cliente informa o aplicativo e o MAC novos; o suporte é avisado

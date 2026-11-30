@@ -105,11 +105,13 @@
 
   // ---------- Receitas (settings/{uid}.supportPlaybooks) ----------
   let cache = null;
+  let portalCfg = { guidedHelp: true, pushPortalOpen: true };
   async function carregar(forcar) {
     if (cache && !forcar) return cache;
     const snap = await fsdb().collection('settings').doc(ownerId()).get();
     const d = (snap.exists && snap.data()) || {};
     cache = Array.isArray(d.supportPlaybooks) ? d.supportPlaybooks : [];
+    portalCfg = { guidedHelp: d.guidedHelp !== false, pushPortalOpen: d.pushPortalOpen !== false };
     return cache;
   }
   async function salvar(lista) {
@@ -174,7 +176,12 @@
           <b style="font-size:0.82rem;">${esc(r.titulo)}</b>${r.status !== 'aprovada' ? ' <span style="font-size:0.68rem; background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:99px;">rascunho</span>' : ''}
           <span style="display:block; font-size:0.7rem; color:var(--text-muted);">${TIPOS[r.tipo] || ''}${r.camada === 'app' ? ' · ' + esc(r.app) : ''} · ${(r.passos || []).length} passo${(r.passos || []).length === 1 ? '' : 's'}</span>
         </button>`).join('') : '';
-      let h = `<div class="ai-hint" style="margin:0 0 8px;">Passos que você escreve uma vez e manda para o cliente com 1 toque. Só as <b>aprovadas</b> aparecem para enviar. Até ${MAX_RECEITAS} receitas.</div>`;
+      const aprovadas = lista.filter(r => r.status === 'aprovada').length;
+      let h = `<div class="ai-box" style="margin-bottom:10px;">
+        <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.82rem;"><input type="checkbox" data-cfg="guidedHelp" ${portalCfg.guidedHelp ? 'checked' : ''} style="margin-top:3px;"> <span><b>Ajuda guiada no portal</b> (botão "🛠️ Ajuda e atualização do app")<br><span style="font-size:0.72rem; color:var(--text-muted);">${!portalCfg.guidedHelp ? 'Desligada: o portal não mostra o botão.' : aprovadas ? `Ligada com ${aprovadas} receita(s) aprovada(s). A ajuda por IA saiu do portal.` : '🚧 Ligada, mas sem receita aprovada: o cliente vê DNS/M3U/MAC e "em construção" no passo a passo. A ajuda por IA continua até você aprovar a 1ª receita.'}</span></span></label>
+        <label style="display:flex; gap:8px; align-items:center; font-size:0.78rem; margin-top:6px;"><input type="checkbox" data-cfg="pushPortalOpen" ${portalCfg.pushPortalOpen ? 'checked' : ''}> Notificar quando o cliente só abrir a ajuda ou copiar o DNS (no máx. 1 vez por hora). "Deu certo" e "chamar no WhatsApp" sempre avisam.</label>
+      </div>`;
+      h += `<div class="ai-hint" style="margin:0 0 8px;">Passos que você escreve uma vez e manda para o cliente com 1 toque. Só as <b>aprovadas</b> aparecem para enviar e no portal. Até ${MAX_RECEITAS} receitas.</div>`;
       h += `<div style="display:flex; gap:6px; margin-bottom:6px;">${botao('data-nova', '➕ Nova receita', '#2563eb', 'flex:1;')}${!lista.length ? botao('data-exemplos', '✨ Criar exemplos', '#7c3aed', 'flex:1;') : ''}</div>`;
       h += grupo('🩺 Gerais (servem para qualquer app)', lista.filter(r => r.camada === 'geral'));
       const porApp = lista.filter(r => r.camada === 'app').sort((a, b) => String(a.app).localeCompare(String(b.app), 'pt-BR'));
@@ -251,6 +258,13 @@
         try { await salvar(nova); lista = nova; lista_(); } catch (e) { msg('Erro ao apagar: ' + e.message); }
       };
     }
+    m.corpo.addEventListener('change', async (e) => {
+      const k = e.target.getAttribute && e.target.getAttribute('data-cfg');
+      if (!k) return;
+      const v = e.target.checked;
+      try { await fsdb().collection('settings').doc(ownerId()).set({ [k]: v }, { merge: true }); portalCfg[k] = v; lista_(); if (typeof showToast === 'function') showToast('Salvo.'); }
+      catch (er) { e.target.checked = !v; alert('Não consegui salvar: ' + er.message); }
+    });
     m.corpo.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-nova], [data-editar], [data-exemplos]');
       if (!b) return;
