@@ -110,7 +110,7 @@
 ## 9. Onde paramos
 
 - Tudo está publicado **e** no `main` (último: M3U do portal com a regra nova, 30/11 — Worker `foto-3-push-aparelho-m3u`, site versão 124).
-- ⚠️ O dono pediu o repositório **privado**, mas em 30/11 ele ainda estava **público** (só o dono muda: Settings → Danger Zone → Change visibility).
+- Repositório continua **público** por decisão do dono (30/11: "não precisa mudar agora"). Não cobrar de novo; seguir sem segredos nem dados de clientes nos arquivos.
 - **Próximo combinado (Entrega 2 do relatório de suporte, só depois de o dono validar a Entrega 1 por alguns dias):** no `portal-worker.js` + `portal.html`: botão compacto "🛠️ Ajuda e atualização do app" com modal sanfona filtrado pelo app do cliente (só receitas `aprovada`), aviso de 7 dias após `dnsUpdatedAt`, "ver passo a passo de outro aplicativo", rodapé "Deu certo" / "Ainda não funcionou (WhatsApp)", **desligar a Ajuda com IA do portal**, pacote filtrado de saída (nunca mandar o `settings` bruto ao navegador; nada para `isBlocked`/`isArchived`), `portalSupportLog` (máx. 10, separado do `supportHistory`, 4 estados), push com trava de 1h por cliente/tema, bloco "Atividades recentes no portal" e Termômetro de Eficácia na aba Suporte.
 - Nada pendente em andamento.
 - Ideias que o dono ainda não pediu para fazer: APK de verdade (TWA via PWABuilder) para notificações dentro do APK; backup automático diário dos clientes no R2; mais avisos (cadastro de revendedor, fim de teste, feedback); conferir se `firestore.rules` do repositório é a versão publicada no Firebase.
