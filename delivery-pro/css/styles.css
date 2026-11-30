@@ -1035,3 +1035,16 @@ body.pagina-site .app-container { max-width: none; padding: 0; }
 .mb-nav-texto strong { font-size: 17px; line-height: 1.25; }
 .mb-nav-texto small { font-size: 13px; opacity: .85; }
 .mb-nav-voz { flex: none; background: #ffffff22; border: 0; color: #fff; font-size: 22px; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; }
+/* Motoboy: mapa em tela cheia */
+.mb-btn-mapa-cheio { width: 100%; margin: 6px 0; font-size: 16px; padding: 12px; }
+.mb-cheio-barra { display: none; }
+body.mb-mapa-aberto { overflow: hidden; }
+.mb-tela-cheia #mapa-motoboy { display: block !important; position: fixed !important; inset: 0; width: 100vw; height: 100vh !important; height: 100dvh !important; margin: 0 !important; border-radius: 0 !important; z-index: 1200 !important; }
+.mb-tela-cheia #mb-navegacao { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; margin: 0; z-index: 1300; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.mb-tela-cheia .mb-cheio-barra { display: flex; align-items: center; gap: 10px; position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 1300; background: var(--surface); color: var(--text); border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.mb-cheio-end { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mb-cheio-end strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-cheio-end small { color: var(--text-muted); font-size: 13px; }
+.mb-cheio-barra .btn-primary { width: auto; flex: none; }
+.mb-tela-cheia .mb-btn-mapa-cheio { display: none; }
+.mb-tela-cheia #mapa-motoboy .leaflet-top { top: calc(150px + env(safe-area-inset-top, 0px)); }

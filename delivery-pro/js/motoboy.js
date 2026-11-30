@@ -532,16 +532,19 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   if (!pedido) {
     box.classList.add('hidden');
     box.innerHTML = '';
+    document.body.classList.remove('mb-mapa-aberto');
     mapaMotoboy = null;
     marcadorMoto = null;
     linhaRotaMoto = null;
     return;
   }
 
+  if (!pedido.destinoCoords || minhasEntregas.some(aindaNaLoja)) document.body.classList.remove('mb-mapa-aberto');
   if (minhasEntregas.some(aindaNaLoja)) return renderizarPlanoRota(box, motoboyUid);
 
   box.classList.remove('hidden');
   box.classList.toggle('mb-piloto', !lerJson('motoboy_detalhes', false)); // Modo Piloto: só o essencial
+  box.classList.toggle('mb-tela-cheia', telaCheiaMapa && Boolean(pedido.destinoCoords)); // continua em tela cheia na próxima parada
   mapaMotoboy = null; // o HTML é recriado abaixo, então o mapa também
   marcadorMoto = null;
   linhaRotaMoto = null;
@@ -616,6 +619,12 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
 
       <!-- Mapa Leaflet ao Vivo -->
       <div id="mapa-motoboy" class="mb-detalhe" style="height:220px; border-radius:8px; margin:10px 0; z-index:1;"></div>
+      ${pedido.destinoCoords ? `<button type="button" class="btn-outline-sm mb-btn-mapa-cheio" id="btn-mapa-cheio">🗺️ Mapa em tela cheia</button>
+      <div class="mb-cheio-barra">
+        <div class="mb-cheio-end"><strong>#${esc(pedido.numeroPedido || '')} · ${esc(ep && ep.rua ? `${ep.rua}${ep.numero ? ', ' + ep.numero : ''}` : pedido.enderecoTexto || '')}</strong>
+          <small>${esc(ep && ep.compl ? ep.compl : ep && ep.bairro ? ep.bairro : '')}${pago(pedido) ? ' · ✅ pago' : pedido.formaPagamento ? ` · 💵 cobrar ${formatarCentavos(pedido.totalCentavos)}` : ''}</small></div>
+        <button type="button" class="btn-primary" id="btn-sair-mapa-cheio">✕ Sair do mapa</button>
+      </div>` : ''}
 
       ${pedido.destinoCoords ? `<div id="mb-navegacao" class="mb-nav mb-nav-esperando">
         <div class="mb-nav-seta">🧭</div>
@@ -697,6 +706,26 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
     if (!piloto && mapaMotoboy) setTimeout(() => mapaMotoboy.invalidateSize(), 50);
   };
   if (!box.classList.contains('mb-piloto')) document.getElementById('btn-detalhes').textContent = '🛵 Voltar ao Modo Piloto';
+  // Mapa em tela cheia: a seta e a rua ficam em cima, o endereço embaixo
+  const alternarTelaCheia = (ligar) => {
+    telaCheiaMapa = ligar;
+    box.classList.toggle('mb-tela-cheia', ligar);
+    document.body.classList.toggle('mb-mapa-aberto', ligar);
+    try {
+      if (ligar && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+      if (!ligar && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    } catch (_) {}
+    mapaMexidoEm = 0;
+    setTimeout(() => {
+      if (!mapaMotoboy) return;
+      mapaMotoboy.invalidateSize();
+      const aqui = ultimaLeitura || ultimaPosicao;
+      if (ligar && aqui) mapaMotoboy.setView([aqui.lat, aqui.lng], 17);
+    }, 120);
+  };
+  document.getElementById('btn-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(true));
+  document.getElementById('btn-sair-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(false));
+  if (telaCheiaMapa && pedido.destinoCoords) { document.body.classList.add('mb-mapa-aberto'); setTimeout(() => { if (mapaMotoboy) mapaMotoboy.invalidateSize(); }, 300); }
   ligarDeslizar(document.getElementById('btn-concluir-entrega'), () => tentarFinalizarEntrega(pedido, 'concluido'));
   ligarBotaoVoz();
   ultimaFala = { id: '', marcos: new Set() };
@@ -705,6 +734,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
 
 // ===================== Navegação curva a curva (estilo GPS de carro) =====================
 let mapaMexidoEm = 0;
+let telaCheiaMapa = false;   // mapa grande (fica ligado entre uma parada e outra)
 let ultimaFala = { id: '', marcos: new Set() };
 const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : m >= 100 ? `${Math.round(m / 50) * 50} m` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 function falar(texto) {
