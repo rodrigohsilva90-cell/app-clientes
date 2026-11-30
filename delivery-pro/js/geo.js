@@ -181,6 +181,44 @@ export async function buscarRota(a, b) {
   } catch (_) { return null; }
 }
 
+// Caminho pelas ruas COM as manobras (para a navegação "vire à direita na Rua X"). Devolve { pontos, passos } ou null.
+export async function buscarRotaComPassos(a, b) {
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    const rota = d.routes && d.routes[0];
+    if (!rota) return null;
+    const pontos = rota.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+    const passos = [];
+    (rota.legs || []).forEach(leg => (leg.steps || []).forEach(st => {
+      const m = st.maneuver || {};
+      if (!Array.isArray(m.location)) return;
+      passos.push({ lat: m.location[1], lng: m.location[0], tipo: m.type || '', mod: m.modifier || '', saida: m.exit || null, rua: st.name || st.ref || '' });
+    }));
+    return pontos.length > 1 ? { pontos, passos } : null;
+  } catch (_) { return null; }
+}
+
+// Texto da manobra em português + seta (estilo GPS de carro)
+export function textoManobra(p) {
+  if (!p) return { seta: '⬆', texto: 'Siga em frente', rua: '' };
+  const lado = { right: 'à direita', 'slight right': 'levemente à direita', 'sharp right': 'bem à direita', left: 'à esquerda', 'slight left': 'levemente à esquerda', 'sharp left': 'bem à esquerda' }[p.mod];
+  const seta = { right: '↱', 'slight right': '↗', 'sharp right': '↘', left: '↰', 'slight left': '↖', 'sharp left': '↙', uturn: '↶', straight: '⬆' }[p.mod] || '⬆';
+  const rua = p.rua || '';
+  if (p.tipo === 'arrive') return { seta: '🏁', texto: 'Você chegou ao cliente', rua: '' };
+  if (p.tipo === 'depart') return { seta: '⬆', texto: rua ? 'Siga pela' : 'Siga em frente', rua };
+  if (p.tipo === 'roundabout' || p.tipo === 'rotary' || p.tipo === 'roundabout turn') return { seta: '⟳', texto: p.saida ? `Na rotatória, pegue a ${p.saida}ª saída` : 'Entre na rotatória', rua };
+  if (p.tipo === 'exit roundabout' || p.tipo === 'exit rotary') return { seta, texto: 'Saia da rotatória', rua };
+  if (p.mod === 'uturn') return { seta: '↶', texto: 'Faça o retorno', rua };
+  if (p.mod === 'straight' || !lado) return { seta: '⬆', texto: rua ? 'Continue pela' : 'Siga em frente', rua };
+  if (p.tipo === 'fork') return { seta, texto: `Mantenha-se ${lado.replace('levemente ', '').replace('bem ', '')}`, rua };
+  if (p.tipo === 'end of road') return { seta, texto: `No fim da rua, vire ${lado}`, rua };
+  if (p.tipo === 'merge' || p.tipo === 'on ramp') return { seta, texto: `Entre ${lado}`, rua };
+  if (p.tipo === 'off ramp') return { seta, texto: `Pegue a saída ${lado}`, rua };
+  return { seta, texto: `Vire ${lado}`, rua };
+}
+
 // Caminho pelas ruas passando por várias paradas, na ordem. Devolve { pontos, metros, segundos, trechos:[{metros,segundos}] } ou null.
 export async function buscarRotaVarias(paradas) {
   const ok = paradas.filter(p => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
@@ -210,6 +248,15 @@ export function criarLinhaRota(map) {
   let destinoUsado = null;
   let versao = 0;
   let ultimaProj = null;
+  let passos = [];          // manobras com a distância (m) desde o começo do caminho
+  let acumulado = [];       // distância acumulada até cada ponto do caminho
+  let aoInstrucao = null;   // quem quer saber da próxima manobra (a faixa de navegação)
+
+  function prepararDistancias() {
+    acumulado = [0];
+    for (let i = 1; i < pontos.length; i++) acumulado.push(acumulado[i - 1] + calcularDistanciaMetros(pontos[i - 1].lat, pontos[i - 1].lng, pontos[i].lat, pontos[i].lng));
+  }
+  const aoLongo = (proj) => (acumulado[proj.i] || 0) + (pontos[proj.i + 1] ? calcularDistanciaMetros(pontos[proj.i].lat, pontos[proj.i].lng, pontos[proj.i + 1].lat, pontos[proj.i + 1].lng) * proj.t : 0);
 
   async function garantirRota(pos, destino) {
     const proj = pontos ? projetarNoCaminho(pontos, pos) : null;
@@ -217,10 +264,23 @@ export function criarLinhaRota(map) {
     if (!pontos || destinoMudou || proj.distancia > 80 || Date.now() - buscadaEm > 90000) {
       buscadaEm = Date.now();
       destinoUsado = destino;
-      pontos = (await buscarRota(pos, destino)) || [pos, destino];
+      const r = await buscarRotaComPassos(pos, destino);
+      pontos = r ? r.pontos : [pos, destino];
+      prepararDistancias();
+      passos = r ? r.passos.map(p => ({ ...p, d: aoLongo(projetarNoCaminho(pontos, p)) })) : [];
       versao++;
       ultimaProj = null;
     }
+  }
+
+  // Próxima manobra à frente da moto (e a seguinte, para "depois")
+  function avisarManobra(proj) {
+    if (!aoInstrucao) return;
+    const aqui = aoLongo(proj);
+    const total = acumulado[acumulado.length - 1] || 0;
+    const futuras = passos.filter(p => p.tipo !== 'depart' && p.d > aqui + 8);
+    const prox = futuras[0] || { tipo: 'arrive', d: total };
+    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60 });
   }
 
   function desenhar(proj) {
@@ -241,14 +301,15 @@ export function criarLinhaRota(map) {
     }
     ultimaProj = proj;
     desenhar(proj);
+    avisarManobra(proj);
   }
 
   // Compatível com o uso antigo (só desenha a linha)
   const atualizar = (pos, destino) => acompanhar(pos, destino, null);
 
   // Para o simulador: usa um caminho já conhecido
-  function definir(caminho) { pontos = caminho; buscadaEm = Date.now(); destinoUsado = caminho[caminho.length - 1]; versao++; ultimaProj = null; }
+  function definir(caminho) { pontos = caminho; prepararDistancias(); passos = []; buscadaEm = Date.now(); destinoUsado = caminho[caminho.length - 1]; versao++; ultimaProj = null; }
   function remover() { contorno.remove(); linha.remove(); }
 
-  return { atualizar, acompanhar, definir, remover, caminho: () => pontos };
+  return { atualizar, acompanhar, definir, remover, caminho: () => pontos, aoInstrucao: (fn) => { aoInstrucao = fn; } };
 }

@@ -1023,3 +1023,15 @@ body.pagina-site .app-container { max-width: none; padding: 0; }
 .chk-pergunta, .ce-pergunta { display: block; font-size: 14px; margin-bottom: 8px; line-height: 1.4; }
 .ce-pergunta-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 #chk-corrigir-btn { width: 100%; margin-top: 6px; }
+/* Motoboy: navegação curva a curva */
+.mb-nav { display: flex; align-items: center; gap: 12px; background: #0f5132; color: #fff; border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+.mb-nav-esperando { background: #334155; }
+.mb-nav-perto { background: #15803d; animation: mb-nav-pulsa 1s ease-in-out infinite alternate; }
+@keyframes mb-nav-pulsa { from { box-shadow: 0 0 0 0 #22c55e88; } to { box-shadow: 0 0 0 6px #22c55e00; } }
+@media (prefers-reduced-motion: reduce) { .mb-nav-perto { animation: none; } }
+.mb-nav-seta { font-size: 46px; line-height: 1; width: 56px; text-align: center; flex: none; font-weight: 900; }
+.mb-nav-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mb-nav-dist { font-size: 26px; font-weight: 900; }
+.mb-nav-texto strong { font-size: 17px; line-height: 1.25; }
+.mb-nav-texto small { font-size: 13px; opacity: .85; }
+.mb-nav-voz { flex: none; background: #ffffff22; border: 0; color: #fff; font-size: 22px; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; }

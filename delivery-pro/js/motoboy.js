@@ -2,7 +2,7 @@ import { auth, db, formatarCentavos, showToast, esc, saudacao, lerRapido } from 
 import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
-import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias } from './geo.js';
+import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, runTransaction, updateDoc, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -269,8 +269,10 @@ async function iniciarTelemetriaGPS(motoboyUid) {
       }
 
       if (mapaMotoboy && marcadorMoto && pedidoEmRotaAtual && pedidoEmRotaAtual.destinoCoords) {
-        if (!linhaRotaMoto) linhaRotaMoto = criarLinhaRota(mapaMotoboy); // GPS chegou depois do mapa
+        if (!linhaRotaMoto) { linhaRotaMoto = criarLinhaRota(mapaMotoboy); linhaRotaMoto.aoInstrucao(mostrarNavegacao); } // GPS chegou depois do mapa
         linhaRotaMoto.acompanhar(coords, pedidoEmRotaAtual.destinoCoords, marcadorMoto, 1500); // moto anda pela linha azul
+        // O mapa acompanha a moto (como no GPS de carro), a não ser que o motoboy tenha mexido no mapa agora há pouco
+        if (Date.now() - mapaMexidoEm > 15000) mapaMotoboy.panTo([coords.lat, coords.lng], { animate: true, duration: 1 });
       } else if (marcadorMoto) marcadorMoto.moverSuavemente(coords, 1500);
 
       if (agora - ultimoEnvioTimestamp >= intervaloMinimo) {
@@ -615,6 +617,11 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       <!-- Mapa Leaflet ao Vivo -->
       <div id="mapa-motoboy" class="mb-detalhe" style="height:220px; border-radius:8px; margin:10px 0; z-index:1;"></div>
 
+      ${pedido.destinoCoords ? `<div id="mb-navegacao" class="mb-nav mb-nav-esperando">
+        <div class="mb-nav-seta">🧭</div>
+        <div class="mb-nav-texto"><strong>Calculando o caminho...</strong><small>A seta mostra onde virar quando o GPS pegar.</small></div>
+        <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>
+      </div>` : ''}
       <p class="mb-distancia" id="mb-distancia">${pedido.destinoCoords ? '📍 Calculando a distância até o cliente...' : ''}</p>
       <div class="mb-atalhos">
         <a href="${wazeUrl}" target="_blank" rel="noopener">🗺️<span>Rota (Waze)</span></a>
@@ -673,8 +680,10 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15);
       L.marker([destinoCoords.lat, destinoCoords.lng]).addTo(mapaMotoboy).bindPopup('Destino do Cliente');
       marcadorMoto = criarMarcadorMoto(mapaMotoboy, inicio);
+      mapaMotoboy.on('dragstart zoomstart', () => { mapaMexidoEm = Date.now(); });
       if (pedido.destinoCoords && ultimaPosicao) {
         linhaRotaMoto = criarLinhaRota(mapaMotoboy); // caminho pelas ruas até o cliente
+        linhaRotaMoto.aoInstrucao(mostrarNavegacao);
         linhaRotaMoto.acompanhar(ultimaPosicao, pedido.destinoCoords, marcadorMoto, 300);
         mapaMotoboy.fitBounds(L.latLngBounds([[ultimaPosicao.lat, ultimaPosicao.lng], [destinoCoords.lat, destinoCoords.lng]]).pad(0.3));
       }
@@ -689,7 +698,63 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   };
   if (!box.classList.contains('mb-piloto')) document.getElementById('btn-detalhes').textContent = '🛵 Voltar ao Modo Piloto';
   ligarDeslizar(document.getElementById('btn-concluir-entrega'), () => tentarFinalizarEntrega(pedido, 'concluido'));
+  ligarBotaoVoz();
+  ultimaFala = { id: '', marcos: new Set() };
   document.getElementById('btn-ocorrencia-entrega').onclick = () => tentarFinalizarEntrega(pedido, 'ocorrencia');
+}
+
+// ===================== Navegação curva a curva (estilo GPS de carro) =====================
+let mapaMexidoEm = 0;
+let ultimaFala = { id: '', marcos: new Set() };
+const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : m >= 100 ? `${Math.round(m / 50) * 50} m` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
+function falar(texto) {
+  if (!lerJson('motoboy_voz', true) || !('speechSynthesis' in window)) return;
+  try {
+    const f = new SpeechSynthesisUtterance(texto);
+    f.lang = 'pt-BR'; f.rate = 1.05;
+    const voz = speechSynthesis.getVoices().find(v => /^pt(-|_)BR/i.test(v.lang));
+    if (voz) f.voice = voz;
+    speechSynthesis.cancel(); speechSynthesis.speak(f);
+  } catch (_) {}
+}
+function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota }) {
+  const box = document.getElementById('mb-navegacao');
+  if (!box) return;
+  const m = textoManobra(passo);
+  const chegando = passo.tipo === 'arrive';
+  const frase = `${m.texto}${m.rua && m.texto.endsWith('pela') ? ' ' + m.rua : m.rua ? ` na ${m.rua}` : ''}`;
+  const d = depois ? textoManobra(depois) : null;
+  box.classList.remove('mb-nav-esperando');
+  box.classList.toggle('mb-nav-perto', metros <= 60);
+  box.innerHTML = `
+    <div class="mb-nav-seta">${m.seta}</div>
+    <div class="mb-nav-texto">
+      <span class="mb-nav-dist">${chegando ? (metros <= 30 ? 'Chegou' : 'Em ' + fmtDist(metros)) : 'Em ' + fmtDist(metros)}</span>
+      <strong>${esc(chegando ? 'Destino: casa do cliente' : frase)}</strong>
+      <small>${foraDaRota ? '🔄 Fora do caminho: recalculando...' : d && !chegando ? `Depois: ${esc(d.seta)} ${esc(d.texto)}${d.rua ? ' ' + esc(d.rua) : ''}` : `Faltam ${fmtDist(faltaTotal)} até o cliente`}</small>
+    </div>
+    <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>`;
+  ligarBotaoVoz();
+  // Voz: avisa ao aparecer a manobra, a ~150 m e na hora de virar (uma vez cada)
+  const id = `${passo.lat},${passo.lng},${passo.tipo}`;
+  if (ultimaFala.id !== id) ultimaFala = { id, marcos: new Set() };
+  const marco = chegando ? (metros <= 30 ? 'agora' : null) : metros <= 30 ? 'agora' : metros <= 150 ? 'perto' : metros <= 600 ? 'longe' : null;
+  if (marco && !ultimaFala.marcos.has(marco)) {
+    ultimaFala.marcos.add(marco);
+    if (marco === 'perto') ultimaFala.marcos.add('longe');
+    if (marco === 'agora') { ultimaFala.marcos.add('perto'); ultimaFala.marcos.add('longe'); }
+    falar(chegando ? 'Você chegou ao cliente.' : marco === 'agora' ? `${frase}.` : `Em ${fmtDist(metros).replace(' m', ' metros').replace(' km', ' quilômetros')}, ${frase.charAt(0).toLowerCase() + frase.slice(1)}.`);
+  }
+}
+function ligarBotaoVoz() {
+  const b = document.getElementById('mb-nav-voz');
+  if (!b) return;
+  b.onclick = () => {
+    const ligada = !lerJson('motoboy_voz', true);
+    gravarJson('motoboy_voz', ligada);
+    b.textContent = ligada ? '🔊' : '🔇';
+    if (ligada) falar('Voz ligada.'); else try { speechSynthesis.cancel(); } catch (_) {}
+  };
 }
 
 // ===================== Antes de sair: plano da rota com todas as entregas no mapa =====================
@@ -815,6 +880,7 @@ function iniciarRota(motoboyUid) {
   pedidoEmRotaAtual = minhasEntregas[0] || null;
   if (mapaPlano) { try { mapaPlano.remove(); } catch (_) {} mapaPlano = null; }
   try { navigator.vibrate && navigator.vibrate([60, 40, 60]); } catch (_) {}
+  falar('Rota iniciada. Siga as setas na tela.'); // o gesto de deslizar libera a voz no iPhone
   showToast(`🛵 Rota iniciada! ${minhasEntregas.length > 1 ? `Os ${minhasEntregas.length} clientes foram avisados.` : 'O cliente foi avisado.'} Boa viagem!`, 5000);
   assinaturaTela = '';
   renderizarEntregaAtiva(pedidoEmRotaAtual, motoboyUid);
