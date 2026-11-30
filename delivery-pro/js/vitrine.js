@@ -752,7 +752,15 @@ async function enderecoDoPonto(p) {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${p.lat}&lon=${p.lng}&zoom=18&addressdetails=1&accept-language=pt-BR`);
     const d = await r.json();
     const a = (d && d.address) || {};
-    return { rua: a.road || a.pedestrian || '', numero: a.house_number || '', bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '', cidade: a.city || a.town || a.village || '', uf: '', cep: soDigitos(a.postcode) };
+    const e = { rua: a.road || a.pedestrian || a.residential || '', numero: a.house_number || '',
+      bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || a.residential || a.borough || a.district || a.hamlet || '',
+      cidade: a.city || a.town || a.village || a.municipality || '', uf: String(a['ISO3166-2-lvl4'] || '').replace(/^BR-/, ''), cep: soDigitos(a.postcode) };
+    // O mapa não sabe o bairro (ou a rua)? O CEP da rua sabe (ViaCEP)
+    if ((!e.bairro || !e.rua) && e.cep.length === 8) {
+      const v = await buscarCep(e.cep);
+      if (v) { e.bairro = e.bairro || v.bairro; e.rua = e.rua || v.rua; e.cidade = e.cidade || v.cidade; e.uf = e.uf || v.uf; }
+    }
+    return e;
   } catch (_) { return null; }
 }
 
@@ -904,6 +912,7 @@ function abrirModalCheckout() {
     </div>
 
     <div id="chk-turnstile" class="chk-turnstile"></div>
+    <div id="chk-faltando" class="chk-faltando hidden" role="alert"></div>
     <div class="vt-gaveta-rodape"><button class="btn-primary" id="btn-enviar-pedido">Enviar Pedido Agora</button></div>
     <p class="gc-dica" style="text-align:center; margin-top:8px;">Seus dados são usados só para este pedido. <a href="/privacidade?loja=${esc(AppState.slug)}" target="_blank" rel="noopener">Política de Privacidade</a></p>
   `;
@@ -1133,6 +1142,7 @@ function abrirModalCheckout() {
     const btn = document.getElementById('btn-enviar-pedido');
     aviso.classList.add('hidden');
     btn.disabled = false;
+    btn.classList.remove('btn-pendente');
 
     if (retirada) {
       freteAtual = { freteCentavos: 0 };
@@ -1146,7 +1156,7 @@ function abrirModalCheckout() {
         freteAtual = { freteCentavos: 0 };
       } else if (freteAtual.precisaLocal) {
         valor.textContent = 'marque no mapa';
-        btn.disabled = true;
+        btn.classList.add('btn-pendente');
       } else if (freteAtual.fora) {
         valor.textContent = 'indisponível';
         aviso.innerHTML = `📍 Seu endereço fica a ${freteAtual.distanciaKm} km, fora da área de entrega. <button class="btn-outline-sm" type="button" id="chk-virar-retirada">Retirar na loja</button>`;
@@ -1155,7 +1165,7 @@ function abrirModalCheckout() {
           content.querySelector('input[name="chk-tipo"][value="retirada"]').checked = true;
           atualizarTotais();
         };
-        btn.disabled = true;
+        btn.classList.add('btn-pendente');
       } else if (freteAtual.bloqueado) {
         const a = freteAtual.area;
         valor.textContent = 'indisponível';
@@ -1165,13 +1175,13 @@ function abrirModalCheckout() {
           content.querySelector('input[name="chk-tipo"][value="retirada"]').checked = true;
           atualizarTotais();
         };
-        btn.disabled = true;
+        btn.classList.add('btn-pendente');
       } else {
         valor.textContent = freteAtual.freteCentavos === 0
           ? `Grátis 🎉${freteAtual.gratisPorValor ? ' (pedido acima do valor da loja)' : ''}`
           : `${formatarCentavos(freteAtual.freteCentavos)} (${freteAtual.distanciaKm} km${freteAtual.adicional ? ` · ${freteAtual.adicional}` : ''})`;
         // Pino dentro da área: falta só o cliente confirmar que é a porta dele
-        if (!pinoConfirmado) btn.disabled = true;
+        if (!pinoConfirmado) btn.classList.add('btn-pendente');
       }
     }
     const desconto = usarPremio ? descontoPremio : 0;
@@ -1222,7 +1232,7 @@ function abrirModalCheckout() {
         const ruaMudou = normal(atual.rua) !== normal(e.rua);
         preencherCampos({ ...atual, rua: e.rua, bairro: e.bairro || atual.bairro, numero: ruaMudou ? '' : atual.numero,
           cep: e.cep && e.cep.length === 8 ? `${e.cep.slice(0, 5)}-${e.cep.slice(5)}` : (ruaMudou ? '' : atual.cep) });
-        cidadeUf = { cidade: e.cidade || cidadeUf.cidade, uf: cidadeUf.uf };
+        cidadeUf = { cidade: e.cidade || cidadeUf.cidade, uf: e.uf || cidadeUf.uf };
         preenchidoPeloPino = { rua: e.rua, bairro: e.bairro || atual.bairro };
         const c = lerCampos();
         ultimaBusca = [c.rua, c.numero, c.bairro, soDigitos(c.cep)].join('|').toLowerCase(); // não procura de novo pelo texto
@@ -1254,6 +1264,8 @@ function abrirModalCheckout() {
     if (b) b.onclick = () => {
       if (doPino && !lerCampos().numero) { showToast('Coloque o número da casa e toque de novo.'); document.getElementById('chk-numero').focus(); return; }
       pinoConfirmado = true; lembrarPino(); atualizarTotais(); statusMapa('✅ Endereço confirmado!');
+      content.querySelectorAll('.chk-mapa-wrap.campo-erro, #chk-confirmar.campo-erro').forEach(el => el.classList.remove('campo-erro'));
+      document.getElementById('chk-faltando')?.classList.add('hidden');
     };
     document.getElementById('chk-corrigir-btn')?.addEventListener('click', () => {
       statusMapa('✏️ Corrija a rua ou o bairro abaixo, ou arraste o mapa até a sua casa.');
@@ -1318,6 +1330,34 @@ function abrirModalCheckout() {
   }
   if (campoWhats.value) atualizarWhats();
 
+  // Avisos de "falta preencher": lista em cima do botão + cada campo em vermelho com a explicação embaixo
+  function mostrarFaltando(falta) {
+    content.querySelectorAll('.campo-erro').forEach(el => el.classList.remove('campo-erro'));
+    content.querySelectorAll('.campo-msg').forEach(el => el.remove());
+    const box = document.getElementById('chk-faltando');
+    if (!falta.length) { box.classList.add('hidden'); return false; }
+    falta.forEach(f => {
+      const el = document.getElementById(f.id);
+      if (!el) return;
+      const alvo = f.id === 'chk-mapa' ? el.closest('.chk-mapa-wrap') : el;
+      alvo.classList.add('campo-erro');
+      if (f.msg) alvo.insertAdjacentHTML('afterend', `<small class="campo-msg">⚠️ ${esc(f.msg)}</small>`);
+      if (el.tagName === 'INPUT') el.addEventListener('input', () => { el.classList.remove('campo-erro'); el.nextElementSibling?.classList.contains('campo-msg') && el.nextElementSibling.remove(); }, { once: true });
+    });
+    box.innerHTML = `⚠️ <strong>Falta ${falta.length > 1 ? 'preencher' : ''}:</strong> ${falta.map((f, i) => `<button type="button" data-ir="${i}">${esc(f.rotulo)}</button>`).join('')}`;
+    box.classList.remove('hidden');
+    const ir = (f) => {
+      const el = document.getElementById(f.id);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 350);
+    };
+    box.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => ir(falta[Number(b.dataset.ir)]); });
+    ir(falta[0]);
+    try { navigator.vibrate && navigator.vibrate(60); } catch (_) {}
+    return true;
+  }
+
   document.getElementById('btn-enviar-pedido').onclick = async () => {
     const nome = document.getElementById('chk-nome').value.trim();
     const whatsapp = document.getElementById('chk-whats').value.replace(/\D/g, '');
@@ -1327,15 +1367,21 @@ function abrirModalCheckout() {
     const pagamento = selPag.value;
     const trocoParaCentavos = pagamento === 'dinheiro' ? Math.round((Number(document.getElementById('chk-troco').value) || 0) * 100) : 0;
 
-    if (!nome || whatsapp.length < 10 || whatsapp.length > 11) {
-      showToast('Preencha seu nome e um WhatsApp válido.');
-      return;
+    // Mostra TUDO o que falta, marca cada campo em vermelho e leva a pessoa até o primeiro
+    const falta = [];
+    if (!nome) falta.push({ id: 'chk-nome', rotulo: 'Nome', msg: 'Escreva seu nome.' });
+    if (whatsapp.length < 10 || whatsapp.length > 11) falta.push({ id: 'chk-whats', rotulo: 'WhatsApp', msg: 'WhatsApp com DDD, ex.: (11) 98765-4321.' });
+    if (tipoEntrega === 'entrega') {
+      if (campos.rua.length < 3) falta.push({ id: 'chk-rua', rotulo: 'Rua', msg: 'Escreva a rua (ou marque sua casa no mapa).' });
+      if (!campos.numero) falta.push({ id: 'chk-numero', rotulo: 'Número', msg: 'Coloque o número da casa (ou "s/n").' });
+      if (!campos.bairro) falta.push({ id: 'chk-bairro', rotulo: 'Bairro', msg: 'Escreva o bairro.' });
+      if (temFrete) {
+        if (freteAtual.fora || freteAtual.bloqueado) falta.push({ id: 'chk-aviso-frete', rotulo: 'Endereço fora da área', msg: '' });
+        else if (!destino) falta.push({ id: 'chk-mapa', rotulo: 'Marcar a casa no mapa', msg: '' });
+        else if (!pinoConfirmado) falta.push({ id: 'chk-confirmar', rotulo: 'Confirmar o local no mapa', msg: '' });
+      }
     }
-    if (tipoEntrega === 'entrega' && (campos.rua.length < 3 || !campos.numero)) {
-      showToast(campos.rua.length < 3 ? 'Preencha a rua da entrega.' : 'Preencha o número da casa (ou "s/n").');
-      document.getElementById(campos.rua.length < 3 ? 'chk-rua' : 'chk-numero').focus();
-      return;
-    }
+    if (mostrarFaltando(falta)) return;
     const dadosCliente = guardarCampos();
 
     const btn = document.getElementById('btn-enviar-pedido');

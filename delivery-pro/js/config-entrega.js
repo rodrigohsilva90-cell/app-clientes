@@ -426,7 +426,11 @@ export function abrirConfigEntrega() {
       const uf = (a['ISO3166-2-lvl4'] || '').replace(/^BR-/, '');
       if (a.road && $('#ce-rua').value.trim().toLowerCase() !== a.road.toLowerCase()) $('#ce-num').value = ''; // outra rua: o número antigo não vale
       if (a.road) $('#ce-rua').value = a.road;
-      const bairro = a.suburb || a.neighbourhood || a.quarter || a.city_district;
+      let bairro = a.suburb || a.neighbourhood || a.quarter || a.city_district || a.residential || a.borough || a.district || a.hamlet;
+      // O mapa não sabe o bairro? O CEP da rua sabe (ViaCEP)
+      const cepMapa = String(a.postcode || '').replace(/\D/g, '');
+      if (!bairro && cepMapa.length === 8) { try { const v = await (await fetch(`https://viacep.com.br/ws/${cepMapa}/json/`)).json(); if (v && !v.erro) bairro = v.bairro || ''; } catch (_) {} }
+      if (minha !== ultimaBuscaReversa) return;
       if (bairro) $('#ce-bairro').value = bairro;
       const cidade = a.city || a.town || a.village || a.municipality;
       if (cidade) $('#ce-cidade').value = cidade;
