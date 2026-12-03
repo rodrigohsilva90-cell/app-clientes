@@ -278,7 +278,8 @@ export function criarLinhaRota(map) {
   async function garantirRota(pos, destino) {
     const proj = pontos ? projetarNoCaminho(pontos, pos) : null;
     const destinoMudou = !destinoUsado || destinoUsado.lat !== destino.lat || destinoUsado.lng !== destino.lng;
-    if (!pontos || destinoMudou || proj.distancia > 40 || Date.now() - buscadaEm > 90000) {
+    const pertoDoCliente = calcularDistanciaMetros(pos.lat, pos.lng, destino.lat, destino.lng) <= 70;
+    if (!pontos || destinoMudou || (!pertoDoCliente && (proj.distancia > 40 || Date.now() - buscadaEm > 90000))) {
       buscadaEm = Date.now();
       destinoUsado = destino;
       const r = await buscarRotaComPassos(pos, destino);
@@ -291,13 +292,16 @@ export function criarLinhaRota(map) {
   }
 
   // Próxima manobra à frente da moto (e a seguinte, para "depois")
-  function avisarManobra(proj) {
+  function avisarManobra(proj, pos) {
     if (!aoInstrucao) return;
     const aqui = aoLongo(proj);
     const total = acumulado[acumulado.length - 1] || 0;
     const futuras = passos.filter(p => p.tipo !== 'depart' && p.d > aqui + 8);
     const prox = futuras[0] || { tipo: 'arrive', d: total };
-    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60 });
+    // Distância em linha reta até o pino do cliente: é ela que diz se ele já chegou
+    // (o caminho de moto pode dar a volta no quarteirão por causa de mão única ou do pino perto de outra rua)
+    const ateDestino = destinoUsado ? calcularDistanciaMetros(pos.lat, pos.lng, destinoUsado.lat, destinoUsado.lng) : Infinity;
+    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, ateDestino, precisao: Number(pos.accuracy) || 0 });
   }
 
   function desenhar(proj) {
@@ -323,7 +327,7 @@ export function criarLinhaRota(map) {
     proj.encaixada = encaixar;
     ultimaProj = proj;
     desenhar(proj);
-    avisarManobra(proj);
+    avisarManobra(proj, pos);
   }
 
   // Compatível com o uso antigo (só desenha a linha)

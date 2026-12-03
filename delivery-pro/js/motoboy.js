@@ -813,13 +813,38 @@ function falar(texto) {
     speechSynthesis.cancel(); speechSynthesis.speak(f);
   } catch (_) {}
 }
-function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota }) {
+function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0 }) {
   const box = document.getElementById('mb-navegacao');
   if (!box) return;
+  const p = pedidoEmRotaAtual || {};
+  const ep = p.enderecoPartes || {};
+  const porta = esc([ep.rua, ep.numero].filter(Boolean).join(', ') || p.enderecoTexto || '');
+  const referencia = ep.compl ? ` · 🏠 ${esc(ep.compl)}` : '';
+  // 1) Já está no cliente (pela distância real até o pino, não pelo caminho de moto)
+  const raioChegada = Math.max(45, Math.min(80, precisao));
+  if (ateDestino <= raioChegada) {
+    box.classList.remove('mb-nav-esperando', 'mb-nav-perto');
+    box.classList.add('mb-nav-chegou');
+    box.innerHTML = `
+      <div class="mb-nav-seta">🏁</div>
+      <div class="mb-nav-texto">
+        <span class="mb-nav-dist">Você chegou</span>
+        <strong>${porta}</strong>
+        <small>O cliente está a uns ${fmtDist(ateDestino)} daqui${referencia}. Procure o portão e confirme a entrega.</small>
+      </div>
+      <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>`;
+    ligarBotaoVoz();
+    const id = `chegou-${p.id || ''}`;
+    if (ultimaFala.id !== id) { ultimaFala = { id, marcos: new Set(['agora']) }; falar('Você chegou ao cliente.'); try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch (_) {} }
+    return;
+  }
+  box.classList.remove('mb-nav-chegou');
   const m = textoManobra(passo);
   const chegando = passo.tipo === 'arrive';
   const frase = `${m.texto}${m.rua && m.texto.endsWith('pela') ? ' ' + m.rua : m.rua ? ` na ${m.rua}` : ''}`;
   const d = depois ? textoManobra(depois) : null;
+  // 2) Pertinho em linha reta, mas o caminho de moto dá uma volta grande (mão única / pino do outro lado da quadra)
+  const voltaGrande = ateDestino <= 160 && faltaTotal > ateDestino * 2 + 80;
   box.classList.remove('mb-nav-esperando');
   box.classList.toggle('mb-nav-perto', metros <= 60);
   box.innerHTML = `
@@ -827,7 +852,9 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota }) {
     <div class="mb-nav-texto">
       <span class="mb-nav-dist">${chegando ? (metros <= 30 ? 'Chegou' : 'Em ' + fmtDist(metros)) : 'Em ' + fmtDist(metros)}</span>
       <strong>${esc(chegando ? 'Destino: casa do cliente' : frase)}</strong>
-      <small>${foraDaRota ? '🔄 Fora do caminho: recalculando...' : d && !chegando ? `Depois: ${esc(d.seta)} ${esc(d.texto)}${d.rua ? ' ' + esc(d.rua) : ''}` : `Faltam ${fmtDist(faltaTotal)} até o cliente`}</small>
+      <small>${voltaGrande ? `📍 O cliente fica a só ${fmtDist(ateDestino)} daqui (em linha reta). Se der, pare e vá a pé até ${porta}.`
+        : foraDaRota ? '🔄 Fora do caminho: recalculando...'
+        : d && !chegando ? `Depois: ${esc(d.seta)} ${esc(d.texto)}${d.rua ? ' ' + esc(d.rua) : ''}` : `Faltam ${fmtDist(faltaTotal)} até o cliente`}</small>
     </div>
     <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>`;
   ligarBotaoVoz();
