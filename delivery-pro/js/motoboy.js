@@ -800,6 +800,7 @@ function ligarControleGiro(mapa) {
 
 // ===================== Navegação curva a curva (estilo GPS de carro) =====================
 let mapaMexidoEm = 0;
+let ultimoRecalculoFalado = 0;
 let telaCheiaMapa = false;   // mapa grande (fica ligado entre uma parada e outra)
 let ultimaFala = { id: '', marcos: new Set() };
 const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : m >= 100 ? `${Math.round(m / 50) * 50} m` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
@@ -813,7 +814,7 @@ function falar(texto) {
     speechSynthesis.cancel(); speechSynthesis.speak(f);
   } catch (_) {}
 }
-function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0 }) {
+function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false }) {
   const box = document.getElementById('mb-navegacao');
   if (!box) return;
   const p = pedidoEmRotaAtual || {};
@@ -858,6 +859,15 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
     </div>
     <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>`;
   ligarBotaoVoz();
+  const falaDaManobra = () => (chegando ? 'Siga até o cliente.' : metros <= 30 ? `${frase}.` : `Em ${fmtDist(metros).replace(' m', ' metros').replace(' km', ' quilômetros')}, ${frase.charAt(0).toLowerCase() + frase.slice(1)}.`);
+  // Errou a rua: avisa "Recalculando a rota" já com a nova instrução (no máximo 1 vez a cada 20 s)
+  if (recalculou && Date.now() - ultimoRecalculoFalado > 20000) {
+    ultimoRecalculoFalado = Date.now();
+    const idNovo = `${passo.lat},${passo.lng},${passo.tipo}`;
+    ultimaFala = { id: idNovo, marcos: new Set(metros <= 30 ? ['agora', 'perto', 'longe'] : metros <= 150 ? ['perto', 'longe'] : ['longe']) };
+    falar(`Recalculando a rota. ${falaDaManobra()}`);
+    return;
+  }
   // Voz: avisa ao aparecer a manobra, a ~150 m e na hora de virar (uma vez cada)
   const id = `${passo.lat},${passo.lng},${passo.tipo}`;
   if (ultimaFala.id !== id) ultimaFala = { id, marcos: new Set() };

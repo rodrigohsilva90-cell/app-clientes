@@ -268,6 +268,7 @@ export function criarLinhaRota(map) {
   let passos = [];          // manobras com a distância (m) desde o começo do caminho
   let acumulado = [];       // distância acumulada até cada ponto do caminho
   let aoInstrucao = null;   // quem quer saber da próxima manobra (a faixa de navegação)
+  let recalculou = false;   // a rota acabou de ser refeita porque a moto saiu do caminho
 
   function prepararDistancias() {
     acumulado = [0];
@@ -280,6 +281,8 @@ export function criarLinhaRota(map) {
     const destinoMudou = !destinoUsado || destinoUsado.lat !== destino.lat || destinoUsado.lng !== destino.lng;
     const pertoDoCliente = calcularDistanciaMetros(pos.lat, pos.lng, destino.lat, destino.lng) <= 70;
     if (!pontos || destinoMudou || (!pertoDoCliente && (proj.distancia > 40 || Date.now() - buscadaEm > 90000))) {
+      // Saiu do caminho (errou a rua): avisa a navegação que a rota foi refeita
+      if (pontos && !destinoMudou && proj.distancia > 40) recalculou = true;
       buscadaEm = Date.now();
       destinoUsado = destino;
       const r = await buscarRotaComPassos(pos, destino);
@@ -301,7 +304,8 @@ export function criarLinhaRota(map) {
     // Distância em linha reta até o pino do cliente: é ela que diz se ele já chegou
     // (o caminho de moto pode dar a volta no quarteirão por causa de mão única ou do pino perto de outra rua)
     const ateDestino = destinoUsado ? calcularDistanciaMetros(pos.lat, pos.lng, destinoUsado.lat, destinoUsado.lng) : Infinity;
-    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, ateDestino, precisao: Number(pos.accuracy) || 0 });
+    const rotaNova = recalculou; recalculou = false;
+    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, ateDestino, precisao: Number(pos.accuracy) || 0, recalculou: rotaNova });
   }
 
   function desenhar(proj) {
