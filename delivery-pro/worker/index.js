@@ -103,6 +103,9 @@ export default {
       if (url.pathname === '/api/pin' && request.method === 'POST') {
         return pinDono(request, env);
       }
+      if (url.pathname === '/api/ajuda' && request.method === 'POST') {
+        return pedidoAjuda(request, env);
+      }
       if (url.pathname === '/api/cheguei' && request.method === 'POST') {
         return clienteChegou(request, env);
       }
@@ -1336,6 +1339,38 @@ async function pinDono(request, env) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('pinDono', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível conferir o PIN.' }, 500);
+  }
+}
+
+// Cliente pede ajuda com o pedido (veio errado, faltou item, atrasou...). O ID do pedido funciona como senha do link.
+// Grava no pedido: ajudaCliente { motivo, texto, em } e ajudaAberta = true (o balcão vê na hora e marca como resolvido).
+const MOTIVOS_AJUDA = { errado: 'Pedido veio errado', faltando: 'Faltou item', atrasado: 'Pedido atrasado', qualidade: 'Problema na qualidade', outro: 'Outro problema' };
+async function pedidoAjuda(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`ajd:${ip}`, 5)) throw new ErroPedido('Muitas tentativas. Aguarde alguns minutos ou chame a loja no WhatsApp.', 429);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const pedidoId = String(corpo.pedidoId || '');
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const motivo = Object.prototype.hasOwnProperty.call(MOTIVOS_AJUDA, corpo.motivo) ? corpo.motivo : null;
+    if (!motivo) throw new ErroPedido('Escolha o que aconteceu.');
+    const texto = String(corpo.texto || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 300);
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, corpo.slug);
+    const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+    const p = await fs.ler(caminho);
+    if (!p || p.status === 'aguardando_pagamento') throw new ErroPedido('Pedido não encontrado.', 404);
+    const criado = Date.parse(p.criadoEm) || 0;
+    if (criado && Date.now() - criado > 3 * 24 * 60 * 60 * 1000) throw new ErroPedido('Este pedido é de mais de 3 dias atrás. Fale com a loja pelo WhatsApp.', 409);
+    if (p.ajudaAberta && p.ajudaCliente && Date.now() - (Date.parse(p.ajudaCliente.em) || 0) < 10 * 60 * 1000) return jsonResponse({ ok: true, jaAvisado: true });
+    await fs.atualizar(caminho, { ajudaCliente: { motivo, motivoTexto: MOTIVOS_AJUDA[motivo], texto, em: new Date() }, ajudaAberta: true });
+    return jsonResponse({ ok: true });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('pedidoAjuda', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível avisar a loja agora.' }, 500);
   }
 }
 

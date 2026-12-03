@@ -159,6 +159,7 @@ export async function iniciarBalcao(opcoes = {}) {
     document.querySelector('.painel-topo').insertAdjacentHTML('afterend', `<div class="card aviso-endereco">⚠ <span><strong>A loja ainda não tem endereço.</strong> Sem ele, o cliente não vê o mapa nem o valor da entrega.</span><button class="btn-primary" type="button" id="btn-por-endereco" style="width:auto;">📍 Colocar endereço</button></div>`);
     document.getElementById('btn-por-endereco').onclick = () => abrirConfigEntrega();
   }
+  escutarPedidosDeAjuda();
   document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa);
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;
@@ -1370,4 +1371,41 @@ function telaSoEquipe(root, motivo, cozinha) {
   root.querySelector('[data-entrar]')?.addEventListener('click', () => document.getElementById('btn-auth-action')?.click());
   root.querySelector('[data-recarregar]')?.addEventListener('click', () => location.reload());
   root.querySelector('[data-sair]')?.addEventListener('click', () => auth.signOut().then(() => location.reload()));
+}
+
+
+// ===================== 🆘 Cliente pediu ajuda (veio errado, faltou item, atrasou...) =====================
+// Alerta vermelho no topo do painel, com som, até alguém marcar como resolvido.
+let ajudasVistas = null;
+function escutarPedidosDeAjuda() {
+  if (!document.getElementById('bc-ajudas')) document.querySelector('.painel-topo')?.insertAdjacentHTML('afterend', '<div id="bc-ajudas"></div>');
+  onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('ajudaAberta', '==', true)), (snap) => {
+    const lista = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const novos = ajudasVistas ? lista.filter(p => !ajudasVistas.has(p.id)) : [];
+    ajudasVistas = new Set(lista.map(p => p.id));
+    if (novos.length) { try { tocarAvisoChegada(); } catch (_) {} try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (_) {} showToast(`🆘 Cliente do pedido #${novos[0].numeroPedido || ''} pediu ajuda!`, 6000); }
+    const box = document.getElementById('bc-ajudas');
+    if (!box) return;
+    box.innerHTML = lista.map(p => {
+      const aj = p.ajudaCliente || {};
+      const hora = aj.em && aj.em.toDate ? aj.em.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+      const zap = String(p.clienteWhatsapp || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+      const msg = `Olá, ${String(p.clienteNome || '').split(/\s+/)[0]}! Aqui é da ${AppState.lojaDados.nome}. Vimos seu aviso sobre o pedido #${p.numeroPedido || ''} (${aj.motivoTexto || ''}). Vamos resolver:`;
+      return `<div class="card bc-ajuda">
+        <div class="bc-ajuda-topo"><strong>🆘 Pedido #${esc(p.numeroPedido || '')} · ${esc(String(p.clienteNome || '').split(/\s+/)[0])}</strong><small>${esc(hora)}</small></div>
+        <p><strong>${esc(aj.motivoTexto || 'Pediu ajuda')}</strong>${aj.texto ? `: “${esc(aj.texto)}”` : ''}</p>
+        <div class="bc-ajuda-botoes">
+          ${zap.length >= 10 ? `<a class="btn-primary btn-whats" href="https://wa.me/55${esc(zap)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">💬 Chamar cliente</a>` : ''}
+          <button type="button" class="btn-outline-sm" data-resolver="${esc(p.id)}">✅ Resolvido</button>
+        </div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-resolver]').forEach(b => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try { await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', b.dataset.resolver), { ajudaAberta: false, ajudaResolvidaEm: serverTimestamp() }); showToast('✅ Marcado como resolvido. O cliente vê na tela dele.'); }
+        catch (err) { console.error(err); b.disabled = false; showToast('Não foi possível marcar agora.'); }
+      };
+    });
+  }, (err) => console.error('ajudas', err));
 }

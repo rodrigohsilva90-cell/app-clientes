@@ -87,6 +87,7 @@ export function iniciarAcompanhamento(pedidoId) {
     <div class="card hidden" id="acomp-avaliar"></div>
     <div class="card hidden acomp-fid" id="acomp-fidelidade"></div>
     <div class="card hidden" id="acomp-itens"></div>
+    <div class="card hidden acomp-ajuda" id="acomp-ajuda"></div>
     <p class="selo-organico hidden" id="acomp-selo">Tecnologia <strong>Delivery Pro</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>
   `;
 
@@ -110,6 +111,7 @@ export function iniciarAcompanhamento(pedidoId) {
       renderMapa(p);
       renderAvaliacao(p);
       renderRetirada(p);
+      renderAjuda(p);
       if (p.status === 'concluido') { renderFidelidade(p); confirmarPinoPeloGps(p); }
       const boxPush = document.getElementById('acomp-push');
       if (FINAIS.includes(p.status)) boxPush?.classList.add('hidden');
@@ -481,4 +483,76 @@ function renderMapa(p) {
     else marcadorMoto.moverSuavemente(coords, 2000);
     mapa.panTo([coords.lat, coords.lng]);
   }
+}
+
+
+// ---- 🆘 Ajuda com o pedido: veio errado, faltou item, atrasou... ----
+// O pedido de ajuda aparece na hora no painel da loja; o cliente também pode chamar a loja no WhatsApp.
+const MOTIVOS_AJUDA = [
+  ['errado', '🔄 Veio errado'], ['faltando', '➖ Faltou item'], ['atrasado', '⏰ Está atrasado'],
+  ['qualidade', '👎 Problema na qualidade'], ['outro', '💬 Outro problema']
+];
+function linkWhatsLoja(p, motivoTexto = '', texto = '') {
+  const n = String((AppState.lojaDados && AppState.lojaDados.whatsapp) || '').replace(/\D/g, '');
+  if (n.length < 10) return '';
+  const msg = `Olá! Preciso de ajuda com o pedido #${p.numeroPedido || ''}${motivoTexto ? ` (${motivoTexto})` : ''}.${texto ? `\n${texto}` : ''}`;
+  return `https://wa.me/${n.startsWith('55') ? n : '55' + n}?text=${encodeURIComponent(msg)}`;
+}
+function renderAjuda(p) {
+  const box = document.getElementById('acomp-ajuda');
+  if (!box) return;
+  if (p.status === 'aguardando_pagamento') { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  if (box.dataset.aberto === '1') return; // a pessoa está escrevendo: não apaga o que ela digitou
+  const aj = p.ajudaCliente;
+  const zap = linkWhatsLoja(p, aj && aj.motivoTexto, aj && aj.texto);
+  if (aj && p.ajudaAberta) {
+    box.innerHTML = `<strong>🆘 A loja recebeu seu pedido de ajuda</strong>
+      <p class="gc-dica">${esc(aj.motivoTexto || '')}${aj.texto ? `: “${esc(aj.texto)}”` : ''}. Eles vão falar com você no seu WhatsApp.</p>
+      ${zap ? `<a class="btn-outline-sm btn-whats" href="${esc(zap)}" target="_blank" rel="noopener">💬 Falar com a loja agora no WhatsApp</a>` : ''}`;
+    return;
+  }
+  if (aj && !p.ajudaAberta) {
+    box.innerHTML = `<strong>✅ A loja marcou seu pedido de ajuda como resolvido.</strong>
+      <p class="gc-dica">Ainda precisa de algo?</p>
+      <button type="button" class="btn-outline-sm" data-abrir-ajuda>🆘 Pedir ajuda de novo</button>
+      ${zap ? `<a class="btn-outline-sm btn-whats" style="margin-top:6px;" href="${esc(zap)}" target="_blank" rel="noopener">💬 Falar com a loja no WhatsApp</a>` : ''}`;
+    box.querySelector('[data-abrir-ajuda]').onclick = () => abrirFormAjuda(p, box);
+    return;
+  }
+  box.innerHTML = `<button type="button" class="acomp-ajuda-abrir" data-abrir-ajuda>🆘 Algo errado com o pedido? <span>Peça ajuda à loja</span></button>`;
+  box.querySelector('[data-abrir-ajuda]').onclick = () => abrirFormAjuda(p, box);
+}
+function abrirFormAjuda(p, box) {
+  box.dataset.aberto = '1';
+  const ativos = MOTIVOS_AJUDA.filter(([m]) => m !== 'atrasado' || !['concluido', 'cancelado'].includes(p.status));
+  box.innerHTML = `
+    <strong>🆘 O que aconteceu com o pedido #${esc(p.numeroPedido || '')}?</strong>
+    <div class="acomp-ajuda-motivos">${ativos.map(([m, t]) => `<label><input type="radio" name="ajuda-motivo" value="${m}"> ${t}</label>`).join('')}</div>
+    <textarea id="ajuda-texto" maxlength="300" rows="3" placeholder="Conte o que aconteceu (ex.: veio coca normal em vez de zero)"></textarea>
+    <div class="acomp-ajuda-botoes">
+      <button type="button" class="btn-primary" data-enviar-ajuda>📨 Enviar para a loja</button>
+      <button type="button" class="btn-outline-sm" data-cancelar-ajuda>Cancelar</button>
+    </div>`;
+  box.querySelector('[data-cancelar-ajuda]').onclick = () => { delete box.dataset.aberto; renderAjuda(p); };
+  box.querySelector('[data-enviar-ajuda]').onclick = async (e) => {
+    const motivo = box.querySelector('input[name="ajuda-motivo"]:checked')?.value;
+    if (!motivo) { showToast('Escolha o que aconteceu.'); return; }
+    const texto = box.querySelector('#ajuda-texto').value.trim();
+    e.target.disabled = true; e.target.textContent = '⏳ Enviando...';
+    try {
+      const r = await fetch('/api/ajuda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: AppState.slug, pedidoId: p.id, motivo, texto }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.erro || 'Não foi possível avisar a loja agora.');
+      delete box.dataset.aberto;
+      const motivoTexto = (MOTIVOS_AJUDA.find(([m]) => m === motivo) || [])[1] || '';
+      const zap = linkWhatsLoja(p, motivoTexto.replace(/^\S+\s/, ''), texto);
+      box.innerHTML = `<strong>✅ Pronto! A loja já recebeu seu pedido de ajuda.</strong>
+        <p class="gc-dica">Eles vão falar com você no seu WhatsApp. Se for urgente, chame agora:</p>
+        ${zap ? `<a class="btn-primary btn-whats" href="${esc(zap)}" target="_blank" rel="noopener">💬 Falar com a loja no WhatsApp</a>` : ''}`;
+    } catch (err) {
+      showToast(err.message, 6000);
+      e.target.disabled = false; e.target.textContent = '📨 Enviar para a loja';
+    }
+  };
 }
