@@ -1079,6 +1079,8 @@ body.mb-mapa-aberto { overflow: hidden; }
 .ms-desbloquear { width: auto; font-size: 13px; padding: 6px 12px; }
 
 /* ===================== PDV (caixa do balcão) ===================== */
+/* As janelas do PDV ficam fora do .pdv (no body): recebem as mesmas cores */
+.pdv-modal-fundo { --pdv-fundo: #111827; --pdv-topo: #0b1220; --pdv-verde: #22c55e; --pdv-verde-esc: #16a34a; --pdv-ambar: #f5c518; --pdv-texto: #e5e7eb; --pdv-suave: #9ca3af; }
 .pdv { --pdv-fundo: #111827; --pdv-topo: #0b1220; --pdv-cartao: #ffffff; --pdv-verde: #22c55e; --pdv-verde-esc: #16a34a; --pdv-ambar: #f5c518; --pdv-texto: #e5e7eb; --pdv-suave: #9ca3af;
   position: fixed; inset: 0; z-index: 950; background: var(--pdv-fundo); color: var(--pdv-texto); display: flex; flex-direction: column; overflow: hidden; }
 body.pdv-aberto { overflow: hidden; }
@@ -1095,7 +1097,8 @@ body.pdv-aberto { overflow: hidden; }
 .pdv-btn-delivery.tem { opacity: 1; }
 .pdv-rede { background: #052e16; color: #4ade80; border-radius: 99px; padding: 6px 12px; font-size: 13px; font-weight: 700; }
 .pdv-rede.off { background: #451a03; color: #fbbf24; }
-.pdv-sair { background: #1f2937; color: #fff; border: none; border-radius: 99px; width: 36px; height: 36px; }
+.pdv-sair { background: #1f2937; color: #fff; border: none; border-radius: 99px; height: 36px; padding: 0 14px; white-space: nowrap; }
+.pdv-terminal { color: #fff; font-size: 18px; }
 .pdv-atalhos { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 16px; background: #1e293b; flex-wrap: wrap; }
 .pdv-atalhos button { background: #334155; color: #cbd5e1; border: none; border-radius: 6px; padding: 5px 10px; font-size: 14px; }
 .pdv-corpo { flex: 1; display: grid; grid-template-columns: 65fr 35fr; gap: 16px; padding: 16px; min-height: 0; }
@@ -1194,8 +1197,11 @@ body.pdv-aberto { overflow: hidden; }
 .pdv-camera-caixa { background: #000; border-radius: 10px; overflow: hidden; min-height: 220px; }
 .pdv-camera-caixa video { width: 100%; display: block; }
 /* Celular e tablet: produtos em cima, recibo numa gaveta que sobe de baixo */
-@media (max-width: 900px) {
+@media (max-width: 767px) {
   .pdv-topo { padding: 8px 10px; }
+  .pdv-sair span { display: none; }
+  .pdv-terminal { font-size: 15px; }
+  .pdv-sair { width: 36px; padding: 0; }
   .pdv-caixa { font-size: 16px; }
   .pdv-op { display: none; }
   .pdv-btn-balcao, .pdv-btn-delivery { padding: 6px 10px; font-size: 13px; }
@@ -1218,3 +1224,30 @@ body.pdv-aberto { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .pdv-dir { transition: none; } }
 .btn-pdv-abrir { background: #111827; color: #fff; border: 2px solid #f5c518; border-radius: 10px; padding: 7px 12px; font-weight: 700; cursor: pointer; }
+
+/* PDV v2: terminal, atacado, vale-troca, PIN, travas */
+.pdv-tag-atacado { display: inline-block; background: #1e3a8a; color: #dbeafe; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 700; margin-top: 4px; }
+.pdv-tag-revisar { display: inline-block; background: #78350f; color: #fde68a; border-radius: 6px; padding: 1px 6px; font-size: 11px; margin-top: 4px; }
+.pdv-vale { color: #a7f3d0; }
+.pdv-erro { color: #dc2626; min-height: 18px; margin: 6px 0; font-size: 14px; }
+.pdv-pin { text-align: center; display: flex; flex-direction: column; gap: 8px; }
+.pdv-pin label { text-align: left; }
+.pdv-vale-codigo { font: 700 28px/1.2 'Courier New', monospace; letter-spacing: 2px; margin: 8px 0; user-select: all; }
+.pdv-camera-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.pdv-camera-botoes > * { flex: 1; min-height: 44px; }
+.pdv-camera-botoes .ativo { background: #fde68a; }
+.pdv-dev-itens { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.pdv-modal-trava { background: rgba(2, 6, 23, .92); }
+body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1200; }
+.gc-revisar { background: #fef3c7; color: #92400e; border-radius: 6px; padding: 0 5px; font-size: 11px; font-weight: 700; }
+/* Painel do dono: caixas (PDV) */
+.pa-janela { max-width: 760px; width: 100%; margin: 0; max-height: 94vh; overflow-y: auto; }
+.pa-turno { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.pa-turno-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pa-verde { color: #16a34a; font-weight: 700; font-size: 13px; }
+.pa-numeros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pa-numeros div { background: #f8fafc; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; }
+.pa-numeros strong { font-size: 18px; }
+.pa-log { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+.pa-log.alerta { background: #fff7ed; border-left: 3px solid #f97316; }
+@media (max-width: 520px) { .pa-numeros { grid-template-columns: 1fr 1fr; } .pa-numeros strong { font-size: 16px; } }

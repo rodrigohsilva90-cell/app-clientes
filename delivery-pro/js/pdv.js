@@ -2,22 +2,28 @@
 // Usa o MESMO cardápio/estoque do delivery (publico/cardapio_completo) e o MESMO caixa por turno (turno.js).
 // Cada venda vira um pedido (canal 'balcao', origem 'pdv'), então relatórios, fechamento e fidelidade continuam iguais.
 // Recibo NÃO FISCAL (controle interno). Sem internet: a venda entra na fila do aparelho e sobe sozinha depois.
+// v2: cada aparelho é um terminal (CX1, CX2...) com turno próprio, recibo CX1-000001, modo quiosque (tela cheia travada),
+// auditoria imutável no servidor (/api/pdv), vale-troca, cadastro relâmpago (F6), entrada de estoque (F7) e trava por inatividade.
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
+import { signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { AppState } from './router.js';
 import { montarItem } from './cardapio.js';
 import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento } from './turno.js';
 import { carimbarPedido } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
-import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FORMAS = [
   { id: 'dinheiro', nome: 'Dinheiro', tecla: '1', icone: '💵' },
   { id: 'pix', nome: 'Pix', tecla: '2', icone: '⚡' },
   { id: 'debito', nome: 'Débito', tecla: '3', icone: '💳' },
-  { id: 'credito', nome: 'Crédito', tecla: '4', icone: '💳' }
+  { id: 'credito', nome: 'Crédito', tecla: '4', icone: '💳' },
+  { id: 'consumo', nome: 'Consumo interno', tecla: '5', icone: '🍽️' }
 ];
-const NOME_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', cartao_entrega: 'Cartão', misto: 'Misto' };
+const NOME_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', cartao_entrega: 'Cartão', misto: 'Misto', consumo: 'Consumo interno', vale: 'Vale-troca' };
+const INATIVIDADE_MS = 3 * 60 * 1000;
+const KIOSK = 'pdv_kiosk_lock';
 const ESTOQUE_BAIXO = 5;
 
 let ctx = null;          // { papel, nome, pedirPin, apiEstoque, aoSair }
@@ -32,13 +38,22 @@ let ultimoRecibo = null;
 let clientes = null;
 let modais = [];
 let desligar = [];
+let terminal = null;          // este aparelho: { id: 'CX1', nome, possuiGavetaDinheiro, principal, ultimoRecibo, exigirPinRemoverItem }
+let estadoLoja = { caixaAberto: false }; // publico/estado (turno do caixa principal)
+let turnoTerminal = null;     // turno aberto de um caixa extra (CX2, CX3...)
+let pararTurnoTerminal = null;
+let rascunhoLido = false;
+let ultimoNaoAchado = '';
+let ultimoUso = Date.now();
+let travado = false;
+let saidaEsperada = false;    // abrir WhatsApp/impressora tira da tela cheia sem ser fuga
 
 const reais = (c) => formatarCentavos(c);
 const ehDono = () => ctx && ctx.papel === 'dono';
 const filaChave = () => `pdv_fila_offline_${AppState.lojaId}`;
 const lerFila = () => { try { return JSON.parse(localStorage.getItem(filaChave()) || '[]'); } catch (_) { return []; } };
 const gravarFila = (f) => { try { localStorage.setItem(filaChave(), JSON.stringify(f)); } catch (_) {} };
-const novaVenda = (modo = 'balcao') => ({ itens: [], modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), forma: 'dinheiro', trocoPara: '', obs: '', descontoCentavos: 0, acrescimoCentavos: 0 });
+const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), forma: 'dinheiro', trocoPara: '', obs: '', descontoCentavos: 0, acrescimoCentavos: 0 });
 const paraCentavos = (t) => {
   let s = String(t ?? '').replace(/R\$|\s/g, '');
   if (!s) return 0;
@@ -65,20 +80,23 @@ export function abrirPdv(opcoes) {
   raiz.innerHTML = `
     <header class="pdv-topo">
       <div class="pdv-turno">
+        <strong class="pdv-terminal" data-terminal>Caixa …</strong>
+        <span class="pdv-op">• Operador: ${esc(ctx.nome ? String(ctx.nome).split(/\s+/)[0] : 'Operador')}</span>
         <strong class="pdv-caixa" data-caixa>…</strong>
-        <span class="pdv-op">👤 ${esc(ctx.nome ? `Operador: ${String(ctx.nome).split(/\s+/)[0]}` : 'Operador')}</span>
         <button type="button" class="pdv-link" data-turno>…</button>
       </div>
       <div class="pdv-acoes">
         <button type="button" class="pdv-btn-balcao" data-nova>🧾 Pedido Balcão / Telefone</button>
         <button type="button" class="pdv-btn-delivery" data-delivery>🔔 Delivery (<span data-qtd-delivery>0</span>)</button>
         <span class="pdv-rede" data-rede>● ONLINE</span>
-        <button type="button" class="pdv-sair" data-sair title="Sair do caixa (ESC)">✕</button>
+        <button type="button" class="pdv-sair" data-sair title="Sair do Modo Caixa">✕ <span>Sair do Modo Caixa</span></button>
       </div>
     </header>
     <nav class="pdv-atalhos">
       <button type="button" data-tecla="F2">[F2] Buscar</button>
       <button type="button" data-tecla="F4">[F4] Pagamento</button>
+      <button type="button" data-tecla="F6">[F6] Cadastro rápido</button>
+      <button type="button" data-tecla="F7">[F7] Entrada estoque</button>
       <button type="button" data-tecla="F8">[F8] Sangria/Suprimento</button>
       <button type="button" data-tecla="F9">[F9] Reimprimir</button>
       <button type="button" data-tecla="Escape">[ESC] Cancelar/Voltar</button>
@@ -86,7 +104,7 @@ export function abrirPdv(opcoes) {
     <main class="pdv-corpo">
       <section class="pdv-esq">
         <div class="pdv-busca">
-          <input id="pdv-busca" type="search" autocomplete="off" enterkeyhint="go" placeholder="Bipe o código de barras ou digite (ex: 3*789...)" aria-label="Buscar produto ou código de barras" />
+          <input id="pdv-busca" type="search" autocomplete="off" enterkeyhint="go" placeholder="Bipe o código, digite (ex: 3*789...), recibo CX1-000123 ou vale VT-..." aria-label="Buscar produto, código de barras, recibo ou vale-troca" />
           <button type="button" class="pdv-camera" data-camera title="Ler código com a câmera">📷</button>
         </div>
         <div class="pdv-cats" data-cats></div>
@@ -126,20 +144,28 @@ export function abrirPdv(opcoes) {
     categorias = d.categorias || [];
     renderCategorias();
     renderGrade();
+    renderRecibo(); // preço de atacado depende do cadastro
   }, (err) => console.error('pdv cardápio', err)));
-  desligar.push(escutarEstadoCaixa((e) => { estado = e; renderTurno(); }));
+  desligar.push(escutarEstadoCaixa((e) => { estadoLoja = e; atualizarEstado(); }));
+  desligar.push(() => { if (pararTurnoTerminal) pararTurnoTerminal(); pararTurnoTerminal = null; });
+  iniciarTerminal();
+  ligarQuiosque();
+  ligarInatividade();
+  window.__pdvPodeAtualizar = () => !venda.itens.length;
+  desligar.push(() => { delete window.__pdvPodeAtualizar; });
   desligar.push(onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('status', 'in', ['novo', 'preparo', 'entrega'])), (s) => {
     pedidosAbertos = s.docs.map(d => ({ id: d.id, ...d.data() }));
     renderQtdDelivery();
     const g = document.querySelector('.pdv-delivery');
     if (g && g.__render) g.__render();
   }, (err) => console.error('pdv pedidos', err)));
-  const rede = () => { renderRede(); if (navigator.onLine) processarFila(); };
+  const rede = () => { renderRede(); if (navigator.onLine) { processarFila(); enviarLogs(); } };
   window.addEventListener('online', rede);
   window.addEventListener('offline', rede);
   desligar.push(() => { window.removeEventListener('online', rede); window.removeEventListener('offline', rede); });
   renderRede();
   processarFila();
+  enviarLogs();
   focarBusca();
 }
 
@@ -150,7 +176,9 @@ function fecharPdv() {
   modais.slice().forEach(m => m.fechar());
   if (raiz) raiz.remove();
   raiz = null;
+  terminal = null; turnoTerminal = null; rascunhoLido = false; travado = false;
   document.body.classList.remove('pdv-aberto');
+  if (/\/pdv$/.test(location.pathname)) history.replaceState(null, '', `/${AppState.slug}/painel`);
   if (ctx && ctx.aoSair) ctx.aoSair();
   ctx = null;
 }
@@ -161,7 +189,7 @@ const focarBusca = () => { const b = raiz && $('#pdv-busca'); if (b && !modais.l
 // ===================== Eventos e atalhos =====================
 function ligarEventos() {
   $('[data-sair]').onclick = sair;
-  $('[data-nova]').onclick = () => { if (venda.itens.length && !confirm('Começar uma venda nova? A venda atual será descartada.')) return; venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); };
+  $('[data-nova]').onclick = async () => { if (venda.itens.length && !(await descartarVenda('Começar uma venda nova? A venda atual será descartada.'))) return; venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); };
   $('[data-delivery]').onclick = abrirDelivery;
   $('[data-turno]').onclick = () => (estado.caixaAberto ? fecharTurno() : abrirTurno());
   $('[data-camera]').onclick = abrirCamera;
@@ -181,8 +209,16 @@ function ligarEventos() {
   };
   const tec = (e) => {
     if (!raiz) return;
-    if (modais.length) { const m = modais[modais.length - 1]; if (e.key === 'Escape') { e.preventDefault(); m.fechar(); return; } if (m.teclas) m.teclas(e); return; }
-    if (['F2', 'F4', 'F8', 'F9', 'Escape'].includes(e.key)) { e.preventDefault(); tecla(e.key); }
+    if (modais.length) {
+      const m = modais[modais.length - 1];
+      if (/^F\d+$/.test(e.key) && !(m.teclas && ['F4', 'F9'].includes(e.key))) e.preventDefault();
+      if (e.key === 'Escape') { e.preventDefault(); if (!m.fixo) m.fechar(); return; }
+      if (m.teclas) m.teclas(e);
+      return;
+    }
+    // Janela do painel por cima (fechar caixa, sangria, PIN): ela cuida das próprias teclas
+    if (document.querySelector('.gc-overlay:not(.pdv-modal-fundo)')) return;
+    if (['F2', 'F4', 'F6', 'F7', 'F8', 'F9', 'Escape'].includes(e.key)) { e.preventDefault(); tecla(e.key); }
   };
   document.addEventListener('keydown', tec, true);
   desligar.push(() => document.removeEventListener('keydown', tec, true));
@@ -191,20 +227,40 @@ function ligarEventos() {
 function tecla(t) {
   if (t === 'F2') { $('[data-dir]').classList.remove('aberta'); const b = $('#pdv-busca'); b.focus(); b.select(); }
   else if (t === 'F4') finalizar();
-  else if (t === 'F8') { if (!estado.caixaAberto) return showToast('Abra o caixa primeiro.'); lancarMovimento(estado); }
+  else if (t === 'F6') abrirCadastroRapido(ultimoNaoAchado);
+  else if (t === 'F7') abrirEntradaEstoque();
+  else if (t === 'F8') {
+    if (!estado.caixaAberto) return showToast('Abra o caixa primeiro.');
+    lancarMovimento(estado, { aoLancar: (tipo, valorCentavos, descricao) => registrarLog(tipo === 'sangria' ? 'SANGRIA' : tipo === 'suprimento' ? 'SUPRIMENTO' : 'DESPESA', { valorCentavos, descricao }) });
+  }
   else if (t === 'F9') reimprimir();
   else if (t === 'Escape') {
     const b = $('#pdv-busca');
     if ($('[data-dir]').classList.contains('aberta')) { $('[data-dir]').classList.remove('aberta'); focarBusca(); }
     else if (b.value) { b.value = ''; destaque = 0; renderGrade(); b.focus(); }
-    else if (venda.itens.length) { if (confirm('Cancelar esta venda? Os itens serão tirados do recibo.')) { venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); } }
+    else if (venda.itens.length) { descartarVenda('Cancelar esta venda? Os itens serão tirados do recibo.').then(ok => { if (ok) { venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); } }); }
     else sair();
   }
 }
 
-function sair() {
-  if (venda.itens.length && !confirm('Sair do caixa? A venda em andamento será descartada.')) return;
+// Sair do Modo Caixa: funcionário precisa do PIN do supervisor; o dono só confirma
+async function sair() {
+  if (venda.itens.length && !(await descartarVenda('Sair do caixa? A venda em andamento será descartada.'))) return;
+  if (ehDono()) { if (!confirm('Sair do Modo Caixa?')) return; }
+  else if (!(await pedirSupervisor('sair do Modo Caixa'))) return;
+  desligarQuiosque();
   fecharPdv();
+}
+
+// Descartar a venda inteira conta como cancelamento de itens (com PIN, se o caixa exigir)
+async function descartarVenda(pergunta) {
+  if (!venda.itens.length) return true;
+  if (!confirm(pergunta)) return false;
+  let por = ehDono() ? 'dono' : null;
+  if (terminal && terminal.exigirPinRemoverItem && !ehDono()) { por = await pedirSupervisor('cancelar a venda em andamento'); if (!por) return false; }
+  registrarLog('CANCELAMENTO_ITEM', { motivo: 'venda cancelada', itens: venda.itens.map(i => `${i.quantidade}x ${i.nome}`), valorCentavos: subtotal() }, por);
+  limparRascunho();
+  return true;
 }
 
 // Enter na busca: "3*7891000100103" (3 unidades), código de barras, código interno ou o produto destacado
@@ -212,13 +268,20 @@ function entrarBusca() {
   const b = $('#pdv-busca');
   const texto = b.value.trim();
   if (!texto) return;
+  if (/^CX\d{1,2}-\d{1,9}$/i.test(texto)) { b.value = ''; renderGrade(); abrirRecibo(texto.toUpperCase()); return; }
+  if (/^VT-[A-Z0-9]{6}$/i.test(texto)) { b.value = ''; renderGrade(); aplicarVale(texto.toUpperCase()); return; }
   const m = texto.match(/^(\d{1,3})\s*[*xX]\s*(.+)$/);
   const qtd = m ? Math.max(1, Math.min(999, Number(m[1]))) : 1;
   const termo = (m ? m[2] : texto).trim();
   const prod = acharPorCodigo(termo);
   if (prod) { adicionarProduto(prod, qtd); b.value = ''; destaque = 0; renderGrade(); return; }
   const lista = filtrados();
-  if (/^\d{6,}$/.test(termo) || !lista.length) { bipe(false); showToast(`Código "${termo}" não encontrado.`); b.select(); return; }
+  if (/^\d{6,}$/.test(termo) || !lista.length) {
+    bipe(false);
+    if (/^[0-9A-Za-z-]{4,20}$/.test(termo)) ultimoNaoAchado = termo;
+    showToast(`Código "${termo}" não encontrado. F6 = cadastro rápido.`);
+    b.select(); return;
+  }
   adicionarProduto(lista[Math.min(destaque, lista.length - 1)], qtd);
   b.value = ''; destaque = 0; renderGrade();
 }
@@ -237,8 +300,11 @@ function renderTurno() {
   if (!raiz) return;
   const el = $('[data-caixa]');
   const n = Number(estado.numeroTurno) || 0;
+  $('[data-terminal]').textContent = terminal ? nomeCurto(terminal) : 'Caixa …';
+  $('[data-terminal]').title = terminal ? `${terminal.nome} (${terminal.id})${terminal.possuiGavetaDinheiro ? '' : ' · sem gaveta de dinheiro'}` : '';
   if (estado.caixaAberto) {
-    el.textContent = `CAIXA ABERTO${n ? ` • Turno #${String(n).padStart(2, '0')}` : ''}`;
+    const outro = turnoDeOutro();
+    el.textContent = `CAIXA ABERTO${n ? ` • Turno #${String(n).padStart(2, '0')}` : ''}${outro ? ` • turno de ${String(outro).split(/\s+/)[0]}` : ''}`;
     el.classList.remove('fechado');
     $('[data-turno]').textContent = 'Fechar turno';
   } else {
@@ -263,13 +329,55 @@ function renderQtdDelivery() {
 }
 const retiradasParaCobrar = () => pedidosAbertos.filter(p => p.tipoEntrega === 'retirada' && ['novo', 'preparo'].includes(p.status));
 
+const nomeCurto = (t) => String(t.nome || t.id).split(' - ')[0];
+// Caixa extra com turno aberto por outra pessoa: só ela vende ali (sessão única por operador)
+function turnoDeOutro() {
+  if (!terminal || terminal.principal || !turnoTerminal || !turnoTerminal.operadorId || !auth.currentUser) return null;
+  return turnoTerminal.operadorId !== auth.currentUser.uid ? (turnoTerminal.operadorNome || 'outro operador') : null;
+}
+
+// Abre o turno pelo servidor (número do turno, sessão única, auditoria). Sem internet, o caixa principal abre pelo aparelho.
 async function abrirTurno() {
-  await abrirCaixa();
-  focarBusca();
+  if (!terminal) { showToast('Carregando o caixa... tente de novo em instantes.'); return false; }
+  let fundo = 0;
+  if (terminal.possuiGavetaDinheiro) {
+    const t = prompt(`Abrir ${nomeCurto(terminal)}\n\nQuanto há de dinheiro na gaveta para troco? (R$)`, '0,00');
+    if (t === null) return false;
+    fundo = paraCentavos(t);
+    if (fundo === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
+  }
+  try {
+    const d = await apiPdv({ acao: 'abrirTurno', fundoTrocoCentavos: fundo });
+    terminal.turnoAtivoId = d.turnoId;
+    if (!terminal.principal) { turnoTerminal = { id: d.turnoId, numeroTurno: d.numeroTurno, fundoTrocoCentavos: fundo, operadorId: auth.currentUser ? auth.currentUser.uid : null, operadorNome: ctx.nome || null }; atualizarEstado(); }
+    showToast(d.recuperado ? 'Turno recuperado: continue de onde parou.' : `Caixa aberto! Turno #${String(d.numeroTurno || '').padStart(2, '0')}. Bom trabalho.`, 4000);
+    focarBusca();
+    return true;
+  } catch (err) {
+    if (err instanceof TypeError && terminal.principal) {
+      const ok = await abrirCaixa({ fundoTrocoCentavos: fundo, terminalId: terminal.id });
+      focarBusca();
+      return ok;
+    }
+    showToast(err instanceof TypeError ? 'Sem internet: este caixa precisa de internet para abrir o turno.' : err.message, 6000);
+    return false;
+  }
 }
 async function fecharTurno() {
-  if (!ehDono() && !(await ctx.pedirPin('fechar o caixa'))) return;
-  await fecharCaixa(estado, { dono: ehDono() });
+  if (!(await pedirSupervisor('fechar o caixa'))) return;
+  const turnoId = estado.turnoId;
+  await fecharCaixa({ ...estado }, {
+    dono: ehDono(),
+    secundario: Boolean(terminal && !terminal.principal),
+    filaPendente: lerFila().length,
+    pedirPin: pedirSupervisor,
+    aoLog: registrarLog,
+    aoFechar: () => {
+      if (terminal) terminal.turnoAtivoId = null;
+      if (terminal && !terminal.principal) { turnoTerminal = null; atualizarEstado(); }
+      apiPdv({ acao: 'turnoFechado', turnoId }).catch(err => console.error('turno fechado', err));
+    }
+  });
 }
 
 // ===================== Produtos =====================
@@ -312,6 +420,8 @@ function renderGrade() {
       <span class="pdv-prod-foto">${p.imagemUrl ? `<img src="${esc(p.imagemUrl)}" alt="" loading="lazy" />` : '🛍️'}</span>
       <span class="pdv-prod-nome">${esc(p.nome)}${p.subcategoriaNome ? ` <small>${esc(p.subcategoriaNome)}</small>` : ''}</span>
       <span class="pdv-prod-rodape"><strong>${esc(preco)}</strong>${selo}</span>
+      ${temAtacado(p) ? `<span class="pdv-tag-atacado">Atacado ${esc(reais(p.precoAtacadoCentavos))} a partir de ${esc(p.qtdMinimaAtacado)} un</span>` : ''}
+      ${p.cadastroIncompleto ? '<span class="pdv-tag-revisar">revisar cadastro</span>' : ''}
     </button>`;
   }).join('');
   grade.querySelectorAll('[data-prod]').forEach(b => b.onclick = () => {
@@ -350,14 +460,45 @@ function colocarNoRecibo(prod, item, qtd, variacao) {
   const chave = JSON.stringify([item.produtoId, item.detalhes, item.unitarioCentavos]);
   const igual = venda.itens.find(i => i.chave === chave);
   if (igual) igual.quantidade += qtd;
-  else venda.itens.push({ ...item, chave, quantidade: qtd, ...(variacao ? { variacao } : {}) });
+  else venda.itens.push({ ...item, chave, precoNormalCentavos: item.unitarioCentavos, quantidade: qtd, ...(variacao ? { variacao } : {}) });
   bipe(true);
+  ultimoUso = Date.now();
   renderRecibo();
   renderGrade();
 }
 
+// Preço de atacado: a partir da quantidade mínima, a linha inteira passa para o preço de atacado (opções pagas continuam somando)
+const temAtacado = (p) => Number(p.qtdMinimaAtacado) >= 2 && Number(p.precoAtacadoCentavos) > 0 && Number(p.precoAtacadoCentavos) < Number(p.precoCentavos);
+function ajustarAtacado(linha) {
+  const prod = produtos.find(p => p.id === linha.produtoId);
+  const base = Number(linha.precoNormalCentavos ?? linha.unitarioCentavos) || 0;
+  linha.precoNormalCentavos = base;
+  if (prod && temAtacado(prod) && linha.quantidade >= Number(prod.qtdMinimaAtacado)) {
+    linha.unitarioCentavos = Math.max(0, base - (Number(prod.precoCentavos) - Number(prod.precoAtacadoCentavos)));
+    linha.atacado = true;
+  } else { linha.unitarioCentavos = base; delete linha.atacado; }
+}
+
+// Tirar/diminuir item: com PIN do supervisor se o caixa exigir; sempre fica na auditoria
+async function tirarItem(idx, qtd) {
+  const i = venda.itens[idx];
+  if (!i) return;
+  let por = ehDono() ? 'dono' : null;
+  if (terminal && terminal.exigirPinRemoverItem && !ehDono()) { por = await pedirSupervisor(`tirar "${i.nome}" da venda`); if (!por) return; }
+  const atual = venda.itens.indexOf(i);
+  if (atual < 0) return;
+  const tirar = Math.min(qtd, i.quantidade);
+  i.quantidade -= tirar;
+  if (i.quantidade <= 0) venda.itens.splice(atual, 1);
+  registrarLog('CANCELAMENTO_ITEM', { nome: i.nome, quantidade: tirar, valorCentavos: i.unitarioCentavos * tirar }, por);
+  renderRecibo(); renderGrade(); focarBusca();
+}
+
 function renderRecibo() {
   if (!raiz) return;
+  venda.itens.forEach(ajustarAtacado);
+  if (!venda.itens.length) venda.vale = null;
+  salvarRascunho();
   raiz.querySelectorAll('[data-modo]').forEach(b => b.classList.toggle('ativo', b.dataset.modo === venda.modo));
   $('[data-titulo-recibo]').textContent = `RECIBO NÃO FISCAL / ${venda.modo === 'balcao' ? 'BALCÃO' : 'TELEFONE'}`;
   $('[data-sub-recibo]').textContent = venda.itens.length ? `${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns)` : 'Nova venda';
@@ -367,17 +508,12 @@ function renderRecibo() {
       <div class="pdv-item-qtd">
         <button type="button" data-menos="${idx}" aria-label="Diminuir">−</button><strong>${i.quantidade}x</strong><button type="button" data-mais="${idx}" aria-label="Aumentar">+</button>
       </div>
-      <div class="pdv-item-nome">${esc(i.nome)}${i.detalhes && i.detalhes.length ? `<small>${esc(i.detalhes.join(' · '))}</small>` : ''}</div>
+      <div class="pdv-item-nome">${esc(i.nome)}${i.atacado ? ' <span class="pdv-tag-atacado">ATACADO</span>' : ''}${i.detalhes && i.detalhes.length ? `<small>${esc(i.detalhes.join(' · '))}</small>` : ''}</div>
       <strong class="pdv-item-valor">${reais(i.unitarioCentavos * i.quantidade)}</strong>
       <button type="button" class="pdv-item-tirar" data-tirar="${idx}" aria-label="Tirar ${esc(i.nome)}">✕</button>
     </div>`).join('') : '<p class="pdv-vazio">Bipe ou toque nos produtos para adicionar.</p>';
-  box.querySelectorAll('[data-tirar]').forEach(b => b.onclick = () => { venda.itens.splice(Number(b.dataset.tirar), 1); renderRecibo(); renderGrade(); focarBusca(); });
-  box.querySelectorAll('[data-menos]').forEach(b => b.onclick = () => {
-    const i = venda.itens[Number(b.dataset.menos)];
-    i.quantidade -= 1;
-    if (i.quantidade <= 0) venda.itens.splice(Number(b.dataset.menos), 1);
-    renderRecibo(); renderGrade();
-  });
+  box.querySelectorAll('[data-tirar]').forEach(b => b.onclick = () => { const i = venda.itens[Number(b.dataset.tirar)]; if (i) tirarItem(Number(b.dataset.tirar), i.quantidade); });
+  box.querySelectorAll('[data-menos]').forEach(b => b.onclick = () => tirarItem(Number(b.dataset.menos), 1));
   box.querySelectorAll('[data-mais]').forEach(b => b.onclick = () => {
     const i = venda.itens[Number(b.dataset.mais)];
     const prod = produtos.find(p => p.id === i.produtoId);
@@ -390,6 +526,7 @@ function renderRecibo() {
 const subtotal = () => venda.itens.reduce((a, i) => a + i.unitarioCentavos * i.quantidade, 0);
 const frete = () => (venda.modo === 'telefone' && venda.tipo === 'entrega' ? Math.max(0, Number(venda.freteCentavos) || 0) : 0);
 const total = () => Math.max(0, subtotal() - venda.descontoCentavos + venda.acrescimoCentavos + frete());
+const valeAbatido = () => (venda.vale && venda.modo === 'balcao' ? Math.min(Number(venda.vale.saldoCentavos) || 0, total()) : 0);
 
 function renderTotais() {
   if (!raiz) return;
@@ -397,11 +534,14 @@ function renderTotais() {
     <div><span>Subtotal:</span><strong>${reais(subtotal())}</strong></div>
     <div><button type="button" class="pdv-link" data-desconto>Desconto:</button><strong>${venda.descontoCentavos ? '− ' : ''}${reais(venda.descontoCentavos)}</strong></div>
     <div><button type="button" class="pdv-link" data-acrescimo>Acréscimo:</button><strong>${reais(venda.acrescimoCentavos)}</strong></div>
-    ${venda.modo === 'telefone' && venda.tipo === 'entrega' ? `<div><span>Taxa de entrega:</span><strong>${reais(frete())}</strong></div>` : ''}`;
+    ${venda.modo === 'telefone' && venda.tipo === 'entrega' ? `<div><span>Taxa de entrega:</span><strong>${reais(frete())}</strong></div>` : ''}
+    ${valeAbatido() ? `<div class="pdv-vale"><span>Vale-troca ${esc(venda.vale.codigo)} <button type="button" class="pdv-link" data-tirar-vale>tirar</button></span><strong>− ${reais(valeAbatido())}</strong></div>` : ''}`;
   $('[data-desconto]').onclick = editarDesconto;
   $('[data-acrescimo]').onclick = editarAcrescimo;
-  $('[data-total]').textContent = reais(total());
-  $('[data-barra-total]').textContent = reais(total());
+  const tv = $('[data-tirar-vale]');
+  if (tv) tv.onclick = () => { venda.vale = null; renderTotais(); salvarRascunho(); focarBusca(); };
+  $('[data-total]').textContent = reais(total() - valeAbatido());
+  $('[data-barra-total]').textContent = reais(total() - valeAbatido());
   const n = venda.itens.reduce((a, i) => a + i.quantidade, 0);
   $('[data-barra-resumo]').textContent = `${n} ${n === 1 ? 'item' : 'itens'}`;
   $('[data-finalizar]').textContent = venda.modo === 'balcao' ? 'FINALIZAR VENDA (F4)' : 'LANÇAR PEDIDO (F4)';
@@ -416,9 +556,11 @@ async function editarDesconto() {
   if (/%\s*$/.test(t)) { const pct = Number(t.replace('%', '').replace(',', '.')); v = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? Math.round(subtotal() * pct / 100) : null; }
   else v = paraCentavos(t);
   if (v === null || v > subtotal()) return showToast('Desconto inválido.');
-  if (v > 0 && !ehDono() && !(await ctx.pedirPin(`dar desconto de ${reais(v)}`))) return;
+  let por = ehDono() ? 'dono' : null;
+  if (v > 0 && !ehDono()) { por = await pedirSupervisor(`dar desconto de ${reais(v)}`); if (!por) return; }
   venda.descontoCentavos = v;
-  renderTotais(); focarBusca();
+  if (v > 0) registrarLog('DESCONTO', { valorCentavos: v, subtotalCentavos: subtotal(), itens: venda.itens.length }, por);
+  renderTotais(); salvarRascunho(); focarBusca();
 }
 function editarAcrescimo() {
   if (!venda.itens.length) return showToast('Adicione itens primeiro.');
@@ -427,7 +569,7 @@ function editarAcrescimo() {
   const v = paraCentavos(t);
   if (v === null || v > 10000000) return showToast('Valor inválido.');
   venda.acrescimoCentavos = v;
-  renderTotais(); focarBusca();
+  renderTotais(); salvarRascunho(); focarBusca();
 }
 
 // ===================== Cliente (modo telefone/entrega) =====================
@@ -456,8 +598,9 @@ function renderFormCliente() {
     // Campo de texto: a cada tecla; lista de escolha: ao trocar (assim tocar na sugestão não redesenha a lista no meio do toque)
     el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => {
       const c = el.dataset.c;
-      if (c === 'frete') { const v = paraCentavos(el.value); venda.freteCentavos = v === null ? 0 : v; renderTotais(); return; }
+      if (c === 'frete') { const v = paraCentavos(el.value); venda.freteCentavos = v === null ? 0 : v; renderTotais(); salvarRascunho(); return; }
       venda[c] = el.value;
+      salvarRascunho();
       if (c === 'forma') box.querySelector('[data-troco]').classList.toggle('hidden', el.value !== 'dinheiro');
       if (c === 'tel') sugerirCliente();
     };
@@ -551,13 +694,16 @@ async function finalizar() {
   if (!venda.itens.length) { showToast('Adicione itens primeiro.'); return focarBusca(); }
   if (!estado.caixaAberto) {
     showToast('Abra o caixa para vender.');
-    if (await abrirCaixa()) setTimeout(finalizar, 400);
+    if (await abrirTurno()) setTimeout(finalizar, 400);
     return;
   }
+  const outro = turnoDeOutro();
+  if (outro) return showToast(`Este caixa está com o turno de ${outro} aberto. Só essa pessoa vende aqui, ou feche o turno dela primeiro.`, 6000);
   if (venda.modo === 'telefone') return lancarTelefone();
-  const pagamentos = await pedirPagamento(total());
-  if (!pagamentos) return;
-  await registrar({ status: 'concluido', pagamentos });
+  const iniciais = valeAbatido() ? [{ forma: 'vale', valorCentavos: valeAbatido(), codigo: venda.vale.codigo }] : [];
+  const pag = await pedirPagamento(total(), iniciais);
+  if (!pag) return;
+  await registrar({ status: 'concluido', pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo });
 }
 
 async function lancarTelefone() {
@@ -568,18 +714,27 @@ async function lancarTelefone() {
   if (venda.tipo === 'entrega' && String(venda.endereco || '').trim().length < 5) return showToast('Informe o endereço de entrega.');
   const troco = venda.forma === 'dinheiro' ? paraCentavos(venda.trocoPara) || 0 : 0;
   if (troco && troco < total()) return showToast(`O troco precisa ser para mais que ${reais(total())}.`);
+  if (venda.forma === 'dinheiro' && terminal && !terminal.possuiGavetaDinheiro && venda.tipo === 'retirada') return showToast('Este caixa não tem gaveta de dinheiro: escolha Pix ou cartão, ou cobre a retirada no caixa com gaveta.', 6000);
   await registrar({ status: 'preparo', trocoParaCentavos: troco });
 }
 
 // Grava a venda (pela fila: funciona igual com ou sem internet)
-async function registrar({ status, pagamentos = null, trocoParaCentavos = 0 }) {
+async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null }) {
   const ref = doc(collection(db, 'lojas', AppState.lojaId, 'pedidos'));
   const telefone = venda.modo === 'telefone';
   const entrega = telefone && venda.tipo === 'entrega';
   const agora = Date.now();
   const itens = venda.itens.map(({ chave, ...i }) => i);
   const formas = pagamentos ? [...new Set(pagamentos.map(p => p.forma))] : [];
+  const codigoRecibo = proximoRecibo();
+  const vale = pagamentos ? pagamentos.find(p => p.forma === 'vale') : null;
+  const consumo = pagamentos ? pagamentos.filter(p => p.forma === 'consumo').reduce((a, p) => a + p.valorCentavos, 0) : 0;
   const dados = {
+    codigoRecibo,
+    terminalId: terminal ? terminal.id : null,
+    terminalNome: terminal ? nomeCurto(terminal) : null,
+    ...(vale ? { valeTroca: vale.codigo, valeTrocaAbatidoCentavos: vale.valorCentavos } : {}),
+    ...(consumo ? { consumoInternoCentavos: consumo } : {}),
     clienteNome: String(venda.nome || '').trim() || 'Cliente balcão',
     clienteWhatsapp: String(venda.tel || '').replace(/\D/g, ''),
     enderecoTexto: entrega ? String(venda.endereco).trim() : telefone ? 'Retirada no balcão' : 'Venda no balcão',
@@ -604,10 +759,13 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0 }) {
   };
   const baixa = itens.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); })
     .map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }));
-  const entrada = { id: ref.id, dados, criadoEmMs: agora, concluido: status === 'concluido', baixa, numero: null };
+  const entrada = { id: ref.id, dados, criadoEmMs: agora, concluido: status === 'concluido', baixa, numero: null, ...(vale ? { vale: { codigo: vale.codigo, valorCentavos: vale.valorCentavos } } : {}) };
   gravarFila([...lerFila(), entrada]);
+  registrarLog('VENDA', { codigoRecibo, pedidoId: ref.id, totalCentavos: dados.totalCentavos, formas, itens: itens.reduce((a, i) => a + i.quantidade, 0), tipo: telefone ? (entrega ? 'entrega' : 'retirada') : 'balcao', ...(dados.descontoCentavos ? { descontoCentavos: dados.descontoCentavos } : {}) });
+  if (consumo) registrarLog('CONSUMO_INTERNO', { codigoRecibo, pedidoId: ref.id, valorCentavos: consumo, itens: itens.map(i => `${i.quantidade}x ${i.nome}`) }, autorizadoConsumo);
   renderRede();
   const recibo = { ...dados, id: ref.id, criadoEmMs: agora, numeroPedido: null };
+  limparRascunho();
   venda = novaVenda(venda.modo);
   renderFormCliente(); renderRecibo(); renderGrade();
   $('[data-dir]').classList.remove('aberta');
@@ -630,6 +788,15 @@ function processarFila() {
       if (!navigator.onLine) break;
       try {
         if (!e.numero) { e.numero = await numeroDoPedido(); gravarFila(fila); }
+        if (e.vale && !e.valeUsado) {
+          try { await apiPdv({ acao: 'usarVale', codigo: e.vale.codigo, valorCentavos: e.vale.valorCentavos, pedidoId: e.id }); }
+          catch (err) {
+            if (err instanceof TypeError) throw err;
+            e.dados.valeErro = String(err.message).slice(0, 120);
+            showToast(`⚠️ Vale ${e.vale.codigo}: ${err.message} Confira a venda ${e.dados.codigoRecibo}.`, 8000);
+          }
+          e.valeUsado = true; gravarFila(fila);
+        }
         const ts = Timestamp.fromMillis(e.criadoEmMs);
         // Grava uma vez só: se já subiu, não regrava (o balcão pode ter mudado o status depois)
         if (!e.gravado) await comPrazo(setDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', e.id), {
@@ -672,17 +839,21 @@ async function numeroDoPedido() {
 }
 
 // ===================== Pagamento misto com troco (F4) =====================
-function pedirPagamento(valorTotal) {
+// Devolve { linhas, autorizadoConsumo } ou null. iniciais: vale-troca já abatido.
+function pedirPagamento(valorTotal, iniciais = []) {
   return new Promise((resolver) => {
-    const linhas = [];
-    let forma = 'dinheiro';
+    const linhas = [...iniciais];
+    const gaveta = !terminal || terminal.possuiGavetaDinheiro;
+    let forma = gaveta ? 'dinheiro' : 'pix';
+    let autorizadoConsumo = null;
     const pago = () => linhas.reduce((a, l) => a + l.valorCentavos, 0);
     const falta = () => Math.max(0, valorTotal - pago());
     const m = abrirModal(`
       <h3>💰 Pagamento</h3>
       <div class="pdv-pag-total"><span>Total</span><strong>${reais(valorTotal)}</strong></div>
       <p class="gc-dica">Teclas 1 a 4 escolhem a forma. Enter lança o valor. Dá para misturar (ex.: parte no Pix, parte em dinheiro).</p>
-      <div class="pdv-formas">${FORMAS.map(f => `<button type="button" data-forma="${f.id}">[${f.tecla}] ${f.icone} ${f.nome}</button>`).join('')}</div>
+      <div class="pdv-formas">${FORMAS.map(f => `<button type="button" data-forma="${f.id}" ${f.id === 'dinheiro' && !gaveta ? 'disabled title="Este caixa não tem gaveta de dinheiro"' : ''}>[${f.tecla}] ${f.icone} ${f.nome}</button>`).join('')}</div>
+      ${gaveta ? '' : '<p class="gc-dica">💡 Este caixa não tem gaveta: dinheiro só no caixa com gaveta.</p>'}
       <label data-rotulo>Valor recebido (R$)<input data-valor inputmode="decimal" autocomplete="off" /></label>
       <div class="pdv-troco" data-troco></div>
       <button type="button" class="btn-outline-sm" data-add>➕ Lançar este pagamento (Enter)</button>
@@ -693,17 +864,22 @@ function pedirPagamento(valorTotal) {
     const inp = el.querySelector('[data-valor]');
     const render = () => {
       el.querySelectorAll('[data-forma]').forEach(b => b.classList.toggle('ativo', b.dataset.forma === forma));
-      el.querySelector('[data-rotulo]').firstChild.textContent = forma === 'dinheiro' ? 'Valor recebido (R$)' : `Valor no ${NOME_FORMA[forma]} (R$)`;
+      el.querySelector('[data-rotulo]').firstChild.textContent = forma === 'dinheiro' ? 'Valor recebido (R$)' : forma === 'consumo' ? 'Valor de consumo interno / cortesia (R$)' : `Valor no ${NOME_FORMA[forma]} (R$)`;
       const v = paraCentavos(inp.value) || 0;
       const troco = forma === 'dinheiro' && v > falta() ? v - falta() : 0;
       el.querySelector('[data-troco]').innerHTML = troco ? `TROCO: <strong>${reais(troco)}</strong>` : '';
-      el.querySelector('[data-linhas]').innerHTML = linhas.map((l, i) => `<div><span>${NOME_FORMA[l.forma]}${l.trocoCentavos ? ` <small>(recebeu ${reais(l.recebidoCentavos)}, troco ${reais(l.trocoCentavos)})</small>` : ''}</span><strong>${reais(l.valorCentavos)}</strong><button type="button" data-tirar-pag="${i}" aria-label="Tirar">✕</button></div>`).join('');
+      el.querySelector('[data-linhas]').innerHTML = linhas.map((l, i) => `<div><span>${NOME_FORMA[l.forma]}${l.codigo ? ` ${esc(l.codigo)}` : ''}${l.trocoCentavos ? ` <small>(recebeu ${reais(l.recebidoCentavos)}, troco ${reais(l.trocoCentavos)})</small>` : ''}</span><strong>${reais(l.valorCentavos)}</strong><button type="button" data-tirar-pag="${i}" aria-label="Tirar">✕</button></div>`).join('');
       el.querySelectorAll('[data-tirar-pag]').forEach(b => b.onclick = () => { linhas.splice(Number(b.dataset.tirarPag), 1); inp.value = (falta() / 100).toFixed(2).replace('.', ','); render(); inp.focus(); });
       el.querySelector('[data-falta]').innerHTML = falta() ? `Falta: <strong>${reais(falta())}</strong>` : '✅ Pago';
       el.querySelector('[data-confirmar]').disabled = falta() > 0 && !(forma && v >= falta() && v > 0);
     };
     // focarCampo: vai para o valor (para digitar quanto recebeu); sem ele, o foco fica nas formas (teclas 1 a 4)
-    const escolher = (f, focarCampo = false) => {
+    const escolher = async (f, focarCampo = false) => {
+      if (f === 'dinheiro' && !gaveta) { showToast('Este caixa não tem gaveta de dinheiro: use Pix ou cartão.'); return; }
+      if (f === 'consumo' && !autorizadoConsumo) {
+        autorizadoConsumo = await pedirSupervisor('lançar consumo interno / cortesia');
+        if (!autorizadoConsumo || !el.isConnected) return;
+      }
       forma = f; inp.value = (falta() / 100).toFixed(2).replace('.', ','); render();
       if (focarCampo) { inp.focus(); inp.select(); } else el.querySelector(`[data-forma="${f}"]`).focus();
     };
@@ -711,6 +887,7 @@ function pedirPagamento(valorTotal) {
       if (!falta()) return true;
       const v = paraCentavos(inp.value);
       if (!v) { showToast('Digite o valor.'); return false; }
+      if (forma === 'consumo' && !autorizadoConsumo) { showToast('Consumo interno precisa do PIN do supervisor.'); return false; }
       if (forma !== 'dinheiro' && v > falta()) { showToast(`No ${NOME_FORMA[forma]} o valor não pode passar de ${reais(falta())}.`); return false; }
       const valor = Math.min(v, falta());
       linhas.push({ forma, valorCentavos: valor, ...(forma === 'dinheiro' ? { recebidoCentavos: v, trocoCentavos: v - valor } : {}) });
@@ -722,7 +899,7 @@ function pedirPagamento(valorTotal) {
       if (falta() && !lancar()) return;
       if (falta()) return;
       m.fechar(true);
-      resolver(linhas);
+      resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null });
     };
     el.querySelectorAll('[data-forma]').forEach(b => b.onclick = () => escolher(b.dataset.forma, true));
     el.querySelector('[data-add]').onclick = () => { if (lancar() && falta()) escolher(forma); };
@@ -739,7 +916,7 @@ function pedirPagamento(valorTotal) {
         if (lancar()) { if (!falta()) confirmar(); else escolher(forma); } // pagamento misto: escolha a próxima forma (1 a 4)
       }
     };
-    escolher('dinheiro');
+    escolher(forma);
   });
 }
 
@@ -752,18 +929,19 @@ function telaConcluida(r) {
     <div class="pdv-ok">
       <div class="pdv-ok-icone">✅</div>
       <h3>${r.status === 'concluido' ? 'Venda concluída' : textoLoja('Pedido enviado para a cozinha', AppState.lojaDados)}</h3>
-      <p>${r.numeroPedido ? `Pedido <strong>#${esc(r.numeroPedido)}</strong>` : `Nº provisório <strong>${esc(codigoProvisorio(r))}</strong>`} · ${reais(r.totalCentavos)}</p>
+      <p>${r.codigoRecibo ? `Recibo <strong>${esc(r.codigoRecibo)}</strong> · ` : ''}${r.numeroPedido ? `Pedido <strong>#${esc(r.numeroPedido)}</strong>` : `Nº provisório <strong>${esc(codigoProvisorio(r))}</strong>`} · ${reais(r.totalCentavos)}</p>
       ${troco ? `<p class="pdv-troco">TROCO: <strong>${reais(troco)}</strong></p>` : ''}
       ${r.pendente ? '<p class="pdv-aviso">📶 Sem internet: a venda ficou guardada neste aparelho e sobe sozinha quando a conexão voltar.</p>' : ''}
       <div class="pdv-ok-botoes">
         <button type="button" class="btn-outline-sm" data-imprimir>🖨 Imprimir (F9)</button>
-        ${android ? `<a class="btn-outline-sm" data-rawbt href="${esc(linkRawbt(r))}">🖨 Impressora Bluetooth (RawBT)</a>` : ''}
-        ${tel.length >= 10 ? `<a class="btn-outline-sm btn-whats" target="_blank" rel="noopener" href="https://wa.me/55${esc(tel.replace(/^55/, ''))}?text=${encodeURIComponent(textoRecibo(r))}">📲 Enviar no WhatsApp</a>` : ''}
+        ${android ? `<a class="btn-outline-sm" data-externo data-rawbt href="${esc(linkRawbt(r))}">🖨 Impressora Bluetooth (RawBT)</a>` : ''}
+        ${tel.length >= 10 ? `<a class="btn-outline-sm btn-whats" data-externo target="_blank" rel="noopener" href="https://wa.me/55${esc(tel.replace(/^55/, ''))}?text=${encodeURIComponent(textoRecibo(r))}">📲 Enviar no WhatsApp</a>` : ''}
       </div>
       <label class="gc-check"><input type="checkbox" data-sempre ${lerPref('imprimirSempre') ? 'checked' : ''} /> Imprimir sempre ao finalizar</label>
       <button type="button" class="pdv-finalizar" data-nova-venda>NOVA VENDA (Enter)</button>
     </div>`);
   m.el.querySelector('[data-imprimir]').onclick = () => imprimir(r);
+  m.el.querySelectorAll('[data-externo]').forEach(a => a.addEventListener('click', () => { saidaEsperada = true; }));
   m.el.querySelector('[data-sempre]').onchange = (e) => gravarPref('imprimirSempre', e.target.checked);
   m.el.querySelector('[data-nova-venda]').onclick = () => { m.fechar(); focarBusca(); };
   m.teclas = (e) => {
@@ -792,14 +970,14 @@ function htmlRecibo(r) {
     .c { text-align: center; } .s { border-top: 1px dashed #000; margin: 4px 0; } .l { display: flex; justify-content: space-between; gap: 4px; }
     .g { font-size: 14px; font-weight: bold; } small { font-size: 9px; }
   </style></head><body>
-    <div class="c"><strong>${esc(String(AppState.lojaDados.nome || '').toUpperCase())}</strong><br/>RECIBO NÃO FISCAL<br/>${r.numeroPedido ? `Pedido #${esc(r.numeroPedido)}` : esc(codigoProvisorio(r))}<br/>${esc(data)}</div>
+    <div class="c"><strong>${esc(String(AppState.lojaDados.nome || '').toUpperCase())}</strong><br/>RECIBO NÃO FISCAL<br/>${r.codigoRecibo ? `<strong>${esc(r.codigoRecibo)}</strong><br/>` : ''}${r.numeroPedido ? `Pedido #${esc(r.numeroPedido)}` : esc(codigoProvisorio(r))}<br/>${esc(data)}</div>
     <div class="s"></div>
-    ${r.operadorNome ? `Operador: ${esc(String(r.operadorNome).split(/\s+/)[0])}<br/>` : ''}
+    ${esc(cabecalhoTerminal(r))}<br/>
     ${r.clienteNome && r.clienteNome !== 'Cliente balcão' ? `Cliente: ${esc(r.clienteNome)}<br/>` : ''}
     ${r.tipoEntrega === 'entrega' ? `Entrega: ${esc(r.enderecoTexto)}<br/>` : ''}
     ${r.observacao ? `Obs: ${esc(r.observacao)}<br/>` : ''}
     <div class="s"></div>
-    ${(r.itens || []).map(i => `${linha(`${esc(i.quantidade)}x ${esc(i.nome)}`, reais(i.unitarioCentavos * i.quantidade))}${i.detalhes && i.detalhes.length ? `<small>  ${esc(i.detalhes.join(' | '))}</small><br/>` : ''}`).join('')}
+    ${(r.itens || []).map(i => `${linha(`${esc(i.quantidade)}x ${esc(i.nome)}${i.atacado ? ' (atacado)' : ''}`, reais(i.unitarioCentavos * i.quantidade))}${i.detalhes && i.detalhes.length ? `<small>  ${esc(i.detalhes.join(' | '))}</small><br/>` : ''}`).join('')}
     <div class="s"></div>
     ${linha('Subtotal', reais(r.subtotalCentavos))}
     ${r.descontoCentavos ? linha('Desconto', '-' + reais(r.descontoCentavos)) : ''}
@@ -807,13 +985,20 @@ function htmlRecibo(r) {
     ${r.freteCentavos ? linha('Entrega', reais(r.freteCentavos)) : ''}
     <div class="l g"><span>TOTAL</span><span>${reais(r.totalCentavos)}</span></div>
     <div class="s"></div>
-    ${(r.pagamentos || []).map(p => `${linha(NOME_FORMA[p.forma] || p.forma, reais(p.recebidoCentavos || p.valorCentavos))}${p.trocoCentavos ? linha('Troco', reais(p.trocoCentavos)) : ''}`).join('')}
+    ${(r.pagamentos || []).map(p => `${linha(esc(`${NOME_FORMA[p.forma] || p.forma}${p.codigo ? ` ${p.codigo}` : ''}`), reais(p.recebidoCentavos || p.valorCentavos))}${p.trocoCentavos ? linha('Troco', reais(p.trocoCentavos)) : ''}`).join('')}
     ${!r.pagamentos ? linha('Pagamento', esc(NOME_FORMA[r.formaPagamento] || r.formaPagamento)) + (r.trocoParaCentavos ? linha('Troco p/', reais(r.trocoParaCentavos)) : '') : ''}
     <div class="s"></div>
     <div class="c"><small>Documento sem valor fiscal.<br/>Obrigado pela preferência!</small></div>
   </body></html>`;
 }
-function imprimir(r) {
+// "TERMINAL: CX1 | OP: Rodrigo" (venda de outro caixa mostra o caixa dela; cobrança de retirada mostra este caixa)
+function cabecalhoTerminal(r) {
+  const t = r.terminalId || (terminal && terminal.id) || '-';
+  const op = String(r.operadorNome || (ctx && ctx.nome) || '-').split(/\s+/)[0];
+  return `TERMINAL: ${t} | OP: ${op}`;
+}
+function imprimir(r) { imprimirHtml(htmlRecibo(r)); }
+function imprimirHtml(html) {
   let fr = document.getElementById('pdv-iframe-recibo');
   if (!fr) {
     fr = document.createElement('iframe');
@@ -828,7 +1013,7 @@ function imprimir(r) {
     // Depois da impressão, o teclado volta para o caixa (senão Enter/F4 iriam para o recibo escondido)
     setTimeout(() => { try { window.focus(); if (voltar && voltar.isConnected) voltar.focus(); else focarBusca(); } catch (_) {} }, 0);
   };
-  fr.srcdoc = htmlRecibo(r);
+  fr.srcdoc = html;
 }
 
 // Texto simples (32 colunas) para WhatsApp e impressora Bluetooth (app RawBT no Android)
@@ -838,8 +1023,10 @@ function textoRecibo(r) {
   return [
     String(AppState.lojaDados.nome || '').toUpperCase(),
     'RECIBO NAO FISCAL',
+    ...(r.codigoRecibo ? [r.codigoRecibo] : []),
     r.numeroPedido ? `Pedido #${r.numeroPedido}` : codigoProvisorio(r),
     new Date(r.criadoEmMs || Date.now()).toLocaleString('pt-BR'),
+    cabecalhoTerminal(r),
     s,
     ...(r.itens || []).map(i => col(`${i.quantidade}x ${i.nome}`.slice(0, 40), reais(i.unitarioCentavos * i.quantidade))),
     s,
@@ -877,7 +1064,8 @@ function abrirDelivery() {
         <button type="button" class="btn-primary" data-cobrar="${esc(p.id)}">${p.pagamentoStatus === 'aprovado' ? '✅ Entregar' : '💰 Cobrar'}</button>
       </div>`).join('') || '<p class="gc-dica">Nenhuma retirada esperando.</p>'}
       <h4>🛵 Entregas na rua (${rua.length})</h4>
-      ${rua.map(p => `<div class="pdv-del-linha"><span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(p.motoboyNome || 'motoboy')} · ${reais(p.totalCentavos)} <small>${esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? ` · levar troco ${reais(p.trocoParaCentavos - p.totalCentavos)}` : ''}</small></span></div>`).join('') || '<p class="gc-dica">Nenhuma entrega na rua.</p>'}
+      ${rua.map(p => `<div class="pdv-del-linha"><span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(p.motoboyNome || 'motoboy')} · ${reais(p.totalCentavos)} <small>${esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? ` · levar troco ${reais(p.trocoParaCentavos - p.totalCentavos)}` : ''}</small></span>
+        ${p.pagamentoStatus === 'aprovado' ? '' : `<button type="button" class="btn-outline-sm" data-forma-real="${esc(p.id)}" title="O cliente pagou de outro jeito">💱 Forma</button>`}</div>`).join('') || '<p class="gc-dica">Nenhuma entrega na rua.</p>'}
       <button type="button" class="btn-outline-sm pdv-largo" data-acertos>🛵 Troco e acerto dos motoboys</button>
       <h4>🧾 Vendas do balcão neste turno (${vendasTurno.length})</h4>
       ${!estado.turnoId ? '<p class="gc-dica">Abra o caixa para ver as vendas do turno.</p>' : vendasTurno.slice(0, 40).map(p => `<div class="pdv-del-linha">
@@ -887,6 +1075,7 @@ function abrirDelivery() {
     box.querySelector('[data-fechar-modal]').onclick = () => m.fechar();
     box.querySelector('[data-acertos]').onclick = () => { m.fechar(); abrirAcertos(); };
     box.querySelectorAll('[data-cobrar]').forEach(b => b.onclick = () => cobrarRetirada(pedidosAbertos.find(p => p.id === b.dataset.cobrar), m));
+    box.querySelectorAll('[data-forma-real]').forEach(b => b.onclick = () => trocarFormaReal(pedidosAbertos.find(p => p.id === b.dataset.formaReal)));
     box.querySelectorAll('[data-reimp]').forEach(b => b.onclick = () => { const p = vendasTurno.find(x => x.id === b.dataset.reimp); if (p) imprimir(paraRecibo(p)); });
     box.querySelectorAll('[data-estornar]').forEach(b => b.onclick = () => estornar(vendasTurno.find(x => x.id === b.dataset.estornar)));
   };
@@ -910,16 +1099,19 @@ async function cobrarRetirada(p, modalDelivery) {
   let pagamentos = null;
   if (p.pagamentoStatus !== 'aprovado') {
     modalDelivery.fechar();
-    pagamentos = await pedirPagamento(Number(p.totalCentavos) || 0);
-    if (!pagamentos) return;
+    const pag = await pedirPagamento(Number(p.totalCentavos) || 0);
+    if (!pag) return;
+    pagamentos = pag.linhas;
   } else if (!confirm(`Entregar o pedido #${p.numeroPedido || ''} (já pago online)?`)) return;
   const formas = pagamentos ? [...new Set(pagamentos.map(x => x.forma))] : [];
   try {
     await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
       status: 'concluido', entregueEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
       ...(pagamentos ? { pagamentos, formaPagamento: formas.length === 1 ? formas[0] : 'misto', recebidoNoCaixaPor: auth.currentUser ? auth.currentUser.uid : null } : {}),
-      ...(!p.turnoId && estado.turnoId ? { turnoId: estado.turnoId } : {})
+      ...(!p.turnoId && estado.turnoId ? { turnoId: estado.turnoId } : {}),
+      ...(terminal ? { recebidoNoTerminal: terminal.id } : {})
     });
+    registrarLog('VENDA', { pedidoId: p.id, numeroPedido: p.numeroPedido || null, totalCentavos: Number(p.totalCentavos) || 0, tipo: 'cobranca_retirada', formas });
     if (p.clienteWhatsapp) carimbarPedido(p.id);
     const r = paraRecibo({ ...p, status: 'concluido', ...(pagamentos ? { pagamentos, formaPagamento: formas.length === 1 ? formas[0] : 'misto' } : {}) });
     ultimoRecibo = r;
@@ -930,7 +1122,8 @@ async function cobrarRetirada(p, modalDelivery) {
 // Estorno: PIN do dono (para funcionário), motivo e se os itens voltam ao estoque
 async function estornar(p) {
   if (!p) return;
-  if (!ehDono() && !(await ctx.pedirPin(`estornar a venda #${p.numeroPedido || ''}`))) return;
+  const por = await pedirSupervisor(`estornar a venda ${p.codigoRecibo || `#${p.numeroPedido || ''}`}`);
+  if (!por) return;
   const varejo = ehVarejo(AppState.lojaDados);
   const m = abrirModal(`
     <h3>↩ Estornar venda #${esc(p.numeroPedido || '')}</h3>
@@ -949,6 +1142,7 @@ async function estornar(p) {
         status: 'cancelado', estornado: true, canceladoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
         motivoCancelamento: `Estorno: ${motivo}`.slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: !ehDono()
       });
+      registrarLog('ESTORNO', { pedidoId: p.id, codigoRecibo: p.codigoRecibo || null, totalCentavos: Number(p.totalCentavos) || 0, motivo, reintegrado: reintegrar }, por);
       if (reintegrar) await ctx.apiEstoque({ acao: 'devolver', pedidoId: p.id }).catch(err => showToast('⚠️ Estornado, mas o estoque não voltou: ' + err.message, 6000));
       m.fechar();
       showToast(`Venda #${p.numeroPedido || ''} estornada.${reintegrar ? ' Itens de volta ao estoque.' : ''}`, 5000);
@@ -962,18 +1156,33 @@ async function abrirCamera() {
   const m = abrirModal(`
     <h3>📷 Ler código de barras</h3>
     <div class="pdv-camera-caixa" id="pdv-camera-caixa"><video playsinline muted></video></div>
-    <p class="gc-dica" data-status>Aponte para o código. Pode ler vários seguidos.</p>
-    <button type="button" class="btn-primary" data-pronto>Pronto</button>`, () => pararCamera());
+    <p class="gc-dica" data-status>Aponte para o código. A câmera fica ligada: pode ler vários seguidos.</p>
+    <div class="pdv-camera-botoes">
+      <button type="button" class="btn-outline-sm hidden" data-lanterna>🔦 Lanterna</button>
+      <button type="button" class="btn-outline-sm" data-mais1 disabled>+1</button>
+      <button type="button" class="btn-primary" data-pronto>Pronto</button>
+    </div>`, () => pararCamera());
   m.el.querySelector('[data-pronto]').onclick = () => m.fechar();
   const status = m.el.querySelector('[data-status]');
-  let ultimo = '', ultimoEm = 0;
+  const mais1 = m.el.querySelector('[data-mais1]');
+  let ultimo = '', ultimoEm = 0, ultimoProd = null;
   const lido = (codigo) => {
     const c = String(codigo || '').trim();
     if (!c || (c === ultimo && Date.now() - ultimoEm < 1800)) return;
     ultimo = c; ultimoEm = Date.now();
     const prod = acharPorCodigo(c);
-    if (prod) { adicionarProduto(prod, 1); status.textContent = `✔ ${prod.nome}`; }
-    else { bipe(false); status.textContent = `Código ${c} não cadastrado.`; }
+    if (prod) { adicionarProduto(prod, 1); ultimoProd = prod; mais1.disabled = false; mais1.textContent = `+1 ${prod.nome.slice(0, 18)}`; status.textContent = `✔ ${prod.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; }
+    else { bipe(false); ultimoNaoAchado = c; status.textContent = `Código ${c} não cadastrado. Feche e use F6 (cadastro rápido).`; }
+  };
+  // "+1": mesmo produto de novo sem precisar mirar outra vez (ex.: 6 latas iguais)
+  mais1.onclick = () => { if (ultimoProd) { adicionarProduto(ultimoProd, 1); status.textContent = `✔ +1 ${ultimoProd.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; } };
+  // Lanterna: só aparece se a câmera do aparelho tiver
+  const lanterna = m.el.querySelector('[data-lanterna]');
+  let luz = false;
+  const ligarLanterna = (aplicar, temLuz) => {
+    if (!temLuz) return;
+    lanterna.classList.remove('hidden');
+    lanterna.onclick = async () => { try { luz = !luz; await aplicar(luz); lanterna.classList.toggle('ativo', luz); } catch (_) { showToast('Não foi possível ligar a lanterna.'); } };
   };
   try {
     if ('BarcodeDetector' in window) {
@@ -982,6 +1191,8 @@ async function abrirCamera() {
       const video = m.el.querySelector('video');
       video.srcObject = stream;
       await video.play();
+      const trilha = stream.getVideoTracks()[0];
+      try { const cap = trilha.getCapabilities ? trilha.getCapabilities() : {}; ligarLanterna((on) => trilha.applyConstraints({ advanced: [{ torch: on }] }), Boolean(cap.torch)); } catch (_) {}
       camera = { parar: () => stream.getTracks().forEach(t => t.stop()), timer: setInterval(async () => {
         try { const r = await detector.detect(video); if (r[0]) lido(r[0].rawValue); } catch (_) {}
       }, 300) };
@@ -990,6 +1201,7 @@ async function abrirCamera() {
       m.el.querySelector('video').remove();
       const leitor = new window.Html5Qrcode('pdv-camera-caixa');
       await leitor.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 140 } }, lido, () => {});
+      try { const cap = leitor.getRunningTrackCapabilities ? leitor.getRunningTrackCapabilities() : {}; ligarLanterna((on) => leitor.applyVideoConstraints({ advanced: [{ torch: on }] }), Boolean(cap.torch)); } catch (_) {}
       camera = { parar: () => leitor.stop().catch(() => {}) };
     }
   } catch (err) {
@@ -1027,7 +1239,7 @@ function bipe(ok) {
 }
 
 // Janela por cima do PDV (ESC fecha). aoCancelar roda quando fecha sem concluir.
-function abrirModal(html, aoCancelar = null, classe = '') {
+function abrirModal(html, aoCancelar = null, classe = '', { fixo = false } = {}) {
   const el = document.createElement('div');
   el.className = `gc-overlay pdv-modal-fundo ${classe}`;
   el.innerHTML = `<div class="card pdv-modal" role="dialog" aria-modal="true">${html}</div>`;
@@ -1040,7 +1252,574 @@ function abrirModal(html, aoCancelar = null, classe = '') {
     if (!concluido && aoCancelar) aoCancelar();
     setTimeout(focarBusca, 0);
   } };
-  el.addEventListener('click', (e) => { if (e.target === el) m.fechar(); });
+  m.fixo = fixo;
+  if (!fixo) el.addEventListener('click', (e) => { if (e.target === el) m.fechar(); });
   modais.push(m);
   return m;
+}
+
+// ===================== Servidor do PDV =====================
+async function apiPdv(corpo) {
+  const u = auth.currentUser;
+  const r = await fetch('/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` },
+    body: JSON.stringify({ lojaId: AppState.lojaId, terminalId: terminal ? terminal.id : undefined, turnoId: estado.turnoId || undefined, ...corpo }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = r.status; throw e; }
+  return d;
+}
+async function apiPin(corpo) {
+  const u = auth.currentUser;
+  const r = await fetch('/api/pin', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` },
+    body: JSON.stringify({ lojaId: AppState.lojaId, terminalId: terminal ? terminal.id : undefined, turnoId: estado.turnoId || undefined, ...corpo }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.erro || 'Não foi possível conferir o PIN.'); e.status = r.status; throw e; }
+  return d;
+}
+
+// ===================== Terminal (este aparelho) =====================
+const chaveTerminal = () => `pdv_terminal_${AppState.lojaId}`;
+async function iniciarTerminal() {
+  let salvo = null;
+  try { salvo = JSON.parse(localStorage.getItem(chaveTerminal()) || 'null'); } catch (_) {}
+  if (salvo && salvo.id) usarTerminal(salvo);
+  try {
+    const d = await apiPdv({ acao: 'terminal', terminalId: salvo && salvo.id ? salvo.id : '' });
+    if (!raiz) return;
+    if (!d.terminal || !/^CX\d{1,2}$/.test(String(d.terminal.id))) throw new Error('Resposta inválida do servidor.');
+    usarTerminal(d.terminal);
+    if (d.novo) showToast(`Este aparelho agora é o ${d.terminal.nome} (${d.terminal.id}).`, 5000);
+    if (!d.temPin && ehDono()) sugerirCriarPin();
+    conferirPinOperador();
+  } catch (err) {
+    console.error('pdv terminal', err);
+    if (!raiz) return;
+    // Sem internet na primeira vez: trabalha como Caixa 01 até o servidor responder
+    if (!terminal) usarTerminal({ id: 'CX1', nome: 'Caixa 01', possuiGavetaDinheiro: true, principal: true, ultimoRecibo: 0, provisorio: true });
+    if (!(err instanceof TypeError)) showToast(err.message, 5000);
+  }
+}
+function usarTerminal(t) {
+  const mudou = !terminal || terminal.id !== t.id || Boolean(terminal.principal) !== Boolean(t.principal);
+  terminal = { ...t, ultimoRecibo: Math.max(Number(t.ultimoRecibo) || 0, terminal && terminal.id === t.id ? Number(terminal.ultimoRecibo) || 0 : 0) };
+  try { localStorage.setItem(chaveTerminal(), JSON.stringify(terminal)); } catch (_) {}
+  if (mudou) {
+    if (pararTurnoTerminal) { pararTurnoTerminal(); pararTurnoTerminal = null; }
+    turnoTerminal = null;
+    if (!terminal.principal) {
+      pararTurnoTerminal = onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('terminalId', '==', terminal.id), where('status', '==', 'aberto')), (s) => {
+        const d = s.docs[0];
+        turnoTerminal = d ? { id: d.id, ...d.data() } : null;
+        atualizarEstado();
+      }, (err) => console.error('pdv turno do caixa', err));
+    }
+    restaurarRascunho();
+  }
+  atualizarEstado();
+}
+// O caixa principal (CX1) usa o caixa da loja (publico/estado), o mesmo do painel; os extras usam o turno deles
+let adotando = null;
+function atualizarEstado() {
+  if (!terminal || terminal.principal) {
+    estado = { ...estadoLoja, terminalId: terminal ? terminal.id : null };
+    // Caixa aberto pelo painel: o CX1 passa a ser o dono desse turno (o servidor confere)
+    if (terminal && !terminal.provisorio && estadoLoja.caixaAberto && estadoLoja.turnoId && terminal.turnoAtivoId !== estadoLoja.turnoId && adotando !== estadoLoja.turnoId && navigator.onLine) {
+      adotando = estadoLoja.turnoId;
+      apiPdv({ acao: 'abrirTurno', fundoTrocoCentavos: 0 }).then(d => { if (terminal) terminal.turnoAtivoId = d.turnoId; }).catch(() => {});
+    }
+  } else {
+    const t = turnoTerminal;
+    estado = t ? { caixaAberto: true, turnoId: t.id, numeroTurno: t.numeroTurno, fundoTrocoCentavos: t.fundoTrocoCentavos, abertoEm: t.abertoEm, terminalId: terminal.id }
+      : { caixaAberto: false, terminalId: terminal.id };
+  }
+  renderTurno();
+}
+
+// Código do recibo: CX1-000001, CX1-000002... (contador do aparelho, nunca abaixo do último que o servidor viu)
+function proximoRecibo() {
+  const t = terminal || { id: 'CX1', ultimoRecibo: 0 };
+  const k = `pdv_recibo_${AppState.lojaId}_${t.id}`;
+  let n = 0;
+  try { n = Number(localStorage.getItem(k)) || 0; } catch (_) {}
+  n = Math.max(n, Number(t.ultimoRecibo) || 0) + 1;
+  try { localStorage.setItem(k, String(n)); } catch (_) {}
+  if (terminal) { terminal.ultimoRecibo = n; try { localStorage.setItem(chaveTerminal(), JSON.stringify(terminal)); } catch (_) {} }
+  return `${t.id}-${String(n).padStart(6, '0')}`;
+}
+
+// ===================== Auditoria (fila no aparelho → servidor, que grava sem deixar apagar) =====================
+const logsChave = () => `pdv_logs_${AppState.lojaId}`;
+const lerLogs = () => { try { return JSON.parse(localStorage.getItem(logsChave()) || '[]'); } catch (_) { return []; } };
+function registrarLog(acao, detalhes = {}, autorizadoPor = null) {
+  const f = lerLogs();
+  f.push({ acao, detalhes, autorizadoPor: autorizadoPor === 'dono' || autorizadoPor === 'Dono' ? 'dono' : autorizadoPor ? 'pin' : null,
+    terminalId: terminal ? terminal.id : null, turnoId: estado.turnoId || null, criadoEmMs: Date.now() });
+  try { localStorage.setItem(logsChave(), JSON.stringify(f.slice(-500))); } catch (_) {}
+  enviarLogs();
+}
+let enviandoLogs = null;
+function enviarLogs() {
+  if (enviandoLogs || !navigator.onLine || !AppState.lojaId) return enviandoLogs;
+  enviandoLogs = (async () => {
+    for (let volta = 0; volta < 10; volta++) {
+      const lote = lerLogs().slice(0, 50);
+      if (!lote.length) break;
+      try { await apiPdv({ acao: 'log', logs: lote }); }
+      catch (err) { if (err instanceof TypeError || !err.status || err.status >= 500 || err.status === 429) break; } // 4xx: lote inválido, descarta
+      try { localStorage.setItem(logsChave(), JSON.stringify(lerLogs().slice(lote.length))); } catch (_) {}
+    }
+  })().finally(() => { enviandoLogs = null; });
+  return enviandoLogs;
+}
+
+// ===================== PIN do supervisor (= PIN do dono, conferido no servidor) =====================
+// Devolve 'dono' (dono logado, sem digitar), 'pin' (PIN certo) ou null (cancelou)
+function pedirSupervisor(acao) {
+  if (ehDono()) return Promise.resolve('dono');
+  return new Promise((resolver) => {
+    const m = abrirModal(`
+      <form class="pdv-pin" novalidate>
+        <h3>🔐 PIN do supervisor</h3>
+        <p class="gc-dica">Para ${esc(acao)}, peça ao supervisor digitar o PIN.</p>
+        <input data-pin type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" />
+        <p class="pdv-erro" data-erro></p>
+        <button class="btn-primary" type="submit">Confirmar</button>
+      </form>`, () => resolver(null));
+    const inp = m.el.querySelector('[data-pin]');
+    inp.focus();
+    m.el.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = m.el.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try { await apiPin({ acao: 'verificar', pin: inp.value.trim(), motivo: acao }); m.fechar(true); resolver('pin'); }
+      catch (err) {
+        m.el.querySelector('[data-erro]').textContent = err instanceof TypeError ? 'Sem internet: o PIN precisa ser conferido online.' : err.message;
+        inp.value = ''; inp.focus(); btn.disabled = false;
+      }
+    };
+  });
+}
+
+// Primeira vez do dono no PDV: criar o PIN do supervisor
+function sugerirCriarPin() {
+  const m = abrirModal(`
+    <form class="pdv-pin" novalidate>
+      <h3>🔐 Crie o PIN do supervisor</h3>
+      <p class="gc-dica">O caixa vai pedir este PIN para: sair do Modo Caixa, dar desconto, tirar item, devolução/troca, consumo interno, cadastro rápido e fechar o caixa. Você, logado como dono, não precisa digitar.</p>
+      <label>PIN (4 números)<input data-p1 type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" /></label>
+      <label>Repita o PIN<input data-p2 type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" /></label>
+      <p class="pdv-erro" data-erro></p>
+      <button class="btn-primary" type="submit">💾 Salvar PIN</button>
+      <button class="btn-outline-sm pdv-largo" type="button" data-depois>Depois</button>
+    </form>`);
+  m.el.querySelector('[data-p1]').focus();
+  m.el.querySelector('[data-depois]').onclick = () => m.fechar();
+  m.el.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const p1 = m.el.querySelector('[data-p1]').value.trim(), p2 = m.el.querySelector('[data-p2]').value.trim();
+    const erro = m.el.querySelector('[data-erro]');
+    if (!/^\d{4}$/.test(p1)) { erro.textContent = 'O PIN precisa ter 4 números.'; return; }
+    if (p1 !== p2) { erro.textContent = 'Os dois PINs estão diferentes.'; return; }
+    if (['0000', '1111', '1234', '4321', '2222', '9999'].includes(p1)) { erro.textContent = 'Esse PIN é fácil demais. Escolha outro.'; return; }
+    try { await apiPin({ acao: 'definir', pin: p1 }); m.fechar(true); showToast('🔐 PIN do supervisor salvo!'); }
+    catch (err) { erro.textContent = err.message; }
+  };
+}
+
+// ===================== Rascunho: a venda em andamento sobrevive a queda de energia / navegador fechado =====================
+const chaveRascunho = () => `pdv_rascunho_${terminal ? terminal.id : 'CX'}`;
+function salvarRascunho() {
+  if (!terminal || !rascunhoLido) return;
+  try {
+    if (venda.itens.length) localStorage.setItem(chaveRascunho(), JSON.stringify({ lojaId: AppState.lojaId, em: Date.now(), venda }));
+    else localStorage.removeItem(chaveRascunho());
+  } catch (_) {}
+}
+function limparRascunho() { try { if (terminal) localStorage.removeItem(chaveRascunho()); } catch (_) {} }
+function restaurarRascunho() {
+  rascunhoLido = true;
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem(chaveRascunho()) || 'null'); } catch (_) {}
+  if (!r || r.lojaId !== AppState.lojaId || !r.venda || !Array.isArray(r.venda.itens) || !r.venda.itens.length) return salvarRascunho();
+  if (venda.itens.length) return salvarRascunho(); // já começou outra venda neste meio tempo
+  venda = { ...novaVenda(r.venda.modo), ...r.venda };
+  renderFormCliente(); renderRecibo(); renderGrade();
+  showToast(`↩ Venda em andamento recuperada (${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns)).`, 5000);
+}
+
+// ===================== Recibo pelo código (CX1-000123): histórico, reimpressão, devolução/troca =====================
+async function abrirRecibo(codigo) {
+  let p = null;
+  try {
+    const s = await getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('codigoRecibo', '==', codigo)));
+    if (!s.empty) p = { id: s.docs[0].id, ...s.docs[0].data() };
+  } catch (err) { console.error(err); }
+  if (!p) {
+    const naFila = lerFila().find(e => e.dados && e.dados.codigoRecibo === codigo);
+    bipe(false);
+    return showToast(naFila ? `A venda ${codigo} ainda está na fila deste aparelho (sem internet). Espere subir.` : `Recibo ${codigo} não encontrado.`, 5000);
+  }
+  const devolvidos = {};
+  (p.devolucoes || []).forEach(d => (d.itens || []).forEach(i => { devolvidos[i.indice] = (devolvidos[i.indice] || 0) + (Number(i.quantidade) || 0); }));
+  const data = p.criadoEm?.toDate ? p.criadoEm.toDate().toLocaleString('pt-BR') : '';
+  const m = abrirModal(`
+    <h3>🧾 Recibo ${esc(codigo)}</h3>
+    <p class="gc-dica">${esc(data)}${p.numeroPedido ? ` · Pedido #${esc(p.numeroPedido)}` : ''} · ${esc(p.terminalId || '')} · ${esc(String(p.operadorNome || '').split(/\s+/)[0])} · <strong>${esc(({ concluido: 'concluída', cancelado: 'cancelada/estornada' })[p.status] || p.status)}</strong></p>
+    <div class="pdv-pag-linhas">${(p.itens || []).map((i, idx) => `<div><span>${esc(i.quantidade)}x ${esc(i.nome)}${devolvidos[idx] ? ` <small>(${devolvidos[idx]} devolvido)</small>` : ''}</span><strong>${reais(i.unitarioCentavos * i.quantidade)}</strong></div>`).join('')}</div>
+    <div class="pdv-pag-total"><span>Total</span><strong>${reais(p.totalCentavos)}</strong></div>
+    <p class="gc-dica">${(p.pagamentos || [{ forma: p.formaPagamento, valorCentavos: p.totalCentavos }]).map(x => `${esc(NOME_FORMA[x.forma] || x.forma)} ${reais(x.valorCentavos)}`).join(' · ')}</p>
+    ${(p.devolucoes || []).map(d => `<p class="pdv-aviso">↩ Devolução ${reais(d.valorCentavos)}${d.vale ? ` · vale ${esc(d.vale)}` : ''}${d.motivo ? ` · ${esc(d.motivo)}` : ''}</p>`).join('')}
+    <div class="pdv-ok-botoes">
+      <button type="button" class="btn-outline-sm" data-reimp>🖨 Reimprimir</button>
+      ${p.status === 'concluido' ? '<button type="button" class="btn-primary" data-devolver>↩ Devolução / Troca</button>' : ''}
+    </div>`);
+  m.el.querySelector('[data-reimp]').onclick = () => imprimir(paraRecibo(p));
+  const dv = m.el.querySelector('[data-devolver]');
+  if (dv) dv.onclick = () => { m.fechar(true); abrirDevolucao(p, devolvidos); };
+}
+
+function abrirDevolucao(p, devolvidos) {
+  const itens = (p.itens || []).map((i, indice) => ({ i, indice, resta: (Number(i.quantidade) || 0) - (devolvidos[indice] || 0), volta: 0 })).filter(x => x.resta > 0);
+  if (!itens.length) return showToast('Todos os itens desta venda já foram devolvidos.');
+  const chave = [...crypto.getRandomValues(new Uint8Array(12))].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+  const varejo = ehVarejo(AppState.lojaDados);
+  const m = abrirModal(`
+    <form novalidate>
+      <h3>↩ Devolução / Troca · ${esc(p.codigoRecibo || '')}</h3>
+      <p class="gc-dica">Escolha o que está voltando (só unidades inteiras). O cliente recebe um <strong>vale-troca</strong> com o valor pago pelos itens.</p>
+      <div class="pdv-dev-itens">${itens.map((x, k) => `<div class="pdv-item"><div class="pdv-item-qtd"><button type="button" data-dmenos="${k}">−</button><strong data-dq="${k}">0</strong><button type="button" data-dmais="${k}">+</button></div><div class="pdv-item-nome">${esc(x.i.nome)}<small>até ${x.resta} un · ${reais(x.i.unitarioCentavos)} cada</small></div></div>`).join('')}</div>
+      <label>Motivo<input name="motivo" maxlength="200" placeholder="Ex.: tamanho errado, defeito" /></label>
+      <label class="gc-check"><input type="checkbox" name="reintegrar" ${varejo ? 'checked' : ''} /> Reintegrar itens ao estoque?</label>
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      <p class="pdv-erro" data-erro></p>
+      <button class="btn-primary" type="submit">Confirmar devolução</button>
+    </form>`);
+  const f = m.el.querySelector('form');
+  const mudar = (k, d) => { const x = itens[k]; x.volta = Math.max(0, Math.min(x.resta, x.volta + d)); m.el.querySelector(`[data-dq="${k}"]`).textContent = x.volta; };
+  m.el.querySelectorAll('[data-dmenos]').forEach(b => b.onclick = () => mudar(Number(b.dataset.dmenos), -1));
+  m.el.querySelectorAll('[data-dmais]').forEach(b => b.onclick = () => mudar(Number(b.dataset.dmais), 1));
+  if (itens.length === 1) mudar(0, itens[0].resta);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const erro = m.el.querySelector('[data-erro]');
+    const lista = itens.filter(x => x.volta > 0).map(x => ({ indice: x.indice, quantidade: x.volta }));
+    if (!lista.length) { erro.textContent = 'Escolha pelo menos 1 item.'; return; }
+    if (f.motivo.value.trim().length < 3) { erro.textContent = 'Escreva o motivo.'; return; }
+    const btn = f.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const d = await apiPdv({ acao: 'devolucao', pedidoId: p.id, chave, pin: f.pin ? f.pin.value.trim() : '', itens: lista, reintegrar: f.reintegrar.checked, motivo: f.motivo.value.trim() });
+      m.fechar(true);
+      mostrarVale(d, p);
+    } catch (err) {
+      erro.textContent = err instanceof TypeError ? 'Sem internet: a devolução precisa de internet.' : err.message;
+      if (f.pin) { f.pin.value = ''; }
+      btn.disabled = false;
+    }
+  };
+}
+function mostrarVale(d, p) {
+  if (!d.vale) { showToast('Devolução registrada.', 4000); return; }
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page { size: 58mm auto; margin: 0; } body { width: 48mm; margin: 0 auto; padding: 2mm 0; font: 11px/1.4 'Courier New', monospace; text-align: center; } .g { font-size: 16px; font-weight: bold; }</style></head><body>
+    <strong>${esc(String(AppState.lojaDados.nome || '').toUpperCase())}</strong><br/>VALE-TROCA<br/>---------------------<br/>
+    <span class="g">${esc(d.vale)}</span><br/>Valor: <strong>${reais(d.valorCentavos)}</strong><br/>Ref.: ${esc(p.codigoRecibo || '')}<br/>${esc(new Date().toLocaleString('pt-BR'))}<br/>${esc(cabecalhoTerminal({}))}<br/>---------------------<br/>
+    <small>Apresente este código no caixa. Vale uma vez até acabar o saldo.</small></body></html>`;
+  const m = abrirModal(`
+    <div class="pdv-ok">
+      <div class="pdv-ok-icone">🎟️</div>
+      <h3>Vale-troca gerado</h3>
+      <p class="pdv-vale-codigo">${esc(d.vale)}</p>
+      <p>Valor: <strong>${reais(d.valorCentavos)}</strong></p>
+      <p class="gc-dica">Para usar: na venda, bipe ou digite o código ${esc(d.vale)} na busca.</p>
+      <div class="pdv-ok-botoes"><button type="button" class="btn-primary" data-imp>🖨 Imprimir vale</button></div>
+    </div>`);
+  m.el.querySelector('[data-imp]').onclick = () => imprimirHtml(html);
+  imprimirHtml(html);
+}
+
+// Vale-troca na venda: abate do total (conferido online; o uso é gravado quando a venda sobe)
+async function aplicarVale(codigo) {
+  if (venda.modo !== 'balcao') return showToast('O vale-troca é usado na venda do balcão.');
+  if (!venda.itens.length) return showToast('Passe os produtos da troca primeiro, depois o vale.');
+  try {
+    const d = await apiPdv({ acao: 'vale', codigo });
+    if (!(d.saldoCentavos > 0)) { bipe(false); return showToast(`O vale ${codigo} já foi todo usado.`); }
+    venda.vale = { codigo, saldoCentavos: d.saldoCentavos };
+    bipe(true);
+    renderTotais(); salvarRascunho();
+    showToast(`🎟️ Vale ${codigo}: saldo ${reais(d.saldoCentavos)}. Abatido no total.`, 5000);
+  } catch (err) { bipe(false); showToast(err instanceof TypeError ? 'O vale-troca precisa de internet para ser conferido.' : err.message, 5000); }
+}
+
+// ===================== F6: cadastro relâmpago =====================
+function abrirCadastroRapido(codigo = '') {
+  const m = abrirModal(`
+    <form novalidate>
+      <h3>⚡ Cadastro relâmpago (F6)</h3>
+      <p class="gc-dica">O produto entra na hora para vender e fica marcado <strong>“revisar cadastro”</strong> para o dono completar depois (foto, categoria, custo).</p>
+      <label>Nome do produto<input name="nome" maxlength="80" autocomplete="off" /></label>
+      <label>Preço de venda (R$)<input name="preco" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
+      <label>Código de barras<input name="codigo" inputmode="numeric" maxlength="20" autocomplete="off" value="${esc(codigo)}" /></label>
+      <label>Estoque agora (vazio = sem controle)<input name="estoque" inputmode="numeric" autocomplete="off" /></label>
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      <label class="gc-check"><input type="checkbox" name="adicionar" checked /> Colocar 1 na venda atual</label>
+      <p class="pdv-erro" data-erro></p>
+      <button class="btn-primary" type="submit">Cadastrar</button>
+    </form>`);
+  const f = m.el.querySelector('form');
+  f.nome.focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const erro = m.el.querySelector('[data-erro]');
+    const preco = paraCentavos(f.preco.value);
+    const est = f.estoque.value.trim();
+    if (f.nome.value.trim().length < 2) { erro.textContent = 'Digite o nome.'; return; }
+    if (!preco) { erro.textContent = 'Digite o preço. Ex.: 12,90'; return; }
+    if (est && !/^\d{1,6}$/.test(est)) { erro.textContent = 'Estoque: só números inteiros.'; return; }
+    const btn = f.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const d = await apiPdv({ acao: 'cadastroRapido', nome: f.nome.value.trim(), precoCentavos: preco, codigoBarras: f.codigo.value.trim(), estoque: est === '' ? null : Number(est), pin: f.pin ? f.pin.value.trim() : '' });
+      m.fechar(true);
+      if (!produtos.some(p => p.id === d.produto.id)) produtos.push(d.produto);
+      ultimoNaoAchado = '';
+      showToast(`⚡ "${d.produto.nome}" cadastrado.`, 4000);
+      if (f.adicionar.checked) adicionarProduto(d.produto, 1);
+      renderGrade();
+    } catch (err) {
+      erro.textContent = err instanceof TypeError ? 'Sem internet: o cadastro precisa de internet.' : err.message;
+      if (f.pin) f.pin.value = '';
+      btn.disabled = false;
+    }
+  };
+}
+
+// ===================== F7: entrada rápida de estoque (mercadoria chegou) =====================
+function abrirEntradaEstoque() {
+  let escolhido = null;
+  const m = abrirModal(`
+    <form novalidate>
+      <h3>📦 Entrada de estoque (F7)</h3>
+      <label>Produto (bipe o código ou digite o nome)<input name="busca" autocomplete="off" /></label>
+      <div class="pdv-opcoes" data-achados></div>
+      <div data-escolhido></div>
+      <label>Quantidade que chegou<input name="qtd" inputmode="numeric" autocomplete="off" placeholder="Ex.: 12" /></label>
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      <p class="pdv-erro" data-erro></p>
+      <button class="btn-primary" type="submit">Dar entrada</button>
+    </form>`);
+  const f = m.el.querySelector('form');
+  const achados = m.el.querySelector('[data-achados]');
+  const escolher = (p) => {
+    escolhido = p;
+    const grade = usaGrade(p) ? Object.keys(p.estoqueGrade || {}) : [];
+    m.el.querySelector('[data-escolhido]').innerHTML = `<p class="pdv-aviso">✔ ${esc(p.nome)} · estoque agora: ${disponivel(p) === Infinity ? 'sem controle' : `${disponivel(p)} un`}</p>
+      ${grade.length ? `<label>Tamanho / cor<select name="variacao">${grade.map(k => `<option value="${esc(k)}">${esc(k.replace('|', ' / '))} (${Number(p.estoqueGrade[k]) || 0})</option>`).join('')}</select></label>` : ''}`;
+    achados.innerHTML = '';
+    f.qtd.focus();
+  };
+  f.busca.oninput = () => {
+    const t = f.busca.value.trim().toLowerCase();
+    const lista = t.length < 2 ? [] : produtos.filter(p => `${p.nome} ${p.codigo || ''} ${p.codigoBarras || ''}`.toLowerCase().includes(t)).slice(0, 6);
+    achados.innerHTML = lista.map(p => `<button type="button" class="pdv-opcao" data-ep="${esc(p.id)}">${esc(p.nome)}</button>`).join('');
+    achados.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => escolher(produtos.find(p => p.id === b.dataset.ep)));
+  };
+  f.busca.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const p = acharPorCodigo(f.busca.value) || produtos.find(x => x.id === (achados.querySelector('[data-ep]') || {}).dataset?.ep); if (p) escolher(p); else showToast('Produto não encontrado. Use F6 para cadastrar.'); } };
+  f.busca.focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const erro = m.el.querySelector('[data-erro]');
+    if (!escolhido) { erro.textContent = 'Escolha o produto.'; return; }
+    if (!/^\d{1,6}$/.test(f.qtd.value.trim()) || Number(f.qtd.value) < 1) { erro.textContent = 'Quantidade: só números inteiros (1 ou mais).'; return; }
+    const btn = f.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const d = await apiPdv({ acao: 'entradaEstoque', produtoId: escolhido.id, variacao: f.variacao ? f.variacao.value : undefined, quantidade: Number(f.qtd.value), pin: f.pin ? f.pin.value.trim() : '' });
+      m.fechar(true);
+      showToast(`📦 ${escolhido.nome}: +${f.qtd.value} (agora ${d.estoque} un).`, 4000);
+    } catch (err) {
+      erro.textContent = err instanceof TypeError ? 'Sem internet: a entrada precisa de internet.' : err.message;
+      if (f.pin) f.pin.value = '';
+      btn.disabled = false;
+    }
+  };
+}
+
+// Entrega na rua: o cliente pagou de outro jeito (ex.: era dinheiro, pagou Pix ao motoboy). Fica na auditoria.
+async function trocarFormaReal(p) {
+  if (!p) return;
+  const opcoes = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['cartao', 'Cartão (maquininha)']].filter(([f]) => f !== p.formaPagamento);
+  const t = prompt(`Pedido #${p.numeroPedido || ''}: era ${NOME_FORMA[p.formaPagamento] || p.formaPagamento}. Como o cliente pagou de verdade?\n\n${opcoes.map(([, n], i) => `${i + 1} = ${n}`).join('\n')}`);
+  if (t === null) return;
+  const escolha = opcoes[Number(t) - 1];
+  if (!escolha) return showToast('Opção inválida.');
+  const por = await pedirSupervisor(`mudar a forma de pagamento do pedido #${p.numeroPedido || ''}`);
+  if (!por) return;
+  try {
+    await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), { formaPagamento: escolha[0], formaPagamentoAntes: p.formaPagamento || null, atualizadoEm: serverTimestamp() });
+    registrarLog('AJUSTE_PAGAMENTO', { pedidoId: p.id, numeroPedido: p.numeroPedido || null, de: p.formaPagamento || null, para: escolha[0], totalCentavos: Number(p.totalCentavos) || 0 }, por);
+    showToast(`Pedido #${p.numeroPedido || ''}: agora ${escolha[1]}.`);
+  } catch (err) { console.error(err); showToast('Não foi possível mudar agora.'); }
+}
+
+// ===================== Modo quiosque (Modo Caixa) =====================
+// Tela cheia + trava no aparelho: recarregar ou abrir outra tela da loja volta para o PDV. Sair só com PIN do supervisor.
+function ligarQuiosque() {
+  try { localStorage.setItem(KIOSK, AppState.slug); } catch (_) {}
+  const url = `/${AppState.slug}/pdv`;
+  history.replaceState({ pdv: 1 }, '', url);
+  history.pushState({ pdv: 1 }, '', url);
+  const voltar = () => { if (raiz && quiosqueAtivo()) history.pushState({ pdv: 1 }, '', url); };
+  const teclas = (e) => {
+    if (!raiz || !quiosqueAtivo()) return;
+    const k = String(e.key || '').toLowerCase();
+    if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && k === 'r') || (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || e.key === 'BrowserBack') {
+      e.preventDefault(); e.stopPropagation();
+      showToast('Modo Caixa: use o botão “Sair do Modo Caixa”.');
+    }
+  };
+  const antesDeSair = (e) => { if (raiz && quiosqueAtivo() && venda.itens.length) { e.preventDefault(); e.returnValue = ''; } };
+  const mudouTela = () => aoMudarTelaCheia();
+  window.addEventListener('popstate', voltar);
+  window.addEventListener('keydown', teclas, true);
+  window.addEventListener('beforeunload', antesDeSair);
+  document.addEventListener('fullscreenchange', mudouTela);
+  desligar.push(() => {
+    window.removeEventListener('popstate', voltar);
+    window.removeEventListener('keydown', teclas, true);
+    window.removeEventListener('beforeunload', antesDeSair);
+    document.removeEventListener('fullscreenchange', mudouTela);
+  });
+  entrarTelaCheia();
+}
+const quiosqueAtivo = () => { try { return localStorage.getItem(KIOSK) === AppState.slug; } catch (_) { return false; } };
+function entrarTelaCheia() {
+  const el = document.documentElement;
+  if (!document.fullscreenEnabled || document.fullscreenElement || !el.requestFullscreen) return Promise.resolve(false);
+  return el.requestFullscreen({ navigationUI: 'hide' }).then(() => true).catch(() => false);
+}
+function desligarQuiosque() {
+  try { localStorage.removeItem(KIOSK); } catch (_) {}
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+}
+let avisoTelaCheia = null;
+function aoMudarTelaCheia() {
+  if (!raiz || !quiosqueAtivo() || document.fullscreenElement || avisoTelaCheia) return;
+  const esperada = saidaEsperada;
+  saidaEsperada = false;
+  if (!esperada) registrarLog('SAIDA_TELA_CHEIA', { motivo: 'saiu da tela cheia', vendaEmAndamento: venda.itens.length > 0 });
+  avisoTelaCheia = abrirModal(`
+    <div class="pdv-ok">
+      <div class="pdv-ok-icone">⛶</div>
+      <h3>Você saiu da tela cheia</h3>
+      <p class="gc-dica">O Modo Caixa fica em tela cheia. ${esperada ? '' : 'Esta saída ficou registrada.'}</p>
+      <button type="button" class="pdv-finalizar" data-voltar>⛶ Voltar para Tela Cheia</button>
+      <button type="button" class="btn-outline-sm pdv-largo" data-desbloquear>🔓 Desbloquear Saída (PIN Supervisor)</button>
+    </div>`, null, 'pdv-modal-trava', { fixo: true });
+  const m = avisoTelaCheia;
+  m.aoFechar = () => { avisoTelaCheia = null; };
+  m.el.querySelector('[data-voltar]').onclick = async () => { await entrarTelaCheia(); m.fechar(true); };
+  m.el.querySelector('[data-desbloquear]').onclick = async () => {
+    if (!(await pedirSupervisor('sair do Modo Caixa'))) return;
+    m.fechar(true);
+    if (venda.itens.length) { registrarLog('CANCELAMENTO_ITEM', { motivo: 'saída do Modo Caixa com venda aberta', itens: venda.itens.map(i => `${i.quantidade}x ${i.nome}`), valorCentavos: subtotal() }, ehDono() ? 'dono' : 'pin'); limparRascunho(); venda = novaVenda(); }
+    desligarQuiosque();
+    fecharPdv();
+  };
+  m.el.querySelector('[data-voltar]').focus();
+}
+
+// ===================== Trava por inatividade (3 min) =====================
+function ligarInatividade() {
+  ultimoUso = Date.now();
+  const mexeu = () => { if (!travado) ultimoUso = Date.now(); };
+  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, mexeu, true));
+  const timer = setInterval(() => { if (raiz && !travado && Date.now() - ultimoUso > INATIVIDADE_MS && !camera) travar(); }, 10000);
+  desligar.push(() => { clearInterval(timer); ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.removeEventListener(ev, mexeu, true)); });
+}
+const chavePinLocal = () => `pdv_pinop_${AppState.lojaId}_${auth.currentUser ? auth.currentUser.uid : ''}`;
+async function hashLocal(pin) {
+  const dados = new TextEncoder().encode(`${auth.currentUser ? auth.currentUser.uid : ''}:${AppState.lojaId}:${pin}`);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', dados))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function guardarPinLocal(pin) { try { localStorage.setItem(chavePinLocal(), await hashLocal(pin)); } catch (_) {} }
+let temPinOperador = null;
+// Cada operador tem um PIN rápido de 4 números para destravar a tela (criado na primeira vez)
+async function conferirPinOperador() {
+  try { temPinOperador = (await apiPdv({ acao: 'pinOperador', modo: 'status' })).temPin; } catch (_) { return; }
+  if (!temPinOperador && raiz) criarPinOperador();
+}
+function criarPinOperador(aoCriar = null) {
+  const m = abrirModal(`
+    <form class="pdv-pin" novalidate>
+      <h3>🔑 Seu PIN rápido</h3>
+      <p class="gc-dica">Depois de 3 minutos sem uso, o caixa trava sozinho. Crie um PIN de 4 números só seu para destravar.</p>
+      <label>PIN (4 números)<input data-p1 type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" /></label>
+      <label>Repita o PIN<input data-p2 type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" /></label>
+      <p class="pdv-erro" data-erro></p>
+      <button class="btn-primary" type="submit">💾 Criar meu PIN</button>
+    </form>`, null, aoCriar ? 'pdv-modal-trava' : '', { fixo: Boolean(aoCriar) });
+  m.el.querySelector('[data-p1]').focus();
+  m.el.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const p1 = m.el.querySelector('[data-p1]').value.trim(), p2 = m.el.querySelector('[data-p2]').value.trim();
+    const erro = m.el.querySelector('[data-erro]');
+    if (!/^\d{4}$/.test(p1)) { erro.textContent = 'O PIN precisa ter 4 números.'; return; }
+    if (p1 !== p2) { erro.textContent = 'Os dois PINs estão diferentes.'; return; }
+    try {
+      await apiPdv({ acao: 'pinOperador', modo: 'definir', pin: p1 });
+      await guardarPinLocal(p1);
+      temPinOperador = true;
+      m.fechar(true);
+      showToast('🔑 PIN criado!');
+      if (aoCriar) aoCriar();
+    } catch (err) { erro.textContent = err instanceof TypeError ? 'Sem internet: crie o PIN quando a conexão voltar.' : err.message; }
+  };
+  return m;
+}
+function travar() {
+  if (travado || !raiz) return;
+  travado = true;
+  const destravar = () => { travado = false; ultimoUso = Date.now(); m.fechar(true); };
+  const m = abrirModal(`
+    <form class="pdv-pin" novalidate>
+      <div class="pdv-ok-icone">🔒</div>
+      <h3>Caixa bloqueado</h3>
+      <p class="gc-dica">${esc(terminal ? nomeCurto(terminal) : 'Caixa')} · ${esc(ctx.nome ? String(ctx.nome).split(/\s+/)[0] : '')} · parado há mais de 3 minutos.${venda.itens.length ? ' A venda em andamento continua guardada.' : ''}</p>
+      <input data-pin type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="Seu PIN" />
+      <p class="pdv-erro" data-erro></p>
+      <button class="btn-primary" type="submit">🔓 Desbloquear</button>
+      <button class="btn-outline-sm pdv-largo" type="button" data-trocar>👥 Trocar operador</button>
+    </form>`, null, 'pdv-modal-trava', { fixo: true });
+  const inp = m.el.querySelector('[data-pin]');
+  const erro = m.el.querySelector('[data-erro]');
+  inp.focus();
+  m.el.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const pin = inp.value.trim();
+    if (!/^\d{4}$/.test(pin)) { erro.textContent = 'Digite seus 4 números.'; return; }
+    try {
+      await apiPdv({ acao: 'pinOperador', modo: 'verificar', pin });
+      await guardarPinLocal(pin);
+      destravar();
+    } catch (err) {
+      if (err instanceof TypeError) {
+        // Sem internet: confere com a cópia protegida guardada no aparelho
+        let local = null;
+        try { local = localStorage.getItem(chavePinLocal()); } catch (_) {}
+        if (local && local === await hashLocal(pin)) return destravar();
+        erro.textContent = local ? 'PIN errado.' : 'Sem internet e sem PIN guardado neste aparelho. Use “Trocar operador”.';
+      } else if (err.status === 409 && temPinOperador === false) {
+        m.fechar(true); travado = false; criarPinOperador(() => { ultimoUso = Date.now(); });
+        return;
+      } else erro.textContent = err.message;
+      inp.value = ''; inp.focus();
+    }
+  };
+  m.el.querySelector('[data-trocar]').onclick = async () => {
+    if (!confirm('Trocar de operador? Você sai da conta neste aparelho; a próxima pessoa entra com o login dela.' + (venda.itens.length ? '\n\nA venda em andamento fica guardada.' : ''))) return;
+    registrarLog('TROCA_OPERADOR', { saiu: ctx.nome || null });
+    try { await Promise.race([enviarLogs(), new Promise(r => setTimeout(r, 3000))]); } catch (_) {}
+    await signOut(auth).catch(() => {});
+    location.reload();
+  };
 }

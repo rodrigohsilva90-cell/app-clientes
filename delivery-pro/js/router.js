@@ -27,7 +27,10 @@ if ('serviceWorker' in navigator) {
         const newWorker = reg.installing;
         newWorker.addEventListener('statechange', () => {
           if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-            document.getElementById('sw-update-banner').classList.remove('hidden');
+            const banner = document.getElementById('sw-update-banner');
+            // No caixa (PDV) a atualização nunca recarrega no meio de uma venda: só com o carrinho vazio ou o caixa fechado
+            if (document.body.classList.contains('pdv-aberto')) banner.querySelector('span').textContent = 'Nova versão disponível • Atualizar na troca de turno';
+            banner.classList.remove('hidden');
           }
         });
       });
@@ -37,6 +40,10 @@ if ('serviceWorker' in navigator) {
   });
 
   document.getElementById('btn-sw-reload')?.addEventListener('click', () => {
+    if (typeof window.__pdvPodeAtualizar === 'function' && !window.__pdvPodeAtualizar()) {
+      showToast('Termine ou cancele a venda atual (carrinho vazio) para atualizar. Pode deixar para a troca de turno.', 6000);
+      return;
+    }
     window.location.reload();
   });
 }
@@ -109,7 +116,14 @@ async function resolverRota() {
 
   // Vitrine ou Painel de uma Loja específica
   const slug = pathParts[0].toLowerCase();
-  const subRota = pathParts[1] || 'vitrine';
+  let subRota = pathParts[1] || 'vitrine';
+  // Modo Caixa (quiosque): com a trava ligada neste aparelho, qualquer tela da loja volta para o PDV
+  try {
+    if (localStorage.getItem('pdv_kiosk_lock') === slug && subRota !== 'pdv') {
+      subRota = 'pdv';
+      history.replaceState(null, '', `/${slug}/pdv`);
+    }
+  } catch (_) {}
   AppState.slug = slug;
   // Começa a baixar o código da tela já, junto com os dados da loja (não um depois do outro)
   (['painel', 'cozinha', 'pdv'].includes(subRota) ? telas.balcao() : subRota === 'motoboy' ? telas.motoboy() : subRota === 'pedido' ? telas.acompanhar() : telas.vitrine()).catch(() => {});

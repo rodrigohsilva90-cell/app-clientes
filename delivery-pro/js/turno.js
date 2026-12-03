@@ -5,10 +5,10 @@ import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { calcularRepasse } from './frete.js';
 import {
-  doc, setDoc, addDoc, updateDoc, getDoc, collection, query, where, getDocs, onSnapshot, serverTimestamp, arrayUnion, Timestamp
+  doc, setDoc, updateDoc, getDoc, collection, query, where, getDocs, onSnapshot, serverTimestamp, arrayUnion, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
-const NOMES_PAGAMENTO = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', balcao: 'Balcão (antigo)' };
+const NOMES_PAGAMENTO = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', consumo: 'Consumo interno', vale: 'Vale-troca', balcao: 'Balcão (antigo)' };
 // Quanto entrou em cada forma: venda com pagamento misto (PDV) se divide; as outras usam a forma única do pedido
 export function partesDoPagamento(p) {
   if (Array.isArray(p.pagamentos) && p.pagamentos.length) return p.pagamentos.map(x => ({ forma: x.forma, valorCentavos: Number(x.valorCentavos) || 0 }));
@@ -31,23 +31,32 @@ export function escutarEstadoCaixa(callback) {
     (err) => { console.error(err); callback({ caixaAberto: false, erro: true }); });
 }
 
-export async function abrirCaixa() {
-  const texto = prompt('Abrir caixa\n\nQuanto há de dinheiro no caixa para troco? (R$)', '0,00');
-  if (texto === null) return false;
-  const fundoTrocoCentavos = reaisParaCentavos(texto);
-  if (fundoTrocoCentavos === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
+// fundoTrocoCentavos/terminalId vêm do PDV quando abre sem internet (o valor já foi perguntado lá)
+export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null } = {}) {
+  if (fundoTrocoCentavos === null) {
+    const texto = prompt('Abrir caixa\n\nQuanto há de dinheiro no caixa para troco? (R$)', '0,00');
+    if (texto === null) return false;
+    fundoTrocoCentavos = reaisParaCentavos(texto);
+    if (fundoTrocoCentavos === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
+  }
   try {
     // Número do turno (Turno #01, #02...): segue a contagem guardada no estado da loja
     let numeroTurno = 1;
     try { const e = await getDoc(refEstado()); numeroTurno = (Number(e.exists() && e.data().ultimoNumeroTurno) || 0) + 1; } catch (_) {}
-    const turno = await addDoc(collection(db, 'lojas', AppState.lojaId, 'turnos'), {
-      status: 'aberto',
-      abertoEm: serverTimestamp(),
-      abertoPor: auth.currentUser?.uid || null,
-      fundoTrocoCentavos,
-      numeroTurno
-    });
-    await setDoc(refEstado(), { caixaAberto: true, turnoId: turno.id, abertoEm: serverTimestamp(), fundoTrocoCentavos, numeroTurno, ultimoNumeroTurno: numeroTurno }, { merge: true });
+    const turno = doc(collection(db, 'lojas', AppState.lojaId, 'turnos'));
+    const gravando = Promise.all([
+      setDoc(turno, {
+        status: 'aberto',
+        abertoEm: serverTimestamp(),
+        abertoPor: auth.currentUser?.uid || null,
+        fundoTrocoCentavos,
+        numeroTurno,
+        ...(terminalId ? { terminalId, operadorId: auth.currentUser?.uid || null } : {})
+      }),
+      setDoc(refEstado(), { caixaAberto: true, turnoId: turno.id, abertoEm: serverTimestamp(), fundoTrocoCentavos, numeroTurno, ultimoNumeroTurno: numeroTurno }, { merge: true })
+    ]);
+    // Sem internet o Firestore guarda no aparelho e sobe depois: não fica esperando a resposta
+    if (navigator.onLine) await gravando; else gravando.catch(err => console.error('abrir caixa offline', err));
     showToast('Caixa aberto! Bom turno.');
     return true;
   } catch (err) {
@@ -58,7 +67,7 @@ export async function abrirCaixa() {
 }
 
 // Despesa (gás, gelo, troco pago a fornecedor...) ou sangria (dinheiro retirado da gaveta) no turno aberto
-export function lancarMovimento(estado) {
+export function lancarMovimento(estado, { aoLancar = null } = {}) {
   if (!estado?.caixaAberto || !estado.turnoId) { showToast('Abra o caixa primeiro.'); return; }
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
@@ -98,6 +107,7 @@ export function lancarMovimento(estado) {
         movimentos: arrayUnion({ tipo, valorCentavos, descricao, em: Timestamp.now(), por: auth.currentUser?.uid || null })
       });
       overlay.remove();
+      if (aoLancar) { try { aoLancar(tipo, valorCentavos, descricao); } catch (_) {} }
       showToast(tipo === 'sangria' ? 'Sangria lançada.' : tipo === 'suprimento' ? 'Suprimento lançado.' : 'Despesa lançada.');
     } catch (err) {
       console.error(err);
@@ -124,10 +134,12 @@ function calcularResumo(pedidos, estado) {
     for (const parte of partesDoPagamento(p)) {
       const forma = NOMES_PAGAMENTO[parte.forma] || parte.forma || 'Outro';
       r.porPagamento[forma] = (r.porPagamento[forma] || 0) + parte.valorCentavos;
+      if (parte.forma === 'consumo') r.consumoInternoCentavos = (r.consumoInternoCentavos || 0) + parte.valorCentavos;
     }
     if (p.canal === 'vitrine') r.porCanal.vitrine++; else r.porCanal.balcao++;
     if (p.tipoEntrega === 'retirada') r.retiradas++; else r.entregas++;
   }
+  r.totalCentavos -= r.consumoInternoCentavos || 0; // consumo interno/cortesia não é faturamento
   r.ticketMedioCentavos = r.quantidade ? Math.round(r.totalCentavos / r.quantidade) : 0;
   r.fundoTrocoCentavos = Number(estado.fundoTrocoCentavos) || 0;
   const movs = Array.isArray(estado.movimentos) ? estado.movimentos : [];
@@ -220,22 +232,41 @@ function contarGaveta(emAberto) {
   });
 }
 
-export async function fecharCaixa(estado, { dono = false } = {}) {
-  if (!estado?.turnoId) return;
+// Opções do PDV: secundario (caixa extra: não mexe no estado da loja), filaPendente (vendas sem internet ainda no aparelho),
+// pedirPin (supervisor), aoLog(acao, detalhes, autorizadoPor) e aoFechar(turnoId). Devolve true quando o caixa foi fechado.
+export async function fecharCaixa(estado, { dono = false, secundario = false, filaPendente = 0, pedirPin = null, aoLog = null, aoFechar = null } = {}) {
+  if (!estado?.turnoId) return false;
+  if (filaPendente > 0) {
+    showToast(`⚠️ ${filaPendente} venda(s) feitas sem internet ainda não subiram. Conecte a internet e espere enviar antes de fechar o caixa.`, 7000);
+    return false;
+  }
   let pedidos;
   try {
     const snap = await getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('turnoId', '==', estado.turnoId)));
     pedidos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     const t = await getDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId));
-    if (t.exists()) estado = { ...estado, movimentos: t.data().movimentos || [] };
+    if (t.exists()) estado = { ...estado, movimentos: t.data().movimentos || [], motoboyTransferidoCentavos: Number(t.data().motoboyTransferidoCentavos) || 0, terminalId: estado.terminalId || t.data().terminalId || null };
   } catch (err) {
     console.error(err);
     showToast('Erro ao carregar os pedidos do turno.');
-    return;
+    return false;
   }
   const r = calcularResumo(pedidos, estado);
+  if (estado.motoboyTransferidoCentavos) r.motoboyTransferidoCentavos = estado.motoboyTransferidoCentavos;
+  // Dinheiro ainda com motoboy: no PDV o fechamento fica travado até o acerto, ou passa para o próximo turno com PIN
+  if (pedirPin && r.dinheiroPendenteMotoboyCentavos > 0 && !estado.motoboyTransferidoCentavos) {
+    const passar = confirm(`🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes (sem acerto).\n\nOK = passar esse valor para o próximo turno (precisa do PIN do supervisor).\nCancelar = fazer o acerto antes de fechar.`);
+    if (!passar) return false;
+    const autorizado = await pedirPin('passar o dinheiro dos motoboys para o próximo turno');
+    if (!autorizado) return false;
+    try {
+      await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), { motoboyTransferidoCentavos: r.dinheiroPendenteMotoboyCentavos, motoboyTransferidoPor: auth.currentUser?.uid || null });
+    } catch (err) { console.error(err); showToast('Não foi possível registrar. Tente de novo.'); return false; }
+    if (aoLog) aoLog('TRANSFERENCIA_MOTOBOY', { valorCentavos: r.dinheiroPendenteMotoboyCentavos }, dono ? 'Dono' : 'PIN do supervisor');
+    r.motoboyTransferidoCentavos = r.dinheiroPendenteMotoboyCentavos;
+  }
   const contado = await contarGaveta(r.emAberto);
-  if (contado === null) return;
+  if (contado === null) return false;
   r.informadoDinheiroGavetaCentavos = contado;
   r.diferencaDinheiroCentavos = contado - r.dinheiroEsperadoCentavos;
   // Só o dono vê o lucro do dia (o funcionário não vê o total do dia)
@@ -254,8 +285,15 @@ export async function fecharCaixa(estado, { dono = false } = {}) {
       lucroCentavos: r.totalCentavos - r.corridasMotoboyCentavos - diariasBonusCentavos - r.despesasCentavos };
   }
 
+  return new Promise((resolverFechou) => {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
+  const textoWhats = `*FECHAMENTO DE CAIXA*\n${AppState.lojaDados.nome || ''}${estado.terminalId ? ` · ${estado.terminalId}` : ''}${estado.numeroTurno ? ` · Turno #${String(estado.numeroTurno).padStart(2, '0')}` : ''}\n${new Date().toLocaleString('pt-BR')}\n\n`
+    + `Pedidos: ${r.quantidade}\nFaturamento: ${formatarCentavos(r.totalCentavos)}\n`
+    + Object.entries(r.porPagamento).map(([f, v]) => `${f}: ${formatarCentavos(v)}`).join('\n')
+    + `\n\nDinheiro esperado: ${formatarCentavos(r.dinheiroEsperadoCentavos)}\nDinheiro contado: ${formatarCentavos(contado)}\n`
+    + (r.diferencaDinheiroCentavos === 0 ? 'Diferença: R$ 0,00 ✅' : r.diferencaDinheiroCentavos > 0 ? `Sobra: ${formatarCentavos(r.diferencaDinheiroCentavos)}` : `Falta: ${formatarCentavos(-r.diferencaDinheiroCentavos)} ⚠️`)
+    + (r.motoboyTransferidoCentavos ? `\nCom motoboys (passou p/ próximo turno): ${formatarCentavos(r.motoboyTransferidoCentavos)}` : '');
   overlay.innerHTML = `
     <div class="card" style="max-width:440px; width:100%; max-height:92vh; overflow-y:auto; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -267,12 +305,13 @@ export async function fecharCaixa(estado, { dono = false } = {}) {
       <div class="tr-resumo">${htmlResumo(r, estado)}</div>
       <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
         <button class="btn-outline-sm" data-imprimir>🖨️ Imprimir resumo</button>
+        <a class="btn-outline-sm" data-whats target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(textoWhats)}">📲 WhatsApp</a>
         <button class="btn-primary" data-confirmar style="flex:1;">Confirmar fechamento</button>
       </div>
     </div>
   `;
   document.body.appendChild(overlay);
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  overlay.querySelector('[data-fechar]').onclick = () => { overlay.remove(); resolverFechou(false); };
   overlay.querySelector('[data-imprimir]').onclick = () => {
     const area = document.getElementById('print-receipt');
     if (!area) return;
@@ -290,15 +329,18 @@ export async function fecharCaixa(estado, { dono = false } = {}) {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), {
         status: 'fechado', fechadoEm: serverTimestamp(), fechadoPor: auth.currentUser?.uid || null, resumo: (({ lucro, ...resto }) => resto)(r)
       });
-      await setDoc(refEstado(), { caixaAberto: false, turnoId: null, ultimoTurnoId: estado.turnoId, fechadoEm: serverTimestamp() }, { merge: true });
+      if (!secundario) await setDoc(refEstado(), { caixaAberto: false, turnoId: null, ultimoTurnoId: estado.turnoId, fechadoEm: serverTimestamp() }, { merge: true });
       overlay.remove();
       showToast('Caixa fechado. Resumo salvo.');
+      if (aoFechar) { try { aoFechar(estado.turnoId); } catch (_) {} }
+      resolverFechou(true);
     } catch (err) {
       console.error(err);
       e.target.disabled = false;
       showToast('Erro ao fechar o caixa.');
     }
   };
+  });
 }
 
 // Pausa/retoma os pedidos online na hora (imprevisto, cozinha lotada...)

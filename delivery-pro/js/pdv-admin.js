@@ -1,0 +1,295 @@
+// Painel do dono para os caixas (PDV): Caixa ao vivo, configuração dos caixas, auditoria e planilhas do mês.
+// A auditoria é gravada só pelo servidor (/api/pdv) e não pode ser apagada pelo app.
+import { db, auth, formatarCentavos, showToast, esc } from './config.js';
+import { AppState } from './router.js';
+import { partesDoPagamento } from './turno.js';
+import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+const reais = (c) => formatarCentavos(c);
+const NOME_ACAO = {
+  LOGIN: 'Entrou', ABERTURA_TURNO: 'Abriu o caixa', VENDA: 'Venda', SANGRIA: 'Sangria', SUPRIMENTO: 'Suprimento', DESPESA: 'Despesa',
+  CANCELAMENTO_ITEM: 'Tirou item / cancelou venda', DESCONTO: 'Desconto', CADASTRO_RELAMPAGO: 'Cadastro relâmpago', ENTRADA_ESTOQUE: 'Entrada de estoque',
+  DEVOLUCAO_TROCA: 'Devolução / troca', SAIDA_TELA_CHEIA: 'Saiu da tela cheia', FECHAMENTO_TURNO: 'Fechou o caixa', ESTORNO: 'Estorno',
+  CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
+  TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor'
+};
+const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO']);
+
+async function apiPdv(corpo) {
+  const u = auth.currentUser;
+  const r = await fetch('/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar agora.');
+  return d;
+}
+
+export function abrirPainelCaixas(abaInicial = 'aovivo') {
+  const overlay = document.createElement('div');
+  overlay.className = 'gc-overlay';
+  overlay.innerHTML = `
+    <div class="card gc-form pa-janela">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h3>🖥 Caixas (PDV)</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+      </div>
+      <div class="rl-periodos" style="margin:8px 0;">
+        <button type="button" class="rl-chip" data-aba="aovivo">📺 Caixa ao vivo</button>
+        <button type="button" class="rl-chip" data-aba="auditoria">📜 Auditoria</button>
+        <button type="button" class="rl-chip" data-aba="csv">📥 Planilhas do mês</button>
+        <button type="button" class="rl-chip" data-aba="terminais">⚙ Caixas</button>
+      </div>
+      <div data-conteudo></div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const box = overlay.querySelector('[data-conteudo]');
+  let parar = [];
+  const limpar = () => { parar.forEach(f => { try { f(); } catch (_) {} }); parar = []; };
+  const fechar = () => { limpar(); overlay.remove(); };
+  overlay.querySelector('[data-fechar]').onclick = fechar;
+  const abrirAba = (aba) => {
+    limpar();
+    overlay.querySelectorAll('[data-aba]').forEach(b => b.classList.toggle('ativo', b.dataset.aba === aba));
+    if (aba === 'aovivo') parar = caixaAoVivo(box);
+    else if (aba === 'auditoria') auditoria(box);
+    else if (aba === 'csv') planilhas(box);
+    else terminais(box);
+  };
+  overlay.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
+  abrirAba(abaInicial);
+}
+
+// ===================== Caixa ao vivo: cada turno aberto, atualizando sozinho =====================
+function caixaAoVivo(box) {
+  const turnos = new Map();     // id → dados do turno
+  const pedidos = new Map();    // turnoId → pedidos
+  const ouvintes = new Map();   // turnoId → parar
+  let alertas = null;
+  box.innerHTML = '<p class="gc-dica">Carregando...</p>';
+  const render = () => {
+    if (!box.isConnected) return;
+    const lista = [...turnos.values()].sort((a, b) => String(a.terminalId || 'CX0').localeCompare(String(b.terminalId || 'CX0'), 'pt-BR', { numeric: true }));
+    box.innerHTML = `
+      <p class="gc-dica">Atualiza sozinho a cada venda. O dinheiro esperado é o fundo de troco + vendas em dinheiro − sangrias/despesas + suprimentos (sem os acertos de motoboy).</p>
+      ${lista.length ? lista.map(t => cartaoTurno(t, pedidos.get(t.id) || [])).join('') : '<p class="gc-dica">Nenhum caixa aberto agora.</p>'}
+      <h4 class="gc-subtitulo">🚨 Alertas das últimas 24 horas</h4>
+      <div data-alertas>${alertas === null ? '<p class="gc-dica">Carregando...</p>' : alertas.length ? alertas.slice(0, 30).map(linhaLog).join('') : '<p class="gc-dica">Nada fora do normal.</p>'}</div>`;
+  };
+  const pararTurnos = onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('status', '==', 'aberto')), (s) => {
+    const vivos = new Set();
+    s.docs.forEach(d => { vivos.add(d.id); turnos.set(d.id, { id: d.id, ...d.data() }); });
+    for (const id of [...turnos.keys()]) if (!vivos.has(id)) { turnos.delete(id); pedidos.delete(id); const f = ouvintes.get(id); if (f) f(); ouvintes.delete(id); }
+    for (const id of vivos) {
+      if (ouvintes.has(id)) continue;
+      ouvintes.set(id, onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('turnoId', '==', id)), (sp) => {
+        pedidos.set(id, sp.docs.map(x => ({ id: x.id, ...x.data() })));
+        render();
+      }, (err) => console.error('ao vivo pedidos', err)));
+    }
+    render();
+  }, (err) => { console.error(err); box.innerHTML = '<p class="gc-dica">Não foi possível acompanhar os caixas agora.</p>'; });
+  apiPdv({ acao: 'logs', deMs: Date.now() - 86400000 }).then(d => { alertas = (d.logs || []).filter(l => ALERTA.has(l.acao) || (l.acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false)); render(); })
+    .catch(() => { alertas = []; render(); });
+  return [pararTurnos, () => ouvintes.forEach(f => f())];
+}
+
+function cartaoTurno(t, lista) {
+  const validos = lista.filter(p => !['cancelado', 'aguardando_pagamento', 'ocorrencia'].includes(p.status));
+  const porForma = {};
+  let consumo = 0, descontos = 0;
+  validos.forEach(p => {
+    partesDoPagamento(p).forEach(x => { porForma[x.forma] = (porForma[x.forma] || 0) + x.valorCentavos; if (x.forma === 'consumo') consumo += x.valorCentavos; });
+    descontos += Number(p.descontoCentavos) || 0;
+  });
+  const total = validos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - consumo;
+  const movs = Array.isArray(t.movimentos) ? t.movimentos : [];
+  const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
+  const dinheiroMotoboy = validos.filter(p => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
+  const esperado = (Number(t.fundoTrocoCentavos) || 0) + (porForma.dinheiro || 0) - dinheiroMotoboy - soma('sangria') - soma('despesa') + soma('suprimento');
+  const desde = t.abertoEm?.toDate ? t.abertoEm.toDate() : null;
+  const minutos = desde ? Math.max(0, Math.round((Date.now() - desde.getTime()) / 60000)) : null;
+  const ultima = validos.reduce((a, p) => Math.max(a, p.criadoEm?.toMillis ? p.criadoEm.toMillis() : 0), 0);
+  const nomes = { dinheiro: '💵 Dinheiro', pix: '⚡ Pix', debito: '💳 Débito', credito: '💳 Crédito', cartao: '💳 Cartão', vale: '🎟️ Vale-troca', consumo: '🍽️ Consumo interno' };
+  return `
+    <div class="pa-turno">
+      <div class="pa-turno-topo"><strong>${esc(t.terminalId || 'Painel')} · ${esc(t.terminalNome || 'Caixa')}</strong><span class="pa-verde">● aberto</span></div>
+      <p class="gc-dica">👤 ${esc(String(t.operadorNome || '—').split(/\s+/)[0])}${t.numeroTurno ? ` · Turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}${minutos !== null ? ` · há ${minutos >= 60 ? `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, '0')}` : `${minutos} min`}` : ''}${ultima ? ` · última venda ${new Date(ultima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</p>
+      <div class="pa-numeros">
+        <div><small>Vendas</small><strong>${validos.length}</strong></div>
+        <div><small>Faturamento</small><strong>${reais(total)}</strong></div>
+        <div><small>Na gaveta (esperado)</small><strong>${reais(esperado)}</strong></div>
+      </div>
+      <p class="gc-dica">${Object.entries(porForma).map(([f, v]) => `${esc(nomes[f] || f)} ${reais(v)}`).join(' · ') || 'Sem vendas ainda.'}</p>
+      ${descontos || soma('sangria') || lista.some(p => p.estornado) ? `<p class="gc-dica">${descontos ? `Descontos ${reais(descontos)} · ` : ''}${soma('sangria') ? `Sangrias ${reais(soma('sangria'))} · ` : ''}${lista.filter(p => p.estornado).length ? `Estornos ${lista.filter(p => p.estornado).length}` : ''}</p>` : ''}
+    </div>`;
+}
+
+function linhaLog(l) {
+  const quando = l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '?');
+  return `<div class="pa-log${ALERTA.has(acao) || (acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false) ? ' alerta' : ''}">
+    <span><strong>${esc(NOME_ACAO[acao] || acao)}</strong> <small>${esc(quando)} · ${esc(l.terminalId || '-')} · ${esc(String(l.operadorNome || l.papel || '').split(/\s+/)[0])}${l.autorizadoPorSupervisor ? ` · ✔ ${esc(l.autorizadoPorSupervisor)}` : ''}</small></span>
+    <small>${esc(resumoDetalhes(acao, l.detalhes || {}))}</small>
+  </div>`;
+}
+function resumoDetalhes(acao, d) {
+  const v = (k) => (Number.isFinite(Number(d[k])) && d[k] !== null ? reais(Number(d[k])) : '');
+  const partes = [];
+  if (d.codigoRecibo) partes.push(d.codigoRecibo);
+  if (d.totalCentavos != null) partes.push(v('totalCentavos'));
+  if (d.valorCentavos != null) partes.push(v('valorCentavos'));
+  if (d.nome) partes.push(`${d.quantidade ? `${d.quantidade}x ` : ''}${d.nome}`);
+  if (Array.isArray(d.itens)) partes.push(d.itens.join(', '));
+  if (Array.isArray(d.faltas)) partes.push(d.faltas.map(f => `${f.nome || f.produtoId}: faltou ${f.faltou}`).join(', '));
+  if (d.motivo) partes.push(d.motivo);
+  if (acao === 'FECHAMENTO_TURNO' && d.diferenca != null) partes.push(`diferença ${reais(d.diferenca)}`);
+  if (acao === 'PIN') partes.push(d.autorizado ? 'certo' : 'ERRADO');
+  if (d.de && d.para) partes.push(`${d.de} → ${d.para}`);
+  if (d.vale) partes.push(`vale ${d.vale}`);
+  return partes.filter(Boolean).join(' · ').slice(0, 240);
+}
+
+// ===================== Auditoria (filtro por período e ação) =====================
+function auditoria(box) {
+  const hoje = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const semana = new Date(hoje.getTime() - 6 * 86400000);
+  box.innerHTML = `
+    <div class="gc-linha">
+      <div><label>De</label><input type="date" data-de value="${iso(semana)}" /></div>
+      <div><label>Até</label><input type="date" data-ate value="${iso(hoje)}" /></div>
+      <div><label>O quê</label><select data-filtro><option value="">Tudo</option>${Object.entries(NOME_ACAO).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;">
+      <button type="button" class="btn-primary" data-buscar>🔎 Buscar</button>
+      <button type="button" class="btn-outline-sm" data-csv disabled>📥 Baixar planilha (CSV)</button>
+    </div>
+    <p class="gc-dica">Os registros não podem ser apagados nem mudados pelo app. Rotina fica 90 dias; ocorrências importantes (desconto, estorno, devolução, saída da tela cheia...) ficam 12 meses.</p>
+    <div data-lista></div>`;
+  let ultimos = [];
+  const buscar = async () => {
+    const de = new Date(box.querySelector('[data-de]').value + 'T00:00:00');
+    const ate = new Date(box.querySelector('[data-ate]').value + 'T23:59:59');
+    if (isNaN(de) || isNaN(ate) || de > ate) return showToast('Período inválido.');
+    const lista = box.querySelector('[data-lista]');
+    lista.innerHTML = '<p class="gc-dica">Carregando...</p>';
+    try {
+      const d = await apiPdv({ acao: 'logs', deMs: de.getTime(), ateMs: ate.getTime() + 999, filtroAcao: box.querySelector('[data-filtro]').value || undefined });
+      ultimos = d.logs || [];
+      lista.innerHTML = ultimos.length ? `<p class="gc-dica">${ultimos.length} registro(s)${ultimos.length >= 1000 ? ' (máximo de 1000: diminua o período)' : ''}.</p>${ultimos.map(linhaLog).join('')}` : '<p class="gc-dica">Nenhum registro neste período.</p>';
+      box.querySelector('[data-csv]').disabled = !ultimos.length;
+    } catch (err) { lista.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+  };
+  box.querySelector('[data-buscar]').onclick = buscar;
+  box.querySelector('[data-csv]').onclick = () => baixarCsv(`auditoria-${box.querySelector('[data-de]').value}-a-${box.querySelector('[data-ate]').value}.csv`, linhasLogsCsv(ultimos));
+  buscar();
+}
+
+// ===================== Planilhas do mês (CSV com acentos certos no Excel) =====================
+function planilhas(box) {
+  const h = new Date();
+  const mesAtual = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}`;
+  box.innerHTML = `
+    <label>Mês<input type="month" data-mes value="${mesAtual}" max="${mesAtual}" /></label>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0;">
+      <button type="button" class="btn-primary" data-vendas>📥 Vendas do mês</button>
+      <button type="button" class="btn-outline-sm" data-logs>📥 Auditoria do mês</button>
+    </div>
+    <p class="gc-dica">Abre no Excel ou no Google Planilhas. As vendas trazem o recibo (CX1-000123), o caixa, o operador, a forma de pagamento e, quando você cadastrou o custo do produto, o lucro bruto de cada venda.</p>
+    <p class="gc-dica" data-status></p>`;
+  const periodo = () => {
+    const [a, m] = box.querySelector('[data-mes]').value.split('-').map(Number);
+    if (!a || !m) return null;
+    return { de: new Date(a, m - 1, 1), ate: new Date(a, m, 1), nome: `${a}-${String(m).padStart(2, '0')}` };
+  };
+  const status = box.querySelector('[data-status]');
+  box.querySelector('[data-vendas]').onclick = async (e) => {
+    const p = periodo(); if (!p) return showToast('Escolha o mês.');
+    e.target.disabled = true; status.textContent = 'Juntando as vendas...';
+    try {
+      const s = await getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('criadoEm', '>=', Timestamp.fromDate(p.de)), where('criadoEm', '<', Timestamp.fromDate(p.ate))));
+      const pedidos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.criadoEm?.toMillis?.() || 0) - (b.criadoEm?.toMillis?.() || 0));
+      baixarCsv(`vendas-${p.nome}.csv`, linhasVendasCsv(pedidos));
+      status.textContent = `✅ ${pedidos.length} pedido(s) no arquivo.`;
+    } catch (err) { console.error(err); status.textContent = 'Não foi possível juntar as vendas agora.'; }
+    e.target.disabled = false;
+  };
+  box.querySelector('[data-logs]').onclick = async (e) => {
+    const p = periodo(); if (!p) return showToast('Escolha o mês.');
+    e.target.disabled = true; status.textContent = 'Juntando a auditoria...';
+    try {
+      // Em pedaços de ~1 semana (o servidor devolve até 1000 por vez)
+      const todos = [];
+      for (let ini = p.de.getTime(); ini < p.ate.getTime(); ini += 7 * 86400000) {
+        const d = await apiPdv({ acao: 'logs', deMs: ini, ateMs: Math.min(p.ate.getTime(), ini + 7 * 86400000) });
+        todos.push(...(d.logs || []));
+      }
+      todos.sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+      baixarCsv(`auditoria-${p.nome}.csv`, linhasLogsCsv(todos));
+      status.textContent = `✅ ${todos.length} registro(s) no arquivo.`;
+    } catch (err) { status.textContent = err.message; }
+    e.target.disabled = false;
+  };
+}
+
+const num = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
+function linhasVendasCsv(pedidos) {
+  const cab = ['Data', 'Hora', 'Recibo', 'Pedido', 'Caixa', 'Operador', 'Canal', 'Origem', 'Status', 'Forma de pagamento', 'Itens', 'Subtotal', 'Desconto', 'Acréscimo', 'Entrega', 'Total', 'Consumo interno', 'Vale-troca usado', 'Devolvido', 'Custo dos itens', 'Lucro bruto'];
+  const linhas = pedidos.map(p => {
+    const d = p.criadoEm?.toDate ? p.criadoEm.toDate() : null;
+    const formas = partesDoPagamento(p).map(x => `${x.forma} ${num(x.valorCentavos)}`).join(' + ');
+    const custo = p.custoTotalItensCentavos != null ? Number(p.custoTotalItensCentavos) : null;
+    const valido = p.status === 'concluido';
+    const liquido = (Number(p.totalCentavos) || 0) - (Number(p.freteCentavos) || 0) - (Number(p.consumoInternoCentavos) || 0) - (Number(p.devolvidoCentavos) || 0);
+    return [d ? d.toLocaleDateString('pt-BR') : '', d ? d.toLocaleTimeString('pt-BR') : '', p.codigoRecibo || '', p.numeroPedido || '', p.terminalId || p.recebidoNoTerminal || '',
+      String(p.operadorNome || '').split(/\s+/)[0], p.canal || '', p.origem || '', p.status || '', formas,
+      (p.itens || []).map(i => `${i.quantidade}x ${i.nome}`).join(' | '),
+      num(p.subtotalCentavos), num(p.descontoCentavos), num(p.acrescimoCentavos), num(p.freteCentavos), num(p.totalCentavos),
+      num(p.consumoInternoCentavos), num(p.valeTrocaAbatidoCentavos), num(p.devolvidoCentavos),
+      custo === null ? '' : num(custo), custo === null || !valido ? '' : num(liquido - custo)];
+  });
+  return [cab, ...linhas];
+}
+function linhasLogsCsv(logs) {
+  const cab = ['Data e hora', 'Ação', 'Caixa', 'Operador', 'Papel', 'Autorizado por', 'Detalhes', 'Turno'];
+  return [cab, ...logs.map(l => {
+    const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '');
+    return [l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR') : '', NOME_ACAO[acao] || acao, l.terminalId || '', l.operadorNome || '', l.papel || '', l.autorizadoPorSupervisor || '', resumoDetalhes(acao, l.detalhes || {}), l.turnoId || ''];
+  })];
+}
+// ";" separa as colunas (Excel em português); BOM no começo para os acentos saírem certos
+function baixarCsv(nome, linhas) {
+  const cel = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const texto = '﻿' + linhas.map(l => l.map(cel).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// ===================== Configuração dos caixas (terminais) =====================
+async function terminais(box) {
+  box.innerHTML = '<p class="gc-dica">Carregando...</p>';
+  let lista;
+  try { lista = (await apiPdv({ acao: 'terminais' })).terminais || []; }
+  catch (err) { box.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; return; }
+  box.innerHTML = `
+    <p class="gc-dica">Cada aparelho que abre o PDV vira um caixa (CX1, CX2...). O <strong>CX1</strong> é o caixa principal: é o mesmo caixa do painel e recebe os pedidos do site. Caixa sem gaveta não aceita dinheiro.</p>
+    ${lista.length ? lista.map(t => `
+      <div class="pa-turno" data-t="${esc(t.id)}">
+        <div class="pa-turno-topo"><strong>${esc(t.id)}${t.principal ? ' · principal' : ''}</strong><small>${t.ultimoRecibo ? `último recibo ${esc(t.id)}-${String(t.ultimoRecibo).padStart(6, '0')}` : 'sem vendas'}${t.operadorAtivoNome ? ` · agora: ${esc(String(t.operadorAtivoNome).split(/\s+/)[0])}` : ''}</small></div>
+        <label>Nome<input data-nome maxlength="40" value="${esc(t.nome)}" /></label>
+        <label class="gc-check"><input type="checkbox" data-gaveta ${t.possuiGavetaDinheiro ? 'checked' : ''} /> Tem gaveta de dinheiro (aceita dinheiro)</label>
+        <label class="gc-check"><input type="checkbox" data-pinitem ${t.exigirPinRemoverItem ? 'checked' : ''} /> Pedir PIN do supervisor para tirar item da venda</label>
+        <button type="button" class="btn-outline-sm" data-salvar>💾 Salvar</button>
+      </div>`).join('') : '<p class="gc-dica">Nenhum caixa ainda. Abra o PDV (🧾 Pedido Balcão) no aparelho do caixa: ele vira o Caixa 01.</p>'}`;
+  box.querySelectorAll('[data-t]').forEach(el => {
+    el.querySelector('[data-salvar]').onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        await apiPdv({ acao: 'configTerminal', terminalId: el.dataset.t, nome: el.querySelector('[data-nome]').value, possuiGavetaDinheiro: el.querySelector('[data-gaveta]').checked, exigirPinRemoverItem: el.querySelector('[data-pinitem]').checked });
+        showToast(`${el.dataset.t} salvo. Vale na próxima vez que o caixa abrir o PDV.`, 5000);
+      } catch (err) { showToast(err.message, 5000); }
+      e.target.disabled = false;
+    };
+  });
+}

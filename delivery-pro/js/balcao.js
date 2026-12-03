@@ -826,6 +826,11 @@ const MENU_CONFIG = [
     { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela pedido com seu PIN', abrir: () => abrirConfigPin() },
     { icone: '💰', nome: 'Acerto dos motoboys', dica: 'Fechar o turno e ver quanto pagar', abrir: () => abrirAcertos() }
   ] },
+  { titulo: '🖥 Caixas (PDV)', itens: [
+    { icone: '📺', nome: 'Caixa ao vivo', dica: 'Cada caixa aberto agora: vendas, Pix, dinheiro na gaveta', abrir: () => abrirPainelPdv('aovivo') },
+    { icone: '📜', nome: 'Auditoria e planilhas', dica: 'Quem fez o quê (descontos, estornos...) e CSV do mês', abrir: () => abrirPainelPdv('auditoria') },
+    { icone: '⚙', nome: 'Configurar caixas', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') }
+  ] },
   { titulo: '📈 Vendas e clientes', itens: [
     { icone: '📊', nome: 'Relatórios', dica: 'Faturamento, mais vendidos, horário de pico', abrir: () => abrirRelatorios() },
     { icone: '📇', nome: 'Clientes', dica: 'Quem compra, quanto gasta e quando voltou', abrir: () => abrirClientes() },
@@ -837,6 +842,11 @@ const MENU_CONFIG = [
     { icone: '📦', nome: 'Baixar backup da loja', dica: 'Arquivo com cardápio, pedidos, clientes e acertos', abrir: () => baixarBackupLoja() }
   ] }
 ];
+
+async function abrirPainelPdv(aba) {
+  try { (await import('./pdv-admin.js')).abrirPainelCaixas(aba); }
+  catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
+}
 
 function abrirMenuConfig() {
   const slug = AppState.lojaDados.slug || AppState.slug || '';

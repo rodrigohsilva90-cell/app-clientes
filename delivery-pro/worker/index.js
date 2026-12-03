@@ -106,6 +106,9 @@ export default {
       if ((url.pathname === '/api/pin' || url.pathname === '/api/pdv/autorizar-pin') && request.method === 'POST') {
         return pinDono(request, env);
       }
+      if (url.pathname === '/api/pdv' && request.method === 'POST') {
+        return pdvApi(request, env);
+      }
       if (url.pathname === '/api/ajuda' && request.method === 'POST') {
         return pedidoAjuda(request, env);
       }
@@ -187,6 +190,18 @@ function dentroDoLimite(ip, maximo = 8) {
   tentativasPorIp.set(ip, lista);
   if (tentativasPorIp.size > 5000) tentativasPorIp.clear();
   return true;
+}
+
+// PIN: só os ERROS contam (8 erros em 10 min bloqueiam). Acertos não gastam tentativa (caixa movimentado autoriza muito).
+function pinBloqueado(chave) {
+  const agora = Date.now();
+  return (tentativasPorIp.get(chave) || []).filter(t => agora - t < 10 * 60 * 1000).length >= 8;
+}
+function anotarErroPin(chave) {
+  const agora = Date.now();
+  const lista = (tentativasPorIp.get(chave) || []).filter(t => agora - t < 10 * 60 * 1000);
+  lista.push(agora);
+  tentativasPorIp.set(chave, lista);
 }
 
 async function criarPedidoSeguro(request, env) {
@@ -836,7 +851,7 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const eu = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
-  return { fs, uid: usuario.sub, papel };
+  return { fs, uid: usuario.sub, papel, nome: String(eu.nome || '').slice(0, 60) };
 }
 
 async function lojaPeloSlug(fs, slug) {
@@ -1217,12 +1232,18 @@ async function mexerNoEstoque(fs, lojaId, loja, mudar) {
     const produtos = (lido.dados.produtos || []).map(p => ({ ...p }));
     let mexeu = false;
     const resultado = {};
+    if (mudar.faltas) mudar.faltas.length = 0;
     for (const p of produtos) {
       if (mudar.grade && usaGrade(p)) {
         const deltas = mudar.grade(p);
         if (!deltas) continue;
         const g = { ...p.estoqueGrade };
-        for (const [k, v] of Object.entries(deltas)) if (k in g) g[k] = Math.max(0, Math.round((Number(g[k]) || 0) + v));
+        for (const [k, v] of Object.entries(deltas)) {
+          if (!(k in g)) continue;
+          const conta = Math.round((Number(g[k]) || 0) + v);
+          if (conta < 0 && mudar.faltas) mudar.faltas.push({ produtoId: p.id, nome: p.nome, variacao: k, faltou: -conta });
+          g[k] = Math.max(0, conta);
+        }
         p.estoqueGrade = g;
         resultado[p.id] = g;
         mexeu = true;
@@ -1231,6 +1252,7 @@ async function mexerNoEstoque(fs, lojaId, loja, mudar) {
       if (!p.controlarEstoque && !mudar.forcar?.includes(p.id)) continue;
       const novo = mudar.calc(p, estoqueAtual(p, hoje));
       if (novo === undefined) continue;
+      if (novo < 0 && mudar.faltas) mudar.faltas.push({ produtoId: p.id, nome: p.nome, faltou: -Math.round(novo) });
       p.estoque = Math.max(0, Math.round(novo));
       p.controlarEstoque = true;
       if (Number(p.estoqueDiario) > 0) p.estoqueRepostoEm = hoje;
@@ -1242,7 +1264,7 @@ async function mexerNoEstoque(fs, lojaId, loja, mudar) {
   }
   throw new Error('estoque: muitas gravações ao mesmo tempo');
 }
-async function baixarEstoque(fs, lojaId, loja, itens) {
+async function baixarEstoque(fs, lojaId, loja, itens, faltas = null) {
   const qtd = {};
   itens.forEach(i => { qtd[i.produtoId] = (qtd[i.produtoId] || 0) + (Number(i.quantidade) || 0); });
   // Produto com grade: baixa só a variação vendida (pela chave pronta ou pelas escolhas do item)
@@ -1254,7 +1276,7 @@ async function baixarEstoque(fs, lojaId, loja, itens) {
     });
     return Object.keys(deltas).length ? deltas : null;
   };
-  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade });
+  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas });
 }
 
 // Pedido cancelado antes de sair da loja: devolve ao estoque o que foi baixado na venda e devolve o
@@ -1325,12 +1347,33 @@ async function ajustarEstoque(request, env) {
     const loja = await fs.ler(`lojas/${lojaId}`);
     if (corpo.acao === 'venda') {
       const limparSel = (sel) => Object.fromEntries(Object.entries(sel && typeof sel === 'object' ? sel : {}).slice(0, 20).map(([k, v]) => [k, (Array.isArray(v) ? v : []).slice(0, 20).map(n => Math.round(Number(n))).filter(n => Number.isInteger(n) && n >= 0)]));
-      const itens = (Array.isArray(corpo.itens) ? corpo.itens : []).slice(0, 50).map(i => ({ produtoId: String(i.produtoId || ''), quantidade: Math.max(0, Math.min(50, Math.round(Number(i.quantidade) || 0))), selecoes: limparSel(i.selecoes) }));
+      const brutos = Array.isArray(corpo.itens) ? corpo.itens : [];
+      // Só unidades inteiras (sem venda fracionada nem etiqueta de balança)
+      if (brutos.some(i => !Number.isInteger(Number(i && i.quantidade)) || Number(i.quantidade) < 1 || Number(i.quantidade) > 999)) throw new ErroPedido('Quantidade inválida: só unidades inteiras (1 a 999).');
+      const itens = brutos.slice(0, 80).map(i => ({ produtoId: String(i.produtoId || ''), quantidade: Number(i.quantidade), selecoes: limparSel(i.selecoes), ...(typeof i.variacao === 'string' && i.variacao ? { variacao: i.variacao.slice(0, 80) } : {}) }));
       const pedidoId = String(corpo.pedidoId || '');
       if (!/^[A-Za-z0-9]{6,64}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
       // Uma baixa só por pedido (se o botão for tocado duas vezes ou a internet repetir o envio)
       if (!(await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/venda_${pedidoId}`, { acao: 'venda', pedidoId, por: uid, em: new Date(), itens }))) return jsonResponse({ ok: true, repetido: true });
-      return jsonResponse({ ok: true, estoque: await baixarEstoque(fs, lojaId, loja, itens) });
+      const faltas = [];
+      const estoque = await baixarEstoque(fs, lojaId, loja, itens, faltas);
+      // Custo histórico (guardado fora do cardápio público): fica gravado na venda, para o lucro do dia não mudar depois
+      try {
+        const custos = (await fs.ler(`lojas/${lojaId}/segredos/custos`)) || {};
+        const mapa = custos.produtos || {};
+        if (Object.keys(mapa).length) {
+          const custoTotal = itens.reduce((a, i) => a + (Number(mapa[i.produtoId]) || 0) * i.quantidade, 0);
+          await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { custoTotalItensCentavos: custoTotal, custosUnitarios: Object.fromEntries(itens.map(i => [i.produtoId, Number(mapa[i.produtoId]) || 0])) });
+        }
+      } catch (err) { console.error('custo', err && err.message); }
+      // Dois caixas venderam o último item sem internet: o estoque fica em 0 e o dono recebe o alerta
+      if (faltas.length) {
+        try {
+          await gravarLogPdv(fs, lojaId, { acao: 'DIVERGENCIA_ESTOQUE', operadorId: uid, detalhes: { pedidoId, faltas: faltas.slice(0, 20) } });
+          await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { divergenciaEstoque: faltas.slice(0, 20) });
+        } catch (err) { console.error('divergencia', err && err.message); }
+      }
+      return jsonResponse({ ok: true, estoque, ...(faltas.length ? { divergencia: faltas.slice(0, 20) } : {}) });
     }
     // Pedido cancelado: o que foi vendido volta para o estoque (uma vez só por pedido)
     if (corpo.acao === 'devolver') {
@@ -1398,19 +1441,392 @@ async function pinDono(request, env) {
       return jsonResponse({ ok: true });
     }
     // verificar: no máximo 8 tentativas a cada 10 minutos por pessoa (evita "chutar" o PIN)
-    if (!dentroDoLimite(`pin:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas. Aguarde 10 minutos ou chame o dono.', 429);
+    if (pinBloqueado(`pin:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
     const sec = await fs.ler(caminho);
     if (!sec) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
     const ok = /^\d{4}$/.test(pin) && (await hashPin(sec.sal, pin)) === sec.hash;
     // Registro de auditoria: quem pediu, para quê e se o PIN estava certo (o dono confere em lojas/{id}/auditoria)
     const motivo = String(corpo.motivo || corpo.acaoAutorizada || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 120) || null;
-    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/auditoria/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 4)}`, { tipo: 'pin', motivo, autorizado: ok, por: uid, papel, em: new Date() }); } catch (err) { console.error('auditoria', err && err.message); }
-    if (!ok) throw new ErroPedido('PIN errado.', 403);
+    try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, detalhes: { motivo, autorizado: ok } }); } catch (err) { console.error('auditoria', err && err.message); }
+    if (!ok) { anotarErroPin(`pin:${lojaId}:${uid}`); throw new ErroPedido('PIN errado.', 403); }
     return jsonResponse({ ok: true, autorizado: true });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('pinDono', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível conferir o PIN.' }, 500);
+  }
+}
+
+// =====================================================================
+// PDV (caixa do balcão): terminais (CX1, CX2...), turno por terminal, registro de auditoria imutável,
+// devolução com vale-troca, cadastro relâmpago, entrada de estoque e PIN rápido do operador.
+// Tudo em lojas/{lojaId}/... (isolado por loja). Auditoria, terminais, vales e segredos: só o Worker grava
+// (as regras do Firestore não dão acesso do navegador a essas coleções = ninguém altera nem apaga).
+// =====================================================================
+const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
+  'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
+  'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN']);
+// Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
+const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
+  'TRANSFERENCIA_MOTOBOY', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO']);
+const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
+function detalhesLimpos(d, nivel = 0) {
+  if (d === null || d === undefined) return null;
+  if (typeof d === 'number') return Number.isFinite(d) ? d : null;
+  if (typeof d === 'boolean') return d;
+  if (typeof d === 'string') return textoLimpo(d, 200);
+  if (nivel > 2) return null;
+  if (Array.isArray(d)) return d.slice(0, 20).map(x => detalhesLimpos(x, nivel + 1));
+  if (typeof d === 'object') return Object.fromEntries(Object.entries(d).slice(0, 25).map(([k, v]) => [textoLimpo(k, 40), detalhesLimpos(v, nivel + 1)]));
+  return null;
+}
+async function gravarLogPdv(fs, lojaId, l) {
+  const agora = l.criadoEmMs && Math.abs(Date.now() - l.criadoEmMs) < 30 * 86400000 ? new Date(l.criadoEmMs) : new Date();
+  const acao = ACOES_LOG.has(l.acao) ? l.acao : 'PIN';
+  const dias = ACOES_CRITICAS.has(acao) || (acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false) ? 365 : 90;
+  const id = `${Date.now()}_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+  await fs.criarSeNaoExiste(`lojas/${lojaId}/auditoria/${id}`, {
+    lojaId, acao,
+    terminalId: textoLimpo(l.terminalId, 10) || null,
+    turnoId: textoLimpo(l.turnoId, 40) || null,
+    operadorId: textoLimpo(l.operadorId, 60) || null,
+    operadorNome: textoLimpo(l.operadorNome, 60) || null,
+    papel: textoLimpo(l.papel, 20) || null,
+    autorizadoPorSupervisor: l.autorizadoPor === 'pin' ? 'PIN do supervisor' : l.autorizadoPor === 'dono' ? 'Dono' : null,
+    detalhes: detalhesLimpos(l.detalhes || {}),
+    criadoEm: agora,
+    registradoEm: new Date(),
+    expiraEm: new Date(Date.now() + dias * 86400000)
+  });
+  return id;
+}
+
+// PIN do supervisor (o mesmo PIN do dono) conferido NO SERVIDOR. O dono logado não precisa digitar.
+async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {}) {
+  if (papel === 'dono') return 'dono';
+  if (pinBloqueado(`pin:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
+  const sec = await fs.ler(`lojas/${lojaId}/segredos/pinDono`);
+  if (!sec) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
+  const ok = /^\d{4}$/.test(String(pin || '')) && (await hashPin(sec.sal, String(pin))) === sec.hash;
+  try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...extra, detalhes: { motivo: textoLimpo(motivo), autorizado: ok } }); } catch (_) {}
+  if (!ok) { anotarErroPin(`pin:${lojaId}:${uid}`); throw new ErroPedido('PIN do supervisor errado.', 403); }
+  return 'pin';
+}
+
+const TERMINAL_OK = /^CX\d{1,2}$/;
+function terminalPublico(t) {
+  return { id: t.id, nome: t.nome, possuiGavetaDinheiro: Boolean(t.possuiGavetaDinheiro), principal: Boolean(t.principal), modoImpressao: t.modoImpressao || 'navegador_58mm',
+    ultimoRecibo: Number(t.ultimoRecibo) || 0, turnoAtivoId: t.turnoAtivoId || null, operadorAtivoId: t.operadorAtivoId || null, operadorAtivoNome: t.operadorAtivoNome || null, exigirPinRemoverItem: Boolean(t.exigirPinRemoverItem) };
+}
+
+async function pdvApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const { fs, uid, papel, nome } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const base = `lojas/${lojaId}`;
+    const quem = { operadorId: uid, operadorNome: nome, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId };
+    const acao = corpo.acao;
+
+    // ---------- Terminal: na primeira vez cria o Caixa 01 (com gaveta). Cada aparelho guarda o seu ID. ----------
+    if (acao === 'terminal') {
+      const pedido = String(corpo.terminalId || '');
+      if (TERMINAL_OK.test(pedido)) {
+        const t = await fs.ler(`${base}/terminais/${pedido}`);
+        if (t) {
+          await fs.incrementar(`${base}/terminais/${pedido}`, {}, { ultimoAcessoEm: new Date() });
+          return jsonResponse({ terminal: terminalPublico({ id: pedido, ...t }), temPin: Boolean(await fs.ler(`${base}/segredos/pinDono`)) });
+        }
+      }
+      // Novo aparelho: o dono escolhe; o funcionário recebe o próximo número livre
+      const existentes = await fs.listar(`${base}/terminais`);
+      if (existentes.length >= 20) throw new ErroPedido('Limite de 20 caixas por loja.');
+      for (let n = 1; n <= 20; n++) {
+        const id = `CX${n}`;
+        if (existentes.some(t => t.id === id)) continue;
+        const primeiro = !existentes.length;
+        const dados = { lojaId, nome: primeiro ? 'Caixa 01 - Balcão' : `Caixa ${String(n).padStart(2, '0')}`, possuiGavetaDinheiro: primeiro, principal: primeiro,
+          modoImpressao: 'navegador_58mm', ultimoRecibo: 0, criadoEm: new Date(), criadoPor: uid, ultimoAcessoEm: new Date() };
+        if (await fs.criarSeNaoExiste(`${base}/terminais/${id}`, dados)) {
+          return jsonResponse({ terminal: terminalPublico({ id, ...dados }), novo: true, temPin: Boolean(await fs.ler(`${base}/segredos/pinDono`)) });
+        }
+      }
+      throw new ErroPedido('Não foi possível criar o caixa. Tente de novo.', 409);
+    }
+
+    if (acao === 'terminais') {
+      const lista = await fs.listar(`${base}/terminais`);
+      return jsonResponse({ terminais: lista.map(terminalPublico).sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2))) });
+    }
+
+    if (acao === 'configTerminal') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono configura os caixas.', 403);
+      const id = String(corpo.terminalId || '');
+      if (!TERMINAL_OK.test(id) || !(await fs.ler(`${base}/terminais/${id}`))) throw new ErroPedido('Caixa não encontrado.', 404);
+      const dados = {};
+      if (typeof corpo.nome === 'string' && textoLimpo(corpo.nome, 40)) dados.nome = textoLimpo(corpo.nome, 40);
+      if (typeof corpo.possuiGavetaDinheiro === 'boolean') dados.possuiGavetaDinheiro = corpo.possuiGavetaDinheiro;
+      if (typeof corpo.exigirPinRemoverItem === 'boolean') dados.exigirPinRemoverItem = corpo.exigirPinRemoverItem;
+      if (!Object.keys(dados).length) throw new ErroPedido('Nada para mudar.');
+      await fs.incrementar(`${base}/terminais/${id}`, {}, dados);
+      return jsonResponse({ ok: true });
+    }
+
+    // ---------- Abrir turno no terminal (um operador = um turno aberto por vez) ----------
+    if (acao === 'abrirTurno') {
+      const terminalId = String(corpo.terminalId || '');
+      const t = TERMINAL_OK.test(terminalId) ? await fs.ler(`${base}/terminais/${terminalId}`) : null;
+      if (!t) throw new ErroPedido('Caixa não encontrado. Feche e abra o PDV de novo.', 404);
+      const fundo = Math.round(Number(corpo.fundoTrocoCentavos) || 0);
+      if (!Number.isInteger(fundo) || fundo < 0 || fundo > 100000000) throw new ErroPedido('Valor de abertura inválido.');
+      // Turno deste terminal ainda aberto (queda de energia, navegador fechado): continua o mesmo
+      if (t.turnoAtivoId) {
+        const ativo = await fs.ler(`${base}/turnos/${t.turnoAtivoId}`);
+        if (ativo && ativo.status === 'aberto') {
+          if (ativo.operadorId && ativo.operadorId !== uid) throw new ErroPedido(`Este caixa está com o turno de ${ativo.operadorNome || 'outro operador'} aberto. Ele precisa fechar o turno primeiro.`, 409);
+          return jsonResponse({ ok: true, turnoId: t.turnoAtivoId, numeroTurno: ativo.numeroTurno || null, recuperado: true });
+        }
+      }
+      // Sessão única: o mesmo operador não abre turno em dois caixas ao mesmo tempo
+      const meus = await fs.consultarIgual(base, 'turnos', 'operadorId', uid, 50);
+      const outro = meus.find(x => x.status === 'aberto' && x.terminalId && x.terminalId !== terminalId);
+      if (outro) throw new ErroPedido(`Você já tem um turno aberto no ${outro.terminalId}. Feche o turno lá antes de abrir aqui.`, 409);
+      const estado = (await fs.ler(`${base}/publico/estado`)) || {};
+      // Caixa principal já aberto pelo painel (sem terminal): este terminal assume esse turno
+      if (t.principal && estado.caixaAberto && estado.turnoId) {
+        const tu = await fs.ler(`${base}/turnos/${estado.turnoId}`);
+        if (tu && tu.status === 'aberto' && (!tu.terminalId || tu.terminalId === terminalId)) {
+          await fs.incrementar(`${base}/turnos/${estado.turnoId}`, {}, { terminalId, ...(tu.operadorId ? {} : { operadorId: uid, operadorNome: nome }) });
+          await fs.incrementar(`${base}/terminais/${terminalId}`, {}, { turnoAtivoId: estado.turnoId, operadorAtivoId: uid, operadorAtivoNome: nome, ultimoAcessoEm: new Date() });
+          return jsonResponse({ ok: true, turnoId: estado.turnoId, numeroTurno: tu.numeroTurno || null, recuperado: true });
+        }
+      }
+      const numeroTurno = (Number(estado.ultimoNumeroTurno) || 0) + 1;
+      const turnoId = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+      await fs.gravarJuntos([{ caminho: `${base}/turnos/${turnoId}`, novo: true, horaServidor: ['abertoEm'], dados: {
+        status: 'aberto', abertoPor: uid, operadorId: uid, operadorNome: nome, terminalId, terminalNome: t.nome || terminalId, fundoTrocoCentavos: fundo, numeroTurno, lojaId } }]);
+      await fs.incrementar(`${base}/publico/estado`, {}, t.principal
+        ? { caixaAberto: true, turnoId, abertoEm: new Date(), fundoTrocoCentavos: fundo, numeroTurno, ultimoNumeroTurno: numeroTurno }
+        : { ultimoNumeroTurno: numeroTurno });
+      await fs.incrementar(`${base}/terminais/${terminalId}`, {}, { turnoAtivoId: turnoId, operadorAtivoId: uid, operadorAtivoNome: nome, ultimoAcessoEm: new Date() });
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId, acao: 'ABERTURA_TURNO', detalhes: { numeroTurno, fundoTrocoCentavos: fundo } });
+      return jsonResponse({ ok: true, turnoId, numeroTurno });
+    }
+
+    // Turno fechado no app: o terminal fica livre e o fechamento entra na auditoria
+    if (acao === 'turnoFechado') {
+      const terminalId = String(corpo.terminalId || '');
+      const turnoId = String(corpo.turnoId || '');
+      const tu = /^[A-Za-z0-9]{6,40}$/.test(turnoId) ? await fs.ler(`${base}/turnos/${turnoId}`) : null;
+      if (!tu || tu.status !== 'fechado') throw new ErroPedido('Turno não está fechado.', 409);
+      if (TERMINAL_OK.test(terminalId)) {
+        const t = await fs.ler(`${base}/terminais/${terminalId}`);
+        if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
+      }
+      const r = tu.resumo || {};
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId, acao: 'FECHAMENTO_TURNO', detalhes: { numeroTurno: tu.numeroTurno || null, esperado: r.dinheiroEsperadoCentavos ?? null, informado: r.informadoDinheiroGavetaCentavos ?? null, diferenca: r.diferencaDinheiroCentavos ?? null, total: r.totalCentavos ?? null } });
+      return jsonResponse({ ok: true });
+    }
+
+    // ---------- Registro de auditoria vindo do caixa (inclusive o que ficou na fila sem internet) ----------
+    if (acao === 'log') {
+      const lista = (Array.isArray(corpo.logs) ? corpo.logs : [corpo]).slice(0, 50);
+      let maiorRecibo = 0;
+      for (const l of lista) {
+        if (!ACOES_LOG.has(l.acao) || ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO'].includes(l.acao)) continue;
+        await gravarLogPdv(fs, lojaId, { ...quem, terminalId: l.terminalId || corpo.terminalId, turnoId: l.turnoId || corpo.turnoId, acao: l.acao, autorizadoPor: l.autorizadoPor, detalhes: l.detalhes, criadoEmMs: Number(l.criadoEmMs) || 0 });
+        const m = String((l.detalhes && l.detalhes.codigoRecibo) || '').match(/^CX\d{1,2}-(\d{1,9})$/);
+        if (m) maiorRecibo = Math.max(maiorRecibo, Number(m[1]));
+      }
+      const terminalId = String(corpo.terminalId || '');
+      if (maiorRecibo && TERMINAL_OK.test(terminalId)) {
+        const t = await fs.ler(`${base}/terminais/${terminalId}`);
+        if (t && maiorRecibo > (Number(t.ultimoRecibo) || 0)) await fs.incrementar(`${base}/terminais/${terminalId}`, {}, { ultimoRecibo: maiorRecibo });
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    // ---------- Consultas do dono: auditoria por período ----------
+    if (acao === 'logs') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono vê a auditoria.', 403);
+      const de = Number(corpo.deMs) || Date.now() - 7 * 86400000;
+      const ate = Number(corpo.ateMs) || Date.now() + 60000;
+      const logs = await fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(de)), String(Math.ceil(ate)), 1000);
+      const filtro = ACOES_LOG.has(corpo.filtroAcao) ? corpo.filtroAcao : null;
+      return jsonResponse({ logs: logs.filter(l => !filtro || l.acao === filtro || (filtro === 'PIN' && l.tipo === 'pin')) });
+    }
+
+    // ---------- PIN rápido do operador (desbloquear a tela depois de 3 min parado) ----------
+    if (acao === 'pinOperador') {
+      const caminho = `${base}/segredos/pinOp_${uid}`;
+      const pin = String(corpo.pin || '');
+      if (corpo.modo === 'status') return jsonResponse({ temPin: Boolean(await fs.ler(caminho)) });
+      if (corpo.modo === 'definir') {
+        if (!/^\d{4}$/.test(pin)) throw new ErroPedido('O PIN precisa ter 4 números.');
+        if (await fs.ler(caminho)) throw new ErroPedido('Você já tem um PIN. Peça ao dono para trocar em Equipe.', 409);
+        const sal = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+        await fs.gravarJuntos([{ caminho, dados: { sal, hash: await hashPin(sal, pin), criadoEm: new Date() } }]);
+        return jsonResponse({ ok: true });
+      }
+      if (pinBloqueado(`pinop:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou troque de operador.', 429);
+      const sec = await fs.ler(caminho);
+      if (!sec) throw new ErroPedido('Você ainda não criou seu PIN.', 409);
+      if (!(/^\d{4}$/.test(pin) && (await hashPin(sec.sal, pin)) === sec.hash)) { anotarErroPin(`pinop:${lojaId}:${uid}`); throw new ErroPedido('PIN errado.', 403); }
+      return jsonResponse({ ok: true });
+    }
+
+    // ---------- Vale-troca: consultar e usar (uma vez por venda) ----------
+    if (acao === 'vale' || acao === 'usarVale') {
+      const codigo = String(corpo.codigo || '').toUpperCase();
+      if (!/^VT-[A-Z0-9]{6}$/.test(codigo)) throw new ErroPedido('Vale-troca inválido.');
+      const caminho = `${base}/valesTroca/${codigo}`;
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const lido = await fs.lerComVersao(caminho);
+        if (!lido) throw new ErroPedido('Vale-troca não encontrado.', 404);
+        const v = lido.dados;
+        if (acao === 'vale') return jsonResponse({ codigo, saldoCentavos: Number(v.saldoCentavos) || 0, valorCentavos: Number(v.valorCentavos) || 0, codigoRecibo: v.codigoRecibo || null });
+        const pedidoId = String(corpo.pedidoId || '');
+        if (!/^[A-Za-z0-9]{6,64}$/.test(pedidoId)) throw new ErroPedido('Venda inválida.');
+        const usos = Array.isArray(v.usos) ? v.usos : [];
+        if (usos.some(u => u.pedidoId === pedidoId)) return jsonResponse({ ok: true, repetido: true, saldoCentavos: Number(v.saldoCentavos) || 0 });
+        const valor = Math.round(Number(corpo.valorCentavos) || 0);
+        if (!Number.isInteger(valor) || valor < 1) throw new ErroPedido('Valor inválido.');
+        if (valor > (Number(v.saldoCentavos) || 0)) throw new ErroPedido('O vale não tem saldo suficiente.', 409);
+        const saldo = (Number(v.saldoCentavos) || 0) - valor;
+        if (await fs.atualizarSeVersao(caminho, { saldoCentavos: saldo, usos: [...usos, { pedidoId, valorCentavos: valor, em: new Date(), por: uid }].slice(-20) }, lido.versao)) {
+          return jsonResponse({ ok: true, saldoCentavos: saldo });
+        }
+      }
+      throw new ErroPedido('Tente de novo.', 409);
+    }
+
+    // ---------- Devolução / troca por código do recibo (PIN do supervisor) ----------
+    if (acao === 'devolucao') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9]{6,64}$/.test(pedidoId)) throw new ErroPedido('Venda inválida.');
+      const chave = String(corpo.chave || '');
+      if (!/^[A-Za-z0-9]{8,40}$/.test(chave)) throw new ErroPedido('Dados inválidos.');
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'devolução/troca', quem);
+      const caminhoPedido = `${base}/pedidos/${pedidoId}`;
+      const p = await fs.ler(caminhoPedido);
+      if (!p || p.status !== 'concluido') throw new ErroPedido('Só dá para devolver venda concluída.', 409);
+      const itensVenda = Array.isArray(p.itens) ? p.itens : [];
+      const ja = {};
+      (Array.isArray(p.devolucoes) ? p.devolucoes : []).forEach(d => (d.itens || []).forEach(i => { ja[i.indice] = (ja[i.indice] || 0) + (Number(i.quantidade) || 0); }));
+      const pedidos = (Array.isArray(corpo.itens) ? corpo.itens : []).slice(0, 80);
+      if (!pedidos.length) throw new ErroPedido('Escolha o que está voltando.');
+      const devolvidos = [];
+      for (const d of pedidos) {
+        const indice = Number(d.indice), qtd = Number(d.quantidade);
+        const it = itensVenda[indice];
+        if (!it || !Number.isInteger(qtd) || qtd < 1) throw new ErroPedido('Quantidade inválida: só unidades inteiras.');
+        if (qtd > (Number(it.quantidade) || 0) - (ja[indice] || 0)) throw new ErroPedido(`"${it.nome}": quantidade maior que a vendida.`);
+        devolvidos.push({ indice, produtoId: it.produtoId, nome: it.nome, quantidade: qtd, unitarioCentavos: Number(it.unitarioCentavos) || 0, ...(it.variacao ? { variacao: it.variacao } : {}), selecoes: it.selecoes || {} });
+      }
+      // O vale vale o que o cliente pagou pelos itens (com o desconto da venda, sem a taxa de entrega)
+      const sub = Number(p.subtotalCentavos) || itensVenda.reduce((a, i) => a + (Number(i.unitarioCentavos) || 0) * (Number(i.quantidade) || 0), 0);
+      const pago = Math.max(0, sub - (Number(p.descontoCentavos) || 0) + (Number(p.acrescimoCentavos) || 0)); // vale-troca usado conta como dinheiro pago
+      const fator = sub > 0 ? Math.min(1, pago / sub) : 1;
+      const valor = Math.round(devolvidos.reduce((a, i) => a + i.unitarioCentavos * i.quantidade, 0) * fator);
+      // Uma vez só por pedido de devolução (toque duplo / internet repetindo)
+      if (!(await fs.criarSeNaoExiste(`${base}/estoqueAjustes/devtroca_${chave}`, { acao: 'devolucao', pedidoId, por: uid, em: new Date(), itens: devolvidos }))) throw new ErroPedido('Esta devolução já foi registrada.', 409);
+      let codigo = null;
+      if (valor > 0) {
+        for (let i = 0; i < 5 && !codigo; i++) {
+          const c = 'VT-' + [...crypto.getRandomValues(new Uint8Array(6))].map(b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+          if (await fs.criarSeNaoExiste(`${base}/valesTroca/${c}`, { valorCentavos: valor, saldoCentavos: valor, pedidoId, codigoRecibo: p.codigoRecibo || null, criadoEm: new Date(), por: uid, usos: [] })) codigo = c;
+        }
+      }
+      const reintegrar = Boolean(corpo.reintegrar);
+      if (reintegrar) {
+        const qtd = {};
+        devolvidos.forEach(i => { qtd[i.produtoId] = (qtd[i.produtoId] || 0) + i.quantidade; });
+        await mexerNoEstoque(fs, lojaId, await fs.ler(base), {
+          calc: (prod, atual) => (qtd[prod.id] ? atual + qtd[prod.id] : undefined),
+          grade: (prod) => {
+            const deltas = {};
+            devolvidos.filter(i => i.produtoId === prod.id).forEach(i => { const k = i.variacao || chaveGrade(prod, i.selecoes); if (k) deltas[k] = (deltas[k] || 0) + i.quantidade; });
+            return Object.keys(deltas).length ? deltas : null;
+          }
+        });
+      }
+      const registro = { em: new Date(), por: uid, porNome: nome, itens: devolvidos.map(({ selecoes, ...i }) => i), valorCentavos: valor, vale: codigo, reintegrado: reintegrar, motivo: textoLimpo(corpo.motivo, 200) || null };
+      await fs.adicionarNaLista(caminhoPedido, 'devolucoes', [registro]);
+      await fs.incrementar(caminhoPedido, { devolvidoCentavos: valor }, { atualizadoEm: new Date() });
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_TROCA', autorizadoPor: autorizado, detalhes: { pedidoId, codigoRecibo: p.codigoRecibo || null, valorCentavos: valor, vale: codigo, reintegrado: reintegrar, itens: devolvidos.map(i => `${i.quantidade}x ${i.nome}`) } });
+      return jsonResponse({ ok: true, vale: codigo, valorCentavos: valor });
+    }
+
+    // ---------- Cadastro relâmpago (F6): produto entra no cardápio marcado para revisão ----------
+    if (acao === 'cadastroRapido') {
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'cadastro relâmpago', quem);
+      const nomeProd = textoLimpo(corpo.nome, 80);
+      const preco = Math.round(Number(corpo.precoCentavos));
+      const codigoBarras = String(corpo.codigoBarras || '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 20);
+      const estoque = corpo.estoque === '' || corpo.estoque === null || corpo.estoque === undefined ? null : Number(corpo.estoque);
+      if (nomeProd.length < 2) throw new ErroPedido('Digite o nome do produto.');
+      if (!Number.isInteger(preco) || preco < 1 || preco > 10000000) throw new ErroPedido('Preço inválido.');
+      if (estoque !== null && (!Number.isInteger(estoque) || estoque < 0 || estoque > 100000)) throw new ErroPedido('Estoque inválido: só unidades inteiras.');
+      const caminho = `${base}/publico/cardapio_completo`;
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const lido = await fs.lerComVersao(caminho);
+        const cat = lido ? lido.dados : {};
+        const produtos = Array.isArray(cat.produtos) ? cat.produtos : [];
+        const categorias = Array.isArray(cat.categorias) ? cat.categorias : [];
+        if (codigoBarras && produtos.some(p => !p.excluido && String(p.codigoBarras || '') === codigoBarras)) throw new ErroPedido('Já existe um produto com este código de barras.', 409);
+        let categoria = categorias.find(c => c.id === 'cadastro_rapido');
+        const novasCats = categoria ? categorias : [...categorias, (categoria = { id: 'cadastro_rapido', nome: 'Cadastro rápido (revisar)' })];
+        const produto = { id: 'p' + crypto.randomUUID().replace(/-/g, '').slice(0, 12), categoriaId: categoria.id, nome: nomeProd, descricao: '', precoCentavos: preco,
+          ...(codigoBarras ? { codigoBarras } : {}), ...(estoque !== null ? { controlarEstoque: true, estoque } : {}), cadastroIncompleto: true, cadastradoPor: uid, cadastradoEm: new Date().toISOString() };
+        const dados = { categorias: novasCats, produtos: [...produtos, produto], atualizadoEm: new Date() };
+        const gravou = lido ? await fs.atualizarSeVersao(caminho, dados, lido.versao) : await fs.criarSeNaoExiste(caminho, dados);
+        if (gravou) {
+          await gravarLogPdv(fs, lojaId, { ...quem, acao: 'CADASTRO_RELAMPAGO', autorizadoPor: autorizado, detalhes: { produtoId: produto.id, nome: nomeProd, precoCentavos: preco, codigoBarras: codigoBarras || null, estoque } });
+          return jsonResponse({ ok: true, produto });
+        }
+      }
+      throw new ErroPedido('Muitas mudanças no cardápio ao mesmo tempo. Tente de novo.', 409);
+    }
+
+    // ---------- Entrada rápida de estoque (mercadoria chegou), com PIN ----------
+    if (acao === 'entradaEstoque') {
+      const produtoId = String(corpo.produtoId || '');
+      if (!/^[A-Za-z0-9_-]{1,60}$/.test(produtoId)) throw new ErroPedido('Produto inválido.');
+      const qtd = Number(corpo.quantidade);
+      if (!Number.isInteger(qtd) || qtd < 1 || qtd > 100000) throw new ErroPedido('Quantidade inválida: só unidades inteiras.');
+      const variacao = typeof corpo.variacao === 'string' ? corpo.variacao.slice(0, 80) : '';
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'entrada de estoque', quem);
+      const r = await mexerNoEstoque(fs, lojaId, await fs.ler(base), {
+        forcar: variacao ? [] : [produtoId],
+        calc: (p, atual) => (!variacao && p.id === produtoId ? atual + qtd : undefined),
+        grade: (p) => (variacao && p.id === produtoId && p.estoqueGrade && variacao in p.estoqueGrade ? { [variacao]: qtd } : null)
+      });
+      const res = r && r[produtoId] !== undefined ? (variacao ? r[produtoId][variacao] : r[produtoId]) : undefined;
+      if (res === undefined) throw new ErroPedido('Produto não encontrado.', 404);
+      try { await fs.criarSeNaoExiste(`${base}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, ...(variacao ? { variacao } : {}), acao: 'delta', delta: qtd, motivo: 'reposicao', por: uid, em: new Date(), resultado: res }); } catch (_) {}
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'ENTRADA_ESTOQUE', autorizadoPor: autorizado, detalhes: { produtoId, variacao: variacao || null, quantidade: qtd, ficou: res } });
+      return jsonResponse({ ok: true, estoque: res });
+    }
+
+    // ---------- Custo dos produtos (fora do cardápio público): o dono grava e lê ----------
+    if (acao === 'custos' || acao === 'salvarCustos') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono vê os custos.', 403);
+      const caminho = `${base}/segredos/custos`;
+      if (acao === 'custos') return jsonResponse({ custos: ((await fs.ler(caminho)) || {}).produtos || {} });
+      const entrada = corpo.custos && typeof corpo.custos === 'object' ? corpo.custos : {};
+      const produtos = Object.fromEntries(Object.entries(entrada).slice(0, 3000)
+        .filter(([k, v]) => /^[A-Za-z0-9_-]{1,60}$/.test(k) && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 10000000).map(([k, v]) => [k, Number(v)]));
+      await fs.gravarJuntos([{ caminho, dados: { produtos, atualizadoEm: new Date() } }]);
+      return jsonResponse({ ok: true });
+    }
+
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('pdvApi', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível concluir agora.' }, 500);
   }
 }
 
@@ -2210,6 +2626,20 @@ async function firestore(env) {
         method: 'POST',
         headers: await cabecalhos(),
         body: JSON.stringify({ structuredQuery: { from: [{ collectionId: colecao }], where: { fieldFilter: { field: { fieldPath: campo }, op: 'EQUAL', value: paraValor(valor) } }, limit: limite } })
+      });
+      if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
+      return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));
+    },
+    // Documentos cujo ID está entre deId e ateId (IDs que começam pela hora, ex.: auditoria), do mais novo para o mais antigo
+    async consultarIntervaloIds(pai, colecao, deId, ateId, limite = 500) {
+      const ref = (id) => ({ referenceValue: `${base}/${pai}/${colecao}/${id}` });
+      const resp = await fetch(`${url}/${pai}:runQuery`, {
+        method: 'POST',
+        headers: await cabecalhos(),
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: colecao }], where: { compositeFilter: { op: 'AND', filters: [
+          { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: ref(deId) } },
+          { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: ref(ateId) } }
+        ] } }, orderBy: [{ field: { fieldPath: '__name__' }, direction: 'DESCENDING' }], limit: limite } })
       });
       if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
       return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));
