@@ -1474,7 +1474,7 @@ async function painelClientes(request, env) {
       const emAndamento = pedidos.filter(x => ['novo', 'preparo', 'entrega', 'aguardando_pagamento'].includes(x.status));
       if (emAndamento.length) throw new ErroPedido('Este cliente tem um pedido em andamento. Conclua antes de apagar os dados.', 409);
       // Pedidos continuam no histórico (valores), mas sem nome, telefone e endereço
-      await fs.atualizarVarios(pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, dados: { clienteNome: 'Cliente anonimizado', clienteWhatsapp: '', enderecoTexto: x.tipoEntrega === 'entrega' ? 'Endereço removido (LGPD)' : (x.enderecoTexto || ''), destinoCoords: null, enderecoPartes: null, coordsBaixa: null, motoboyCoords: null, recebedorNome: null, recebedorWhats: null, tentativaAusente: null, anonimizadoEm: new Date() } })));
+      await fs.atualizarVarios(pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, dados: { clienteNome: 'Cliente anonimizado', clienteWhatsapp: '', enderecoTexto: x.tipoEntrega === 'entrega' ? 'Endereço removido (LGPD)' : (x.enderecoTexto || ''), destinoCoords: null, enderecoPartes: null, coordsBaixa: null, motoboyCoords: null, recebedorNome: null, recebedorWhats: null, tentativaAusente: null, ajudaCliente: null, ajudaAberta: false, anonimizadoEm: new Date() } })));
       await fs.apagar([`lojas/${lojaId}/clientes/${wa}`, `lojas/${lojaId}/carrinhos/${wa}`]);
       return jsonResponse({ ok: true, pedidos: pedidos.length });
     }

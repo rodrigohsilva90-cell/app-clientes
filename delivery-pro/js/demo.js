@@ -151,7 +151,7 @@ export async function iniciarDemo(root) {
     if (divMapa._leaflet_id) divMapa._leaflet_id = null;
     const mapa = criarMapaRastreamento('demo-mapa', rota[0], 15);
     L.marker([destino.lat, destino.lng]).addTo(mapa).bindPopup('Seu endereço');
-    L.circleMarker([origem.lat, origem.lng], { radius: 7, color: '#ea1d2c' }).addTo(mapa).bindTooltip(`🏪 ${nomeLoja}`);
+    L.circleMarker([origem.lat, origem.lng], { radius: 7, color: '#ea1d2c' }).addTo(mapa).bindTooltip(`🏪 ${esc(nomeLoja)}`);
     mapa.fitBounds(L.latLngBounds([origem, destino].map(p => [p.lat, p.lng])).pad(0.25));
     const linha = criarLinhaRota(mapa); // linha azul do caminho que falta até o cliente
     linha.definir(rota);
@@ -259,7 +259,7 @@ async function simularFrota(root, loja, nomeLoja, qtd, entregasCada, botao) {
     await espera(i * 3000);
     m.naRua = true;
     const moto = criarMarcadorMoto(mapa, lojaPos);
-    moto.marker.bindTooltip(m.nome, { permanent: true, direction: 'top', offset: [0, -16], className: 'frota-rotulo' });
+    moto.marker.bindTooltip(esc(m.nome), { permanent: true, direction: 'top', offset: [0, -16], className: 'frota-rotulo' });
     const el = moto.marker.getElement();
     const circulo = el && el.querySelector('.moto-icone');
     if (circulo) { circulo.style.borderColor = m.cor; circulo.style.boxShadow = `0 0 0 3px ${m.cor}55`; }

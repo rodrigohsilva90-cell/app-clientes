@@ -109,7 +109,7 @@ export async function abrirMapaFrota({ concluidosHoje = () => [] } = {}) {
         if (pos) {
           if (!c.moto) {
             c.moto = criarMarcadorMoto(mapa, pos);
-            c.moto.marker.bindTooltip(nomeDe(uid, lista[0]), { permanent: true, direction: 'top', offset: [0, -16], className: 'frota-rotulo' });
+            c.moto.marker.bindTooltip(esc(nomeDe(uid, lista[0])), { permanent: true, direction: 'top', offset: [0, -16], className: 'frota-rotulo' });
             const circulo = c.moto.marker.getElement() && c.moto.marker.getElement().querySelector('.moto-icone');
             if (circulo) { circulo.style.borderColor = cor; circulo.style.boxShadow = `0 0 0 3px ${cor}55`; }
           } else c.moto.moverSuavemente(pos, 1500);

@@ -574,7 +574,7 @@ function imprimirComandaTermica(p) {
   const area = document.getElementById('print-receipt');
   area.innerHTML = `
     <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px;">
-      <strong>${AppState.lojaDados.nome.toUpperCase()}</strong><br/>
+      <strong>${esc(String(AppState.lojaDados.nome || '').toUpperCase())}</strong><br/>
       PEDIDO #${esc(p.numeroPedido || p.id.slice(0, 4))}<br/>
       ${new Date().toLocaleString('pt-BR')}
     </div>

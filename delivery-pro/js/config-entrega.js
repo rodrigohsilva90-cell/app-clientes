@@ -207,7 +207,7 @@ export function abrirConfigEntrega() {
     if (!mapa) return;
     if (camadaAreas) camadaAreas.remove();
     camadaAreas = L.layerGroup(areas.map(a => L.polygon(a.pontos.map(p => [p.lat, p.lng]), { color: '#dc2626', weight: 2, fillOpacity: 0.18 })
-      .bindTooltip(`⛔ ${a.nome}${a.sempre ? '' : ` (${a.inicio}–${a.fim})`}`))).addTo(mapa);
+      .bindTooltip(`⛔ ${esc(a.nome)}${a.sempre ? '' : ` (${esc(a.inicio)}–${esc(a.fim)})`}`))).addTo(mapa);
     if (linhaDesenho) { linhaDesenho.remove(); linhaDesenho = null; }
     if (desenhando && desenhando.length) {
       linhaDesenho = L.layerGroup([
