@@ -16,6 +16,16 @@ service cloud.firestore {
       return ehEquipe(lojaId) &&
         get(/databases/$(database)/documents/lojas/$(lojaId)/equipe/$(request.auth.uid)).data.papel == 'dono';
     }
+    function papelNaLoja(lojaId) {
+      return get(/databases/$(database)/documents/lojas/$(lojaId)/equipe/$(request.auth.uid)).data.get('papel', 'balcao');
+    }
+    // Dono e balcão: mexem em tudo do dia a dia (pedidos, caixa). A cozinha NÃO entra aqui.
+    function ehEquipeTotal(lojaId) {
+      return ehEquipe(lojaId) && papelNaLoja(lojaId) in ['dono', 'balcao'];
+    }
+    function ehCozinha(lojaId) {
+      return ehEquipe(lojaId) && papelNaLoja(lojaId) == 'cozinha';
+    }
     function ehEntregador(lojaId) {
       return logado() && exists(/databases/$(database)/documents/lojas/$(lojaId)/entregadores/$(request.auth.uid));
     }
@@ -41,13 +51,13 @@ service cloud.firestore {
       // Cardápio consolidado (vitrine)
       match /publico/{docId} {
         allow read: if true;
-        // Cardápio: só o dono. Estado do caixa (aberto/fechado): qualquer pessoa da equipe.
-        allow write: if ehDono(lojaId) || (docId == 'estado' && ehEquipe(lojaId));
+        // Cardápio: só o dono. Estado do caixa (aberto/fechado/pausado): dono e balcão (a cozinha não).
+        allow write: if ehDono(lojaId) || (docId == 'estado' && ehEquipeTotal(lojaId));
       }
 
       // Histórico de turnos do caixa (abertura, fechamento e resumo)
       match /turnos/{turnoId} {
-        allow read, create, update: if ehEquipe(lojaId);
+        allow read, create, update: if ehEquipeTotal(lojaId);
         allow delete: if false;
       }
 
@@ -71,14 +81,21 @@ service cloud.firestore {
         allow get: if true;
 
         // Pedidos de clientes são criados SOMENTE pelo Worker (checkout seguro, preço recalculado).
-        // Pelo app, só a equipe da loja cria pedidos (balcão/telefone).
-        allow create: if ehEquipe(lojaId);
+        // Pelo app, só dono e balcão criam pedidos (balcão/telefone). A cozinha não.
+        allow create: if ehEquipeTotal(lojaId);
 
         // Equipe vê e movimenta tudo; entregador vê pedidos prontos e em rota
         allow read: if ehEquipe(lojaId)
           || (ehEntregador(lojaId) && resource.data.status in ['preparo', 'entrega']);
 
-        allow update: if ehEquipe(lojaId)
+        allow update: if ehEquipeTotal(lojaId)
+          // Cozinha: só "Aceitar e começar" (novo → preparo) e "✅ Pronto". Não mexe em valor, cliente, endereço...
+          || (ehCozinha(lojaId)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['status', 'aceitoEm', 'pronto', 'prontoEm', 'atualizadoEm'])
+              && (request.resource.data.status == resource.data.status
+                  || (resource.data.status == 'novo' && request.resource.data.status == 'preparo'))
+              && request.resource.data.get('pronto', false) in [true, false])
           // Entregador assume um pedido livre (transação)
           || (ehEntregador(lojaId)
               && resource.data.get('motoboyId', null) == null
