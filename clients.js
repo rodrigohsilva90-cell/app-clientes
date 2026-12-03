@@ -529,7 +529,9 @@ function referralWaLinkFor(client, phone) {
   return `https://wa.me/${phone}?text=${textPreFilled}`;
 }
 
-// Pedido de indicação que vai no fim de toda "Renovação confirmada" (quem saiu do programa não recebe)
+// Convite de indicação enviado em MENSAGEM SEPARADA depois da "Renovação confirmada":
+// assim o cliente pode encaminhar ao amigo sem levar junto usuário, senha ou link do portal.
+// Quem saiu do programa não recebe.
 function renewalReferralBlock(client) {
   if (!client || client.referralOptOut) return '';
   const phone = (typeof currentResellerData !== 'undefined' && currentResellerData && currentResellerData.phone)
@@ -538,8 +540,31 @@ function renewalReferralBlock(client) {
   const link = referralWaLinkFor(client, phone);
   if (!link) return '';
   const goal = referralGoal > 0 ? referralGoal : 3;
-  return `🎁 *INDIQUE E GANHE:* conhece alguém que gostaria do serviço? A cada *${goal === 1 ? '1 amigo' : goal + ' amigos'}* que assinarem pela sua indicação, você ganha *1 MÊS GRÁTIS*!\n` +
-    `👉 É só repassar este link para o seu amigo:\n${link}\n\n`;
+  return `🎁 *INDIQUE E GANHE*\n\nConhece alguém que gostaria do serviço? A cada *${goal === 1 ? '1 amigo' : goal + ' amigos'}* que assinarem pela sua indicação, você ganha *1 MÊS GRÁTIS*!\n\n` +
+    `👉 Pode encaminhar esta mensagem ou repassar este link para o seu amigo:\n${link}`;
+}
+
+// Depois de abrir a renovação no WhatsApp: oferece o convite como 2ª mensagem (1 toque)
+function offerRenewalReferral(client) {
+  const msg = renewalReferralBlock(client);
+  if (!msg || !client.phone) return;
+  const ov = document.createElement('div');
+  ov.className = 'modal-backdrop';
+  ov.style.cssText = 'display:flex; z-index:10040;';
+  const esc2 = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  ov.innerHTML = `<div class="modal-card" style="max-width:400px; text-align:left;">
+    <div style="text-align:center; font-size:2.2rem;">🎁</div>
+    <h3 style="margin:4px 0 6px; font-size:1.05rem; text-align:center;">Enviar o convite de indicação?</h3>
+    <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 8px; text-align:center;">Vai numa mensagem separada, sem usuário, senha nem portal: o cliente pode encaminhar ao amigo com segurança.</p>
+    <textarea id="renRefText" rows="7" style="width:100%; font-size:0.8rem; padding:8px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px;">${esc2(msg)}</textarea>
+    <div style="display:flex; gap:6px;">
+      <button type="button" id="renRefClose" class="btn-cancel" style="flex:1; padding:9px;">Agora não</button>
+      <button type="button" id="renRefSend" class="btn-auth" style="flex:1.4; padding:9px; background:#16a34a;">💬 Enviar convite</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.querySelector('#renRefClose').onclick = close;
+  ov.querySelector('#renRefSend').onclick = () => { openWhatsAppDirect(client.phone, ov.querySelector('#renRefText').value); close(); };
 }
 
 window.sendReferralLink = function(clientId) {
@@ -3522,12 +3547,12 @@ window.finalizeRenewalAndNotify = async function() {
       benefitLine +
       `💵 *Valor:* ${safeFormatCurrency(amount, false)}${paid ? '' : ' (a combinar)'}\n\n` +
       portalLinkBlock(portalLink) +
-      renewalReferralBlock(client) +
       `Obrigado pela confiança! 🙏`;
 
     const phone = client.phone;
     closeRenewModal();
     openWhatsAppDirect(phone, msg);
+    setTimeout(() => { try { offerRenewalReferral(client); } catch (e) { console.warn(e); } }, 700);
     if (wasTrial && client.referredBy) setTimeout(() => { try { offerReferrerNotice(client.name, client.referredBy, client.id); } catch (e) { console.warn(e); } }, 900);
     buzz(40);
     showUndoToast(`${wasTrial ? 'Teste efetivado! ' : ''}Renovado até ${formatDateYY(nextDueDate)}.${stockNote}`, () => undoLastRenewal(client.id, true));
