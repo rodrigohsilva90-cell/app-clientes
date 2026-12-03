@@ -22,7 +22,7 @@ import { bannerAssinatura, telaBloqueio } from './assinatura.js';
 import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
-import { calcularRepasse, esgotadoAgora, estoqueAtual, usaGrade, textoLoja, coordsValidas } from './frete.js';
+import { calcularRepasse, esgotadoAgora, estoqueAtual, usaGrade, textoLoja, coordsValidas, valorFreteKm, adicionaisAgora } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
 import { collection, query, where, onSnapshot, doc, getDoc, getDocs, updateDoc, addDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -171,6 +171,7 @@ export async function iniciarBalcao(opcoes = {}) {
   escutarEstadoCaixa((estado) => {
     estadoCaixa = estado;
     atualizarStatusLoja();
+    adotarPedidosNoTurno();
     const status = document.getElementById('status-caixa');
     const btn = document.getElementById('btn-caixa');
     if (!status || !btn) return;
@@ -230,7 +231,8 @@ function iniciarCaoDeGuarda() {
     const novos = ultimosPedidos.filter(p => p.status === 'novo' && p.criadoEm?.toMillis);
     const atrasados = novos.filter(p => minutosDesde(p) >= MIN_ALERTA);
     if (atrasados.length && campainhaAtiva && tique % 2 === 0) tocarBipeCampainha(); // a cada ~30 s
-    for (const p of novos.filter(p => minutosDesde(p) >= MIN_CANCELAR)) {
+    // Pedido já PAGO (Pix) nunca é cancelado sozinho: o cliente perderia o dinheiro. Só alerta.
+    for (const p of novos.filter(p => minutosDesde(p) >= MIN_CANCELAR && p.pagamentoStatus !== 'aprovado')) {
       try {
         await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
           status: 'cancelado',
@@ -239,6 +241,7 @@ function iniciarCaoDeGuarda() {
           atualizadoEm: serverTimestamp()
         });
         avisarCliente(p.id);
+        devolverEstoque(p.id);
         showToast(`Pedido #${p.numeroPedido || ''} cancelado: ficou ${MIN_CANCELAR} min sem aceite.`, 6000);
       } catch (err) { console.error(err); }
     }
@@ -308,6 +311,7 @@ function escutarPedidosEmTempoReal() {
     const ms = (p) => (p.entregueEm?.toMillis ? p.entregueEm.toMillis() : 0);
     concluidosHoje = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.status === 'concluido' || p.status === 'ocorrencia').sort((a, b) => ms(b) - ms(a));
     renderizarConcluidos();
+    adotarPedidosNoTurno();
   }, (err) => console.error('concluídos', err));
 
   onSnapshot(q, (snapshot) => {
@@ -321,6 +325,7 @@ function escutarPedidosEmTempoReal() {
       pedidosConhecidos.add(p.id);
     });
     renderizarColunas();
+    adotarPedidosNoTurno();
     if (temNovoPedido && campainhaAtiva) tocarBipeCampainha();
   }, (err) => {
     console.error(err);
@@ -328,6 +333,20 @@ function escutarPedidosEmTempoReal() {
       ? '<div class="card">🔒 Entre com uma conta da equipe desta loja (botão "Entrar" no topo).</div>'
       : '<div class="card">Erro ao carregar pedidos. Veja o console (F12).</div>';
   });
+}
+
+// Pedido que chegou com o caixa fechado (sem turno) entra no turno aberto agora, para não sumir do fechamento.
+// Vale para os em andamento e os concluídos hoje. Cancelados não importam.
+const adotados = new Set();
+function adotarPedidosNoTurno() {
+  if (papel === 'cozinha' || !estadoCaixa.caixaAberto || !estadoCaixa.turnoId) return;
+  for (const p of [...ultimosPedidos, ...concluidosHoje]) {
+    if (p.turnoId || adotados.has(p.id) || p.status === 'cancelado') continue;
+    adotados.add(p.id);
+    p.turnoId = estadoCaixa.turnoId;
+    updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), { turnoId: estadoCaixa.turnoId })
+      .catch(err => { console.error('turno', err); adotados.delete(p.id); p.turnoId = null; });
+  }
 }
 
 // Mostra se a loja está aceitando pedidos online agora (horário + pausa)
@@ -464,6 +483,7 @@ function criarCardPedidoBalcao(p) {
 
   // Situação em uma linha (só a que vale agora)
   const situacao = chegou ? '<div class="pedido-chegou">🙋 <strong>O cliente chegou no balcão!</strong> Entregue o pedido.</div>'
+    : p.status === 'novo' && minutos >= MIN_ALERTA && pagoOk ? `<div class="pedido-aviso">⚠️ Cliente JÁ PAGOU e espera aceite há ${minutos} min. Aceite agora (pedido pago não é cancelado sozinho).</div>`
     : p.status === 'novo' && minutos >= MIN_ALERTA ? `<div class="pedido-aviso">⚠️ Aguardando aceite há ${minutos} min — cancela sozinho com ${MIN_CANCELAR} min</div>`
     : p.status === 'entrega' && p.tentativaAusente ? `<div class="pedido-aviso">📵 Cliente não atendeu o motoboy. ${p.clienteWhatsapp ? `<a href="https://wa.me/55${esc(String(p.clienteWhatsapp).replace(/\D/g, '').replace(/^55/, ''))}" target="_blank" rel="noopener">📲 Chamar o cliente</a>` : 'Ligue para o cliente.'}</div>`
     : naBagNaLoja ? `<div class="pedido-na-cozinha">🏪 Com ${esc(p.motoboyNome || 'o motoboy')}, ainda na loja</div>`
@@ -520,6 +540,7 @@ function criarCardPedidoBalcao(p) {
       atualizadoEm: serverTimestamp()
     });
     avisarCliente(p.id);
+    devolverEstoque(p.id);
     showToast(`Pedido #${p.numeroPedido || ''} recusado.`);
   });
 
@@ -655,6 +676,9 @@ async function abrirPedidoManualRapido() {
           <div id="pm-box-endereco" class="hidden">
             <label style="display:block; font-size:13px; font-weight:600;">Endereço e referência</label>
             <input id="pm-endereco" type="text" placeholder="Rua, número - bairro" style="${campo}" />
+            <label style="display:block; font-size:13px; font-weight:600;">Taxa de entrega (R$)</label>
+            <input id="pm-frete" type="number" inputmode="decimal" min="0" step="0.5" value="${(freteSugeridoCentavos() / 100).toFixed(2)}" style="${campo}" />
+            <p class="gc-dica" style="margin:-6px 0 10px;">Já vem com a taxa mínima da loja. Mude se o endereço for mais longe.</p>
           </div>
 
           <label style="display:block; font-size:13px; font-weight:600;">Pagamento</label>
@@ -680,10 +704,13 @@ async function abrirPedidoManualRapido() {
   document.body.appendChild(overlay);
   const $ = (sel) => overlay.querySelector(sel);
   $('[data-fechar]').onclick = () => overlay.remove();
-  $('#pm-tipo').onchange = () => $('#pm-box-endereco').classList.toggle('hidden', $('#pm-tipo').value !== 'entrega');
+  $('#pm-tipo').onchange = () => { $('#pm-box-endereco').classList.toggle('hidden', $('#pm-tipo').value !== 'entrega'); renderSacola(); };
+  $('#pm-frete').oninput = () => renderSacola();
   $('#pm-pag').onchange = () => $('#pm-box-troco').classList.toggle('hidden', $('#pm-pag').value !== 'dinheiro');
 
-  const totalSacola = () => sacola.reduce((acc, i) => acc + i.unitarioCentavos * i.quantidade, 0);
+  const subtotalSacola = () => sacola.reduce((acc, i) => acc + i.unitarioCentavos * i.quantidade, 0);
+  const freteDigitado = () => ($('#pm-tipo').value === 'entrega' ? Math.max(0, Math.round((Number($('#pm-frete').value) || 0) * 100)) : 0);
+  const totalSacola = () => subtotalSacola() + freteDigitado();
 
   function adicionar(item) {
     const chave = JSON.stringify([item.produtoId, item.detalhes, item.unitarioCentavos]);
@@ -815,6 +842,7 @@ async function abrirPedidoManualRapido() {
     const endereco = $('#pm-endereco').value.trim();
     const pagamento = $('#pm-pag').value;
     const totalCentavos = totalSacola();
+    const freteCentavos = freteDigitado();
     const trocoParaCentavos = pagamento === 'dinheiro' ? Math.round((Number($('#pm-troco').value) || 0) * 100) : 0;
 
     if (!sacola.length) { showToast('Adicione pelo menos um item.'); return; }
@@ -826,13 +854,16 @@ async function abrirPedidoManualRapido() {
     btn.disabled = true;
     btn.textContent = 'Lançando...';
     try {
+      const numeroPedido = await numeroDoPedidoBalcao();
       const novo = await addDoc(collection(db, 'lojas', AppState.lojaId, 'pedidos'), {
-        numeroPedido: Math.floor(100 + Math.random() * 900),
+        numeroPedido,
         clienteNome: nome,
         clienteWhatsapp: telefone,
         enderecoTexto: tipo === 'entrega' ? endereco : 'Retirada no balcão',
         tipoEntrega: tipo,
         itens: sacola,
+        subtotalCentavos: totalCentavos - freteCentavos,
+        freteCentavos,
         totalCentavos,
         formaPagamento: pagamento,
         trocoParaCentavos,
@@ -860,6 +891,24 @@ async function abrirPedidoManualRapido() {
 
   renderListaProdutos();
   renderSacola();
+}
+
+// Próximo número na mesma sequência do site (1, 2, 3... no dia). Sem internet: sorteia, para não travar o balcão.
+async function numeroDoPedidoBalcao() {
+  try {
+    const u = auth.currentUser;
+    const r = await fetch('/api/numero', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && Number.isInteger(d.numero) && d.numero > 0) return d.numero;
+  } catch (_) {}
+  return Math.floor(100 + Math.random() * 900);
+}
+
+// Taxa de entrega sugerida no pedido por telefone: a menor taxa da tabela da loja + adicionais valendo agora
+function freteSugeridoCentavos() {
+  const f = AppState.lojaDados && AppState.lojaDados.frete;
+  if (!f) return 0;
+  return (valorFreteKm(f, 0) || 0) + (f.modo === 'gratis' ? 0 : adicionaisAgora(AppState.lojaDados).centavos);
 }
 
 // Cria um cardápio de teste (pizza meio a meio + bebidas) no documento único da vitrine
@@ -937,6 +986,13 @@ async function despacharParaEntregador(p) {
       }
     };
   });
+}
+
+// Pedido cancelado antes de sair: o servidor devolve ao estoque o que foi vendido (e o prêmio fidelidade usado).
+// Uma vez só por pedido, mesmo se dois aparelhos pedirem ao mesmo tempo.
+function devolverEstoque(pedidoId) {
+  if (papel === 'cozinha') return;
+  apiEstoque({ acao: 'devolver', pedidoId }).catch(err => showToast('⚠️ Cancelado, mas o estoque não voltou: ' + err.message, 6000));
 }
 
 // ===================== Estoque rápido (todos da equipe) =====================
@@ -1254,7 +1310,7 @@ function cancelarEmRota(p) {
         });
         avisarCliente(p.id);
         overlay.remove();
-        showToast(manter ? 'Cancelado. A corrida entra no extrato do motoboy.' : 'Pedido cancelado.');
+        showToast(`${manter ? 'Cancelado. A corrida entra no extrato do motoboy.' : 'Pedido cancelado.'} Se o produto voltou inteiro para a loja, devolva ao estoque em 📦 Estoque.`, 7000);
       } catch (err) { console.error(err); showToast('Não foi possível cancelar.'); }
     };
   });
@@ -1344,6 +1400,7 @@ async function cancelarAceito(p) {
       motivoCancelamento: motivo.trim().slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: papel !== 'dono'
     });
     avisarCliente(p.id);
+    devolverEstoque(p.id);
     showToast(`Pedido #${p.numeroPedido || ''} cancelado.`);
   } catch (err) { console.error(err); showToast('Não foi possível cancelar.'); }
 }

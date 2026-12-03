@@ -100,6 +100,9 @@ export default {
       if (url.pathname === '/api/estoque' && request.method === 'POST') {
         return ajustarEstoque(request, env);
       }
+      if (url.pathname === '/api/numero' && request.method === 'POST') {
+        return numeroPedidoBalcao(request, env);
+      }
       if (url.pathname === '/api/pin' && request.method === 'POST') {
         return pinDono(request, env);
       }
@@ -371,7 +374,7 @@ async function criarPedidoSeguro(request, env) {
 
     const pedido = {
       checkoutToken: token,
-      numeroPedido: 100 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900),
+      numeroPedido: await proximoNumeroPedido(fs, lojaId, loja),
       clienteNome: nome,
       clienteWhatsapp: whatsapp,
       enderecoTexto: endereco,
@@ -568,6 +571,7 @@ async function sincronizarPagamento(env, fs, lojaId, mpId) {
   }
   if (['cancelled', 'rejected', 'expired'].includes(pag.status)) {
     await fs.atualizar(caminho, { status: 'cancelado', motivoCancelamento: 'Pix não foi pago a tempo', canceladoEm: new Date() });
+    try { await devolverPedidoCancelado(fs, lojaId, await fs.ler(`lojas/${lojaId}`), pedidoId); } catch (err) { console.error('devolver pix', err && err.message); }
     return { pedidoId, status: 'cancelado' };
   }
   return { pedidoId, status: 'aguardando_pagamento', mp: pag.status };
@@ -830,8 +834,9 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
   const fs = await firestore(env);
   const eu = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
-  if (!eu || (papeis && !papeis.includes(eu.papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
-  return { fs, uid: usuario.sub, papel: eu.papel };
+  const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
+  if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
+  return { fs, uid: usuario.sub, papel };
 }
 
 async function lojaPeloSlug(fs, slug) {
@@ -1252,6 +1257,63 @@ async function baixarEstoque(fs, lojaId, loja, itens) {
   return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade });
 }
 
+// Pedido cancelado antes de sair da loja: devolve ao estoque o que foi baixado na venda e devolve o
+// prêmio do cartão fidelidade usado. Uma vez só por pedido (marcador estoqueAjustes/devolve_{id}).
+async function devolverPedidoCancelado(fs, lojaId, loja, pedidoId) {
+  const p = await fs.ler(`lojas/${lojaId}/pedidos/${pedidoId}`);
+  if (!p || p.status !== 'cancelado') return { devolvido: false };
+  if (p.canceladoEmRota) return { devolvido: false, emRota: true }; // já tinha saído com o motoboy
+  if (!(await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/devolve_${pedidoId}`, { acao: 'devolver', pedidoId, em: new Date() }))) return { devolvido: false, repetido: true };
+  const wa = String(p.clienteWhatsapp || '').replace(/\D/g, '');
+  if (Number(p.descontoFidelidadeCentavos) > 0 && wa.length >= 10) {
+    try { await fs.incrementar(`lojas/${lojaId}/clientes/${wa}`, { premiosUsados: -1 }); } catch (err) { console.error('devolver premio', err && err.message); }
+  }
+  // Pedido do site: baixou na criação. Pedido do balcão: só se houve a baixa (usa os itens dela)
+  let itens = p.canal === 'vitrine' ? (p.itens || []) : null;
+  if (!itens) { const venda = await fs.ler(`lojas/${lojaId}/estoqueAjustes/venda_${pedidoId}`); itens = venda ? (venda.itens || []) : []; }
+  if (!itens.length) return { devolvido: true, estoque: null };
+  // Reposição diária: pedido de outro dia não soma (o estoque do dia já foi reposto cheio)
+  const mesmoDia = diaDaLoja(loja, new Date(p.criadoEm || Date.now())) === diaDaLoja(loja);
+  const qtd = {};
+  itens.forEach(i => { qtd[i.produtoId] = (qtd[i.produtoId] || 0) + (Number(i.quantidade) || 0); });
+  const grade = (prod) => {
+    const deltas = {};
+    itens.filter(i => i.produtoId === prod.id).forEach(i => {
+      const k = i.variacao || chaveGrade(prod, i.selecoes);
+      if (k) deltas[k] = (deltas[k] || 0) + (Number(i.quantidade) || 0);
+    });
+    return Object.keys(deltas).length ? deltas : null;
+  };
+  const estoque = await mexerNoEstoque(fs, lojaId, loja, { grade,
+    calc: (prod, atual) => (qtd[prod.id] && (mesmoDia || !(Number(prod.estoqueDiario) > 0)) ? atual + qtd[prod.id] : undefined) });
+  return { devolvido: true, estoque };
+}
+
+// Número do pedido em sequência no dia (1, 2, 3...), no fuso da loja. Sem internet com o banco: sorteia.
+async function proximoNumeroPedido(fs, lojaId, loja) {
+  try {
+    const dia = diaDaLoja(loja);
+    const r = await fs.incrementar(`lojas/${lojaId}/contadores/pedidos_${dia}`, { n: 1 }, { dia });
+    if (r.n > 0) return r.n;
+  } catch (err) { console.error('numero', err && err.message); }
+  return 100 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900);
+}
+// Balcão lança pedido por telefone: pega o próximo número da mesma sequência do site
+async function numeroPedidoBalcao(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const { fs } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    return jsonResponse({ numero: await proximoNumeroPedido(fs, lojaId, await fs.ler(`lojas/${lojaId}`)) });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('numeroPedidoBalcao', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível pegar o número.' }, 500);
+  }
+}
+
 // Balcão: −1 por quebra/consumo/brinde, +1, repor tudo, ou baixa de venda feita no balcão
 async function ajustarEstoque(request, env) {
   try {
@@ -1269,6 +1331,12 @@ async function ajustarEstoque(request, env) {
       // Uma baixa só por pedido (se o botão for tocado duas vezes ou a internet repetir o envio)
       if (!(await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/venda_${pedidoId}`, { acao: 'venda', pedidoId, por: uid, em: new Date(), itens }))) return jsonResponse({ ok: true, repetido: true });
       return jsonResponse({ ok: true, estoque: await baixarEstoque(fs, lojaId, loja, itens) });
+    }
+    // Pedido cancelado: o que foi vendido volta para o estoque (uma vez só por pedido)
+    if (corpo.acao === 'devolver') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+      return jsonResponse({ ok: true, ...(await devolverPedidoCancelado(fs, lojaId, loja, pedidoId)) });
     }
     const produtoId = String(corpo.produtoId || '');
     if (!/^[A-Za-z0-9_-]{1,60}$/.test(produtoId)) throw new ErroPedido('Produto inválido.');

@@ -104,6 +104,7 @@ function calcularResumo(pedidos, estado) {
     cancelados: 0, ocorrencias: 0, emAberto: 0, retiradas: 0, entregas: 0
   };
   for (const p of pedidos) {
+    if (p.status === 'aguardando_pagamento') continue; // Pix ainda não pago não é venda
     if (p.status === 'cancelado') { r.cancelados++; continue; }
     if (p.status === 'ocorrencia') { r.ocorrencias++; continue; }
     if (['novo', 'preparo', 'entrega'].includes(p.status)) r.emAberto++;
