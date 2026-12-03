@@ -2603,6 +2603,9 @@ async function painelMaster(request, env) {
       if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
       const agora = Date.now();
       const dados = { plano };
+      // Bloqueio manual: guarda o plano de antes, para o botão "Desbloquear" devolver a loja como estava
+      if (plano === 'bloqueada' && loja.plano !== 'bloqueada') { dados.planoAntesDoBloqueio = loja.plano || null; dados.bloqueadaEm = new Date(); }
+      if (plano !== 'bloqueada') { dados.planoAntesDoBloqueio = null; dados.bloqueadaEm = null; }
       if (plano === 'teste') {
         // soma a partir do fim atual do teste (se ainda vale) ou de agora
         const base = Math.max(agora, emMs(loja.trialAte) || 0);
@@ -2614,6 +2617,21 @@ async function painelMaster(request, env) {
       await fs.atualizar(`lojas/${lojaId}`, dados);
       cacheLojas.clear();
       return jsonResponse({ ok: true, loja: { plano, trialAte: dados.trialAte ? dados.trialAte.toISOString() : loja.trialAte || null, pagoAte: dados.pagoAte ? dados.pagoAte.toISOString() : loja.pagoAte || null } });
+    }
+
+    // Desbloquear: a loja volta para o plano que tinha antes do bloqueio (com as mesmas datas de vencimento)
+    if (corpo.acao === 'desbloquear') {
+      const lojaId = String(corpo.lojaId || '');
+      if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
+      const loja = await fs.ler(`lojas/${lojaId}`);
+      if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+      if (loja.plano !== 'bloqueada') return jsonResponse({ ok: true, loja: { plano: loja.plano || null, trialAte: loja.trialAte || null, pagoAte: loja.pagoAte || null } });
+      let anterior = ['teste', 'essencial', 'pro'].includes(loja.planoAntesDoBloqueio) ? loja.planoAntesDoBloqueio : null;
+      // Bloqueadas antes deste botão existir: deduz pelo que a loja tinha (pagamento > teste > sem plano)
+      if (!anterior && !loja.planoAntesDoBloqueio) anterior = loja.pagoAte ? 'essencial' : loja.trialAte ? 'teste' : null;
+      await fs.atualizar(`lojas/${lojaId}`, { plano: anterior, planoAntesDoBloqueio: null, bloqueadaEm: null });
+      cacheLojas.clear();
+      return jsonResponse({ ok: true, loja: { plano: anterior, trialAte: loja.trialAte || null, pagoAte: loja.pagoAte || null } });
     }
 
     if (corpo.acao === 'eu') return jsonResponse({ ok: true }); // usado pelo simulador de rota (/demo)

@@ -120,11 +120,12 @@ function render() {
   root.querySelectorAll('[data-excluir]').forEach(b => b.onclick = () => abrirExcluir(lojas.find(l => l.id === b.dataset.excluir)));
   root.querySelectorAll('[data-fotos]').forEach(b => b.onclick = () => colocarFotos(lojas.find(l => l.id === b.dataset.fotos), b));
   root.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => executar(b.dataset.loja, b.dataset.acao, b.dataset.dias));
+  root.querySelectorAll('[data-desbloquear]').forEach(b => b.onclick = () => desbloquear(b.dataset.desbloquear));
 }
 
 function cartao({ l, ass, st, parada, vencendo }) {
   const rotuloPlano = { teste: 'Teste', essencial: 'Essencial', pro: 'Pro', bloqueada: 'Bloqueada', livre: 'Sem plano' }[ass.plano] || ass.plano;
-  const situacao = !ass.ativa ? '🔴 Bloqueada' : ass.emCarencia ? '🟠 Em tolerância' : ass.emTeste ? `🟡 Teste · ${ass.diasRestantes ?? '?'} dia(s)` : '🟢 Ativa';
+  const situacao = ass.plano === 'bloqueada' ? '⛔ Bloqueada por você' : ass.motivo === 'teste_vencido' ? '🔴 Teste vencido' : ass.motivo === 'pagamento_vencido' ? '🔴 Pagamento vencido' : !ass.ativa ? '🔴 Bloqueada' : ass.emCarencia ? '🟠 Em tolerância' : ass.emTeste ? `🟡 Teste · ${ass.diasRestantes ?? '?'} dia(s)` : '🟢 Ativa';
   const zap = String(l.whatsapp || '').replace(/\D/g, '');
   const ultimo = st ? (st.ultimoPedido ? `há ${diasDesde(st.ultimoPedido)} dia(s)` : 'nunca') : '…';
   return `
@@ -154,7 +155,7 @@ function cartao({ l, ass, st, parada, vencendo }) {
         <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="teste" data-dias="7">+7 dias de teste</button>
         <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="essencial" data-dias="30">Essencial 30 dias</button>
         <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="pro" data-dias="30">Pro 30 dias</button>
-        ${ass.plano !== 'bloqueada' ? `<button class="btn-outline-sm gc-perigo" data-loja="${esc(l.id)}" data-acao="bloqueada">Bloquear</button>` : ''}
+        ${ass.plano !== 'bloqueada' ? `<button class="btn-outline-sm gc-perigo" data-loja="${esc(l.id)}" data-acao="bloqueada">Bloquear</button>` : `<button class="btn-primary ms-desbloquear" data-desbloquear="${esc(l.id)}">🔓 Desbloquear</button>`}
         <button class="btn-outline-sm gc-perigo" data-excluir="${esc(l.id)}">🗑 Excluir loja</button>
       </div>
     </div>`;
@@ -170,6 +171,19 @@ async function executar(lojaId, plano, dias) {
     const r = await api({ acao: 'plano', lojaId, plano, dias: Number(dias) || 0 });
     Object.assign(loja, r.loja);
     showToast('Atualizado!');
+    render();
+  } catch (err) { showToast(err.message); }
+}
+
+// Volta a loja para o plano de antes do bloqueio (mesmas datas). Se esse plano já venceu, avisa para dar dias.
+async function desbloquear(lojaId) {
+  const loja = lojas.find(l => l.id === lojaId);
+  if (!loja || !confirm(`Desbloquear "${loja.nome}"? O cardápio e o painel voltam a funcionar, no plano que a loja tinha antes do bloqueio.`)) return;
+  try {
+    const r = await api({ acao: 'desbloquear', lojaId });
+    Object.assign(loja, r.loja, { planoAntesDoBloqueio: null, bloqueadaEm: null });
+    const ass = statusAssinatura(loja);
+    showToast(ass.ativa ? '🔓 Loja desbloqueada!' : '🔓 Desbloqueada, mas o plano de antes já tinha vencido: toque em "+7 dias de teste" ou ative um plano.', 7000);
     render();
   } catch (err) { showToast(err.message); }
 }

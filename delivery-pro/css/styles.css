@@ -1076,3 +1076,4 @@ body.mb-mapa-aberto { overflow: hidden; }
 .bc-ajuda p { margin: 6px 0; font-size: 14px; }
 .bc-ajuda-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
 .bc-ajuda-botoes .btn-primary { width: auto; flex: 1; }
+.ms-desbloquear { width: auto; font-size: 13px; padding: 6px 12px; }
