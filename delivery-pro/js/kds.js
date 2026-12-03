@@ -68,6 +68,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
                 ${i.detalhes?.length ? `<div class="kds-det">${esc(i.detalhes.join(' • '))}</div>` : ''}
               </li>`).join('')}
           </ul>
+          ${p.observacao ? `<div class="kds-det"><strong>📝 ${esc(p.observacao)}</strong></div>` : ''}
           ${p.status === 'novo'
             ? `<button class="btn-primary" data-aceitar="${esc(p.id)}">Aceitar e começar</button>`
             : `<button class="btn-primary kds-pronto" data-pronto="${esc(p.id)}">✅ Pronto</button>`}

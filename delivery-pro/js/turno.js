@@ -8,7 +8,12 @@ import {
   doc, setDoc, addDoc, updateDoc, getDoc, collection, query, where, getDocs, onSnapshot, serverTimestamp, arrayUnion, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
-const NOMES_PAGAMENTO = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix', balcao: 'Balcão (antigo)' };
+const NOMES_PAGAMENTO = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', balcao: 'Balcão (antigo)' };
+// Quanto entrou em cada forma: venda com pagamento misto (PDV) se divide; as outras usam a forma única do pedido
+export function partesDoPagamento(p) {
+  if (Array.isArray(p.pagamentos) && p.pagamentos.length) return p.pagamentos.map(x => ({ forma: x.forma, valorCentavos: Number(x.valorCentavos) || 0 }));
+  return [{ forma: p.formaPagamento, valorCentavos: Number(p.totalCentavos) || 0 }];
+}
 
 const reaisParaCentavos = (t) => {
   let s = String(t ?? '').replace(/R\$|\s/g, '');
@@ -32,13 +37,17 @@ export async function abrirCaixa() {
   const fundoTrocoCentavos = reaisParaCentavos(texto);
   if (fundoTrocoCentavos === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
   try {
+    // Número do turno (Turno #01, #02...): segue a contagem guardada no estado da loja
+    let numeroTurno = 1;
+    try { const e = await getDoc(refEstado()); numeroTurno = (Number(e.exists() && e.data().ultimoNumeroTurno) || 0) + 1; } catch (_) {}
     const turno = await addDoc(collection(db, 'lojas', AppState.lojaId, 'turnos'), {
       status: 'aberto',
       abertoEm: serverTimestamp(),
       abertoPor: auth.currentUser?.uid || null,
-      fundoTrocoCentavos
+      fundoTrocoCentavos,
+      numeroTurno
     });
-    await setDoc(refEstado(), { caixaAberto: true, turnoId: turno.id, abertoEm: serverTimestamp(), fundoTrocoCentavos }, { merge: true });
+    await setDoc(refEstado(), { caixaAberto: true, turnoId: turno.id, abertoEm: serverTimestamp(), fundoTrocoCentavos, numeroTurno, ultimoNumeroTurno: numeroTurno }, { merge: true });
     showToast('Caixa aberto! Bom turno.');
     return true;
   } catch (err) {
@@ -56,11 +65,12 @@ export function lancarMovimento(estado) {
   overlay.innerHTML = `
     <div class="card gc-form" style="max-width:400px; width:100%; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>💸 Despesa ou sangria</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+        <h3>💸 Despesa, sangria ou suprimento</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
       </div>
       <div class="rl-periodos" style="margin:8px 0;">
         <button type="button" class="rl-chip ativo" data-tipo="despesa">🧾 Despesa</button>
         <button type="button" class="rl-chip" data-tipo="sangria">💵 Sangria</button>
+        <button type="button" class="rl-chip" data-tipo="suprimento">➕ Suprimento</button>
       </div>
       <p class="gc-dica" data-explica>Algo que foi pago com o dinheiro da gaveta (gás, gelo, embalagem...).</p>
       <label>Valor (R$)<input type="text" inputmode="decimal" data-valor placeholder="0,00"/></label>
@@ -74,8 +84,8 @@ export function lancarMovimento(estado) {
   overlay.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => {
     tipo = b.dataset.tipo;
     overlay.querySelectorAll('[data-tipo]').forEach(x => x.classList.toggle('ativo', x === b));
-    $('[data-explica]').textContent = tipo === 'sangria' ? 'Dinheiro tirado da gaveta para guardar (cofre, banco, dono levou).' : 'Algo que foi pago com o dinheiro da gaveta (gás, gelo, embalagem...).';
-    $('[data-desc]').placeholder = tipo === 'sangria' ? 'Ex.: levado para o cofre' : 'Ex.: botijão de gás';
+    $('[data-explica]').textContent = tipo === 'sangria' ? 'Dinheiro tirado da gaveta para guardar (cofre, banco, dono levou).' : tipo === 'suprimento' ? 'Dinheiro colocado na gaveta durante o turno (reforço de troco).' : 'Algo que foi pago com o dinheiro da gaveta (gás, gelo, embalagem...).';
+    $('[data-desc]').placeholder = tipo === 'sangria' ? 'Ex.: levado para o cofre' : tipo === 'suprimento' ? 'Ex.: troco trazido pelo dono' : 'Ex.: botijão de gás';
   });
   $('[data-salvar]').onclick = async (e) => {
     const valorCentavos = reaisParaCentavos($('[data-valor]').value);
@@ -88,7 +98,7 @@ export function lancarMovimento(estado) {
         movimentos: arrayUnion({ tipo, valorCentavos, descricao, em: Timestamp.now(), por: auth.currentUser?.uid || null })
       });
       overlay.remove();
-      showToast(tipo === 'sangria' ? 'Sangria lançada.' : 'Despesa lançada.');
+      showToast(tipo === 'sangria' ? 'Sangria lançada.' : tipo === 'suprimento' ? 'Suprimento lançado.' : 'Despesa lançada.');
     } catch (err) {
       console.error(err);
       e.target.disabled = false;
@@ -111,8 +121,10 @@ function calcularResumo(pedidos, estado) {
     r.quantidade++;
     r.totalCentavos += Number(p.totalCentavos) || 0;
     r.freteCentavos += Number(p.freteCentavos) || 0;
-    const forma = NOMES_PAGAMENTO[p.formaPagamento] || p.formaPagamento || 'Outro';
-    r.porPagamento[forma] = (r.porPagamento[forma] || 0) + (Number(p.totalCentavos) || 0);
+    for (const parte of partesDoPagamento(p)) {
+      const forma = NOMES_PAGAMENTO[parte.forma] || parte.forma || 'Outro';
+      r.porPagamento[forma] = (r.porPagamento[forma] || 0) + parte.valorCentavos;
+    }
     if (p.canal === 'vitrine') r.porCanal.vitrine++; else r.porCanal.balcao++;
     if (p.tipoEntrega === 'retirada') r.retiradas++; else r.entregas++;
   }
@@ -121,6 +133,7 @@ function calcularResumo(pedidos, estado) {
   const movs = Array.isArray(estado.movimentos) ? estado.movimentos : [];
   r.despesasCentavos = movs.filter(m => m.tipo === 'despesa').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
   r.sangriasCentavos = movs.filter(m => m.tipo === 'sangria').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
+  r.suprimentosCentavos = movs.filter(m => m.tipo === 'suprimento').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
   r.movimentos = movs.map(m => ({ tipo: m.tipo, valorCentavos: Number(m.valorCentavos) || 0, descricao: String(m.descricao || '') }));
   // Dinheiro de entrega feita pelo motoboy do app fica com ele até o acerto: não está na gaveta ainda.
   // Quando o acerto é confirmado, entra aqui como movimento (entrada_motoboy / saida_motoboy).
@@ -130,7 +143,7 @@ function calcularResumo(pedidos, estado) {
   r.dinheiroPendenteMotoboyCentavos = pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   r.motoboyEntradaCentavos = soma('entrada_motoboy') + soma('troco_motoboy_volta');
   r.motoboySaidaCentavos = soma('saida_motoboy') + soma('troco_motoboy');
-  r.dinheiroEsperadoCentavos = r.fundoTrocoCentavos + r.dinheiroBalcaoCentavos - r.despesasCentavos - r.sangriasCentavos
+  r.dinheiroEsperadoCentavos = r.fundoTrocoCentavos + r.dinheiroBalcaoCentavos - r.despesasCentavos - r.sangriasCentavos + r.suprimentosCentavos
     + r.motoboyEntradaCentavos - r.motoboySaidaCentavos;
   // Repasse das corridas dos motoboys deste turno (o que a loja paga por entrega)
   const rep = AppState.lojaDados && AppState.lojaDados.repasse;
@@ -158,13 +171,15 @@ function htmlResumo(r, estado, paraImpressao = false) {
     ${linha('Fundo de troco', formatarCentavos(r.fundoTrocoCentavos))}
     ${r.despesasCentavos ? linha('Despesas pagas da gaveta', '− ' + formatarCentavos(r.despesasCentavos)) : ''}
     ${r.sangriasCentavos ? linha('Sangrias (dinheiro retirado)', '− ' + formatarCentavos(r.sangriasCentavos)) : ''}
+    ${r.suprimentosCentavos ? linha('Suprimentos (dinheiro colocado)', '+ ' + formatarCentavos(r.suprimentosCentavos)) : ''}
     ${r.motoboyEntradaCentavos ? linha('Acertos dos motoboys (entrou na gaveta)', '+ ' + formatarCentavos(r.motoboyEntradaCentavos)) : ''}
     ${r.motoboySaidaCentavos ? linha('Troco/pagamento a motoboys (saiu da gaveta)', '− ' + formatarCentavos(r.motoboySaidaCentavos)) : ''}
     ${linha('Dinheiro esperado na gaveta', formatarCentavos(r.dinheiroEsperadoCentavos))}
+    ${r.informadoDinheiroGavetaCentavos != null ? `${linha('Dinheiro contado na gaveta', formatarCentavos(r.informadoDinheiroGavetaCentavos))}${linha(r.diferencaDinheiroCentavos === 0 ? 'Diferença' : r.diferencaDinheiroCentavos > 0 ? 'Sobra' : 'Falta (quebra de caixa)', (r.diferencaDinheiroCentavos > 0 ? '+ ' : r.diferencaDinheiroCentavos < 0 ? '− ' : '') + formatarCentavos(Math.abs(r.diferencaDinheiroCentavos)))}` : ''}
     ${r.dinheiroPendenteMotoboyCentavos ? (paraImpressao ? linha('Ainda com motoboys (sem acerto)', formatarCentavos(r.dinheiroPendenteMotoboyCentavos)) : `<div class="tr-alerta">🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes. Faça o acerto em 🗺️ Motoboys → 💰 Hoje e acerto antes de fechar, para esse dinheiro entrar na gaveta.</div>`) : ''}
     ${linha('Cancelados', r.cancelados)}
     ${linha('Com ocorrência', r.ocorrencias)}
-    ${r.movimentos.length ? (paraImpressao ? '<br/>' : '<hr/>') + r.movimentos.map(m => linha(`${({ sangria: '💵 Sangria', despesa: '🧾 Despesa', troco_motoboy: '🛵 Troco entregue', troco_motoboy_volta: '🛵 Troco devolvido', entrada_motoboy: '🛵 Acerto (entrou)', saida_motoboy: '🛵 Acerto (saiu)' })[m.tipo] || m.tipo}: ${esc(m.descricao)}`, formatarCentavos(m.valorCentavos))).join('') : ''}
+    ${r.movimentos.length ? (paraImpressao ? '<br/>' : '<hr/>') + r.movimentos.map(m => linha(`${({ sangria: '💵 Sangria', despesa: '🧾 Despesa', troco_motoboy: '🛵 Troco entregue', troco_motoboy_volta: '🛵 Troco devolvido', suprimento: '➕ Suprimento', entrada_motoboy: '🛵 Acerto (entrou)', saida_motoboy: '🛵 Acerto (saiu)' })[m.tipo] || m.tipo}: ${esc(m.descricao)}`, formatarCentavos(m.valorCentavos))).join('') : ''}
     ${r.lucro ? (paraImpressao ? '<br/>' : '<hr/>') + `
       ${linha('Faturamento', formatarCentavos(r.totalCentavos))}
       ${linha('− Corridas dos motoboys', formatarCentavos(r.lucro.corridasCentavos))}
@@ -173,6 +188,36 @@ function htmlResumo(r, estado, paraImpressao = false) {
       ${linha('= Lucro operacional', formatarCentavos(r.lucro.lucroCentavos))}
       ${paraImpressao ? '' : '<p class="gc-dica">Antes de descontar o custo dos produtos (ingredientes, mercadoria). Diárias e bônus entram quando o acerto do motoboy é confirmado.</p>'}` : ''}
   `;
+}
+
+// Fechamento cego: a pessoa conta o dinheiro da gaveta ANTES de ver quanto deveria ter
+function contarGaveta(emAberto) {
+  return new Promise((resolver) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <form class="card" style="max-width:400px; width:100%; margin:0;" novalidate>
+        <h3>🔒 Fechar caixa: contagem</h3>
+        ${emAberto ? `<div class="tr-alerta">⚠️ Ainda há ${emAberto} pedido(s) em andamento neste turno.</div>` : ''}
+        <p class="gc-dica" style="margin:8px 0;">Conte TODO o dinheiro da gaveta (notas e moedas, incluindo o troco) e digite o total. O sistema só mostra quanto deveria ter depois da contagem.</p>
+        <label>Dinheiro contado (R$)<input name="valor" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" /></label>
+        <button class="btn-primary" type="submit" style="margin-top:10px;">Conferir</button>
+        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar</button>
+      </form>`;
+    document.body.appendChild(overlay);
+    const f = overlay.querySelector('form');
+    f.valor.focus();
+    const fim = (v) => { overlay.remove(); resolver(v); };
+    overlay.querySelector('[data-fechar]').onclick = () => fim(null);
+    f.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } };
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      if (!f.valor.value.trim()) { showToast('Digite quanto contou (pode ser 0,00).'); return; }
+      const v = reaisParaCentavos(f.valor.value);
+      if (v === null) { showToast('Valor inválido. Use o formato 150,00.'); return; }
+      fim(v);
+    };
+  });
 }
 
 export async function fecharCaixa(estado, { dono = false } = {}) {
@@ -189,6 +234,10 @@ export async function fecharCaixa(estado, { dono = false } = {}) {
     return;
   }
   const r = calcularResumo(pedidos, estado);
+  const contado = await contarGaveta(r.emAberto);
+  if (contado === null) return;
+  r.informadoDinheiroGavetaCentavos = contado;
+  r.diferencaDinheiroCentavos = contado - r.dinheiroEsperadoCentavos;
   // Só o dono vê o lucro do dia (o funcionário não vê o total do dia)
   if (dono) {
     let diariasBonusCentavos = 0;
@@ -214,6 +263,7 @@ export async function fecharCaixa(estado, { dono = false } = {}) {
         <button class="btn-outline-sm" data-fechar>✕</button>
       </div>
       ${r.emAberto ? `<div class="tr-alerta">⚠️ Ainda há ${r.emAberto} pedido(s) em andamento. Eles ficam neste turno, mas confira antes de fechar.</div>` : ''}
+      <div class="tr-alerta" style="${r.diferencaDinheiroCentavos ? '' : 'background:#dcfce7; color:#14532d; border-color:#86efac;'}">${r.diferencaDinheiroCentavos === 0 ? '✅ A gaveta bateu certinho.' : r.diferencaDinheiroCentavos > 0 ? `Sobrou ${formatarCentavos(r.diferencaDinheiroCentavos)} na gaveta.` : `⚠️ Faltou ${formatarCentavos(-r.diferencaDinheiroCentavos)} na gaveta (quebra de caixa).`}</div>
       <div class="tr-resumo">${htmlResumo(r, estado)}</div>
       <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
         <button class="btn-outline-sm" data-imprimir>🖨️ Imprimir resumo</button>

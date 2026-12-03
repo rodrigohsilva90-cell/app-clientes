@@ -2,10 +2,11 @@
 // Tudo calculado no celular do dono a partir dos pedidos da loja (só a equipe pode ler).
 import { db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { partesDoPagamento } from './turno.js';
 import { collection, query, where, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const DIA = 24 * 60 * 60 * 1000;
-const PAGAMENTOS = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix', balcao: 'Balcão' };
+const PAGAMENTOS = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', balcao: 'Balcão' };
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 const inicioDoDia = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
@@ -65,8 +66,10 @@ function calcular(pedidos, p) {
       x.qtd += q; x.total += (Number(i.unitarioCentavos) || 0) * q;
       r.produtos.set(nome, x);
     });
-    const forma = PAGAMENTOS[ped.formaPagamento] || 'Outro';
-    r.pagamentos.set(forma, (r.pagamentos.get(forma) || 0) + valor);
+    for (const parte of partesDoPagamento(ped)) {
+      const forma = PAGAMENTOS[parte.forma] || 'Outro';
+      r.pagamentos.set(forma, (r.pagamentos.get(forma) || 0) + parte.valorCentavos);
+    }
     if (ped.tipoEntrega === 'retirada') r.retiradas++; else r.entregas++;
     if (ped.canal === 'vitrine') r.site++; else r.balcao++;
     const tel = String(ped.clienteWhatsapp || '').replace(/\D/g, '');

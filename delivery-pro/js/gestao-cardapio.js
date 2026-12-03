@@ -314,6 +314,13 @@ export async function abrirGestaoCardapio() {
         <textarea data-campo="descricao" rows="2" maxlength="300" placeholder="Ex: 8 fatias, molho artesanal">${esc(p.descricao || '')}</textarea>
 
         <div class="gc-linha">
+          <div><label>Código de barras <small>(opcional, para o caixa)</small></label>
+            <input data-campo="codigoBarras" inputmode="numeric" maxlength="20" value="${esc(p.codigoBarras || '')}" placeholder="Ex: 7891000100103" /></div>
+          <div><label>Código curto <small>(opcional)</small></label>
+            <input data-campo="codigo" maxlength="10" value="${esc(p.codigo || '')}" placeholder="Ex: 015" /></div>
+        </div>
+
+        <div class="gc-linha">
           <div>
             <label>Categoria</label>
             <select data-campo="categoriaId">
@@ -492,6 +499,7 @@ export async function abrirGestaoCardapio() {
     const el = e.target;
     const campo = el.dataset.campo;
     if (campo === 'nome' || campo === 'descricao') p[campo] = el.value;
+    else if (campo === 'codigoBarras' || campo === 'codigo') p[campo] = el.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, campo === 'codigo' ? 10 : 20);
     else if (campo === 'imagemUrl') p.imagemUrl = el.value.trim();
     else if (el.dataset.grade !== undefined) {
       estoqueEditado.add(p.id);
@@ -724,6 +732,8 @@ export async function abrirGestaoCardapio() {
       descricao: (p.descricao || '').trim(),
       precoCentavos: p.precoCentavos || 0
     };
+    if (p.codigoBarras) out.codigoBarras = String(p.codigoBarras).slice(0, 20);
+    if (p.codigo) out.codigo = String(p.codigo).slice(0, 10);
     const foto = urlSegura(p.imagemUrl);
     if (foto) out.imagemUrl = foto;
     const extras = (p.fotosExtras || []).map(urlSegura).filter(u => u && u !== foto).slice(0, 4);

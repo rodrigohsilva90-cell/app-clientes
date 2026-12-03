@@ -57,7 +57,7 @@ const NOMES_MODO = { cliente: 'Modo Cliente', balcao: 'Modo Balcão', cozinha: '
 function modoDaUrl() {
   const partes = window.location.pathname.split('/').filter(Boolean);
   if (partes[0] === 'master') return 'master';
-  if (partes[1] === 'painel') return 'balcao';
+  if (partes[1] === 'painel' || partes[1] === 'pdv') return 'balcao';
   if (partes[1] === 'motoboy') return 'motoboy';
   if (partes[1] === 'cozinha') return 'cozinha';
   return 'cliente';
@@ -112,7 +112,7 @@ async function resolverRota() {
   const subRota = pathParts[1] || 'vitrine';
   AppState.slug = slug;
   // Começa a baixar o código da tela já, junto com os dados da loja (não um depois do outro)
-  (['painel', 'cozinha'].includes(subRota) ? telas.balcao() : subRota === 'motoboy' ? telas.motoboy() : subRota === 'pedido' ? telas.acompanhar() : telas.vitrine()).catch(() => {});
+  (['painel', 'cozinha', 'pdv'].includes(subRota) ? telas.balcao() : subRota === 'motoboy' ? telas.motoboy() : subRota === 'pedido' ? telas.acompanhar() : telas.vitrine()).catch(() => {});
 
   // Atualiza manifest dinâmico por loja
   const manifestLink = document.getElementById('pwa-manifest');
@@ -133,7 +133,7 @@ async function resolverRota() {
       }
       AppState.lojaId = slugSnap.data().lojaId;
     }
-    const equipeRapido = ['painel', 'cozinha', 'motoboy'].includes(subRota);
+    const equipeRapido = ['painel', 'cozinha', 'motoboy', 'pdv'].includes(subRota);
     const lojaSnap = equipeRapido
       ? await lerRapido(doc(db, 'lojas', AppState.lojaId), (novo) => setTimeout(() => {
           if (!novo.exists() || !AppState.lojaDados || AppState.lojaDados.id !== AppState.lojaId) return;
@@ -152,15 +152,15 @@ async function resolverRota() {
     AppState.lojaDados = { id: AppState.lojaId, ...lojaSnap.data() };
 
     // Aplica White-Label (cor com texto de contraste automático; modo escuro só nas telas do cliente)
-    const telaDoCliente = !['painel', 'cozinha', 'motoboy'].includes(subRota);
+    const telaDoCliente = !['painel', 'cozinha', 'motoboy', 'pdv'].includes(subRota);
     aplicarTema({ ...AppState.lojaDados, modoEscuro: telaDoCliente && AppState.lojaDados.modoEscuro }, telaDoCliente ? slug : null);
     document.getElementById('page-title').textContent = AppState.lojaDados.nome;
     document.getElementById('topbar-store-name').textContent = AppState.lojaDados.nome;
     document.getElementById('global-topbar').classList.remove('hidden');
 
-    if (subRota === 'painel') {
+    if (subRota === 'painel' || subRota === 'pdv') {
       AppState.modoAtual = 'balcao';
-      iniciarBalcao();
+      iniciarBalcao({ pdv: subRota === 'pdv' });
     } else if (subRota === 'cozinha') {
       AppState.modoAtual = 'cozinha';
       iniciarBalcao({ cozinha: true });

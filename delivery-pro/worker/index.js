@@ -103,7 +103,7 @@ export default {
       if (url.pathname === '/api/numero' && request.method === 'POST') {
         return numeroPedidoBalcao(request, env);
       }
-      if (url.pathname === '/api/pin' && request.method === 'POST') {
+      if ((url.pathname === '/api/pin' || url.pathname === '/api/pdv/autorizar-pin') && request.method === 'POST') {
         return pinDono(request, env);
       }
       if (url.pathname === '/api/ajuda' && request.method === 'POST') {
@@ -1401,8 +1401,12 @@ async function pinDono(request, env) {
     if (!dentroDoLimite(`pin:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas. Aguarde 10 minutos ou chame o dono.', 429);
     const sec = await fs.ler(caminho);
     if (!sec) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
-    if (!/^\d{4}$/.test(pin) || (await hashPin(sec.sal, pin)) !== sec.hash) throw new ErroPedido('PIN errado.', 403);
-    return jsonResponse({ ok: true });
+    const ok = /^\d{4}$/.test(pin) && (await hashPin(sec.sal, pin)) === sec.hash;
+    // Registro de auditoria: quem pediu, para quê e se o PIN estava certo (o dono confere em lojas/{id}/auditoria)
+    const motivo = String(corpo.motivo || corpo.acaoAutorizada || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 120) || null;
+    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/auditoria/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 4)}`, { tipo: 'pin', motivo, autorizado: ok, por: uid, papel, em: new Date() }); } catch (err) { console.error('auditoria', err && err.message); }
+    if (!ok) throw new ErroPedido('PIN errado.', 403);
+    return jsonResponse({ ok: true, autorizado: true });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('pinDono', err && err.stack || err);

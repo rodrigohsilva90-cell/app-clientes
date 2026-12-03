@@ -1,10 +1,10 @@
 import { db, auth, formatarCentavos, showToast, esc, lerRapido, saudacao } from './config.js';
 import { AppState } from './router.js';
-import { montarItem, ofertaDoDia } from './cardapio.js';
 import { abrirGestaoCardapio } from './gestao-cardapio.js';
 import { abrirConfigEntrega } from './config-entrega.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento } from './turno.js';
 import { iniciarKds } from './kds.js';
+import { abrirPdv } from './pdv.js';
 import { abrirEquipe } from './equipe.js';
 import { situacaoLoja } from './horario.js';
 import { abrirConfigHorarios } from './config-horarios.js';
@@ -22,9 +22,9 @@ import { bannerAssinatura, telaBloqueio } from './assinatura.js';
 import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
-import { calcularRepasse, esgotadoAgora, estoqueAtual, usaGrade, textoLoja, coordsValidas, valorFreteKm, adicionaisAgora } from './frete.js';
+import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
-import { collection, query, where, onSnapshot, doc, getDoc, getDocs, updateDoc, addDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, onSnapshot, doc, getDoc, getDocs, updateDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let audioCtx = null;
 let wakeLock = null;
@@ -84,7 +84,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-caixa" class="btn-primary" style="width:auto;" disabled>Caixa</button>
         <button id="btn-som" class="btn-outline-sm">🔊 Ativar campainha</button>
         <button id="btn-pausa" class="btn-outline-sm">⏸ Pausar pedidos</button>
-        <button id="btn-pedido-manual" class="btn-outline-sm">+ Pedido Balcão / Tel</button>
+        <button id="btn-pedido-manual" class="btn-pdv-abrir">🧾 Pedido Balcão / Telefone</button>
         <button id="btn-estoque" class="btn-outline-sm">📦 Estoque</button>
         <button id="btn-frota" class="btn-outline-sm">🗺️ Motoboys</button>
         <a id="btn-cozinha" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/cozinha" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}</a>
@@ -145,10 +145,13 @@ export async function iniciarBalcao(opcoes = {}) {
   document.querySelector('#bc-nav [data-nav="pedidos"]').onclick = () => { mostrarAba('novo'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   document.querySelector('#bc-nav [data-nav="cardapio"]').onclick = () => (ehDono ? abrirGestaoCardapio() : abrirEstoqueRapido());
   document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => document.getElementById('btn-caixa').click();
-  document.querySelector('#bc-nav [data-nav="ajustes"]').onclick = () => (ehDono ? abrirMenuConfig() : abrirPedidoManualRapido());
+  const abrirCaixaPdv = () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque });
+  document.querySelector('#bc-nav [data-nav="ajustes"]').onclick = () => (ehDono ? abrirMenuConfig() : abrirCaixaPdv());
   if (ehDono) desenharModoOperacao();
   ligarIndicadorRede();
-  document.getElementById('btn-pedido-manual').onclick = abrirPedidoManualRapido;
+  document.getElementById('btn-pedido-manual').onclick = abrirCaixaPdv;
+  // Endereço /{loja}/pdv abre direto o caixa (ao sair, volta para o painel)
+  if (opcoes.pdv) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => history.replaceState(null, '', `/${AppState.slug}/painel`) });
   document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
   document.getElementById('btn-frota').onclick = async () => {
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }
@@ -184,7 +187,7 @@ export async function iniciarBalcao(opcoes = {}) {
       status.style.color = 'var(--success)';
       btn.textContent = '🔒 Fechar caixa';
       btn.className = 'btn-outline-sm';
-      btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono });
+      btn.onclick = async () => { if (!ehDono && !(await pedirPinDono('fechar o caixa'))) return; fecharCaixa(estadoCaixa, { dono: ehDono }); };
     } else {
       status.textContent = '🔴 Caixa fechado — abra o caixa para começar o turno';
       status.style.color = 'var(--danger)';
@@ -513,6 +516,7 @@ function criarCardPedidoBalcao(p) {
       ${p.clienteRestrito ? '<p class="pc-linha" style="color:#9a3412;">⚠ Cliente com 2 ausências seguidas</p>' : ''}
       ${p.tipoEntrega !== 'retirada' ? `<p class="pc-linha" style="color:var(--text-muted);">📍 ${esc(p.enderecoTexto)}</p>` : ''}
       ${p.pinoManual ? '<p class="pc-linha" style="color:#92400e;">📍 Pino ajustado à mão pelo cliente</p>' : ''}
+      ${p.observacao ? `<p class="pc-linha">📝 <strong>${esc(p.observacao)}</strong></p>` : ''}
       ${p.descontoFidelidadeCentavos ? `<div class="pedido-premio">🎁 Prêmio fidelidade usado: −${formatarCentavos(p.descontoFidelidadeCentavos)} (já descontado do total)</div>` : ''}
       ${(p.itens || []).length ? `<div class="pc-itens">
         ${p.itens.map(i => `<div>${esc(i.quantidade)}x ${esc(i.nome)} ${i.detalhes?.length ? `(${esc(i.detalhes.join(', '))})` : ''}</div>`).join('')}
@@ -616,6 +620,7 @@ function imprimirComandaTermica(p) {
     <div style="padding-top:6px;">
       ${p.freteCentavos ? `Subtotal: ${formatarCentavos(p.subtotalCentavos ?? (p.totalCentavos - p.freteCentavos))}<br/>Entrega: ${formatarCentavos(p.freteCentavos)}<br/>` : ''}
       ${p.tipoEntrega === 'retirada' ? '*** RETIRADA NA LOJA ***<br/>' : ''}
+      ${p.observacao ? `<strong>OBS: ${esc(p.observacao)}</strong><br/>` : ''}
       ${p.descontoFidelidadeCentavos ? `Premio fidelidade: -${formatarCentavos(p.descontoFidelidadeCentavos)}<br/>` : ''}
       <strong>TOTAL: ${formatarCentavos(p.totalCentavos)}</strong><br/>
       Pagamento: ${esc((p.formaPagamento || '').toUpperCase())}
@@ -623,292 +628,6 @@ function imprimirComandaTermica(p) {
     </div>
   `;
   window.print();
-}
-
-// Pedido de balcão/telefone: o atendente escolhe os itens do próprio cardápio
-async function abrirPedidoManualRapido() {
-  let produtos = [];
-  let categorias = [];
-  try {
-    const snap = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo'));
-    const dados = snap.exists() ? snap.data() : {};
-    produtos = (dados.produtos || []).filter(p => !p.excluido);
-    categorias = dados.categorias || [];
-  } catch (err) {
-    console.error(err);
-    showToast(textoLoja('Erro ao carregar o cardápio.', AppState.lojaDados));
-    return;
-  }
-  if (!produtos.length) {
-    showToast(textoLoja('Cardápio vazio: cadastre produtos primeiro em ⚙ Configurações → Produtos e preços.', AppState.lojaDados));
-    return;
-  }
-
-  const sacola = [];
-  const campo = 'width:100%; padding:10px; margin:4px 0 10px; border:1px solid var(--border); border-radius:8px;';
-  const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:1000; display:flex; align-items:center; justify-content:center; padding:12px;';
-  overlay.innerHTML = `
-    <div class="card" style="max-width:920px; width:100%; max-height:94vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h3>Pedido Balcão / Telefone</h3>
-        <button class="btn-outline-sm" data-fechar>✕</button>
-      </div>
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px;">
-        <div id="pm-cardapio"></div>
-        <div>
-          <h4 style="margin-bottom:6px;">🧾 Itens do pedido</h4>
-          <div id="pm-sacola"></div>
-
-          <label style="display:block; font-size:13px; font-weight:600; margin-top:10px;">Nome do cliente</label>
-          <input id="pm-nome" type="text" placeholder="Ex: Maria" style="${campo}" />
-
-          <label style="display:block; font-size:13px; font-weight:600;">WhatsApp do cliente (opcional)</label>
-          <input id="pm-tel" type="tel" placeholder="(11) 99999-9999" style="${campo}" />
-          <p class="gc-dica" style="margin:-6px 0 10px;">${AppState.lojaDados.fidelidade?.ativo ? '🎁 Com o WhatsApp, o cliente ganha o carimbo do cartão fidelidade.' : 'Com o WhatsApp, o pedido entra na ficha do cliente.'}</p>
-
-          <label style="display:block; font-size:13px; font-weight:600;">Tipo</label>
-          <select id="pm-tipo" style="${campo}">
-            <option value="retirada">Retirada no balcão</option>
-            <option value="entrega">Entrega (motoboy)</option>
-          </select>
-
-          <div id="pm-box-endereco" class="hidden">
-            <label style="display:block; font-size:13px; font-weight:600;">Endereço e referência</label>
-            <input id="pm-endereco" type="text" placeholder="Rua, número - bairro" style="${campo}" />
-            <label style="display:block; font-size:13px; font-weight:600;">Taxa de entrega (R$)</label>
-            <input id="pm-frete" type="number" inputmode="decimal" min="0" step="0.5" value="${(freteSugeridoCentavos() / 100).toFixed(2)}" style="${campo}" />
-            <p class="gc-dica" style="margin:-6px 0 10px;">Já vem com a taxa mínima da loja. Mude se o endereço for mais longe.</p>
-          </div>
-
-          <label style="display:block; font-size:13px; font-weight:600;">Pagamento</label>
-          <select id="pm-pag" style="${campo}">
-            <option value="dinheiro">Dinheiro</option>
-            <option value="cartao">Cartão</option>
-            <option value="pix">Pix</option>
-          </select>
-
-          <div id="pm-box-troco">
-            <label style="display:block; font-size:13px; font-weight:600;">Troco para quanto? (R$, opcional)</label>
-            <input id="pm-troco" type="number" placeholder="Ex: 100" style="${campo}" />
-          </div>
-
-          <div style="display:flex; justify-content:space-between; font-size:17px; margin:8px 0 12px;">
-            <span>Total:</span><strong id="pm-total">R$ 0,00</strong>
-          </div>
-          <button class="btn-primary" id="pm-lancar">${textoLoja('Lançar pedido na cozinha', AppState.lojaDados)}</button>
-        </div>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(overlay);
-  const $ = (sel) => overlay.querySelector(sel);
-  $('[data-fechar]').onclick = () => overlay.remove();
-  $('#pm-tipo').onchange = () => { $('#pm-box-endereco').classList.toggle('hidden', $('#pm-tipo').value !== 'entrega'); renderSacola(); };
-  $('#pm-frete').oninput = () => renderSacola();
-  $('#pm-pag').onchange = () => $('#pm-box-troco').classList.toggle('hidden', $('#pm-pag').value !== 'dinheiro');
-
-  const subtotalSacola = () => sacola.reduce((acc, i) => acc + i.unitarioCentavos * i.quantidade, 0);
-  const freteDigitado = () => ($('#pm-tipo').value === 'entrega' ? Math.max(0, Math.round((Number($('#pm-frete').value) || 0) * 100)) : 0);
-  const totalSacola = () => subtotalSacola() + freteDigitado();
-
-  function adicionar(item) {
-    const chave = JSON.stringify([item.produtoId, item.detalhes, item.unitarioCentavos]);
-    const igual = sacola.find(i => JSON.stringify([i.produtoId, i.detalhes, i.unitarioCentavos]) === chave);
-    if (igual) igual.quantidade += 1;
-    else sacola.push(item);
-    renderSacola();
-  }
-
-  function renderSacola() {
-    const box = $('#pm-sacola');
-    if (!sacola.length) {
-      box.innerHTML = '<p style="color:var(--text-muted); font-size:14px;">Toque nos produtos ao lado para adicionar.</p>';
-    } else {
-      box.innerHTML = sacola.map((i, idx) => `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--border); font-size:14px;">
-          <div style="flex:1;">
-            <strong>${esc(i.nome)}</strong>
-            ${i.detalhes.length ? `<div style="font-size:12px; color:var(--text-muted);">${esc(i.detalhes.join(' | '))}</div>` : ''}
-            <div style="font-size:12px;">${formatarCentavos(i.unitarioCentavos)} cada</div>
-          </div>
-          <div style="display:flex; align-items:center; gap:4px;">
-            <button class="btn-outline-sm" style="padding:2px 10px;" data-menos="${idx}">−</button>
-            <strong style="min-width:22px; text-align:center;">${i.quantidade}</strong>
-            <button class="btn-outline-sm" style="padding:2px 10px;" data-mais="${idx}">+</button>
-          </div>
-        </div>
-      `).join('');
-      box.querySelectorAll('[data-mais]').forEach(b => b.onclick = () => { sacola[Number(b.dataset.mais)].quantidade += 1; renderSacola(); });
-      box.querySelectorAll('[data-menos]').forEach(b => b.onclick = () => {
-        const i = Number(b.dataset.menos);
-        sacola[i].quantidade -= 1;
-        if (sacola[i].quantidade <= 0) sacola.splice(i, 1);
-        renderSacola();
-      });
-    }
-    $('#pm-total').textContent = formatarCentavos(totalSacola());
-  }
-
-  function renderListaProdutos() {
-    const idsCategorias = new Set(categorias.map(c => c.id));
-    const grupos = [
-      ...categorias.map(c => ({ nome: c.nome, itens: produtos.filter(p => p.categoriaId === c.id) })),
-      { nome: 'Outros', itens: produtos.filter(p => !idsCategorias.has(p.categoriaId)) }
-    ].filter(g => g.itens.length);
-
-    $('#pm-cardapio').innerHTML = grupos.map(g => `
-      <h4 style="margin:6px 0;">${esc(g.nome)}</h4>
-      <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap:8px; margin-bottom:10px;">
-        ${g.itens.map(p => {
-          const esgotado = esgotadoAgora(p, AppState.lojaDados);
-          return `
-            <button class="btn-outline-sm" data-prod="${esc(p.id)}" ${esgotado ? 'disabled' : ''} style="text-align:left; padding:10px; min-height:64px; ${esgotado ? 'opacity:0.5;' : ''}">
-              <div>${esc(p.nome)}${p.subcategoriaNome ? ` <small>(${esc(p.subcategoriaNome)})</small>` : ''}</div>
-              <div style="color:var(--primary); font-size:13px;">${p.grupos?.length ? 'Escolher opções' : (ofertaDoDia(p, AppState.lojaDados) ? `🔥 ${formatarCentavos(ofertaDoDia(p, AppState.lojaDados).porCentavos)}` : formatarCentavos(p.precoCentavos))}</div>
-              ${esgotado ? '<div style="font-size:12px;">Esgotado</div>' : ''}
-            </button>
-          `;
-        }).join('')}
-      </div>
-    `).join('');
-
-    $('#pm-cardapio').querySelectorAll('[data-prod]').forEach(btn => {
-      btn.onclick = () => {
-        const prod = produtos.find(p => p.id === btn.dataset.prod);
-        if (!prod) return;
-        if (!prod.grupos || !prod.grupos.length) {
-          const r = montarItem(prod, {}, AppState.lojaDados);
-          adicionar(r.item);
-          showToast(`${prod.nome} adicionado`);
-        } else {
-          renderOpcoes(prod);
-        }
-      };
-    });
-  }
-
-  function renderOpcoes(prod) {
-    const selecoes = {};
-    $('#pm-cardapio').innerHTML = `
-      <button class="btn-outline-sm" data-voltar style="margin-bottom:8px;">${textoLoja('← Voltar ao cardápio', AppState.lojaDados)}</button>
-      <h4>${esc(prod.nome)}</h4>
-      ${prod.grupos.map((grp, gi) => `
-        <div style="border-top:1px solid var(--border); padding:8px 0;">
-          <strong>${esc(grp.titulo)}</strong>
-          <small style="display:block; color:var(--text-muted);">Escolha de ${grp.minimo || 0} até ${grp.maximo || 1}</small>
-          ${(grp.opcoes || []).map((op, oi) => `
-            <label style="display:flex; justify-content:space-between; padding:6px 0; cursor:pointer;">
-              <span><input type="checkbox" data-g="${gi}" data-o="${oi}" /> ${esc(op.nome)}</span>
-              <span>+${formatarCentavos(op.precoCentavos)}</span>
-            </label>
-          `).join('')}
-        </div>
-      `).join('')}
-      <button class="btn-primary" data-add-opcoes style="margin-top:8px;">Adicionar ao pedido</button>
-    `;
-    $('[data-voltar]').onclick = renderListaProdutos;
-    $('#pm-cardapio').querySelectorAll('input[type="checkbox"]').forEach(chk => {
-      chk.onchange = () => {
-        const gi = Number(chk.dataset.g);
-        const grupo = prod.grupos[gi];
-        const opcao = grupo.opcoes[Number(chk.dataset.o)];
-        selecoes[gi] = selecoes[gi] || [];
-        if (chk.checked) {
-          if (selecoes[gi].length >= (grupo.maximo || 1)) {
-            chk.checked = false;
-            showToast(`Máximo de ${grupo.maximo || 1} em "${grupo.titulo}".`);
-            return;
-          }
-          selecoes[gi].push(opcao);
-        } else {
-          selecoes[gi] = selecoes[gi].filter(o => o !== opcao);
-        }
-      };
-    });
-    $('[data-add-opcoes]').onclick = () => {
-      const r = montarItem(prod, selecoes, AppState.lojaDados);
-      if (r.erro) { showToast(r.erro); return; }
-      adicionar(r.item);
-      showToast(`${prod.nome} adicionado`);
-      renderListaProdutos();
-    };
-  }
-
-  $('#pm-lancar').onclick = async () => {
-    const nome = $('#pm-nome').value.trim();
-    const telefone = $('#pm-tel').value.replace(/\D/g, '');
-    const tipo = $('#pm-tipo').value;
-    const endereco = $('#pm-endereco').value.trim();
-    const pagamento = $('#pm-pag').value;
-    const totalCentavos = totalSacola();
-    const freteCentavos = freteDigitado();
-    const trocoParaCentavos = pagamento === 'dinheiro' ? Math.round((Number($('#pm-troco').value) || 0) * 100) : 0;
-
-    if (!sacola.length) { showToast('Adicione pelo menos um item.'); return; }
-    if (!nome) { showToast('Informe o nome do cliente.'); return; }
-    if (tipo === 'entrega' && !endereco) { showToast('Informe o endereço de entrega.'); return; }
-    if (trocoParaCentavos && trocoParaCentavos < totalCentavos) { showToast('O valor do troco é menor que o total.'); return; }
-
-    const btn = $('#pm-lancar');
-    btn.disabled = true;
-    btn.textContent = 'Lançando...';
-    try {
-      const numeroPedido = await numeroDoPedidoBalcao();
-      const novo = await addDoc(collection(db, 'lojas', AppState.lojaId, 'pedidos'), {
-        numeroPedido,
-        clienteNome: nome,
-        clienteWhatsapp: telefone,
-        enderecoTexto: tipo === 'entrega' ? endereco : 'Retirada no balcão',
-        tipoEntrega: tipo,
-        itens: sacola,
-        subtotalCentavos: totalCentavos - freteCentavos,
-        freteCentavos,
-        totalCentavos,
-        formaPagamento: pagamento,
-        trocoParaCentavos,
-        status: 'preparo',
-        origem: 'balcao',
-        canal: 'balcao',
-        turnoId: estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null,
-        adicionalChuva: Boolean(AppState.lojaDados.repasse && AppState.lojaDados.repasse.chuvaAtiva),
-        criadoEm: serverTimestamp()
-      });
-      overlay.remove();
-      showToast(textoLoja('Pedido lançado direto na cozinha!', AppState.lojaDados));
-      // Dá baixa no estoque dos produtos controlados (no servidor, sem brigar com vendas do site)
-      if (sacola.some(i => { const pr = produtos.find(x => x.id === i.produtoId); return pr && (pr.controlarEstoque || usaGrade(pr)); })) {
-        apiEstoque({ acao: 'venda', pedidoId: novo.id, itens: sacola.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} })) })
-          .catch(err => showToast('⚠️ Pedido lançado, mas o estoque não baixou: ' + err.message, 6000));
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('Erro ao lançar o pedido.');
-      btn.disabled = false;
-      btn.textContent = textoLoja('Lançar pedido na cozinha', AppState.lojaDados);
-    }
-  };
-
-  renderListaProdutos();
-  renderSacola();
-}
-
-// Próximo número na mesma sequência do site (1, 2, 3... no dia). Sem internet: sorteia, para não travar o balcão.
-async function numeroDoPedidoBalcao() {
-  try {
-    const u = auth.currentUser;
-    const r = await fetch('/api/numero', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId }) });
-    const d = await r.json().catch(() => ({}));
-    if (r.ok && Number.isInteger(d.numero) && d.numero > 0) return d.numero;
-  } catch (_) {}
-  return Math.floor(100 + Math.random() * 900);
-}
-
-// Taxa de entrega sugerida no pedido por telefone: a menor taxa da tabela da loja + adicionais valendo agora
-function freteSugeridoCentavos() {
-  const f = AppState.lojaDados && AppState.lojaDados.frete;
-  if (!f) return 0;
-  return (valorFreteKm(f, 0) || 0) + (f.modo === 'gratis' ? 0 : adicionaisAgora(AppState.lojaDados).centavos);
 }
 
 // Cria um cardápio de teste (pizza meio a meio + bebidas) no documento único da vitrine
@@ -1351,7 +1070,7 @@ function pedirPinDono(acao) {
       e.preventDefault();
       const btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
-      try { await apiPin({ acao: 'verificar', pin: f.pin.value.trim() }); fim(true); }
+      try { await apiPin({ acao: 'verificar', pin: f.pin.value.trim(), motivo: acao }); fim(true); }
       catch (err) { overlay.querySelector('#pin-erro').textContent = err.message; f.pin.value = ''; f.pin.focus(); btn.disabled = false; }
     };
   });
