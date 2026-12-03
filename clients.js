@@ -522,6 +522,26 @@ window.startDailyQueueBilling = function(opts) {
 // ============================================================
 // SISTEMA INDIQUE E GANHE
 // ============================================================
+// Link que o cliente repassa ao amigo: abre o WhatsApp do suporte com "vim indicado por <nome>"
+function referralWaLinkFor(client, phone) {
+  if (!phone) return '';
+  const textPreFilled = encodeURIComponent(`Olá! Vim indicado pelo amigo(a) ${client.name} e gostaria de testar o serviço!`);
+  return `https://wa.me/${phone}?text=${textPreFilled}`;
+}
+
+// Pedido de indicação que vai no fim de toda "Renovação confirmada" (quem saiu do programa não recebe)
+function renewalReferralBlock(client) {
+  if (!client || client.referralOptOut) return '';
+  const phone = (typeof currentResellerData !== 'undefined' && currentResellerData && currentResellerData.phone)
+    ? currentResellerData.phone.replace(/\D/g, '')
+    : (typeof MASTER_ADMIN_PHONE !== 'undefined' ? MASTER_ADMIN_PHONE : '');
+  const link = referralWaLinkFor(client, phone);
+  if (!link) return '';
+  const goal = referralGoal > 0 ? referralGoal : 3;
+  return `🎁 *INDIQUE E GANHE:* conhece alguém que gostaria do serviço? A cada *${goal === 1 ? '1 amigo' : goal + ' amigos'}* que assinarem pela sua indicação, você ganha *1 MÊS GRÁTIS*!\n` +
+    `👉 É só repassar este link para o seu amigo:\n${link}\n\n`;
+}
+
 window.sendReferralLink = function(clientId) {
   const client = clients.find(c => c.id === clientId);
   if (!client) return;
@@ -531,8 +551,7 @@ window.sendReferralLink = function(clientId) {
     ? currentResellerData.phone.replace(/\D/g, '')
     : (typeof MASTER_ADMIN_PHONE !== 'undefined' ? MASTER_ADMIN_PHONE : '');
 
-  const textPreFilled = encodeURIComponent(`Olá! Vim indicado pelo amigo(a) ${client.name} e gostaria de testar o serviço!`);
-  const referralWaLink = myResellerPhone ? `https://wa.me/${myResellerPhone}?text=${textPreFilled}` : '';
+  const referralWaLink = referralWaLinkFor(client, myResellerPhone);
 
   const template = customReferralMessage || DEFAULT_REFERRAL_MSG;
   const messageFormatted = template
@@ -3503,6 +3522,7 @@ window.finalizeRenewalAndNotify = async function() {
       benefitLine +
       `💵 *Valor:* ${safeFormatCurrency(amount, false)}${paid ? '' : ' (a combinar)'}\n\n` +
       portalLinkBlock(portalLink) +
+      renewalReferralBlock(client) +
       `Obrigado pela confiança! 🙏`;
 
     const phone = client.phone;
