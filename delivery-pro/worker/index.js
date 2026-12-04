@@ -981,17 +981,42 @@ function calcularRepasse(rep, p, loja = null) {
   return Math.max(0, Math.round(v));
 }
 
-async function extratoTurno(fs, lojaId, uid, loja) {
+// Saldo em dinheiro físico da gaveta de um turno (igual ao "dinheiro esperado" do fechamento)
+function parcelasPagamento(p) {
+  if (Array.isArray(p.pagamentos) && p.pagamentos.length) return p.pagamentos.map(x => ({ forma: x.forma, valorCentavos: Number(x.valorCentavos) || 0 }));
+  return [{ forma: p.formaPagamento, valorCentavos: Number(p.totalCentavos) || 0 }];
+}
+async function saldoGaveta(fs, lojaId, turnoId) {
+  const [tu, pedidos] = await Promise.all([fs.ler(`lojas/${lojaId}/turnos/${turnoId}`), fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'turnoId', turnoId, 2000)]);
+  if (!tu) return null;
+  let dinheiro = 0;
+  for (const p of pedidos) {
+    if (['aguardando_pagamento', 'cancelado', 'ocorrencia'].includes(p.status)) continue;
+    for (const x of parcelasPagamento(p)) if (x.forma === 'dinheiro') dinheiro += x.valorCentavos;
+    if (p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado') dinheiro -= Number(p.totalCentavos) || 0;
+  }
+  const movs = Array.isArray(tu.movimentos) ? tu.movimentos : [];
+  const soma = (...tipos) => movs.filter(m => tipos.includes(m.tipo)).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
+  return (Number(tu.fundoTrocoCentavos) || 0) + dinheiro - soma('despesa', 'sangria', 'saida_motoboy', 'troco_motoboy', 'transferencia_saida')
+    + soma('suprimento', 'entrada_motoboy', 'troco_motoboy_volta', 'transferencia_entrada');
+}
+
+// periodo: 'semana' (tudo que está pendente nos últimos 7 dias) ou 'dia' (só as corridas de hoje)
+async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) {
   const rep = (loja && loja.repasse) || {};
   const [turno, pedidos] = await Promise.all([
     fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`),
     fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'motoboyId', uid, 500)
   ]);
-  const limite = Date.now() - 48 * 60 * 60 * 1000; // corridas ainda não acertadas das últimas 48 h
+  const limite = Date.now() - 7 * 24 * 60 * 60 * 1000; // corridas ainda não pagas dos últimos 7 dias
+  const hoje = diaDaLoja(loja);
+  const quando = (p) => Date.parse(p.entregueEm || p.canceladoEm || p.criadoEm) || 0;
   const pago = (p) => p.pagamentoStatus === 'aprovado';
-  const corridas = pedidos
-    .filter(p => !p.acertoId && (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)))
-    .filter(p => (Date.parse(p.entregueEm || p.canceladoEm || p.criadoEm) || 0) >= limite)
+  const pendentes = pedidos
+    .filter(p => !p.acertoId && p.repasseMotoboyStatus !== 'pago' && (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)))
+    .filter(p => quando(p) >= limite);
+  const corridas = pendentes
+    .filter(p => periodo !== 'dia' || diaDaLoja(loja, new Date(quando(p))) === hoje)
     .map(p => {
       const concluido = p.status === 'concluido';
       const valor = Number(p.totalCentavos) || 0;
@@ -1006,21 +1031,30 @@ async function extratoTurno(fs, lojaId, uid, loja) {
         // Corrida gravada com R$ 0 quando a loja ainda não tinha regra: recalcula (padrão = taxa de entrega)
         repasseCentavos: p.repasseMotoboyCentavos != null && !(!rep.tipo && Number(p.repasseMotoboyCentavos) === 0) ? Number(p.repasseMotoboyCentavos) : calcularRepasse(rep, p, loja),
         subsidio: !(Number(p.freteCentavos) > 0), chuva: Boolean(p.adicionalChuva), dinheiroCentavos: dinheiro, cartaoCentavos: cartao,
-        forma, valorCentavos: concluido ? valor : 0, freteCentavos: Number(p.freteCentavos) || 0
+        forma, valorCentavos: concluido ? valor : 0, freteCentavos: Number(p.freteCentavos) || 0,
+        dia: diaDaLoja(loja, new Date(quando(p))),
+        disputa: p.repasseMotoboyStatus === 'disputa', divergencia: (p.divergenciaRepasse && p.divergenciaRepasse.motivo) || null
       };
     })
     .sort((a, b) => String(a.em).localeCompare(String(b.em)));
   const entregas = corridas.filter(c => !c.cancelado).length;
   const somaCorridas = corridas.reduce((a, c) => a + c.repasseCentavos, 0);
-  const diaria = corridas.length || turno ? Number(rep.diariaCentavos) || 0 : 0;
+  // Diária e bônus da meta valem por dia trabalhado (quitação da semana paga cada dia)
+  const dias = [...new Set(corridas.map(c => c.dia))];
+  if (!dias.length && turno && periodo === 'semana') dias.push(hoje);
+  const diaria = dias.length * (Number(rep.diariaCentavos) || 0);
   const meta = Number(rep.metaEntregas) || 0;
-  const bonus = meta && entregas >= meta ? Number(rep.bonusMetaCentavos) || 0 : 0;
+  const diasMeta = meta ? dias.filter(d => corridas.filter(c => c.dia === d && !c.cancelado).length >= meta).length : 0;
+  const bonus = diasMeta * (Number(rep.bonusMetaCentavos) || 0);
+  const entregasHoje = corridas.filter(c => c.dia === hoje && !c.cancelado).length;
   const fundoTroco = Number(turno && turno.fundoTrocoCentavos) || 0;
   const dinheiroRecebido = corridas.reduce((a, c) => a + c.dinheiroCentavos, 0);
   const receber = diaria + somaCorridas + bonus;
   const devolver = dinheiroRecebido + fundoTroco;
   return {
     status: (turno && turno.status) || 'aberto', encerradoEm: (turno && turno.encerradoEm) || null,
+    periodo, diasTrabalhados: dias.length, entregasHoje, disputas: corridas.filter(c => c.disputa).length,
+    pendentesForaDoPeriodo: pendentes.length - corridas.length,
     corridas, entregas, diariaCentavos: diaria, somaCorridasCentavos: somaCorridas, bonusCentavos: bonus,
     meta, bonusMetaCentavos: Number(rep.bonusMetaCentavos) || 0, fundoTrocoCentavos: fundoTroco,
     dinheiroRecebidoCentavos: dinheiroRecebido, cartaoCentavos: corridas.reduce((a, c) => a + c.cartaoCentavos, 0),
@@ -1096,7 +1130,33 @@ async function turnoMotoboy(request, env) {
     const fs = await firestore(env);
     const [entregador, loja] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(`lojas/${lojaId}`)]);
     if (!entregador) throw new ErroPedido('Sua conta não é de entregador desta loja.', 403);
+    // Motoboy aponta que o valor/bairro de uma corrida está errado: fica "em disputa" e o balcão vê o alerta antes de pagar
+    if (corpo.acao === 'divergencia') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+      const motivo = textoLimpo(corpo.motivo, 200);
+      if (motivo.length < 3) throw new ErroPedido('Escreva o que está errado.');
+      const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+      const p = await fs.ler(caminho);
+      if (!p || p.motoboyId !== usuario.sub) throw new ErroPedido('Esta corrida não é sua.', 403);
+      if (p.acertoId || p.repasseMotoboyStatus === 'pago') throw new ErroPedido('Esta corrida já foi paga. Fale com o balcão.', 409);
+      if (p.repasseMotoboyStatus !== 'disputa') {
+        await fs.atualizar(caminho, { repasseMotoboyStatus: 'disputa', divergenciaRepasse: { motivo, em: new Date() } });
+        await gravarLogPdv(fs, lojaId, { acao: 'DIVERGENCIA_REPASSE', operadorId: usuario.sub, operadorNome: entregador.nome || 'Entregador', papel: 'motoboy', detalhes: { pedidoId, numeroPedido: p.numeroPedido || null, motivo } });
+      }
+    }
+    // Chave Pix do motoboy (aparece para o balcão na hora de pagar por Pix)
+    if (corpo.acao === 'pix') {
+      const chave = textoLimpo(corpo.chavePix, 80);
+      await fs.incrementar(`lojas/${lojaId}/entregadores/${usuario.sub}`, {}, { chavePix: chave || null });
+      entregador.chavePix = chave || null;
+    }
     let ext = await extratoTurno(fs, lojaId, usuario.sub, loja);
+    // Já recebido no mês (acertos confirmados)
+    const mes = diaDaLoja(loja).slice(0, 7);
+    const meus = await fs.consultarIgual(`lojas/${lojaId}`, 'acertos_motoboy', 'uid', usuario.sub, 500);
+    const doMes = meus.filter(a => a.confirmadoEm && diaDaLoja(loja, new Date(a.confirmadoEm)).slice(0, 7) === mes);
+    ext = { ...ext, recebidoMesCentavos: doMes.reduce((a, x) => a + (Number(x.receberCentavos) || 0), 0), acertosMes: doMes.length, chavePix: entregador.chavePix || null };
     if (corpo.acao === 'encerrar') {
       if (ext.emRota) throw new ErroPedido('Conclua as entregas em rota antes de encerrar o turno.', 409);
       await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${usuario.sub}`, dados: { fundoTrocoCentavos: ext.fundoTrocoCentavos, status: 'aguardando_acerto', encerradoEm: new Date(), nome: entregador.nome || 'Entregador' } }]);
@@ -1116,9 +1176,9 @@ async function caixaAberto(fs, lojaId) {
   return est && est.caixaAberto && est.turnoId ? String(est.turnoId) : null;
 }
 // Lança um movimento de dinheiro na gaveta do caixa aberto (troco do motoboy, acerto). Sem caixa aberto: não lança.
-async function lancarNoCaixa(fs, lojaId, mov) {
+async function lancarNoCaixa(fs, lojaId, mov, turnoEscolhido = null) {
   try {
-    const turnoId = await caixaAberto(fs, lojaId);
+    const turnoId = turnoEscolhido || await caixaAberto(fs, lojaId);
     if (!turnoId) return false;
     await fs.adicionarNaLista(`lojas/${lojaId}/turnos/${turnoId}`, 'movimentos', [{ ...mov, valorCentavos: Math.round(mov.valorCentavos), em: new Date(), id: crypto.randomUUID() }]);
     return true;
@@ -1132,14 +1192,15 @@ async function acertosMotoboy(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid: quem } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs, uid: quem, papel, nome: nomeQuem } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
     const loja = await fs.ler(`lojas/${lojaId}`);
     if (corpo.acao === 'historico') {
       const lista = (await fs.listar(`lojas/${lojaId}/acertos_motoboy`)).sort((a, b) => String(b.confirmadoEm).localeCompare(String(a.confirmadoEm))).slice(0, 500);
-      return jsonResponse({ acertos: lista.map(a => ({ id: a.id, nome: a.nome, confirmadoEm: a.confirmadoEm, entregas: a.entregas, receberCentavos: a.receberCentavos, devolverCentavos: a.devolverCentavos, saldoCentavos: a.saldoCentavos, diariaCentavos: a.diariaCentavos, somaCorridasCentavos: a.somaCorridasCentavos, bonusCentavos: a.bonusCentavos, fundoTrocoCentavos: a.fundoTrocoCentavos, dinheiroRecebidoCentavos: a.dinheiroRecebidoCentavos, cartaoCentavos: a.cartaoCentavos || 0, porForma: a.porForma || null, vendidoCentavos: a.vendidoCentavos || 0, pagoComo: a.pagoComo || null, uid: a.uid || null })) });
+      return jsonResponse({ acertos: lista.map(a => ({ id: a.id, nome: a.nome, confirmadoEm: a.confirmadoEm, entregas: a.entregas, receberCentavos: a.receberCentavos, devolverCentavos: a.devolverCentavos, saldoCentavos: a.saldoCentavos, diariaCentavos: a.diariaCentavos, somaCorridasCentavos: a.somaCorridasCentavos, bonusCentavos: a.bonusCentavos, fundoTrocoCentavos: a.fundoTrocoCentavos, dinheiroRecebidoCentavos: a.dinheiroRecebidoCentavos, cartaoCentavos: a.cartaoCentavos || 0, porForma: a.porForma || null, vendidoCentavos: a.vendidoCentavos || 0, pagoComo: a.pagoComo || null, uid: a.uid || null, terminalId: a.terminalId || null, periodo: a.periodo || null })) });
     }
     const uid = String(corpo.uid || '');
     if (corpo.acao !== 'listar' && !/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Entregador inválido.');
+    const turnoPdv = corpo.turnoId && /^[A-Za-z0-9]{6,40}$/.test(String(corpo.turnoId)) ? String(corpo.turnoId) : null;
     if (corpo.acao === 'fundoTroco') {
       const v = Math.round(Number(corpo.centavos) || 0);
       if (v < 0 || v > 100000000) throw new ErroPedido('Valor inválido.');
@@ -1148,33 +1209,81 @@ async function acertosMotoboy(request, env) {
       await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, dados: { ...t, fundoTrocoCentavos: v, status: t.status || 'aberto' } }]);
       // O troco sai da gaveta do caixa (ou volta, se diminuiu)
       const dif = v - (Number(t.fundoTrocoCentavos) || 0);
-      const noCaixa = dif ? await lancarNoCaixa(fs, lojaId, { tipo: dif > 0 ? 'troco_motoboy' : 'troco_motoboy_volta', valorCentavos: Math.abs(dif), descricao: `Troco ${dif > 0 ? 'entregue a' : 'devolvido por'} ${(ent && ent.nome) || 'motoboy'}`, por: quem }) : false;
+      const noCaixa = dif ? await lancarNoCaixa(fs, lojaId, { tipo: dif > 0 ? 'troco_motoboy' : 'troco_motoboy_volta', valorCentavos: Math.abs(dif), descricao: `Troco ${dif > 0 ? 'entregue a' : 'devolvido por'} ${(ent && ent.nome) || 'motoboy'}`, por: quem }, turnoPdv) : false;
       return jsonResponse({ ok: true, noCaixa });
     }
-    if (corpo.acao === 'confirmar') {
+    if (corpo.acao === 'previa') {
       const ent = await fs.ler(`lojas/${lojaId}/entregadores/${uid}`);
-      const ext = await extratoTurno(fs, lojaId, uid, loja);
+      return jsonResponse({ ...(await extratoTurno(fs, lojaId, uid, loja, { periodo: corpo.periodo === 'dia' ? 'dia' : 'semana' })), chavePix: (ent && ent.chavePix) || null });
+    }
+    // Corrida em disputa: o balcão corrige o valor (ou mantém) e ela volta a "pendente"
+    if (corpo.acao === 'resolverDivergencia') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+      const v = Math.round(Number(corpo.valorCentavos));
+      if (!Number.isInteger(v) || v < 0 || v > 1000000) throw new ErroPedido('Valor inválido.');
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'corrigir corrida do motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const p = await fs.ler(`lojas/${lojaId}/pedidos/${pedidoId}`);
+      if (!p || p.motoboyId !== uid) throw new ErroPedido('Corrida não encontrada.', 404);
+      if (p.acertoId || p.repasseMotoboyStatus === 'pago') throw new ErroPedido('Esta corrida já foi paga.', 409);
+      const antes = p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) : calcularRepasse(loja && loja.repasse, p, loja);
+      await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { repasseMotoboyCentavos: v, repasseMotoboyStatus: 'pendente' });
+      await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, acao: 'AJUSTE_REPASSE', autorizadoPor: autorizado, detalhes: { pedidoId, numeroPedido: p.numeroPedido || null, de: antes, para: v, motivo: (p.divergenciaRepasse && p.divergenciaRepasse.motivo) || null } });
+      return jsonResponse({ ok: true });
+    }
+    if (corpo.acao === 'confirmar') {
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar o motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const ent = await fs.ler(`lojas/${lojaId}/entregadores/${uid}`);
+      const periodo = corpo.periodo === 'dia' ? 'dia' : 'semana';
+      const ext = await extratoTurno(fs, lojaId, uid, loja, { periodo });
       if (ext.emRota) throw new ErroPedido('Este entregador ainda tem entrega em rota.', 409);
-      const acertoId = 'a_' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+      if (!ext.corridas.length && !ext.fundoTrocoCentavos && !ext.diariaCentavos) throw new ErroPedido('Nada para acertar neste período.', 409);
       const pagoComo = corpo.pagoComo === 'pix' ? 'pix' : 'dinheiro';
-      const resumo = { uid, nome: (ent && ent.nome) || 'Entregador', confirmadoPor: quem, confirmadoEm: new Date(), pagoComo,
+      // Caixa onde o dinheiro entra/sai: o turno do caixa do PDV (se veio) ou o caixa principal
+      let turnoId = null, terminalId = null;
+      if (corpo.turnoId) {
+        const tid = String(corpo.turnoId);
+        const tu = /^[A-Za-z0-9]{6,40}$/.test(tid) ? await fs.ler(`lojas/${lojaId}/turnos/${tid}`) : null;
+        if (!tu || tu.status !== 'aberto') throw new ErroPedido('O turno deste caixa não está aberto.', 409);
+        turnoId = tid; terminalId = tu.terminalId || (TERMINAL_OK.test(String(corpo.terminalId || '')) ? String(corpo.terminalId) : null);
+        if (terminalId) {
+          const term = await fs.ler(`lojas/${lojaId}/terminais/${terminalId}`);
+          if (term && !term.possuiGavetaDinheiro && pagoComo === 'dinheiro') throw new ErroPedido('Este caixa não tem gaveta de dinheiro: pague por Pix ou faça o acerto no caixa com gaveta.', 409);
+        }
+      } else turnoId = await caixaAberto(fs, lojaId);
+      const naGaveta = pagoComo === 'dinheiro' ? ext.devolverCentavos - ext.receberCentavos : ext.devolverCentavos;
+      // Trava de saldo físico: a gaveta precisa ter as cédulas para pagar o motoboy
+      if (naGaveta < 0) {
+        if (!turnoId) throw new ErroPedido('O caixa está fechado: não dá para pagar com dinheiro da gaveta. Pague por Pix ou abra o caixa.', 409);
+        const saldo = await saldoGaveta(fs, lojaId, turnoId);
+        if (saldo !== null && saldo < -naGaveta) {
+          throw new ErroPedido(`A gaveta deste caixa tem só ${(Math.max(0, saldo) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} e o pagamento é de ${(-naGaveta / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}. Pague por Pix ou por outro caixa.`, 409);
+        }
+      }
+      const acertoId = 'a_' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+      const resumo = { uid, nome: (ent && ent.nome) || 'Entregador', confirmadoPor: quem, confirmadoPorNome: nomeQuem, confirmadoEm: new Date(), pagoComo, periodo,
+        terminalId, turnoId, chavePix: (ent && ent.chavePix) || null, diasTrabalhados: ext.diasTrabalhados,
         porForma: ext.porForma, vendidoCentavos: ext.vendidoCentavos,
         entregas: ext.entregas, diariaCentavos: ext.diariaCentavos, somaCorridasCentavos: ext.somaCorridasCentavos, bonusCentavos: ext.bonusCentavos,
         fundoTrocoCentavos: ext.fundoTrocoCentavos, dinheiroRecebidoCentavos: ext.dinheiroRecebidoCentavos, cartaoCentavos: ext.cartaoCentavos,
         receberCentavos: ext.receberCentavos, devolverCentavos: ext.devolverCentavos, saldoCentavos: ext.saldoCentavos,
-        corridas: ext.corridas.map(c => ({ id: c.id, numero: c.numero, repasseCentavos: c.repasseCentavos, dinheiroCentavos: c.dinheiroCentavos, cancelado: c.cancelado })) };
+        corridas: ext.corridas.map(c => ({ id: c.id, numero: c.numero, bairro: c.bairro, em: c.em, repasseCentavos: c.repasseCentavos, dinheiroCentavos: c.dinheiroCentavos, cancelado: c.cancelado })) };
       if (!(await fs.criarSeNaoExiste(`lojas/${lojaId}/acertos_motoboy/${acertoId}`, resumo))) throw new ErroPedido('Tente de novo.', 409);
-      await fs.atualizarVarios(ext.corridas.map(c => ({ caminho: `lojas/${lojaId}/pedidos/${c.id}`, dados: { acertoId } })));
-      await fs.apagar([`lojas/${lojaId}/turnosMotoboy/${uid}`]);
+      // Cada corrida fica marcada como paga (não dá para pagar duas vezes)
+      await fs.atualizarVarios(ext.corridas.map(c => ({ caminho: `lojas/${lojaId}/pedidos/${c.id}`, dados: { acertoId, repasseMotoboyStatus: 'pago', repasseQuitadoEm: new Date(), repasseQuitacaoId: acertoId } })));
+      // Sobrou corrida pendente fora do período (quitou só o dia): o turno dele continua aberto, sem o troco já devolvido
+      if (ext.pendentesForaDoPeriodo > 0) await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, dados: { fundoTrocoCentavos: 0, status: 'aberto', nome: resumo.nome } }]);
+      else await fs.apagar([`lojas/${lojaId}/turnosMotoboy/${uid}`]);
       // Na gaveta: o motoboy entrega o dinheiro dos clientes + o troco; se a loja pagou em dinheiro, sai o ganho dele
       const nome = resumo.nome;
-      const naGaveta = pagoComo === 'dinheiro' ? ext.devolverCentavos - ext.receberCentavos : ext.devolverCentavos;
       const movs = [];
       if (naGaveta > 0) movs.push({ tipo: 'entrada_motoboy', valorCentavos: naGaveta, descricao: `Acerto ${nome}: ${pagoComo === 'dinheiro' ? 'devolveu (já descontado o ganho dele)' : 'dinheiro dos clientes + troco'}` });
-      if (naGaveta < 0) movs.push({ tipo: 'saida_motoboy', valorCentavos: -naGaveta, descricao: `Acerto ${nome}: pago em dinheiro da gaveta` });
+      if (naGaveta < 0) movs.push({ tipo: 'saida_motoboy', valorCentavos: -naGaveta, descricao: `Pagamento Motoboy ${nome} (${ext.entregas} entrega${ext.entregas === 1 ? '' : 's'})` });
       let noCaixa = false;
-      for (const m of movs) noCaixa = (await lancarNoCaixa(fs, lojaId, { ...m, por: quem, acertoId })) || noCaixa;
-      if (!movs.length) noCaixa = Boolean(await caixaAberto(fs, lojaId));
+      for (const m of movs) noCaixa = (await lancarNoCaixa(fs, lojaId, { ...m, por: quem, acertoId, motoboyId: uid, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono' }, turnoId)) || noCaixa;
+      if (!movs.length) noCaixa = Boolean(turnoId);
+      await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId, turnoId, acao: 'QUITACAO_MOTOBOY', autorizadoPor: autorizado,
+        detalhes: { acertoId, nome, motoboyId: uid, entregas: ext.entregas, valorCentavos: ext.receberCentavos, pagoComo, periodo, naGavetaCentavos: naGaveta } });
       return jsonResponse({ ok: true, acertoId, noCaixa, resumo: { ...resumo, confirmadoEm: new Date().toISOString() } });
     }
     // listar: um resumo por entregador cadastrado
@@ -1184,10 +1293,13 @@ async function acertosMotoboy(request, env) {
     const lista = await Promise.all(entregadores.slice(0, 20).map(async (e) => {
       const ext = await extratoTurno(fs, lojaId, e.id, loja);
       const meus = deHoje.filter(a => a.uid === e.id);
-      return { uid: e.id, nome: e.nome || 'Entregador', ...ext,
+      const mes = hoje.slice(0, 7);
+      const doMes = acertos.filter(a => a.uid === e.id && a.confirmadoEm && diaDaLoja(loja, new Date(a.confirmadoEm)).slice(0, 7) === mes);
+      return { uid: e.id, nome: e.nome || 'Entregador', chavePix: e.chavePix || null, ...ext,
+        acertadoMes: { acertos: doMes.length, entregas: doMes.reduce((x, a) => x + (Number(a.entregas) || 0), 0), receberCentavos: doMes.reduce((x, a) => x + (Number(a.receberCentavos) || 0), 0) },
         acertadoHoje: { acertos: meus.length, entregas: meus.reduce((x, a) => x + (Number(a.entregas) || 0), 0), receberCentavos: meus.reduce((x, a) => x + (Number(a.receberCentavos) || 0), 0), vendidoCentavos: meus.reduce((x, a) => x + (Number(a.vendidoCentavos) || 0), 0) } };
     }));
-    return jsonResponse({ entregadores: lista, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(await caixaAberto(fs, lojaId)) });
+    return jsonResponse({ entregadores: lista, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(turnoPdv || await caixaAberto(fs, lojaId)) });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('acertosMotoboy', err && err.stack || err);
@@ -1440,6 +1552,18 @@ async function pinDono(request, env) {
       await fs.gravarJuntos([{ caminho, dados: { sal, hash: await hashPin(sal, pin), criadoEm: new Date(), criadoPor: uid } }]);
       return jsonResponse({ ok: true });
     }
+    // PIN esquecido: o dono entra com e-mail e senha no próprio caixa (login à parte) e o servidor confere que é o dono
+    if (corpo.acao === 'verificar' && corpo.tokenDono) {
+      if (pinBloqueado(`pin:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos.', 429);
+      let dono = null;
+      try { dono = await verificarTokenFirebase(String(corpo.tokenDono), JSON.parse(env.FIREBASE_SERVICE_ACCOUNT).project_id); } catch (_) {}
+      const membro = dono ? await fs.ler(`lojas/${lojaId}/equipe/${dono.sub}`) : null;
+      const ok = Boolean(membro && membro.papel === 'dono');
+      const motivo = String(corpo.motivo || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 120) || null;
+      try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, autorizadoPor: ok ? 'dono' : null, detalhes: { motivo, autorizado: ok, via: 'e-mail e senha do dono' } }); } catch (_) {}
+      if (!ok) { anotarErroPin(`pin:${lojaId}:${uid}`); throw new ErroPedido('Esta conta não é a do dono da loja.', 403); }
+      return jsonResponse({ ok: true });
+    }
     // verificar: no máximo 8 tentativas a cada 10 minutos por pessoa (evita "chutar" o PIN)
     if (pinBloqueado(`pin:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
     const sec = await fs.ler(caminho);
@@ -1465,10 +1589,14 @@ async function pinDono(request, env) {
 // =====================================================================
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
-  'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN']);
+  'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE']);
+// Estas só o servidor grava (o caixa não consegue mandar uma falsa)
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
-  'TRANSFERENCIA_MOTOBOY', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO']);
+  'TRANSFERENCIA_MOTOBOY', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -1630,12 +1758,44 @@ async function pdvApi(request, env) {
       return jsonResponse({ ok: true });
     }
 
+    // ---------- Transferência de dinheiro (troco) entre caixas: sai de um, entra no outro no mesmo envio ----------
+    if (acao === 'transferencia') {
+      const origemId = String(corpo.terminalId || ''), destinoId = String(corpo.destinoTerminalId || '');
+      if (!TERMINAL_OK.test(origemId) || !TERMINAL_OK.test(destinoId) || origemId === destinoId) throw new ErroPedido('Escolha o caixa de destino.');
+      const valor = Math.round(Number(corpo.valorCentavos));
+      if (!Number.isInteger(valor) || valor < 1 || valor > 100000000) throw new ErroPedido('Valor inválido.');
+      const [tOrig, tDest] = await Promise.all([fs.ler(`${base}/terminais/${origemId}`), fs.ler(`${base}/terminais/${destinoId}`)]);
+      if (!tOrig || !tDest) throw new ErroPedido('Caixa não encontrado.', 404);
+      if (!tOrig.possuiGavetaDinheiro || !tDest.possuiGavetaDinheiro) throw new ErroPedido('Os dois caixas precisam ter gaveta de dinheiro.', 409);
+      const turnoDe = async (t) => {
+        const id = t.turnoAtivoId || (t.principal ? await caixaAberto(fs, lojaId) : null);
+        const tu = id ? await fs.ler(`${base}/turnos/${id}`) : null;
+        return tu && tu.status === 'aberto' ? id : null;
+      };
+      const [turnoOrig, turnoDest] = await Promise.all([turnoDe(tOrig), turnoDe(tDest)]);
+      if (!turnoOrig || (corpo.turnoId && String(corpo.turnoId) !== turnoOrig)) throw new ErroPedido('O turno deste caixa não está aberto.', 409);
+      if (!turnoDest) throw new ErroPedido(`O ${tDest.nome || destinoId} está fechado. Ele precisa abrir o turno antes.`, 409);
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'transferir dinheiro entre caixas', quem);
+      const saldo = await saldoGaveta(fs, lojaId, turnoOrig);
+      if (saldo !== null && saldo < valor) throw new ErroPedido(`A gaveta deste caixa tem só ${(Math.max(0, saldo) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`, 409);
+      const motivo = textoLimpo(corpo.motivo, 80) || 'troco';
+      const transferenciaId = crypto.randomUUID();
+      const agora = new Date();
+      const por = autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono';
+      await fs.adicionarEmVarias([
+        { caminho: `${base}/turnos/${turnoOrig}`, campo: 'movimentos', itens: [{ id: crypto.randomUUID(), tipo: 'transferencia_saida', valorCentavos: valor, descricao: `Para ${destinoId}: ${motivo}`, transferenciaId, destinoTerminalId: destinoId, por: uid, autorizadoPor: por, em: agora }] },
+        { caminho: `${base}/turnos/${turnoDest}`, campo: 'movimentos', itens: [{ id: crypto.randomUUID(), tipo: 'transferencia_entrada', valorCentavos: valor, descricao: `De ${origemId}: ${motivo}`, transferenciaId, origemTerminalId: origemId, por: uid, autorizadoPor: por, em: agora }] }
+      ]);
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId: turnoOrig, acao: 'TRANSFERENCIA_TERMINAL', autorizadoPor: autorizado, detalhes: { de: origemId, para: destinoId, valorCentavos: valor, motivo, turnoDestino: turnoDest } });
+      return jsonResponse({ ok: true });
+    }
+
     // ---------- Registro de auditoria vindo do caixa (inclusive o que ficou na fila sem internet) ----------
     if (acao === 'log') {
       const lista = (Array.isArray(corpo.logs) ? corpo.logs : [corpo]).slice(0, 50);
       let maiorRecibo = 0;
       for (const l of lista) {
-        if (!ACOES_LOG.has(l.acao) || ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO'].includes(l.acao)) continue;
+        if (!ACOES_LOG.has(l.acao) || ACOES_SO_SERVIDOR.includes(l.acao)) continue;
         await gravarLogPdv(fs, lojaId, { ...quem, terminalId: l.terminalId || corpo.terminalId, turnoId: l.turnoId || corpo.turnoId, acao: l.acao, autorizadoPor: l.autorizadoPor, detalhes: l.detalhes, criadoEmMs: Number(l.criadoEmMs) || 0 });
         const m = String((l.detalhes && l.detalhes.codigoRecibo) || '').match(/^CX\d{1,2}-(\d{1,9})$/);
         if (m) maiorRecibo = Math.max(maiorRecibo, Number(m[1]));
@@ -2600,6 +2760,15 @@ async function firestore(env) {
         body: JSON.stringify({ writes: [{ transform: { document: `${base}/${caminho}`, fieldTransforms: [{ fieldPath: campo, appendMissingElements: { values: itens.map(paraValor) } }] }, currentDocument: { exists: true } }] })
       });
       if (!resp.ok) throw new Error(`Firestore lista ${caminho}: ${resp.status} ${await resp.text()}`);
+    },
+    // Acrescenta itens em listas de vários documentos num envio só (tudo ou nada)
+    async adicionarEmVarias(lista) {
+      const resp = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
+        method: 'POST',
+        headers: await cabecalhos(),
+        body: JSON.stringify({ writes: lista.map(it => ({ transform: { document: `${base}/${it.caminho}`, fieldTransforms: [{ fieldPath: it.campo, appendMissingElements: { values: it.itens.map(paraValor) } }] }, currentDocument: { exists: true } })) })
+      });
+      if (!resp.ok) throw new Error(`Firestore listas: ${resp.status} ${await resp.text()}`);
     },
     // Lê com a "versão" do documento (para gravar só se ninguém mexeu antes)
     async lerComVersao(caminho) {

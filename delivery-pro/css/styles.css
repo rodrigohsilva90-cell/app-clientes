@@ -1251,3 +1251,18 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
 .pa-log { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
 .pa-log.alerta { background: #fff7ed; border-left: 3px solid #f97316; }
 @media (max-width: 520px) { .pa-numeros { grid-template-columns: 1fr 1fr; } .pa-numeros strong { font-size: 16px; } }
+/* PDV v3: motoboy (ganhos, divergência), fechamento geral */
+.mb-ganhos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.mb-ganhos div { background: var(--bg-soft, #f8fafc); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
+.mb-ganhos small { font-size: 12px; color: var(--text-muted); }
+.mb-ganhos strong { font-size: 18px; }
+.mb-corrida { border-bottom: 1px solid var(--border, #e5e7eb); padding: 4px 0; }
+.mb-mais { color: #16a34a; font-weight: 700; white-space: nowrap; }
+.mb-link { background: none; border: none; color: var(--text-muted); text-decoration: underline; font-size: 12px; padding: 2px 0; }
+.mb-disputa { display: block; color: #b45309; font-size: 12px; }
+.pdv-pin .pdv-link { margin-top: 4px; }
+.pa-tabela { overflow-x: auto; margin: 6px 0 10px; }
+.pa-tabela table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.pa-tabela th, .pa-tabela td { padding: 6px 8px; border-bottom: 1px solid var(--border, #e5e7eb); text-align: right; }
+.pa-tabela th:first-child, .pa-tabela td:first-child, .pa-tabela th:nth-child(2), .pa-tabela td:nth-child(2) { text-align: left; }
+.pa-tabela th { font-size: 12px; color: var(--text-muted); font-weight: 600; }

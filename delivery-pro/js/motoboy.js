@@ -1329,9 +1329,9 @@ const CHAVE_OLHO = 'motoboy_ocultar_valores';
 const ocultar = () => { try { return localStorage.getItem(CHAVE_OLHO) === '1'; } catch (_) { return false; } };
 const val = (c) => (ocultar() ? 'R$ •••••' : formatarCentavos(c));
 
-async function chamarTurno(acao) {
+async function chamarTurno(acao, extra = {}) {
   const u = auth.currentUser;
-  const r = await fetch('/api/motoboy/turno', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, acao }) });
+  const r = await fetch('/api/motoboy/turno', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...extra, acao }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar.');
   return d;
@@ -1349,26 +1349,52 @@ function desenharPlacar() {
   const eraEncerrado = turnoEncerrado;
   turnoEncerrado = e.status === 'aguardando_acerto';
   if (eraEncerrado !== turnoEncerrado) assinaturaTela = ''; // redesenha a fila (trava/destrava "Pegar entrega")
-  const pct = e.meta ? Math.min(100, Math.round((e.entregas / e.meta) * 100)) : 0;
+  const hojeQtd = e.entregasHoje ?? e.entregas;
+  const pct = e.meta ? Math.min(100, Math.round((hojeQtd / e.meta) * 100)) : 0;
+  const quando = (t) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
   box.innerHTML = `
     <div class="mb-placar-topo">
-      <div><small>Meu ganho no turno</small><strong>${val(e.receberCentavos)}</strong></div>
+      <div><small>A receber agora</small><strong>${val(e.receberCentavos)}</strong></div>
       <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar' : '🙈 Esconder'}</button>
     </div>
+    <div class="mb-ganhos">
+      <div><small>Entregas a acertar</small><strong>${e.entregas}</strong></div>
+      <div><small>Já recebido no mês</small><strong>${val(e.recebidoMesCentavos || 0)}</strong></div>
+    </div>
     <div class="mb-placar-dados">
-      <span>🛵 <strong>${e.entregas}</strong> entrega(s)</span>
       <span>💵 A devolver à loja: <strong>${val(e.devolverCentavos)}</strong></span>
       ${e.chuvaAtiva ? '<span>🌧 Adicional de chuva ligado</span>' : ''}
     </div>
-    ${e.meta ? `<div class="mb-meta"><div class="mb-meta-barra"><div style="width:${pct}%"></div></div><small>${e.entregas >= e.meta ? `🎉 Meta batida! Bônus de ${val(e.bonusMetaCentavos)} garantido.` : `${e.entregas} / ${e.meta} entregas · faltam ${e.meta - e.entregas} para o bônus de ${val(e.bonusMetaCentavos)}`}</small></div>` : ''}
-    <details class="mb-extrato"><summary>Ver extrato (${e.corridas.length})</summary>
-      ${e.corridas.length ? e.corridas.map(c => `<div class="mb-bag-linha"><span>${c.em ? new Date(c.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''} · #${esc(c.numero || '')} ${esc(c.bairro || '')}</span><span>${c.cancelado ? '⚠ Cancelado em rota ' : ''}${c.subsidio ? '🎁' : '💵'} +${val(c.repasseCentavos)}${c.chuva ? ' 🌧' : ''}</span></div>`).join('') : '<p class="gc-dica">Nenhuma corrida ainda neste turno.</p>'}
+    ${e.meta ? `<div class="mb-meta"><div class="mb-meta-barra"><div style="width:${pct}%"></div></div><small>${hojeQtd >= e.meta ? `🎉 Meta de hoje batida! Bônus de ${val(e.bonusMetaCentavos)} garantido.` : `Hoje: ${hojeQtd} / ${e.meta} entregas · faltam ${e.meta - hojeQtd} para o bônus de ${val(e.bonusMetaCentavos)}`}</small></div>` : ''}
+    <details class="mb-extrato"><summary>Minhas corridas a receber (${e.corridas.length})</summary>
+      ${e.corridas.length ? e.corridas.map(c => `<div class="mb-corrida">
+        <div class="mb-bag-linha"><span>${quando(c.em)} · <strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}</span><span class="mb-mais">${c.cancelado ? '⚠ Cancelado em rota ' : ''}${c.subsidio ? '🎁' : '💵'} + ${val(c.repasseCentavos)}${c.chuva ? ' 🌧' : ''}</span></div>
+        ${c.disputa ? `<small class="mb-disputa">⚠️ Divergência enviada: “${esc(c.divergencia || '')}”. O balcão vai conferir.</small>` : `<button class="mb-link" type="button" data-divergencia="${esc(c.id)}">Reportar divergência</button>`}
+      </div>`).join('') : '<p class="gc-dica">Nenhuma corrida para receber.</p>'}
       <p class="gc-dica" style="margin-top:6px;">💵 = taxa de entrega · 🎁 = frete grátis pago pela loja · 🌧 = adicional</p>
+    </details>
+    <details class="mb-extrato"><summary>📲 Minha chave Pix ${e.chavePix ? '✔' : '(cadastre)'}</summary>
+      <p class="gc-dica">A loja vê a chave na hora de te pagar por Pix.</p>
+      <div style="display:flex; gap:6px;"><input data-chave-pix maxlength="80" placeholder="CPF, celular, e-mail ou chave aleatória" value="${esc(e.chavePix || '')}" style="flex:1;" /><button class="btn-outline-sm" type="button" data-salvar-pix>Salvar</button></div>
     </details>
     ${turnoEncerrado
       ? `<div class="mb-encerrado">🧾 <strong>Turno encerrado.</strong> Aguardando o balcão conferir o acerto.${comprovanteHtml(e)}</div>`
       : '<button class="btn-outline-sm" type="button" data-encerrar style="width:100%; margin-top:8px;">🧾 Encerrar meu turno</button>'}`;
   box.querySelector('[data-olho]').onclick = () => { try { localStorage.setItem(CHAVE_OLHO, ocultar() ? '0' : '1'); } catch (_) {} desenharPlacar(); };
+  box.querySelectorAll('[data-divergencia]').forEach(b => b.onclick = async () => {
+    const c = e.corridas.find(x => x.id === b.dataset.divergencia);
+    const motivo = prompt(`Corrida #${c ? c.numero || '' : ''}: o que está errado?\n(ex.: o bairro era outro, o valor deveria ser R$ 9,00)`);
+    if (!motivo || motivo.trim().length < 3) return;
+    b.disabled = true;
+    try { extratoAtual = await chamarTurno('divergencia', { pedidoId: b.dataset.divergencia, motivo: motivo.trim() }); desenharPlacar(); showToast('Enviado! O balcão vai conferir antes de te pagar.', 5000); }
+    catch (err) { showToast(err.message, 5000); b.disabled = false; }
+  });
+  const sp = box.querySelector('[data-salvar-pix]');
+  if (sp) sp.onclick = async () => {
+    sp.disabled = true;
+    try { extratoAtual = await chamarTurno('pix', { chavePix: box.querySelector('[data-chave-pix]').value.trim() }); desenharPlacar(); showToast('Chave Pix salva.'); }
+    catch (err) { showToast(err.message, 5000); sp.disabled = false; }
+  };
   const enc = box.querySelector('[data-encerrar]');
   if (enc) enc.onclick = async () => {
     if (minhasEntregas.length) { showToast('Conclua as entregas em rota antes de encerrar o turno.', 5000); return; }

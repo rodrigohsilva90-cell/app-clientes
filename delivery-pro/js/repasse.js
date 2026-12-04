@@ -6,10 +6,14 @@ import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/fireb
 const reais = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
 const centavos = (t) => Math.round((Number(String(t || '').replace(/\./g, '').replace(',', '.')) || 0) * 100);
 
+// Aberto pelo caixa (PDV): o dinheiro entra/sai da gaveta DESTE caixa. ctx = { terminalId, terminalNome, turnoId, gaveta, dono, operador }
+let CTX = null;
+const souDono = () => (CTX ? Boolean(CTX.dono) : AppState.papelLoja === 'dono');
 async function api(corpo) {
   const u = auth.currentUser;
   if (!u) throw new Error('Entre de novo na sua conta.');
-  const r = await fetch('/api/acertos', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
+  const doCaixa = CTX && CTX.turnoId ? { terminalId: CTX.terminalId, turnoId: CTX.turnoId } : {};
+  const r = await fetch('/api/acertos', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...doCaixa, ...corpo }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar.');
   return d;
@@ -88,19 +92,19 @@ export async function alternarChuva() {
 
 // ---------------- Acerto dos motoboys ----------------
 // Janela própria (menu ⚙) — o mesmo conteúdo também aparece na aba 🗺️ Motoboys → 💰 Hoje e acerto
-export async function abrirAcertos() {
+export async function abrirAcertos(ctx = null) {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
     <div class="card gc-form cl-caixa" style="max-width:640px; width:100%; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>💰 Motoboys: hoje e acerto</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+        <h3>💰 Motoboys: hoje e acerto${ctx && ctx.terminalId ? ` <small>· ${esc(ctx.terminalNome || ctx.terminalId)}</small>` : ''}</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
       </div>
       <div id="ac-caixa"></div>
     </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
-  montarAcertos(overlay.querySelector('#ac-caixa'));
+  montarAcertos(overlay.querySelector('#ac-caixa'), ctx);
 }
 
 const FORMAS = [
@@ -110,9 +114,11 @@ const FORMAS = [
   ['pix_pendente', '⏳ Pix ainda não confirmado', 'confira no banco']
 ];
 const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+const dataHora = (t) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 const NOME_FORMA = { online: 'pago no site', dinheiro: 'dinheiro', cartao: 'maquininha', pix_pendente: 'Pix pendente', cancelado: 'cancelado', outro: 'outro' };
 
-export function montarAcertos(raiz) {
+export function montarAcertos(raiz, ctx = null) {
+  CTX = ctx;
   raiz.innerHTML = `
     <div class="rl-periodos"><button type="button" class="rl-chip ativo" data-aba="turnos">Hoje (por motoboy)</button><button type="button" class="rl-chip" data-aba="historico">Histórico</button></div>
     <div data-corpo><p class="gc-dica">Carregando...</p></div>`;
@@ -128,7 +134,7 @@ export function montarAcertos(raiz) {
     const tot = d.entregadores.reduce((a, e) => ({ entregas: a.entregas + e.entregas + e.acertadoHoje.entregas, vendido: a.vendido + e.vendidoCentavos + e.acertadoHoje.vendidoCentavos, ganho: a.ganho + e.receberCentavos + e.acertadoHoje.receberCentavos, rua: a.rua + e.dinheiroRecebidoCentavos }), { entregas: 0, vendido: 0, ganho: 0, rua: 0 });
     corpo.innerHTML = `
       ${d.repasse && d.repasse.tipo ? '' : '<p class="gc-dica">ℹ️ Sem regra própria de pagamento: cada motoboy ganha a <strong>taxa de entrega que o cliente pagou</strong>. Para pagar diferente (valor fixo, por km, diária), configure em ⚙ Configurações → 🛵 Repasse dos motoboys.</p>'}
-      ${d.caixaAberto ? '' : '<p class="mb-alerta-pino">🔒 O caixa está fechado: o acerto fica registrado, mas o dinheiro só entra na gaveta do caixa se ele estiver aberto. Abra o caixa antes de acertar.</p>'}
+      ${d.caixaAberto ? (CTX && CTX.terminalId ? `<p class="gc-dica">💵 Dinheiro do acerto entra/sai da gaveta do <strong>${esc(CTX.terminalNome || CTX.terminalId)}</strong>.</p>` : '') : '<p class="mb-alerta-pino">🔒 O caixa está fechado: o acerto fica registrado, mas o dinheiro só entra na gaveta do caixa se ele estiver aberto. Abra o caixa antes de acertar.</p>'}
       <div class="ac-totais">
         <div><small>Entregas hoje</small><strong>${tot.entregas}</strong></div>
         <div><small>Vendido nas entregas</small><strong>${formatarCentavos(tot.vendido)}</strong></div>
@@ -155,6 +161,13 @@ export function montarAcertos(raiz) {
     corpo.querySelectorAll('[data-confirmar]').forEach(b => {
       b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.confirmar), d.caixaAberto, turnos);
     });
+    corpo.querySelectorAll('[data-resolver]').forEach(b => {
+      b.onclick = () => {
+        const e = d.entregadores.find(x => x.uid === b.dataset.uid);
+        const c = e && e.corridas.find(x => x.id === b.dataset.resolver);
+        if (c) resolverDivergencia(e, c, turnos);
+      };
+    });
   }
 
   function cartao(e) {
@@ -167,6 +180,9 @@ export function montarAcertos(raiz) {
         <div class="cl-topo"><div><strong>🛵 ${esc(e.nome)}</strong><small>${e.status === 'aguardando_acerto' ? '🧾 Encerrou o turno: confira e faça o acerto' : e.emRota ? `🟢 Na rua agora (${e.emRota} na bag)` : e.corridas.length ? '🟢 Turno aberto' : '⚪ Sem corridas para acertar'}</small></div>
           <strong>${e.entregas} entrega(s)</strong></div>
         ${ah.acertos ? `<p class="gc-dica">Já acertado hoje: ${ah.entregas} entrega(s) · ganhou ${formatarCentavos(ah.receberCentavos)}</p>` : ''}
+        ${e.disputas ? `<div class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) que o motoboy disse estar com valor/bairro errado. Confira antes de pagar:
+          ${e.corridas.filter(c => c.disputa).map(c => `<div class="mb-bag-linha"><span>#${esc(c.numero || '')} ${esc(c.bairro || '')} · ${formatarCentavos(c.repasseCentavos)} · “${esc(c.divergencia || '')}”</span><button class="btn-outline-sm" type="button" data-resolver="${esc(c.id)}" data-uid="${esc(e.uid)}">Resolver</button></div>`).join('')}</div>` : ''}
+        ${e.diasTrabalhados > 1 ? `<p class="gc-dica">📅 Pendente de ${e.diasTrabalhados} dias (corridas não pagas dos últimos 7 dias).</p>` : ''}
         ${e.corridas.length ? `
         <div class="ac-bloco"><b>Como os clientes pagaram</b> <small>(vendido: ${formatarCentavos(e.vendidoCentavos)})</small>
           ${formas || '<p class="gc-dica">—</p>'}
@@ -185,7 +201,7 @@ export function montarAcertos(raiz) {
           <div class="mb-saldo ${e.saldoCentavos >= 0 ? 'positivo' : 'negativo'}">${e.saldoCentavos >= 0 ? `A loja paga ao motoboy: <strong>${formatarCentavos(e.saldoCentavos)}</strong>` : `O motoboy entrega à loja: <strong>${formatarCentavos(-e.saldoCentavos)}</strong>`}</div>
         </div>
         <div data-lista="${esc(e.uid)}" class="hidden ac-corridas">
-          ${e.corridas.map(c => `<div class="mb-bag-linha"><span>${hora(c.em)} · #${esc(c.numero || '')} ${esc(c.bairro || '')} · ${NOME_FORMA[c.forma] || ''}${c.valorCentavos ? ' ' + formatarCentavos(c.valorCentavos) : ''}</span><span>ganho ${formatarCentavos(c.repasseCentavos)}</span></div>`).join('')}
+          ${e.corridas.map(c => `<div class="mb-bag-linha"><span>${c.disputa ? '⚠️ ' : ''}${dataHora(c.em)} · #${esc(c.numero || '')} ${esc(c.bairro || '')} · ${NOME_FORMA[c.forma] || ''}${c.valorCentavos ? ' ' + formatarCentavos(c.valorCentavos) : ''}</span><span>ganho ${formatarCentavos(c.repasseCentavos)}</span></div>`).join('')}
         </div>` : ''}
         <div class="cl-acoes" style="margin-top:6px; flex-wrap:wrap;">
           <button class="btn-outline-sm" type="button" data-troco="${esc(e.uid)}">💵 Troco ${e.fundoTrocoCentavos ? `(${formatarCentavos(e.fundoTrocoCentavos)})` : 'para levar'}</button>
@@ -205,7 +221,7 @@ export function montarAcertos(raiz) {
     corpo.innerHTML = `
       <p class="gc-dica">${lista.length} acerto(s) · custo total com motoboys: <strong>${formatarCentavos(total)}</strong></p>
       <button class="btn-outline-sm" type="button" data-csv>⬇ Baixar planilha (Excel)</button>
-      ${lista.map(x => `<div class="mb-bag-linha"><span>${x.confirmadoEm ? new Date(x.confirmadoEm).toLocaleDateString('pt-BR') : ''} · ${esc(x.nome)} · ${x.entregas} entrega(s)${x.pagoComo ? ` · pago em ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}` : ''}</span><span>${formatarCentavos(x.receberCentavos)}</span></div>`).join('') || '<p class="gc-dica">Nenhum acerto ainda.</p>'}`;
+      ${lista.map(x => `<div class="mb-bag-linha"><span>${x.confirmadoEm ? new Date(x.confirmadoEm).toLocaleDateString('pt-BR') : ''} · ${esc(x.nome)} · ${x.entregas} entrega(s)${x.pagoComo ? ` · pago em ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}` : ''}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''}</span><span>${formatarCentavos(x.receberCentavos)}</span></div>`).join('') || '<p class="gc-dica">Nenhum acerto ainda.</p>'}`;
     corpo.querySelector('[data-csv]').onclick = () => {
       const pf = (x, f) => (x.porForma && x.porForma[f] ? x.porForma[f].centavos : 0);
       const linhas = [['data', 'motoboy', 'entregas', 'vendido', 'pago_no_site', 'dinheiro', 'maquininha', 'pix_pendente', 'diaria', 'corridas', 'bonus', 'ganho_motoboy', 'troco_inicial', 'saldo', 'pago_como']]
@@ -224,36 +240,123 @@ export function montarAcertos(raiz) {
   turnos();
 }
 
-// Confirmar o acerto: o dono diz como pagou o motoboy (dinheiro da gaveta ou Pix) e o caixa é ajustado sozinho
-function confirmarAcerto(e, caixaAberto, depois) {
+// Quitação do motoboy: período (dia ou semana), como paga (dinheiro da gaveta ou Pix), PIN do supervisor,
+// trava de saldo da gaveta (conferida no servidor) e recibo em 2 vias
+function confirmarAcerto(e0, caixaAberto, depois) {
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
-  const naGaveta = (como) => (como === 'dinheiro' ? e.devolverCentavos - e.receberCentavos : e.devolverCentavos);
-  const texto = (como) => {
-    const v = naGaveta(como);
-    return v > 0 ? `Entra na gaveta do caixa: <strong>${formatarCentavos(v)}</strong>` : v < 0 ? `Sai da gaveta do caixa: <strong>${formatarCentavos(-v)}</strong>` : 'A gaveta do caixa não muda.';
-  };
+  const gaveta = !CTX || CTX.gaveta !== false;
+  let e = e0, periodo = 'semana', como = gaveta ? 'dinheiro' : 'pix';
   ov.innerHTML = `
-    <div class="card gc-form" style="max-width:420px; width:100%; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center;"><h3>✅ Acerto de ${esc(e.nome)}</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button></div>
-      <p>${e.entregas} entrega(s) · ganho dele: <strong>${formatarCentavos(e.receberCentavos)}</strong></p>
-      <p class="gc-dica">Ele te entrega <strong>${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong> de dinheiro dos clientes${e.fundoTrocoCentavos ? ` + <strong>${formatarCentavos(e.fundoTrocoCentavos)}</strong> do troco` : ''}.</p>
+    <div class="card gc-form" style="max-width:440px; width:100%; margin:0;">
+      <div style="display:flex; justify-content:space-between; align-items:center;"><h3>✅ Pagar ${esc(e.nome)}</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button></div>
+      <div class="rl-periodos" style="margin:6px 0; flex-wrap:wrap;">
+        <button type="button" class="rl-chip ativo" data-periodo="semana">Quitar tudo pendente (semana)</button>
+        <button type="button" class="rl-chip" data-periodo="dia">Quitar só hoje</button>
+      </div>
+      <div data-resumo></div>
       <p style="margin-top:10px;"><b>Como você vai pagar o ganho dele?</b></p>
-      <label class="ac-opcao"><input type="radio" name="como" value="dinheiro" checked /> <span>💵 Em dinheiro, na hora (desconta do que ele entrega)<br/><small data-t="dinheiro">${texto('dinheiro')}</small></span></label>
-      <label class="ac-opcao"><input type="radio" name="como" value="pix" /> <span>📲 Por Pix / transferência (ele entrega todo o dinheiro)<br/><small data-t="pix">${texto('pix')}</small></span></label>
-      ${caixaAberto ? '<p class="gc-dica">O movimento é lançado sozinho no caixa aberto (aparece no fechamento).</p>' : '<p class="mb-alerta-pino">Caixa fechado: o acerto fica registrado, mas não entra na gaveta.</p>'}
-      <button class="btn-primary" type="button" data-ok style="margin-top:10px;">Confirmar acerto e fechar o turno dele</button>
+      <label class="ac-opcao"><input type="radio" name="como" value="dinheiro" ${gaveta ? 'checked' : 'disabled'} /> <span>💵 Dinheiro da gaveta do caixa${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}<br/><small data-t="dinheiro"></small></span></label>
+      <label class="ac-opcao"><input type="radio" name="como" value="pix" ${gaveta ? '' : 'checked'} /> <span>📲 Pix da loja (ele entrega todo o dinheiro)<br/><small data-t="pix"></small><small data-pix></small></span></label>
+      ${gaveta ? '' : '<p class="gc-dica">Este caixa não tem gaveta: pagamento só por Pix.</p>'}
+      ${caixaAberto ? '<p class="gc-dica">O movimento é lançado sozinho no caixa aberto (aparece no fechamento). Se a gaveta não tiver o dinheiro, o app avisa.</p>' : '<p class="mb-alerta-pino">Caixa fechado: o acerto fica registrado, mas não entra na gaveta. Pagar em dinheiro da gaveta só com o caixa aberto.</p>'}
+      ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      <p class="gc-dica" data-erro style="color:var(--danger); min-height:18px;"></p>
+      <button class="btn-primary" type="button" data-ok>Confirmar pagamento</button>
+    </div>`;
+  document.body.appendChild(ov);
+  const $ = (q) => ov.querySelector(q);
+  $('[data-fechar]').onclick = () => ov.remove();
+  const naGaveta = () => (como === 'dinheiro' ? e.devolverCentavos - e.receberCentavos : e.devolverCentavos);
+  const desenhar = () => {
+    $('[data-resumo]').innerHTML = `
+      <p>${e.entregas} entrega(s)${e.diasTrabalhados > 1 ? ` em ${e.diasTrabalhados} dias` : ''} · ganho dele: <strong>${formatarCentavos(e.receberCentavos)}</strong></p>
+      <p class="gc-dica">Ele te entrega <strong>${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong> de dinheiro dos clientes${e.fundoTrocoCentavos ? ` + <strong>${formatarCentavos(e.fundoTrocoCentavos)}</strong> do troco` : ''}.</p>
+      ${e.disputas ? `<p class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) em disputa entram neste pagamento. Se o valor estiver errado, feche e toque em “Resolver”.</p>` : ''}
+      ${periodo === 'dia' && e.pendentesForaDoPeriodo ? `<p class="gc-dica">Ficam para depois ${e.pendentesForaDoPeriodo} corrida(s) de outros dias.</p>` : ''}`;
+    ['dinheiro', 'pix'].forEach(c => {
+      const v = c === 'dinheiro' ? e.devolverCentavos - e.receberCentavos : e.devolverCentavos;
+      $(`[data-t="${c}"]`).innerHTML = v > 0 ? `Entra na gaveta: <strong>${formatarCentavos(v)}</strong>` : v < 0 ? `Sai da gaveta: <strong>${formatarCentavos(-v)}</strong>` : 'A gaveta não muda.';
+    });
+    $('[data-pix]').innerHTML = e.chavePix ? `<br/>Chave Pix dele: <strong>${esc(e.chavePix)}</strong>` : '<br/>Ele ainda não cadastrou a chave Pix no app.';
+    $('[data-ok]').disabled = !e.corridas.length && !e.fundoTrocoCentavos && !e.diariaCentavos;
+  };
+  desenhar();
+  ov.querySelectorAll('input[name="como"]').forEach(r => r.onchange = () => { como = r.value; });
+  ov.querySelectorAll('[data-periodo]').forEach(b => b.onclick = async () => {
+    if (b.dataset.periodo === periodo) return;
+    periodo = b.dataset.periodo;
+    ov.querySelectorAll('[data-periodo]').forEach(x => x.classList.toggle('ativo', x === b));
+    $('[data-resumo]').innerHTML = '<p class="gc-dica">Calculando...</p>';
+    try { e = { ...e0, ...(await api({ acao: 'previa', uid: e0.uid, periodo })) }; desenhar(); }
+    catch (err) { $('[data-erro]').textContent = err.message; }
+  });
+  $('[data-ok]').onclick = async (ev) => {
+    const pin = ov.querySelector('[name="pin"]');
+    if (pin && !/^\d{4}$/.test(pin.value.trim())) { $('[data-erro]').textContent = 'Digite o PIN do supervisor.'; return; }
+    ev.target.disabled = true;
+    try {
+      const r = await api({ acao: 'confirmar', uid: e.uid, pagoComo: como, periodo, pin: pin ? pin.value.trim() : '' });
+      ov.remove();
+      showToast(r.noCaixa ? '✅ Motoboy pago e lançado no caixa.' : '✅ Acerto feito (caixa fechado: não entrou na gaveta).', 5000);
+      reciboAcerto(r.resumo, naGaveta());
+      depois();
+    } catch (err) { $('[data-erro]').textContent = err.message; if (pin) pin.value = ''; ev.target.disabled = false; }
+  };
+}
+
+// Corrida em disputa: o balcão confere e corrige o valor (fica na auditoria)
+function resolverDivergencia(e, c, depois) {
+  const t = prompt(`Corrida #${c.numero || ''} ${c.bairro || ''}\nO motoboy disse: “${c.divergencia || ''}”\n\nValor certo da corrida (R$):`, reais(c.repasseCentavos));
+  if (t === null) return;
+  const v = centavos(t);
+  let pin = '';
+  if (!souDono()) { pin = prompt('PIN do supervisor:') || ''; if (!pin) return; }
+  api({ acao: 'resolverDivergencia', uid: e.uid, pedidoId: c.id, valorCentavos: v, pin })
+    .then(() => { showToast('Corrida corrigida.'); depois(); })
+    .catch(err => showToast(err.message, 5000));
+}
+
+// Recibo do pagamento do motoboy: 58 mm, duas vias (loja e motoboy) + WhatsApp
+function reciboAcerto(r, naGaveta) {
+  if (!r) return;
+  const loja = String(AppState.lojaDados.nome || '').toUpperCase();
+  const data = new Date(r.confirmadoEm || Date.now()).toLocaleString('pt-BR');
+  const linha = (a, b) => `<div style="display:flex;justify-content:space-between;gap:4px;"><span>${a}</span><span>${b}</span></div>`;
+  const via = (nome) => `
+    <div class="c"><strong>${esc(loja)}</strong><br/>RECIBO NÃO FISCAL<br/>PAGAMENTO DE MOTOBOY<br/>${esc(data)}<br/>${esc(r.terminalId ? `TERMINAL: ${r.terminalId} | ` : '')}OP: ${esc(String(r.confirmadoPorNome || '').split(/\s+/)[0] || '-')}</div>
+    ------------------------------<br/>
+    Motoboy: <strong>${esc(r.nome)}</strong><br/>
+    ${linha(`Entregas (${r.entregas})`, reais(r.somaCorridasCentavos))}
+    ${r.diariaCentavos ? linha(`Diária${r.diasTrabalhados > 1 ? ` (${r.diasTrabalhados} dias)` : ''}`, reais(r.diariaCentavos)) : ''}
+    ${r.bonusCentavos ? linha('Bônus meta', reais(r.bonusCentavos)) : ''}
+    ${linha('<strong>Total a receber</strong>', `<strong>${reais(r.receberCentavos)}</strong>`)}
+    ${r.dinheiroRecebidoCentavos ? linha('Dinheiro de clientes', '- ' + reais(r.dinheiroRecebidoCentavos)) : ''}
+    ${r.fundoTrocoCentavos ? linha('Troco devolvido', '- ' + reais(r.fundoTrocoCentavos)) : ''}
+    ------------------------------<br/>
+    Pago em: ${r.pagoComo === 'pix' ? `Pix${r.chavePix ? ` (${esc(r.chavePix)})` : ''}` : 'dinheiro da gaveta'}<br/>
+    ${naGaveta > 0 ? `Entrou na gaveta: R$ ${reais(naGaveta)}` : naGaveta < 0 ? `Saiu da gaveta: R$ ${reais(-naGaveta)}` : ''}<br/><br/>
+    ______________________________<br/>Assinatura do motoboy<br/><br/>
+    <div class="c">Via ${nome}</div>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page { size: 58mm auto; margin: 0; } body { width: 48mm; margin: 0 auto; padding: 2mm 0; font: 11px/1.35 'Courier New', monospace; } .c { text-align: center; } .corte { border-top: 1px dashed #000; margin: 6mm 0; }</style></head><body>${via('da loja')}<div class="corte"></div>${via('do motoboy')}</body></html>`;
+  const texto = `*PAGAMENTO DE MOTOBOY*\n${AppState.lojaDados.nome || ''}\n${data}\n\nMotoboy: ${r.nome}\nEntregas: ${r.entregas}\nTotal: R$ ${reais(r.receberCentavos)}\nPago em: ${r.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}\n(recibo não fiscal)`;
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.innerHTML = `
+    <div class="card gc-form" style="max-width:380px; width:100%; margin:0; text-align:center;">
+      <h3>🧾 Recibo do pagamento</h3>
+      <p>${esc(r.nome)} · <strong>${formatarCentavos(r.receberCentavos)}</strong></p>
+      <button class="btn-primary" type="button" data-imp>🖨 Imprimir (2 vias)</button>
+      <a class="btn-outline-sm" style="display:block; margin-top:8px;" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">📲 Enviar no WhatsApp</a>
+      <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Fechar</button>
     </div>`;
   document.body.appendChild(ov);
   ov.querySelector('[data-fechar]').onclick = () => ov.remove();
-  ov.querySelector('[data-ok]').onclick = async (ev) => {
-    const como = ov.querySelector('input[name="como"]:checked').value;
-    ev.target.disabled = true;
-    try {
-      const r = await api({ acao: 'confirmar', uid: e.uid, pagoComo: como });
-      ov.remove();
-      showToast(r.noCaixa ? '✅ Acerto feito e lançado no caixa.' : '✅ Acerto feito (caixa fechado: não entrou na gaveta).', 5000);
-      depois();
-    } catch (err) { showToast(err.message, 5000); ev.target.disabled = false; }
+  ov.querySelector('[data-imp]').onclick = () => {
+    const fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed; width:0; height:0; border:0; right:0; bottom:0;';
+    fr.onload = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (_) {} setTimeout(() => fr.remove(), 60000); };
+    fr.srcdoc = html;
+    document.body.appendChild(fr);
   };
 }

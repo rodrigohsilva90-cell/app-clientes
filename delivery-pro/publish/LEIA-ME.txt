@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 6ea7096ade90f457fe51d012d28013ee72b64d34373f5ba353c2694372a6e3e4).
+worker.js = cópia EXATA do que está no ar (sha256 64f5bad5bbccc5964f6c1ae0979d329446eae1a6a8b4feac2e16c1ee09a2b85a).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -72,3 +72,12 @@ cadastro relâmpago (F6), entrada de estoque (F7), auditoria que o app não cons
 custo do produto guardado à parte (segredos/custos) e painel do dono "🖥 Caixas (PDV)": Caixa ao vivo, Auditoria, Planilhas do mês (CSV), Configurar caixas.
 Opcional (dono): no Console do Firebase, ligar a política TTL no campo "expiraEm" da coleção "auditoria" para apagar sozinho os registros vencidos
 (rotina 90 dias, ocorrências importantes 12 meses).
+PDV v3 – motoboy (dez/2026): quitação pelo caixa (/api/acertos confirmar com terminalId/turnoId, PIN do supervisor para quem não é dono,
+período 'dia' ou 'semana' = pendentes dos últimos 7 dias, diária/bônus por dia trabalhado), trava de saldo da gaveta (saldoGaveta: não paga
+em dinheiro se a gaveta não tem), movimento saida_motoboy "Pagamento Motoboy Fulano (N entregas)", pedidos ficam repasseMotoboyStatus 'pago'
++ repasseQuitadoEm/repasseQuitacaoId, recibo 58 mm em 2 vias + WhatsApp. Motoboy: "Já recebido no mês", "Reportar divergência"
+(status 'disputa' + divergenciaRepasse; balcão resolve com PIN = AJUSTE_REPASSE) e chave Pix (entregadores/{uid}.chavePix).
+F8 "🔁 Para outro caixa": /api/pdv acao transferencia (PIN + saldo; transferencia_saida/entrada gravadas juntas, mesmo transferenciaId).
+Painel do dono → "📊 Fechamento geral" do dia: A) cada caixa B) pago online C) motoboys (só hoje) + CSV. PIN esquecido: o dono entra com
+e-mail e senha no próprio caixa (login à parte, /api/pin verificar com tokenDono; confere papel 'dono'). Logs QUITACAO_MOTOBOY,
+TRANSFERENCIA_TERMINAL, DIVERGENCIA_REPASSE, AJUSTE_REPASSE, PIN, ABERTURA/FECHAMENTO_TURNO e DIVERGENCIA_ESTOQUE só o servidor grava.

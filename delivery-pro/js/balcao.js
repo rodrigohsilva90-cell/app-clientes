@@ -59,6 +59,7 @@ export async function iniciarBalcao(opcoes = {}) {
         Promise.resolve().then(() => { if (papelDe(novo) !== papelLocal) location.reload(); });
       });
       papel = papelLocal = papelDe(snap);
+      AppState.papelLoja = papel;
       meuNome = snap.exists() ? (snap.data().nome || '') : '';
     } catch (_) { papel = null; erroLeitura = true; }
   }

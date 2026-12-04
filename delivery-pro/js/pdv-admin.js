@@ -11,9 +11,10 @@ const NOME_ACAO = {
   CANCELAMENTO_ITEM: 'Tirou item / cancelou venda', DESCONTO: 'Desconto', CADASTRO_RELAMPAGO: 'Cadastro relâmpago', ENTRADA_ESTOQUE: 'Entrada de estoque',
   DEVOLUCAO_TROCA: 'Devolução / troca', SAIDA_TELA_CHEIA: 'Saiu da tela cheia', FECHAMENTO_TURNO: 'Fechou o caixa', ESTORNO: 'Estorno',
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
-  TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor'
+  TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor',
+  TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy'
 };
-const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO']);
+const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE']);
 
 async function apiPdv(corpo) {
   const u = auth.currentUser;
@@ -33,6 +34,7 @@ export function abrirPainelCaixas(abaInicial = 'aovivo') {
       </div>
       <div class="rl-periodos" style="margin:8px 0;">
         <button type="button" class="rl-chip" data-aba="aovivo">📺 Caixa ao vivo</button>
+        <button type="button" class="rl-chip" data-aba="geral">📊 Fechamento geral</button>
         <button type="button" class="rl-chip" data-aba="auditoria">📜 Auditoria</button>
         <button type="button" class="rl-chip" data-aba="csv">📥 Planilhas do mês</button>
         <button type="button" class="rl-chip" data-aba="terminais">⚙ Caixas</button>
@@ -51,6 +53,7 @@ export function abrirPainelCaixas(abaInicial = 'aovivo') {
     if (aba === 'aovivo') parar = caixaAoVivo(box);
     else if (aba === 'auditoria') auditoria(box);
     else if (aba === 'csv') planilhas(box);
+    else if (aba === 'geral') fechamentoGeral(box);
     else terminais(box);
   };
   overlay.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
@@ -68,7 +71,7 @@ function caixaAoVivo(box) {
     if (!box.isConnected) return;
     const lista = [...turnos.values()].sort((a, b) => String(a.terminalId || 'CX0').localeCompare(String(b.terminalId || 'CX0'), 'pt-BR', { numeric: true }));
     box.innerHTML = `
-      <p class="gc-dica">Atualiza sozinho a cada venda. O dinheiro esperado é o fundo de troco + vendas em dinheiro − sangrias/despesas + suprimentos (sem os acertos de motoboy).</p>
+      <p class="gc-dica">Atualiza sozinho a cada venda. O dinheiro esperado é o fundo de troco + vendas em dinheiro − sangrias/despesas/pagamentos de motoboy + suprimentos ± dinheiro passado entre caixas.</p>
       ${lista.length ? lista.map(t => cartaoTurno(t, pedidos.get(t.id) || [])).join('') : '<p class="gc-dica">Nenhum caixa aberto agora.</p>'}
       <h4 class="gc-subtitulo">🚨 Alertas das últimas 24 horas</h4>
       <div data-alertas>${alertas === null ? '<p class="gc-dica">Carregando...</p>' : alertas.length ? alertas.slice(0, 30).map(linhaLog).join('') : '<p class="gc-dica">Nada fora do normal.</p>'}</div>`;
@@ -103,7 +106,8 @@ function cartaoTurno(t, lista) {
   const movs = Array.isArray(t.movimentos) ? t.movimentos : [];
   const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
   const dinheiroMotoboy = validos.filter(p => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
-  const esperado = (Number(t.fundoTrocoCentavos) || 0) + (porForma.dinheiro || 0) - dinheiroMotoboy - soma('sangria') - soma('despesa') + soma('suprimento');
+  const esperado = (Number(t.fundoTrocoCentavos) || 0) + (porForma.dinheiro || 0) - dinheiroMotoboy - soma('sangria') - soma('despesa') + soma('suprimento')
+    + soma('entrada_motoboy') + soma('troco_motoboy_volta') - soma('saida_motoboy') - soma('troco_motoboy') + soma('transferencia_entrada') - soma('transferencia_saida');
   const desde = t.abertoEm?.toDate ? t.abertoEm.toDate() : null;
   const minutos = desde ? Math.max(0, Math.round((Date.now() - desde.getTime()) / 60000)) : null;
   const ultima = validos.reduce((a, p) => Math.max(a, p.criadoEm?.toMillis ? p.criadoEm.toMillis() : 0), 0);
@@ -142,9 +146,99 @@ function resumoDetalhes(acao, d) {
   if (d.motivo) partes.push(d.motivo);
   if (acao === 'FECHAMENTO_TURNO' && d.diferenca != null) partes.push(`diferença ${reais(d.diferenca)}`);
   if (acao === 'PIN') partes.push(d.autorizado ? 'certo' : 'ERRADO');
-  if (d.de && d.para) partes.push(`${d.de} → ${d.para}`);
+  if (d.de && d.para && acao !== 'AJUSTE_REPASSE') partes.push(`${d.de} → ${d.para}`);
   if (d.vale) partes.push(`vale ${d.vale}`);
+  if (acao === 'QUITACAO_MOTOBOY') partes.push(`${d.entregas || 0} entrega(s) · ${d.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}${d.periodo === 'dia' ? ' · só o dia' : ''}`);
+  if (acao === 'AJUSTE_REPASSE' && d.de != null) partes.push(`corrida ${reais(d.de)} → ${reais(d.para)}`);
+  if (d.numeroPedido) partes.push(`pedido #${d.numeroPedido}`);
   return partes.filter(Boolean).join(' · ').slice(0, 240);
+}
+
+// ===================== Fechamento geral do dia: A) cada caixa · B) pago online · C) motoboys =====================
+const NOMES_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', cartao_entrega: 'Cartão', vale: 'Vale-troca', consumo: 'Consumo interno' };
+async function apiAcertos(corpo) {
+  const u = auth.currentUser;
+  const r = await fetch('/api/acertos', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar.');
+  return d;
+}
+function fechamentoGeral(box) {
+  const h = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  box.innerHTML = `
+    <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+      <label style="flex:1; min-width:160px;">Dia<input type="date" data-dia value="${iso(h)}" max="${iso(h)}" /></label>
+      <button type="button" class="btn-outline-sm" data-csv disabled>📥 Baixar (CSV)</button>
+    </div>
+    <div data-geral><p class="gc-dica">Carregando...</p></div>`;
+  const alvo = box.querySelector('[data-geral]');
+  let linhasCsv = [];
+  const carregar = async () => {
+    const dia = box.querySelector('[data-dia]').value;
+    const ini = new Date(dia + 'T00:00:00'), fim = new Date(ini.getTime() + 86400000);
+    if (isNaN(ini)) return;
+    alvo.innerHTML = '<p class="gc-dica">Carregando...</p>';
+    try {
+      const ehHoje = dia === iso(new Date());
+      const [sp, st, sa, mot] = await Promise.all([
+        getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('criadoEm', '>=', Timestamp.fromDate(ini)), where('criadoEm', '<', Timestamp.fromDate(fim)))),
+        getDocs(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('abertoEm', '>=', Timestamp.fromDate(ini)), where('abertoEm', '<', Timestamp.fromDate(fim)))),
+        ehHoje ? getDocs(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('status', '==', 'aberto'))) : Promise.resolve({ docs: [] }),
+        ehHoje ? apiAcertos({ acao: 'listar' }).catch(() => null) : Promise.resolve(null)
+      ]);
+      const pedidos = sp.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !['cancelado', 'aguardando_pagamento', 'ocorrencia'].includes(p.status));
+      const turnos = new Map();
+      [...st.docs, ...sa.docs].forEach(d => turnos.set(d.id, { id: d.id, ...d.data() }));
+      // Bloco A: uma linha por caixa/turno (só o que foi pago no caixa: sem os pedidos pagos online)
+      const presencial = pedidos.filter(p => p.pagamentoStatus !== 'aprovado');
+      const grupos = new Map();
+      presencial.forEach(p => { const k = p.turnoId || '_sem'; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); });
+      for (const id of turnos.keys()) if (!grupos.has(id)) grupos.set(id, []);
+      const linhasA = [...grupos.entries()].map(([id, lista]) => {
+        const t = turnos.get(id) || {};
+        const f = {};
+        lista.forEach(p => partesDoPagamento(p).forEach(x => { const k = x.forma === 'cartao_entrega' ? 'cartao' : x.forma; f[k] = (f[k] || 0) + x.valorCentavos; }));
+        const movs = Array.isArray(t.movimentos) ? t.movimentos : [];
+        const soma = (...tipos) => movs.filter(m => tipos.includes(m.tipo)).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
+        const r = t.resumo || null;
+        return {
+          caixa: id === '_sem' ? 'Sem turno' : (t.terminalId || 'Painel'), operador: String(t.operadorNome || '').split(/\s+/)[0] || '—',
+          turno: t.numeroTurno ? `#${String(t.numeroTurno).padStart(2, '0')}` : '', status: t.status || '',
+          dinheiro: f.dinheiro || 0, pix: f.pix || 0, debito: f.debito || 0, credito: f.credito || 0, cartao: f.cartao || 0, outros: (f.vale || 0) + (f.consumo || 0),
+          sangrias: soma('sangria', 'despesa'), motoboy: soma('saida_motoboy', 'troco_motoboy'), transf: soma('transferencia_entrada') - soma('transferencia_saida'),
+          diferenca: r && t.status === 'fechado' ? Number(r.diferencaDinheiroCentavos) || 0 : null
+        };
+      }).sort((a, b) => String(a.caixa).localeCompare(String(b.caixa), 'pt-BR', { numeric: true }));
+      // Bloco B: pago online direto na conta da loja
+      const online = pedidos.filter(p => p.pagamentoStatus === 'aprovado');
+      const totalOnline = online.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
+      // Bloco C: motoboys
+      const motos = mot && Array.isArray(mot.entregadores) ? mot.entregadores : null;
+      const dif = (v) => (v === null ? '<small>aberto</small>' : v === 0 ? '✅ 0,00' : v > 0 ? `<span class="pa-verde">sobra ${reais(v)}</span>` : `<span style="color:#dc2626;">falta ${reais(-v)}</span>`);
+      alvo.innerHTML = `
+        <h4 class="gc-subtitulo">A) Caixas da loja</h4>
+        ${linhasA.length ? `<div class="pa-tabela"><table>
+          <thead><tr><th>Caixa</th><th>Operador</th><th>Dinheiro</th><th>Pix</th><th>Débito</th><th>Crédito</th><th>Sangria/despesa</th><th>Motoboys</th><th>Quebra/sobra</th></tr></thead>
+          <tbody>${linhasA.map(l => `<tr><td><strong>${esc(l.caixa)}</strong> <small>${esc(l.turno)}</small></td><td>${esc(l.operador)}</td><td>${reais(l.dinheiro)}</td><td>${reais(l.pix)}</td><td>${reais(l.debito)}</td><td>${reais(l.credito + l.cartao)}</td><td>${reais(l.sangrias)}</td><td>${reais(l.motoboy)}</td><td>${dif(l.diferenca)}</td></tr>`).join('')}</tbody>
+        </table></div>` : '<p class="gc-dica">Nenhum caixa neste dia.</p>'}
+        <h4 class="gc-subtitulo">B) Pago online no app</h4>
+        <div class="pa-numeros"><div><small>Pedidos</small><strong>${online.length}</strong></div><div><small>Caiu na conta da loja</small><strong>${reais(totalOnline)}</strong></div></div>
+        <h4 class="gc-subtitulo">C) Motoboys</h4>
+        ${motos === null ? `<p class="gc-dica">${ehHoje ? 'Não foi possível carregar os motoboys agora.' : 'Os motoboys aparecem só no dia de hoje. Para dias antigos, veja 💰 Motoboys → Histórico.'}</p>`
+          : motos.length ? `<div class="pa-tabela"><table><thead><tr><th>Motoboy</th><th>Entregas</th><th>Já pago hoje</th><th>A pagar</th></tr></thead>
+            <tbody>${motos.map(e => `<tr><td>${esc(e.nome)}${e.disputas ? ' ⚠️' : ''}</td><td>${e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)}</td><td>${reais((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0)}</td><td><strong>${reais(e.receberCentavos)}</strong></td></tr>`).join('')}</tbody></table></div>`
+          : '<p class="gc-dica">Nenhum motoboy cadastrado.</p>'}`;
+      linhasCsv = [['Bloco', 'Caixa / Motoboy', 'Operador', 'Dinheiro', 'Pix', 'Débito', 'Crédito', 'Sangria/despesa', 'Pago a motoboys', 'Quebra/sobra', 'Entregas', 'Já pago', 'A pagar', 'Online']]
+        .concat(linhasA.map(l => ['A Caixas', `${l.caixa} ${l.turno}`, l.operador, num(l.dinheiro), num(l.pix), num(l.debito), num(l.credito + l.cartao), num(l.sangrias), num(l.motoboy), l.diferenca === null ? 'aberto' : num(l.diferenca), '', '', '', '']))
+        .concat([['B Online', 'Pago no app', '', '', '', '', '', '', '', '', String(online.length), '', '', num(totalOnline)]])
+        .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '']));
+      box.querySelector('[data-csv]').disabled = false;
+    } catch (err) { console.error(err); alvo.innerHTML = '<p class="gc-dica">Não foi possível montar o fechamento agora.</p>'; }
+  };
+  box.querySelector('[data-dia]').onchange = carregar;
+  box.querySelector('[data-csv]').onclick = () => baixarCsv(`fechamento-geral-${box.querySelector('[data-dia]').value}.csv`, linhasCsv);
+  carregar();
 }
 
 // ===================== Auditoria (filtro por período e ação) =====================
@@ -257,7 +351,7 @@ function linhasLogsCsv(logs) {
 }
 // ";" separa as colunas (Excel em português); BOM no começo para os acentos saírem certos
 function baixarCsv(nome, linhas) {
-  const cel = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cel = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s) && !/^-\d+(,\d+)?$/.test(s)) s = `'${s}`; return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const texto = '﻿' + linhas.map(l => l.map(cel).join(';')).join('\r\n');
   const url = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');

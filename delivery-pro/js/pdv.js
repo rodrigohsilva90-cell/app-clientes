@@ -4,7 +4,7 @@
 // Recibo NÃO FISCAL (controle interno). Sem internet: a venda entra na fila do aparelho e sobe sozinha depois.
 // v2: cada aparelho é um terminal (CX1, CX2...) com turno próprio, recibo CX1-000001, modo quiosque (tela cheia travada),
 // auditoria imutável no servidor (/api/pdv), vale-troca, cadastro relâmpago (F6), entrada de estoque (F7) e trava por inatividade.
-import { db, auth, formatarCentavos, showToast, esc } from './config.js';
+import { db, auth, formatarCentavos, showToast, esc, FIREBASE_CONFIG } from './config.js';
 import { signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { AppState } from './router.js';
 import { montarItem } from './cardapio.js';
@@ -231,7 +231,10 @@ function tecla(t) {
   else if (t === 'F7') abrirEntradaEstoque();
   else if (t === 'F8') {
     if (!estado.caixaAberto) return showToast('Abra o caixa primeiro.');
-    lancarMovimento(estado, { aoLancar: (tipo, valorCentavos, descricao) => registrarLog(tipo === 'sangria' ? 'SANGRIA' : tipo === 'suprimento' ? 'SUPRIMENTO' : 'DESPESA', { valorCentavos, descricao }) });
+    lancarMovimento(estado, {
+      aoLancar: (tipo, valorCentavos, descricao) => registrarLog(tipo === 'sangria' ? 'SANGRIA' : tipo === 'suprimento' ? 'SUPRIMENTO' : 'DESPESA', { valorCentavos, descricao }),
+      aoTransferir: terminal && terminal.possuiGavetaDinheiro ? abrirTransferencia : null
+    });
   }
   else if (t === 'F9') reimprimir();
   else if (t === 'Escape') {
@@ -1073,7 +1076,7 @@ function abrirDelivery() {
         <span class="pdv-del-botoes"><button type="button" class="btn-outline-sm" data-reimp="${esc(p.id)}">🖨</button><button type="button" class="btn-outline-sm gc-perigo" data-estornar="${esc(p.id)}">Estornar</button></span>
       </div>`).join('') || '<p class="gc-dica">Nenhuma venda ainda.</p>'}`;
     box.querySelector('[data-fechar-modal]').onclick = () => m.fechar();
-    box.querySelector('[data-acertos]').onclick = () => { m.fechar(); abrirAcertos(); };
+    box.querySelector('[data-acertos]').onclick = () => { m.fechar(); abrirAcertos(contextoAcerto()); };
     box.querySelectorAll('[data-cobrar]').forEach(b => b.onclick = () => cobrarRetirada(pedidosAbertos.find(p => p.id === b.dataset.cobrar), m));
     box.querySelectorAll('[data-forma-real]').forEach(b => b.onclick = () => trocarFormaReal(pedidosAbertos.find(p => p.id === b.dataset.formaReal)));
     box.querySelectorAll('[data-reimp]').forEach(b => b.onclick = () => { const p = vendasTurno.find(x => x.id === b.dataset.reimp); if (p) imprimir(paraRecibo(p)); });
@@ -1383,9 +1386,14 @@ function pedirSupervisor(acao) {
         <input data-pin type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" />
         <p class="pdv-erro" data-erro></p>
         <button class="btn-primary" type="submit">Confirmar</button>
+        <button class="pdv-link" type="button" data-senha-dono>Esqueceu o PIN? O dono confirma com e-mail e senha</button>
       </form>`, () => resolver(null));
     const inp = m.el.querySelector('[data-pin]');
     inp.focus();
+    m.el.querySelector('[data-senha-dono]').onclick = async () => {
+      const ok = await confirmarComSenhaDono(acao);
+      if (ok) { m.fechar(true); resolver('pin'); }
+    };
     m.el.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();
       const btn = m.el.querySelector('button[type="submit"]');
@@ -1397,6 +1405,93 @@ function pedirSupervisor(acao) {
       }
     };
   });
+}
+
+// PIN esquecido: o dono digita o e-mail e a senha dele aqui mesmo (login separado, não troca quem está no caixa).
+// O servidor confere que a conta é a do dono e registra na auditoria.
+function confirmarComSenhaDono(acao) {
+  return new Promise((resolver) => {
+    const m = abrirModal(`
+      <form class="pdv-pin" novalidate>
+        <h3>🔑 Confirmação do dono</h3>
+        <p class="gc-dica">Para ${esc(acao)}: o dono entra com o e-mail e a senha da conta dele. Quem está no caixa continua logado.</p>
+        <label>E-mail do dono<input name="email" type="email" autocomplete="off" /></label>
+        <label>Senha<input name="senha" type="password" autocomplete="off" /></label>
+        <p class="pdv-erro" data-erro></p>
+        <button class="btn-primary" type="submit">Confirmar</button>
+      </form>`, () => resolver(false));
+    const f = m.el.querySelector('form');
+    f.email.focus();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const erro = m.el.querySelector('[data-erro]');
+      const btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true; erro.textContent = '';
+      let app2 = null;
+      try {
+        const [{ initializeApp }, { initializeAuth, inMemoryPersistence, signInWithEmailAndPassword, signOut: sair }] = await Promise.all([
+          import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'), import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js')]);
+        app2 = initializeApp(FIREBASE_CONFIG, `supervisor-${Date.now()}`);
+        const auth2 = initializeAuth(app2, { persistence: inMemoryPersistence });
+        const cred = await signInWithEmailAndPassword(auth2, f.email.value.trim(), f.senha.value);
+        const tokenDono = await cred.user.getIdToken();
+        await sair(auth2).catch(() => {});
+        await apiPin({ acao: 'verificar', tokenDono, motivo: acao });
+        m.fechar(true);
+        resolver(true);
+      } catch (err) {
+        const c = String(err && err.code || '');
+        erro.textContent = err instanceof TypeError ? 'Sem internet.' : /wrong-password|invalid-credential|user-not-found|invalid-email/.test(c) ? 'E-mail ou senha errados.' : /too-many/.test(c) ? 'Muitas tentativas. Aguarde alguns minutos.' : err.message;
+        f.senha.value = ''; btn.disabled = false;
+      } finally {
+        if (app2) import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js').then(({ deleteApp }) => deleteApp(app2)).catch(() => {});
+      }
+    };
+  });
+}
+
+// Acerto/troco dos motoboys feito por este caixa: o dinheiro entra/sai da gaveta DELE
+function contextoAcerto() {
+  return terminal && estado.turnoId ? { terminalId: terminal.id, terminalNome: nomeCurto(terminal), turnoId: estado.turnoId, gaveta: Boolean(terminal.possuiGavetaDinheiro), dono: ehDono() } : { dono: ehDono() };
+}
+
+// F8 → "Para outro caixa": troco passado de uma gaveta para outra (sai daqui e entra lá no mesmo instante)
+async function abrirTransferencia() {
+  if (!estado.caixaAberto || !estado.turnoId) return showToast('Abra o caixa primeiro.');
+  let lista = [];
+  try { lista = ((await apiPdv({ acao: 'terminais' })).terminais || []).filter(t => t.id !== terminal.id && t.possuiGavetaDinheiro); }
+  catch (err) { return showToast(err instanceof TypeError ? 'A transferência precisa de internet.' : err.message, 5000); }
+  if (!lista.length) return showToast('Não há outro caixa com gaveta de dinheiro.', 5000);
+  const m = abrirModal(`
+    <form novalidate>
+      <h3>🔁 Dinheiro para outro caixa</h3>
+      <p class="gc-dica">Sai da gaveta do <strong>${esc(nomeCurto(terminal))}</strong> e entra na gaveta do caixa escolhido. O outro caixa precisa estar com o turno aberto.</p>
+      <label>Para qual caixa?<select name="destino">${lista.map(t => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.nome)}${t.turnoAtivoId ? '' : ' (fechado)'}</option>`).join('')}</select></label>
+      <label>Valor (R$)<input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
+      <label>Motivo<input name="motivo" maxlength="80" placeholder="Ex.: troco em moedas" /></label>
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      <p class="pdv-erro" data-erro></p>
+      <button class="btn-primary" type="submit">Transferir</button>
+    </form>`);
+  const f = m.el.querySelector('form');
+  f.valor.focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const erro = m.el.querySelector('[data-erro]');
+    const v = paraCentavos(f.valor.value);
+    if (!v) { erro.textContent = 'Digite o valor. Ex.: 50,00'; return; }
+    const btn = f.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      await apiPdv({ acao: 'transferencia', destinoTerminalId: f.destino.value, valorCentavos: v, motivo: f.motivo.value.trim(), pin: f.pin ? f.pin.value.trim() : '' });
+      m.fechar(true);
+      showToast(`🔁 ${reais(v)} enviados para o ${f.destino.value}.`, 5000);
+    } catch (err) {
+      erro.textContent = err instanceof TypeError ? 'Sem internet: a transferência precisa de internet.' : err.message;
+      if (f.pin) f.pin.value = '';
+      btn.disabled = false;
+    }
+  };
 }
 
 // Primeira vez do dono no PDV: criar o PIN do supervisor
