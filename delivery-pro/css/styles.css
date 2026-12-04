@@ -1266,3 +1266,10 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
 .pa-tabela th, .pa-tabela td { padding: 6px 8px; border-bottom: 1px solid var(--border, #e5e7eb); text-align: right; }
 .pa-tabela th:first-child, .pa-tabela td:first-child, .pa-tabela th:nth-child(2), .pa-tabela td:nth-child(2) { text-align: left; }
 .pa-tabela th { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+/* PDV: portão do caixa (turno fechado) e pendências do fechamento */
+.pdv-modal-portao { background: rgba(2, 6, 23, .97); }
+.pdv-portao { display: flex; flex-direction: column; gap: 8px; text-align: center; }
+.pdv-portao label { text-align: left; }
+.pdv-portao .pin-campo, .pdv-portao input[name="fundo"] { font-size: 22px; text-align: center; }
+.pdv-portao-quem { font-weight: 700; margin: 0; }
+.pdv-pendencias { margin: 4px 0 10px; padding-left: 18px; line-height: 1.6; }

@@ -241,7 +241,8 @@ function contarGaveta(emAberto) {
 
 // Opções do PDV: secundario (caixa extra: não mexe no estado da loja), filaPendente (vendas sem internet ainda no aparelho),
 // pedirPin (supervisor), aoLog(acao, detalhes, autorizadoPor) e aoFechar(turnoId). Devolve true quando o caixa foi fechado.
-export async function fecharCaixa(estado, { dono = false, secundario = false, filaPendente = 0, pedirPin = null, aoLog = null, aoFechar = null } = {}) {
+export async function fecharCaixa(estado, opcoes = {}) {
+  const { dono = false, secundario = false, filaPendente = 0, pedirPin = null, aoLog = null, aoFechar = null, aoPendencias = null } = opcoes;
   if (!estado?.turnoId) return false;
   if (filaPendente > 0) {
     showToast(`⚠️ ${filaPendente} venda(s) feitas sem internet ainda não subiram. Conecte a internet e espere enviar antes de fechar o caixa.`, 7000);
@@ -260,9 +261,15 @@ export async function fecharCaixa(estado, { dono = false, secundario = false, fi
   }
   const r = calcularResumo(pedidos, estado);
   if (estado.motoboyTransferidoCentavos) r.motoboyTransferidoCentavos = estado.motoboyTransferidoCentavos;
+  // PDV: pedidos em andamento ou dinheiro com motoboy travam o fechamento (ou passam para outro caixa aberto com PIN)
+  if (aoPendencias && (r.emAberto > 0 || (r.dinheiroPendenteMotoboyCentavos > 0 && !estado.motoboyTransferidoCentavos))) {
+    const escolha = await aoPendencias(r);
+    if (escolha === 'transferido') return fecharCaixa(estado, opcoes);
+    if (escolha !== 'motoboy_proximo' && escolha !== 'seguir') return false;
+  }
   // Dinheiro ainda com motoboy: no PDV o fechamento fica travado até o acerto, ou passa para o próximo turno com PIN
   if (pedirPin && r.dinheiroPendenteMotoboyCentavos > 0 && !estado.motoboyTransferidoCentavos) {
-    const passar = confirm(`🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes (sem acerto).\n\nOK = passar esse valor para o próximo turno (precisa do PIN do supervisor).\nCancelar = fazer o acerto antes de fechar.`);
+    const passar = aoPendencias ? true : confirm(`🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes (sem acerto).\n\nOK = passar esse valor para o próximo turno (precisa do PIN do supervisor).\nCancelar = fazer o acerto antes de fechar.`);
     if (!passar) return false;
     const autorizado = await pedirPin('passar o dinheiro dos motoboys para o próximo turno');
     if (!autorizado) return false;

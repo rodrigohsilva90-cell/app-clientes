@@ -176,7 +176,7 @@ function fecharPdv() {
   modais.slice().forEach(m => m.fechar());
   if (raiz) raiz.remove();
   raiz = null;
-  terminal = null; turnoTerminal = null; rascunhoLido = false; travado = false;
+  terminal = null; turnoTerminal = null; rascunhoLido = false; travado = false; portao = null; clearTimeout(timerPortao);
   document.body.classList.remove('pdv-aberto');
   if (/\/pdv$/.test(location.pathname)) history.replaceState(null, '', `/${AppState.slug}/painel`);
   if (ctx && ctx.aoSair) ctx.aoSair();
@@ -191,7 +191,7 @@ function ligarEventos() {
   $('[data-sair]').onclick = sair;
   $('[data-nova]').onclick = async () => { if (venda.itens.length && !(await descartarVenda('Começar uma venda nova? A venda atual será descartada.'))) return; venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); };
   $('[data-delivery]').onclick = abrirDelivery;
-  $('[data-turno]').onclick = () => (estado.caixaAberto ? fecharTurno() : abrirTurno());
+  $('[data-turno]').onclick = () => (estado.caixaAberto ? fecharTurno() : mostrarPortao());
   $('[data-camera]').onclick = abrirCamera;
   $('[data-finalizar]').onclick = finalizar;
   $('[data-abrir-gaveta]').onclick = () => $('[data-dir]').classList.add('aberta');
@@ -271,7 +271,7 @@ function entrarBusca() {
   const b = $('#pdv-busca');
   const texto = b.value.trim();
   if (!texto) return;
-  if (/^CX\d{1,2}-\d{1,9}$/i.test(texto)) { b.value = ''; renderGrade(); abrirRecibo(texto.toUpperCase()); return; }
+  if (/^#?CX\d{1,2}-\d{1,9}$/i.test(texto)) { b.value = ''; renderGrade(); abrirRecibo(texto.replace(/^#/, '').toUpperCase()); return; }
   if (/^VT-[A-Z0-9]{6}$/i.test(texto)) { b.value = ''; renderGrade(); aplicarVale(texto.toUpperCase()); return; }
   const m = texto.match(/^(\d{1,3})\s*[*xX]\s*(.+)$/);
   const qtd = m ? Math.max(1, Math.min(999, Number(m[1]))) : 1;
@@ -315,6 +315,7 @@ function renderTurno() {
     el.classList.add('fechado');
     $('[data-turno]').textContent = '🔓 Abrir caixa';
   }
+  agendarPortao();
 }
 function renderRede() {
   if (!raiz) return;
@@ -340,10 +341,11 @@ function turnoDeOutro() {
 }
 
 // Abre o turno pelo servidor (número do turno, sessão única, auditoria). Sem internet, o caixa principal abre pelo aparelho.
-async function abrirTurno() {
+async function abrirTurno(fundoDigitado = null) {
   if (!terminal) { showToast('Carregando o caixa... tente de novo em instantes.'); return false; }
   let fundo = 0;
-  if (terminal.possuiGavetaDinheiro) {
+  if (fundoDigitado !== null) fundo = terminal.possuiGavetaDinheiro ? fundoDigitado : 0;
+  else if (terminal.possuiGavetaDinheiro) {
     const t = prompt(`Abrir ${nomeCurto(terminal)}\n\nQuanto há de dinheiro na gaveta para troco? (R$)`, '0,00');
     if (t === null) return false;
     fundo = paraCentavos(t);
@@ -374,6 +376,7 @@ async function fecharTurno() {
     secundario: Boolean(terminal && !terminal.principal),
     filaPendente: lerFila().length,
     pedirPin: pedirSupervisor,
+    aoPendencias: (r) => pendenciasFechamento(turnoId, r),
     aoLog: registrarLog,
     aoFechar: () => {
       if (terminal) terminal.turnoAtivoId = null;
@@ -938,12 +941,14 @@ function telaConcluida(r) {
       <div class="pdv-ok-botoes">
         <button type="button" class="btn-outline-sm" data-imprimir>🖨 Imprimir (F9)</button>
         ${android ? `<a class="btn-outline-sm" data-externo data-rawbt href="${esc(linkRawbt(r))}">🖨 Impressora Bluetooth (RawBT)</a>` : ''}
-        ${tel.length >= 10 ? `<a class="btn-outline-sm btn-whats" data-externo target="_blank" rel="noopener" href="https://wa.me/55${esc(tel.replace(/^55/, ''))}?text=${encodeURIComponent(textoRecibo(r))}">📲 Enviar no WhatsApp</a>` : ''}
+        <a class="btn-outline-sm btn-whats" data-externo target="_blank" rel="noopener" href="https://wa.me/${tel.length >= 10 ? '55' + esc(tel.replace(/^55/, '')) : ''}?text=${encodeURIComponent(textoRecibo(r))}">📲 Enviar no WhatsApp</a>
+        <button type="button" class="btn-outline-sm" data-copiar>📋 Copiar recibo</button>
       </div>
       <label class="gc-check"><input type="checkbox" data-sempre ${lerPref('imprimirSempre') ? 'checked' : ''} /> Imprimir sempre ao finalizar</label>
       <button type="button" class="pdv-finalizar" data-nova-venda>NOVA VENDA (Enter)</button>
     </div>`);
   m.el.querySelector('[data-imprimir]').onclick = () => imprimir(r);
+  m.el.querySelector('[data-copiar]').onclick = () => copiarTexto(textoRecibo(r)).then(ok => showToast(ok ? '📋 Recibo copiado. Cole no WhatsApp ou onde quiser.' : 'Não foi possível copiar neste aparelho.'));
   m.el.querySelectorAll('[data-externo]').forEach(a => a.addEventListener('click', () => { saidaEsperada = true; }));
   m.el.querySelector('[data-sempre]').onchange = (e) => gravarPref('imprimirSempre', e.target.checked);
   m.el.querySelector('[data-nova-venda]').onclick = () => { m.fechar(); focarBusca(); };
@@ -1494,6 +1499,152 @@ async function abrirTransferencia() {
   };
 }
 
+// Copiar para a área de transferência (com plano B para navegadores antigos)
+async function copiarTexto(texto) {
+  try { await navigator.clipboard.writeText(texto); return true; } catch (_) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = texto; ta.style.cssText = 'position:fixed; opacity:0; top:0; left:0;';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.parentNode.removeChild(ta);
+    return ok;
+  } catch (_) { return false; }
+}
+
+// ===================== Portão do caixa: sem turno aberto, nada funciona =====================
+// Tela inteira travada até abrir o turno (fundo de troco + PIN do operador). Fecha sozinha quando o caixa abre.
+let portao = null, timerPortao = null;
+function agendarPortao() {
+  clearTimeout(timerPortao);
+  if (!raiz) return;
+  const precisa = terminal && (!estado.caixaAberto || turnoDeOutro());
+  if (!precisa) { if (portao) { portao.fechar(true); portao = null; } return; }
+  // espera os dados do caixa chegarem (evita piscar a trava enquanto carrega)
+  timerPortao = setTimeout(() => { if (raiz && terminal && (!estado.caixaAberto || turnoDeOutro())) mostrarPortao(); }, 900);
+}
+function mostrarPortao() {
+  if (!raiz || !terminal) return;
+  const outro = estado.caixaAberto ? turnoDeOutro() : null;
+  const chave = `${terminal.id}|${outro || ''}|${temPinOperador === false ? 'sem' : 'com'}`;
+  if (portao && portao.el.isConnected && portao.chave === chave) return;
+  if (portao) portao.fechar(true);
+  const gaveta = Boolean(terminal.possuiGavetaDinheiro);
+  const pedePin = temPinOperador !== false;
+  const m = abrirModal(outro ? `
+    <div class="pdv-portao">
+      <div class="pdv-ok-icone">🔒</div>
+      <h3>${esc(nomeCurto(terminal))} está em uso</h3>
+      <p class="gc-dica">Este caixa está com o turno de <strong>${esc(String(outro).split(/\s+/)[0])}</strong> aberto. Só essa pessoa vende aqui até fechar o turno. Cada caixa tem a sua gaveta e o seu fechamento.</p>
+      <button type="button" class="btn-outline-sm pdv-largo" data-trocar>👥 Trocar operador</button>
+      <button type="button" class="btn-outline-sm pdv-largo" data-sair-portao>✕ Sair do Modo Caixa</button>
+    </div>` : `
+    <form class="pdv-portao" novalidate>
+      <div class="pdv-ok-icone">🔐</div>
+      <h3>Abrir turno · ${esc(nomeCurto(terminal))}</h3>
+      <p class="gc-dica">O caixa está fechado. Para vender, abra o seu turno. Cada caixa (${esc(terminal.id)}) tem gaveta e fechamento próprios.</p>
+      <p class="pdv-portao-quem">👤 ${esc(ctx && ctx.nome ? ctx.nome : 'Operador')}</p>
+      ${gaveta ? '<label>Fundo de troco na gaveta (R$)<input name="fundo" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>' : '<p class="gc-dica">Este caixa não tem gaveta de dinheiro (só Pix e cartão).</p>'}
+      ${pedePin ? '<label>Seu PIN<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" /></label>' : '<p class="gc-dica">Crie o seu PIN rápido na janela ao lado para continuar.</p>'}
+      <p class="pdv-erro" data-erro></p>
+      <button class="pdv-finalizar" type="submit">🔓 ABRIR TURNO</button>
+      <button type="button" class="btn-outline-sm pdv-largo" data-sair-portao>✕ Sair do Modo Caixa</button>
+    </form>`, null, 'pdv-modal-trava pdv-modal-portao', { fixo: true });
+  m.chave = chave;
+  portao = m;
+  m.aoFechar = () => { if (portao === m) portao = null; };
+  const sairBtn = m.el.querySelector('[data-sair-portao]');
+  if (sairBtn) sairBtn.onclick = () => sair();
+  const trocar = m.el.querySelector('[data-trocar]');
+  if (trocar) trocar.onclick = async () => {
+    if (!confirm('Trocar de operador? Você sai da conta neste aparelho; a próxima pessoa entra com o login dela.')) return;
+    registrarLog('TROCA_OPERADOR', { saiu: ctx.nome || null });
+    try { await Promise.race([enviarLogs(), new Promise(r => setTimeout(r, 3000))]); } catch (_) {}
+    await signOut(auth).catch(() => {});
+    location.reload();
+  };
+  const f = m.el.querySelector('form');
+  if (!f) return;
+  (f.fundo || f.pin || f.querySelector('button')).focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const erro = m.el.querySelector('[data-erro]');
+    erro.textContent = '';
+    let fundo = 0;
+    if (f.fundo) {
+      fundo = f.fundo.value.trim() ? paraCentavos(f.fundo.value) : 0;
+      if (fundo === null) { erro.textContent = 'Valor do fundo inválido. Ex.: 100,00'; return; }
+    }
+    if (f.pin) {
+      const pin = f.pin.value.trim();
+      if (!/^\d{4}$/.test(pin)) { erro.textContent = 'Digite o seu PIN (4 números).'; return; }
+      try { await apiPdv({ acao: 'pinOperador', modo: 'verificar', pin }); await guardarPinLocal(pin); }
+      catch (err) {
+        let ok = false;
+        if (err instanceof TypeError) { try { ok = localStorage.getItem(chavePinLocal()) === await hashLocal(pin); } catch (_) {} }
+        if (!ok) { erro.textContent = err instanceof TypeError ? 'Sem internet e o PIN não confere com o guardado neste aparelho.' : err.message; f.pin.value = ''; f.pin.focus(); return; }
+      }
+    }
+    const btn = f.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    const ok = await abrirTurno(fundo);
+    btn.disabled = false;
+    if (ok) { m.fechar(true); if (portao === m) portao = null; }
+  };
+}
+
+// Fechar com pendências: pedidos em andamento / dinheiro com motoboy. Passa para outro caixa aberto (PIN) ou volta para resolver.
+async function pendenciasFechamento(turnoId, r) {
+  let info = null;
+  try { info = await apiPdv({ acao: 'pendencias', turnoId }); }
+  catch (err) { showToast(err instanceof TypeError ? 'Sem internet: conecte para conferir as pendências antes de fechar.' : err.message, 6000); return 'cancelar'; }
+  const emAndamento = info.emAndamento, naRua = info.dinheiroMotoboyCentavos;
+  if (!info.pedidos) return 'seguir';
+  const destinos = info.destinos || [];
+  return new Promise((resolver) => {
+    const m = abrirModal(`
+      <form novalidate>
+        <h3>⛔ Ainda não dá para fechar</h3>
+        <p class="gc-dica">Este turno tem pendências:</p>
+        <ul class="pdv-pendencias">
+          ${emAndamento ? `<li>📦 <strong>${emAndamento}</strong> pedido(s) em preparo ou em rota</li>` : ''}
+          ${naRua ? `<li>🛵 <strong>${reais(naRua)}</strong> em dinheiro de clientes com motoboys (sem acerto)</li>` : ''}
+        </ul>
+        ${destinos.length ? `
+          <p class="gc-dica">Troca de turno: passe as pendências para um caixa que está aberto. Fica registrado na auditoria.</p>
+          <label>Passar para<select name="destino">${destinos.map(d => `<option value="${esc(d.id)}">${esc(d.id)} · ${esc(d.nome)}${d.operadorNome ? ` (${esc(String(d.operadorNome).split(/\s+/)[0])})` : ''}</option>`).join('')}</select></label>
+          ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+          <p class="pdv-erro" data-erro></p>
+          <button class="btn-primary" type="submit">🔁 Passar pendências e fechar</button>`
+        : emAndamento ? '<p class="mb-alerta-pino">Termine (ou cancele) os pedidos em andamento, ou abra outro caixa para receber as pendências.</p>'
+        : '<p class="gc-dica">Nenhum outro caixa aberto: o dinheiro com os motoboys pode passar para o próximo turno deste caixa (com PIN).</p><button class="btn-primary" type="button" data-proximo>🛵 Passar para o próximo turno</button>'}
+        <button class="btn-outline-sm pdv-largo" type="button" data-voltar>Voltar e resolver</button>
+      </form>`, () => resolver('cancelar'));
+    m.el.querySelector('[data-voltar]').onclick = () => { m.fechar(true); resolver('cancelar'); };
+    const prox = m.el.querySelector('[data-proximo]');
+    if (prox) prox.onclick = () => { m.fechar(true); resolver('motoboy_proximo'); };
+    const f = m.el.querySelector('form');
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!f.destino) return;
+      const erro = m.el.querySelector('[data-erro]');
+      if (f.pin && !/^\d{4}$/.test(f.pin.value.trim())) { erro.textContent = 'Digite o PIN do supervisor.'; return; }
+      const btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        const d = await apiPdv({ acao: 'transferirPendencias', turnoId, destinoTerminalId: f.destino.value, pin: f.pin ? f.pin.value.trim() : '' });
+        m.fechar(true);
+        showToast(`🔁 ${d.transferidos} pendência(s) passaram para o ${d.para}.`, 5000);
+        resolver('transferido');
+      } catch (err) {
+        erro.textContent = err instanceof TypeError ? 'Sem internet.' : err.message;
+        if (f.pin) f.pin.value = '';
+        btn.disabled = false;
+      }
+    };
+  });
+}
+
 // Primeira vez do dono no PDV: criar o PIN do supervisor
 function sugerirCriarPin() {
   const m = abrirModal(`
@@ -1841,7 +1992,7 @@ let temPinOperador = null;
 // Cada operador tem um PIN rápido de 4 números para destravar a tela (criado na primeira vez)
 async function conferirPinOperador() {
   try { temPinOperador = (await apiPdv({ acao: 'pinOperador', modo: 'status' })).temPin; } catch (_) { return; }
-  if (!temPinOperador && raiz) criarPinOperador();
+  if (!temPinOperador && raiz) { agendarPortao(); criarPinOperador(); }
 }
 function criarPinOperador(aoCriar = null) {
   const m = abrirModal(`
@@ -1866,6 +2017,7 @@ function criarPinOperador(aoCriar = null) {
       temPinOperador = true;
       m.fechar(true);
       showToast('🔑 PIN criado!');
+      agendarPortao();
       if (aoCriar) aoCriar();
     } catch (err) { erro.textContent = err instanceof TypeError ? 'Sem internet: crie o PIN quando a conexão voltar.' : err.message; }
   };

@@ -1590,13 +1590,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -1788,6 +1788,45 @@ async function pdvApi(request, env) {
       ]);
       await gravarLogPdv(fs, lojaId, { ...quem, turnoId: turnoOrig, acao: 'TRANSFERENCIA_TERMINAL', autorizadoPor: autorizado, detalhes: { de: origemId, para: destinoId, valorCentavos: valor, motivo, turnoDestino: turnoDest } });
       return jsonResponse({ ok: true });
+    }
+    // ---------- Troca de turno com pendências: pedidos em andamento e dinheiro com motoboy passam para outro caixa aberto ----------
+    if (acao === 'transferirPendencias' || acao === 'pendencias') {
+      const origemId = String(corpo.terminalId || '');
+      const turnoOrig = String(corpo.turnoId || '');
+      if (!TERMINAL_OK.test(origemId) || !/^[A-Za-z0-9]{6,40}$/.test(turnoOrig)) throw new ErroPedido('Caixa inválido.');
+      const tu = await fs.ler(`${base}/turnos/${turnoOrig}`);
+      if (!tu || tu.status !== 'aberto') throw new ErroPedido('O turno deste caixa não está aberto.', 409);
+      if (tu.terminalId && tu.terminalId !== origemId) throw new ErroPedido('Este turno é de outro caixa.', 409);
+      const pedidos = await fs.consultarIgual(base, 'pedidos', 'turnoId', turnoOrig, 2000);
+      const emAndamento = (p) => ['novo', 'preparo', 'pronto', 'entrega'].includes(p.status);
+      const dinheiroNaRua = (p) => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && !p.acertoId && !['cancelado', 'ocorrencia', 'aguardando_pagamento'].includes(p.status);
+      const pend = pedidos.filter(p => emAndamento(p) || dinheiroNaRua(p));
+      // Caixas abertos que podem receber as pendências
+      const terms = await fs.listar(`${base}/terminais`);
+      const destinos = [];
+      for (const t of terms) {
+        if (t.id === origemId) continue;
+        const id = t.turnoAtivoId || (t.principal ? await caixaAberto(fs, lojaId) : null);
+        const x = id && id !== turnoOrig ? await fs.ler(`${base}/turnos/${id}`) : null;
+        if (x && x.status === 'aberto') destinos.push({ id: t.id, nome: t.nome || t.id, turnoId: id, operadorNome: x.operadorNome || null });
+      }
+      const resumo = {
+        emAndamento: pend.filter(emAndamento).length,
+        dinheiroMotoboyCentavos: pend.filter(dinheiroNaRua).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0),
+        pedidos: pend.length
+      };
+      if (acao === 'pendencias') return jsonResponse({ ...resumo, destinos: destinos.map(({ turnoId, ...d }) => d) });
+      if (!pend.length) return jsonResponse({ ok: true, ...resumo, transferidos: 0 });
+      const destinoId = String(corpo.destinoTerminalId || '');
+      const destino = destinos.find(d => d.id === destinoId);
+      if (!destino) throw new ErroPedido('Escolha um caixa que esteja com o turno aberto.', 409);
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'passar as pendências para outro caixa', quem);
+      const agora = new Date();
+      await fs.atualizarVarios(pend.map(p => ({ caminho: `${base}/pedidos/${p.id}`, dados: { turnoId: destino.turnoId, turnoOriginalId: p.turnoOriginalId || turnoOrig, pendenciaTransferidaEm: agora } })));
+      await fs.atualizar(`${base}/turnos/${turnoOrig}`, { pendenciasTransferidas: { para: destino.id, turnoId: destino.turnoId, pedidos: pend.length, dinheiroMotoboyCentavos: resumo.dinheiroMotoboyCentavos, em: agora } });
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId: turnoOrig, acao: 'TRANSFERENCIA_PENDENCIAS', autorizadoPor: autorizado,
+        detalhes: { de: origemId, para: destino.id, turnoDestino: destino.turnoId, pedidos: pend.length, emAndamento: resumo.emAndamento, valorCentavos: resumo.dinheiroMotoboyCentavos, numeros: pend.slice(0, 30).map(p => p.numeroPedido || p.codigoRecibo || p.id) } });
+      return jsonResponse({ ok: true, ...resumo, transferidos: pend.length, para: destino.id });
     }
 
     // ---------- Registro de auditoria vindo do caixa (inclusive o que ficou na fila sem internet) ----------
