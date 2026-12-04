@@ -106,6 +106,9 @@ export default {
       if ((url.pathname === '/api/pin' || url.pathname === '/api/pdv/autorizar-pin') && request.method === 'POST') {
         return pinDono(request, env);
       }
+      if (url.pathname === '/api/frete/calcular' && request.method === 'POST') {
+        return await freteApi(request, env);
+      }
       if (url.pathname === '/api/pdv' && request.method === 'POST') {
         return pdvApi(request, env);
       }
@@ -334,9 +337,12 @@ async function criarPedidoSeguro(request, env) {
     let freteCentavos = 0;
     let distanciaKm = null;
     if (tipoEntrega === 'entrega') {
-      const frete = calcularFrete(loja, destino, new Date(), subtotalCentavos);
+      // No modo "por bairro" o valor vem do bairro escrito pelo cliente
+      const frete = calcularFrete(loja, { ...(destino || {}), bairro: enderecoPartes && enderecoPartes.bairro }, new Date(), subtotalCentavos);
       if (frete.configurado) {
+        if (frete.precisaBairro) throw new ErroPedido('Escreva o bairro para calcularmos a entrega.');
         if (frete.precisaLocal) throw new ErroPedido('Marque sua localização no mapa para calcularmos a entrega.');
+        if (frete.foraBairro) throw new ErroPedido(`A loja não entrega no bairro ${String(frete.bairro).slice(0, 60)}. Escolha retirar na loja.`);
         if (frete.fora) throw new ErroPedido(`Seu endereço (${frete.distanciaKm} km) fica fora da área de entrega. Escolha retirar na loja.`);
         if (frete.bloqueado) throw new ErroPedido(`Não entregamos em ${frete.area.nome} ${frete.area.sempre ? 'no momento' : `das ${frete.area.inicio} às ${frete.area.fim}`}. Escolha retirar na loja.`, 409);
         freteCentavos = frete.freteCentavos;
@@ -413,6 +419,11 @@ async function criarPedidoSeguro(request, env) {
       totalCentavos,
       formaPagamento,
       trocoParaCentavos: formaPagamento === 'dinheiro' ? trocoParaCentavos : 0,
+      // Frete congelado na criação (estado 1 de 4): o ganho do motoboy não muda depois, nem com cupom ou frete grátis
+      ...(tipoEntrega === 'entrega' ? {
+        freteEstado: 'frete_calculado', repasseMotoboyStatus: 'aguardando_entrega',
+        repasseMotoboyCentavos: calcularRepasse(loja.repasse, { freteCentavos, distanciaKm, enderecoPartes, adicionalChuva: Boolean(loja.repasse && loja.repasse.chuvaAtiva) }, loja)
+      } : {}),
       status: pixOnline ? 'aguardando_pagamento' : 'novo',
       origem,
       canal: 'vitrine',
@@ -926,6 +937,10 @@ async function carimbarPedido(request, env) {
     if (p.contabilizadoEm) return jsonResponse({ ok: true, contado: false, jaContado: true });
     // Repasse do motoboy desta corrida (regra da loja), gravado no pedido na conclusão
     const repasseCalc = p.motoboyId && p.repasseMotoboyCentavos == null ? { repasseMotoboyCentavos: calcularRepasse(loja && loja.repasse, p, loja) } : {};
+    // Estado 3 de 4: entregue = frete devido ao motoboy (entra no "A receber"), com o dia da loja (fuso de SP)
+    if (p.motoboyId && !p.acertoId && !['pago', 'disputa'].includes(p.repasseMotoboyStatus)) {
+      Object.assign(repasseCalc, { freteEstado: 'frete_devido', repasseMotoboyStatus: 'pendente_acerto', dataOperacional: diaDaLoja(loja, p.entregueEm ? new Date(p.entregueEm) : new Date()) });
+    }
     const whatsapp = String(p.clienteWhatsapp || '').replace(/\D/g, '');
     if (whatsapp.length < 10 || whatsapp.length > 13) {
       await fs.atualizarSeVersao(caminho, { contabilizadoEm: new Date(), ...repasseCalc }, lido.versao);
@@ -953,32 +968,54 @@ async function carimbarPedido(request, env) {
 
 // =====================================================================
 // GANHOS DO MOTOBOY: regra de repasse da loja, extrato do turno e acerto com o balcão
-// lojas/{id}.repasse = { tipo: 'fixo'|'taxa'|'faixas', diariaCentavos, porEntregaCentavos, percentualTaxa,
+// lojas/{id}.repasse = { tipo: 'fixo'|'taxa'|'faixas'|'km', taxaBaseCentavos, porKmCentavos, regraEntregaAgrupada: 'integral_por_pedido'|'adicional_parada', adicionalParadaCentavos, diariaCentavos, porEntregaCentavos, percentualTaxa,
 //   minimoCentavos, faixas: [{ ateKm, centavos }], adicionalChuvaCentavos, chuvaAtiva, metaEntregas, bonusMetaCentavos }
 // lojas/{id}/turnosMotoboy/{uid} = { fundoTrocoCentavos, status: 'aberto'|'aguardando_acerto', encerradoEm }
 // lojas/{id}/acertos_motoboy/{id} = resumo imutável do turno acertado (e os pedidos ganham acertoId)
 // =====================================================================
+// Quanto o motoboy ganha numa corrida (igual ao Worker): valor fixo, % da taxa, faixa de km ou por km
+// (taxa base + R$ por km, km arredondado para cima de 0,5 em 0,5), nunca menos que o piso mínimo
+// (frete grátis não tira o ganho dele) + adicional de chuva/horário nobre.
+// O valor é calculado e CONGELADO quando o pedido é criado (repasseMotoboyCentavos).
+function valorTabelaFrete(loja, p) {
+  const f = loja && loja.frete;
+  if (!f || f.modo === 'gratis') return 0;
+  if (f.modo === 'bairro') { const vb = valorPorBairro(f, (p.enderecoPartes && p.enderecoPartes.bairro) || p.bairro); return vb ? vb.centavos : 0; }
+  return Number(p.distanciaKm) > 0 ? valorFreteKm(f, Number(p.distanciaKm)) : 0;
+}
+const kmMeioEmMeio = (km) => Math.ceil((Number(km) || 0) * 2) / 2;
 function calcularRepasse(rep, p, loja = null) {
   // Loja sem regra própria de repasse: o motoboy ganha a taxa de entrega do pedido. Frete grátis para o
   // cliente não zera o motoboy: vale o que a entrega custaria pela tabela de frete da loja.
   if (!rep || !rep.tipo) {
     let v = Number(p.freteCentavos) || 0;
-    if (!v && loja && loja.frete && loja.frete.modo !== 'gratis' && Number(p.distanciaKm) > 0) v = valorFreteKm(loja.frete, Number(p.distanciaKm));
+    if (!v) v = valorTabelaFrete(loja, p);
     if (p.adicionalChuva) v += Number(rep && rep.adicionalChuvaCentavos) || 0;
     return Math.max(0, Math.round(v));
   }
   let v;
-  if (rep.tipo === 'taxa') v = Math.round((Number(p.freteCentavos) || 0) * (Number(rep.percentualTaxa) || 100) / 100);
+  if (rep.tipo === 'taxa') v = Math.round((Number(p.freteCentavos) || valorTabelaFrete(loja, p)) * (Number(rep.percentualTaxa) || 100) / 100);
   else if (rep.tipo === 'faixas') {
     const km = Number(p.distanciaKm) || 0;
     const faixas = (Array.isArray(rep.faixas) ? rep.faixas : []).filter(f => Number(f.centavos) >= 0).sort((a, b) => Number(a.ateKm) - Number(b.ateKm));
     const f = faixas.find(x => km <= Number(x.ateKm)) || faixas[faixas.length - 1];
     v = f ? Number(f.centavos) || 0 : 0;
-  } else v = Number(rep.porEntregaCentavos) || 0;
-  // Frete grátis para o cliente não tira o ganho do motoboy: vale o mínimo por corrida
+  } else if (rep.tipo === 'km') v = (Number(rep.taxaBaseCentavos) || 0) + Math.round(kmMeioEmMeio(p.distanciaKm) * (Number(rep.porKmCentavos) || 0));
+  else v = Number(rep.porEntregaCentavos) || 0;
   v = Math.max(v, Number(rep.minimoCentavos) || 0);
   if (p.adicionalChuva) v += Number(rep.adicionalChuvaCentavos) || 0;
   return Math.max(0, Math.round(v));
+}
+
+// Os 4 estados do frete de um pedido de entrega (igual ao Worker):
+//  frete_calculado (pedido criado) → frete_reservado (aceito / em preparo / na rua) →
+//  frete_devido (entregue: entra no "A receber" do motoboy) → frete_quitado (pago no acerto)
+function estadoFrete(p) {
+  if (!p) return null;
+  if (p.acertoId || p.repasseMotoboyStatus === 'pago') return 'frete_quitado';
+  if (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)) return 'frete_devido';
+  if (['preparo', 'pronto', 'entrega'].includes(p.status)) return 'frete_reservado';
+  return 'frete_calculado';
 }
 
 // Saldo em dinheiro físico da gaveta de um turno (igual ao "dinheiro esperado" do fechamento)
@@ -1015,6 +1052,19 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
   const pendentes = pedidos
     .filter(p => !p.acertoId && p.repasseMotoboyStatus !== 'pago' && (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)))
     .filter(p => quando(p) >= limite);
+  // Entrega agrupada: pedido que já estava na bag antes da entrega anterior terminar = mesma viagem.
+  // Com a regra 'adicional_parada', a 1ª entrega da viagem paga cheio e as outras pagam o adicional por parada.
+  const paradas = new Set();
+  if (rep.regraEntregaAgrupada === 'adicional_parada') {
+    const ms = (v) => Date.parse(v) || 0;
+    let fimViagem = 0;
+    pendentes.filter(p => p.status === 'concluido' && p.entregueEm).sort((a, b) => ms(a.entregueEm) - ms(b.entregueEm)).forEach(p => {
+      const saiu = ms(p.saiuParaEntregaEm);
+      if (saiu && fimViagem && saiu < fimViagem && !p.repasseAjustado) paradas.add(p.id);
+      fimViagem = ms(p.entregueEm);
+    });
+  }
+  const valorParada = (p) => (Number(rep.adicionalParadaCentavos) || 0) + (p.adicionalChuva ? Number(rep.adicionalChuvaCentavos) || 0 : 0);
   const corridas = pendentes
     .filter(p => periodo !== 'dia' || diaDaLoja(loja, new Date(quando(p))) === hoje)
     .map(p => {
@@ -1029,7 +1079,8 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
         id: p.id, numero: p.numeroPedido || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
         em: p.entregueEm || p.canceladoEm || null, cancelado: p.status === 'cancelado',
         // Corrida gravada com R$ 0 quando a loja ainda não tinha regra: recalcula (padrão = taxa de entrega)
-        repasseCentavos: p.repasseMotoboyCentavos != null && !(!rep.tipo && Number(p.repasseMotoboyCentavos) === 0) ? Number(p.repasseMotoboyCentavos) : calcularRepasse(rep, p, loja),
+        repasseCentavos: paradas.has(p.id) ? valorParada(p) : p.repasseMotoboyCentavos != null && !(!rep.tipo && Number(p.repasseMotoboyCentavos) === 0) ? Number(p.repasseMotoboyCentavos) : calcularRepasse(rep, p, loja),
+        parada: paradas.has(p.id),
         subsidio: !(Number(p.freteCentavos) > 0), chuva: Boolean(p.adicionalChuva), dinheiroCentavos: dinheiro, cartaoCentavos: cartao,
         forma, valorCentavos: concluido ? valor : 0, freteCentavos: Number(p.freteCentavos) || 0,
         dia: diaDaLoja(loja, new Date(quando(p))),
@@ -1227,7 +1278,7 @@ async function acertosMotoboy(request, env) {
       if (!p || p.motoboyId !== uid) throw new ErroPedido('Corrida não encontrada.', 404);
       if (p.acertoId || p.repasseMotoboyStatus === 'pago') throw new ErroPedido('Esta corrida já foi paga.', 409);
       const antes = p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) : calcularRepasse(loja && loja.repasse, p, loja);
-      await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { repasseMotoboyCentavos: v, repasseMotoboyStatus: 'pendente' });
+      await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { repasseMotoboyCentavos: v, repasseMotoboyStatus: 'pendente_acerto', repasseAjustado: true });
       await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, acao: 'AJUSTE_REPASSE', autorizadoPor: autorizado, detalhes: { pedidoId, numeroPedido: p.numeroPedido || null, de: antes, para: v, motivo: (p.divergenciaRepasse && p.divergenciaRepasse.motivo) || null } });
       return jsonResponse({ ok: true });
     }
@@ -1267,10 +1318,10 @@ async function acertosMotoboy(request, env) {
         entregas: ext.entregas, diariaCentavos: ext.diariaCentavos, somaCorridasCentavos: ext.somaCorridasCentavos, bonusCentavos: ext.bonusCentavos,
         fundoTrocoCentavos: ext.fundoTrocoCentavos, dinheiroRecebidoCentavos: ext.dinheiroRecebidoCentavos, cartaoCentavos: ext.cartaoCentavos,
         receberCentavos: ext.receberCentavos, devolverCentavos: ext.devolverCentavos, saldoCentavos: ext.saldoCentavos,
-        corridas: ext.corridas.map(c => ({ id: c.id, numero: c.numero, bairro: c.bairro, em: c.em, repasseCentavos: c.repasseCentavos, dinheiroCentavos: c.dinheiroCentavos, cancelado: c.cancelado })) };
+        corridas: ext.corridas.map(c => ({ id: c.id, numero: c.numero, bairro: c.bairro, em: c.em, repasseCentavos: c.repasseCentavos, dinheiroCentavos: c.dinheiroCentavos, cancelado: c.cancelado, parada: Boolean(c.parada) })) };
       if (!(await fs.criarSeNaoExiste(`lojas/${lojaId}/acertos_motoboy/${acertoId}`, resumo))) throw new ErroPedido('Tente de novo.', 409);
       // Cada corrida fica marcada como paga (não dá para pagar duas vezes)
-      await fs.atualizarVarios(ext.corridas.map(c => ({ caminho: `lojas/${lojaId}/pedidos/${c.id}`, dados: { acertoId, repasseMotoboyStatus: 'pago', repasseQuitadoEm: new Date(), repasseQuitacaoId: acertoId } })));
+      await fs.atualizarVarios(ext.corridas.map(c => ({ caminho: `lojas/${lojaId}/pedidos/${c.id}`, dados: { acertoId, repasseMotoboyStatus: 'pago', freteEstado: 'frete_quitado', repassePagoCentavos: c.repasseCentavos, repasseQuitadoEm: new Date(), repasseQuitacaoId: acertoId } })));
       // Sobrou corrida pendente fora do período (quitou só o dia): o turno dele continua aberto, sem o troco já devolvido
       if (ext.pendentesForaDoPeriodo > 0) await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, dados: { fundoTrocoCentavos: 0, status: 'aberto', nome: resumo.nome } }]);
       else await fs.apagar([`lojas/${lojaId}/turnosMotoboy/${uid}`]);
@@ -2540,10 +2591,12 @@ function nomeNoPedido(prod) {
 //  'distancia' = taxa base com X km incluídos + R$ por km a mais (padrão das lojas antigas)
 //  'faixas'    = tabela "até N km = R$ X"
 //  'gratis'    = sem taxa
+//  'bairro'    = tabela por bairro (ver valorPorBairro); aqui, sem bairro, vale o menor valor da tabela
 function valorFreteKm(f, km) {
   const modo = f.modo || 'distancia';
   if (modo === 'gratis') return 0;
   if (modo === 'fixo') return Number(f.fixoCentavos) || 0;
+  if (modo === 'bairro') { const v = (Array.isArray(f.bairros) ? f.bairros : []).map(b => Number(b.centavos) || 0); return v.length ? Math.min(...v) : 0; } // sem bairro: o menor valor da tabela
   if (modo === 'faixas') {
     const faixas = (Array.isArray(f.faixas) ? f.faixas : []).filter(x => Number(x.ateKm) > 0).sort((a, b) => Number(a.ateKm) - Number(b.ateKm));
     if (!faixas.length) return 0;
@@ -2554,22 +2607,160 @@ function valorFreteKm(f, km) {
   // arredonda o valor por km para cima, de 50 em 50 centavos
   return (Number(f.baseCentavos) || 0) + Math.ceil((excedente * (Number(f.porKmCentavos) || 0)) / 50) * 50;
 }
+// Modo 'bairro': tabela "bairro = R$ X". Bairro fora da lista usa o valor de "outros bairros" (ou não entrega).
+// O nome é comparado sem acento, maiúscula ou pontuação ("Jd. São José" = "jd sao jose").
+const normalizarBairro = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function valorPorBairro(f, bairro) {
+  const n = normalizarBairro(bairro);
+  if (!n || !f) return null;
+  const b = (Array.isArray(f.bairros) ? f.bairros : []).find(x => normalizarBairro(x.nome) === n);
+  if (b) return { centavos: Math.max(0, Number(b.centavos) || 0), nome: b.nome };
+  const outros = f.bairroOutrosCentavos;
+  return outros !== null && outros !== undefined && outros !== '' && Number(outros) >= 0 ? { centavos: Number(outros), nome: null, outros: true } : null;
+}
+
+// Faixas manuais (quando o endereço não é achado no mapa): o caixa escolhe a faixa e vale o km do fim da faixa
+const FAIXAS_MANUAIS = [
+  { id: 'ate2', rotulo: 'Até 2 km', km: 2 },
+  { id: '2a4', rotulo: '2 a 4 km', km: 4 },
+  { id: '4a7', rotulo: '4 a 7 km', km: 7 },
+  { id: 'mais7', rotulo: 'Acima de 7 km', km: null }
+];
+function kmDaFaixa(f, id) {
+  const fx = FAIXAS_MANUAIS.find(x => x.id === id);
+  if (!fx) return null;
+  return fx.km != null ? fx.km : Math.max(9, Number(f && f.raioMaxKm) || 0);
+}
+
+// destino = { lat, lng, bairro? } — no modo 'bairro' o valor vem do bairro (o mapa só confere o raio e as áreas sem entrega)
 function calcularFrete(loja, destino, data = new Date(), subtotalCentavos = 0) {
   const f = loja && loja.frete;
   const origem = loja && loja.localizacao;
-  if (!f || !coordsValidas(origem)) return { configurado: false, freteCentavos: 0 };
-  if (!coordsValidas(destino)) return { configurado: true, precisaLocal: true };
-  const km = distanciaRetaKm(origem, destino) * FATOR_RUAS;
-  const distanciaKm = Math.round(km * 10) / 10;
-  if (Number(f.raioMaxKm) > 0 && km > Number(f.raioMaxKm)) return { configurado: true, fora: true, distanciaKm };
-  const area = areaBloqueada(loja, destino, data);
-  if (area) return { configurado: true, bloqueado: true, distanciaKm, area: { nome: area.nome || 'esta região', sempre: !!area.sempre, inicio: area.inicio, fim: area.fim } };
+  const porBairro = Boolean(f && f.modo === 'bairro');
+  if (!f || (!coordsValidas(origem) && !porBairro)) return { configurado: false, freteCentavos: 0 };
+  const temCoords = coordsValidas(destino) && coordsValidas(origem);
+  const bairro = destino && destino.bairro ? String(destino.bairro) : '';
+  if (!temCoords && !(porBairro && normalizarBairro(bairro))) return { configurado: true, precisaLocal: true };
+
+  let km = null, distanciaKm = null;
+  if (temCoords) {
+    km = distanciaRetaKm(origem, destino) * FATOR_RUAS;
+    distanciaKm = Math.round(km * 10) / 10;
+    if (Number(f.raioMaxKm) > 0 && km > Number(f.raioMaxKm)) return { configurado: true, fora: true, distanciaKm };
+    const area = areaBloqueada(loja, destino, data);
+    if (area) return { configurado: true, bloqueado: true, distanciaKm, area: { nome: area.nome || 'esta região', sempre: !!area.sempre, inicio: area.inicio, fim: area.fim } };
+  }
+  let base;
+  if (porBairro) {
+    if (!normalizarBairro(bairro)) return { configurado: true, precisaLocal: true, precisaBairro: true, distanciaKm };
+    const vb = valorPorBairro(f, bairro);
+    if (!vb) return { configurado: true, fora: true, foraBairro: true, bairro, distanciaKm };
+    base = vb.centavos;
+  } else base = valorFreteKm(f, km);
+
+  // Frete grátis acima de um valor de pedido (opcional): zera a entrega, inclusive adicionais
   const gratisAcima = Number(f.gratisAcimaCentavos) || 0;
   if (gratisAcima > 0 && Number(subtotalCentavos) >= gratisAcima) return { configurado: true, freteCentavos: 0, distanciaKm, adicional: null, gratisPorValor: true };
-  let freteCentavos = valorFreteKm(f, km);
   const extra = adicionaisAgora(loja, data);
-  freteCentavos += extra.centavos;
-  return { configurado: true, freteCentavos, distanciaKm, adicional: extra.texto };
+  return { configurado: true, freteCentavos: base + extra.centavos, distanciaKm, adicional: extra.texto };
+}
+
+// =====================================================================
+// FRETE NO CAIXA: POST /api/frete/calcular (dono e balcão). O caixa manda o endereço digitado (ou o bairro,
+// ou a faixa de km escolhida à mão) e recebe a taxa do cliente + o ganho do motoboy, com a MESMA conta do site.
+// Endereço → ponto no mapa (OpenStreetMap) fica guardado 30 dias no KV com a chave geo:<lojaId>:<hash>
+// (só o hash do endereço, nunca o texto; nada de nome ou telefone do cliente).
+// =====================================================================
+const GEO_TTL = 30 * 24 * 3600;
+async function geocodificarEndereco(env, loja, lojaId, partes) {
+  const end = loja.endereco || {};
+  const cep = String(partes.cep || '').replace(/\D/g, '');
+  let { rua = '', numero = '', bairro = '' } = partes;
+  let cidade = partes.cidade || end.cidade || '', uf = partes.uf || end.uf || '';
+  if (cep.length === 8 && (!rua || !bairro)) {
+    try {
+      const v = await (await fetch(`https://viacep.com.br/ws/${cep}/json/`)).json();
+      if (v && !v.erro) { rua = rua || v.logradouro || ''; bairro = bairro || v.bairro || ''; cidade = v.localidade || cidade; uf = v.uf || uf; }
+    } catch (_) {}
+  }
+  const texto = String(partes.texto || '').trim();
+  const consulta = (texto ? [texto, cidade, uf] : [[rua, numero].filter(Boolean).join(', '), bairro, cidade, uf]).filter(Boolean).join(', ');
+  if (normalizarBairro(consulta).length < 4) return { achou: false, bairro };
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalizarBairro(consulta))))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+  const chave = `geo:${lojaId}:${hash}`;
+  const kv = env.FOTOS;
+  if (kv) {
+    const c = await kv.get(chave, { type: 'json' }).catch(() => null);
+    if (c) return c.nada ? { achou: false, bairro, cache: true } : { achou: true, lat: c.lat, lng: c.lng, bairro: bairro || c.bairro || '', cache: true };
+  }
+  const q = new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'br', addressdetails: '1', 'accept-language': 'pt-BR', q: consulta });
+  const o = loja.localizacao;
+  if (coordsValidas(o)) { q.set('viewbox', `${o.lng - 0.3},${o.lat + 0.3},${o.lng + 0.3},${o.lat - 0.3}`); q.set('bounded', '1'); }
+  let achado = null;
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?${q}`, { headers: { 'User-Agent': 'DeliveryPro/1.0 (calculo de frete)', 'Accept-Language': 'pt-BR' } });
+    const d = r.ok ? await r.json() : null;
+    const x = Array.isArray(d) && d[0];
+    if (x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon))) {
+      const a = x.address || {};
+      achado = { lat: Math.round(Number(x.lat) * 1e6) / 1e6, lng: Math.round(Number(x.lon) * 1e6) / 1e6, bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '' };
+    }
+    if (kv && r.ok) await kv.put(chave, JSON.stringify(achado || { nada: true }), { expirationTtl: achado ? GEO_TTL : 86400 }).catch(() => {});
+  } catch (_) {}
+  return achado ? { achou: true, lat: achado.lat, lng: achado.lng, bairro: bairro || achado.bairro } : { achou: false, bairro };
+}
+
+async function freteApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const { fs } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const loja = await fs.ler(`lojas/${lojaId}`);
+    if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+    const f = loja.frete;
+    if (!f) return jsonResponse({ configurado: false });
+    const limpar = (v, n = 120) => String(v || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+    const partes = { texto: limpar(corpo.endereco, 250), cep: limpar(corpo.cep, 9), bairro: limpar(corpo.bairro, 60) };
+    const subtotal = Math.max(0, Math.round(Number(corpo.subtotalCentavos) || 0));
+    const chuva = Boolean(loja.repasse && loja.repasse.chuvaAtiva);
+    const faixasManuais = () => FAIXAS_MANUAIS.map(x => {
+      const km = kmDaFaixa(f, x.id);
+      return { id: x.id, rotulo: x.rotulo, km, freteCentavos: valorFreteKm(f, km) + adicionaisAgora(loja).centavos };
+    });
+    const resposta = (r, extra) => {
+      const p = { freteCentavos: r.freteCentavos || 0, distanciaKm: r.distanciaKm, enderecoPartes: { bairro: extra.bairro || '' }, adicionalChuva: chuva };
+      return jsonResponse({ configurado: true, modo: f.modo || 'distancia', ...r, ...extra, repasseCentavos: r.fora || r.bloqueado || r.precisaLocal ? null : calcularRepasse(loja.repasse, p, loja) });
+    };
+    // 1) Faixa escolhida à mão (o endereço não foi achado no mapa)
+    if (corpo.faixa) {
+      const km = kmDaFaixa(f, String(corpo.faixa));
+      if (km == null) throw new ErroPedido('Faixa inválida.');
+      if (Number(f.raioMaxKm) > 0 && km > Number(f.raioMaxKm) && String(corpo.faixa) !== 'mais7') return resposta({ fora: true, distanciaKm: km }, { fonte: 'faixa' });
+      const gratis = Number(f.gratisAcimaCentavos) > 0 && subtotal >= Number(f.gratisAcimaCentavos);
+      const extra = adicionaisAgora(loja);
+      return resposta({ freteCentavos: gratis ? 0 : valorFreteKm(f, km) + extra.centavos, distanciaKm: km, adicional: gratis ? null : extra.texto, gratisPorValor: gratis }, { fonte: 'faixa', faixa: String(corpo.faixa) });
+    }
+    // 2) Por bairro: o bairro escolhido manda (sem precisar do mapa)
+    if (f.modo === 'bairro' && partes.bairro) {
+      const r = calcularFrete({ ...loja, localizacao: null }, { bairro: partes.bairro }, new Date(), subtotal);
+      return resposta(r, { fonte: 'bairro', bairro: partes.bairro });
+    }
+    // 3) Endereço digitado → mapa (com cache) → mesma conta do site
+    if (!partes.texto && !partes.cep) throw new ErroPedido('Digite o endereço (rua, número e bairro).');
+    const g = await geocodificarEndereco(env, loja, lojaId, partes);
+    if (!g.achou) {
+      if (f.modo === 'bairro' && g.bairro) return resposta(calcularFrete({ ...loja, localizacao: null }, { bairro: g.bairro }, new Date(), subtotal), { fonte: 'bairro', bairro: g.bairro });
+      return jsonResponse({ configurado: true, modo: f.modo || 'distancia', naoAchou: true, faixas: f.modo === 'bairro' ? [] : faixasManuais(), bairros: f.modo === 'bairro' ? (f.bairros || []).map(b => b.nome) : [] });
+    }
+    const r = calcularFrete(loja, { lat: g.lat, lng: g.lng, bairro: g.bairro }, new Date(), subtotal);
+    return resposta(r, { fonte: g.cache ? 'cache' : 'mapa', bairro: g.bairro || '', faixas: faixasManuais() });
+  } catch (e) {
+    if (e instanceof ErroPedido) return jsonResponse({ erro: e.message }, e.status);
+    console.error('frete', e);
+    return jsonResponse({ erro: 'Não foi possível calcular o frete.' }, 500);
+  }
 }
 
 // ---- Horário de funcionamento: MESMA conta de js/horario.js (se mudar lá, mude aqui) ----

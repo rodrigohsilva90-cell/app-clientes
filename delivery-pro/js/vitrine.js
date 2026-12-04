@@ -697,12 +697,15 @@ function ligarSimuladorFrete(loja) {
     const end = await buscarCep(campo.value);
     if (!end) { mostrar('CEP não encontrado. Confira os números.'); return; }
     const p = end.rua ? await localizarEndereco({ ...end, cep: campo.value }, loja.localizacao) : null;
-    if (!p) { mostrar(`📍 ${esc([end.bairro, end.cidade].filter(Boolean).join(', '))}: não deu para estimar pelo CEP. O valor exato aparece ao finalizar o pedido.`); return; }
-    const f = calcularFrete(loja, p);
+    const porBairro = Boolean(loja.frete && loja.frete.modo === 'bairro' && end.bairro);
+    if (!p && !porBairro) { mostrar(`📍 ${esc([end.bairro, end.cidade].filter(Boolean).join(', '))}: não deu para estimar pelo CEP. O valor exato aparece ao finalizar o pedido.`); return; }
+    const f = calcularFrete(loja, { ...(p || {}), bairro: end.bairro });
     const onde = esc([end.rua, end.bairro].filter(Boolean).join(' – '));
-    if (f.fora) mostrar(`📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`);
+    if (f.foraBairro) mostrar(`📍 ${onde}: a loja <strong>não entrega nesse bairro</strong>. Você pode pedir e retirar na loja.`);
+    else if (f.fora) mostrar(`📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`);
     else if (f.bloqueado) mostrar(`📍 ${onde}: a loja não entrega nessa região ${f.area.sempre ? 'no momento' : `das ${esc(f.area.inicio)} às ${esc(f.area.fim)}`}. Você pode retirar na loja.`);
-    else mostrar(`📍 ${onde}: entrega por volta de <strong>${formatarCentavos(f.freteCentavos)}</strong> (${f.distanciaKm} km). O valor exato sai quando você marcar sua casa no mapa.`);
+    else if (f.precisaLocal) mostrar(`📍 ${onde}: o valor exato aparece ao finalizar o pedido.`);
+    else mostrar(`📍 ${onde}: entrega por volta de <strong>${formatarCentavos(f.freteCentavos)}</strong>${f.distanciaKm != null ? ` (${f.distanciaKm} km)` : ''}. O valor exato sai quando você marcar sua casa no mapa.`);
   };
 }
 
@@ -1111,6 +1114,8 @@ function abrirModalCheckout() {
     statusMapa(p.exato ? '✅ Achamos! Confira se o pino está na sua porta.' : '📍 Achamos a rua. <strong>Arraste o mapa</strong> até o pino ficar na sua casa.');
   }
   const agendarBusca = () => { clearTimeout(timerBusca); timerBusca = setTimeout(localizarNoMapa, 900); };
+  // Loja "por bairro": o valor da entrega muda assim que o bairro muda
+  if (loja.frete && loja.frete.modo === 'bairro') document.getElementById('chk-bairro').addEventListener('input', () => atualizarTotais());
   ['chk-rua', 'chk-numero', 'chk-bairro'].forEach(id => {
     const el = document.getElementById(id);
     el.addEventListener('input', agendarBusca);
@@ -1148,18 +1153,19 @@ function abrirModalCheckout() {
       freteAtual = { freteCentavos: 0 };
       linhaFrete.classList.add('hidden');
     } else {
-      freteAtual = calcularFrete(loja, destino, new Date(), subtotalCentavos);
+      // Loja "por bairro": o valor vem do bairro escrito (o mapa confere o raio e as áreas sem entrega)
+      freteAtual = calcularFrete(loja, { ...(destino || {}), bairro: lerCampos().bairro }, new Date(), subtotalCentavos);
       linhaFrete.classList.remove('hidden');
       const valor = document.getElementById('chk-frete');
       if (!freteAtual.configurado) {
         valor.textContent = 'a combinar';
         freteAtual = { freteCentavos: 0 };
       } else if (freteAtual.precisaLocal) {
-        valor.textContent = 'marque no mapa';
+        valor.textContent = freteAtual.precisaBairro ? 'escreva o bairro' : 'marque no mapa';
         btn.classList.add('btn-pendente');
       } else if (freteAtual.fora) {
         valor.textContent = 'indisponível';
-        aviso.innerHTML = `📍 Seu endereço fica a ${freteAtual.distanciaKm} km, fora da área de entrega. <button class="btn-outline-sm" type="button" id="chk-virar-retirada">Retirar na loja</button>`;
+        aviso.innerHTML = `${freteAtual.foraBairro ? `📍 A loja não entrega no bairro <strong>${esc(freteAtual.bairro)}</strong>. Confira o nome do bairro ou` : `📍 Seu endereço fica a ${freteAtual.distanciaKm} km, fora da área de entrega.`} <button class="btn-outline-sm" type="button" id="chk-virar-retirada">Retirar na loja</button>`;
         aviso.classList.remove('hidden');
         document.getElementById('chk-virar-retirada').onclick = () => {
           content.querySelector('input[name="chk-tipo"][value="retirada"]').checked = true;
@@ -1179,7 +1185,7 @@ function abrirModalCheckout() {
       } else {
         valor.textContent = freteAtual.freteCentavos === 0
           ? `Grátis 🎉${freteAtual.gratisPorValor ? ' (pedido acima do valor da loja)' : ''}`
-          : `${formatarCentavos(freteAtual.freteCentavos)} (${freteAtual.distanciaKm} km${freteAtual.adicional ? ` · ${freteAtual.adicional}` : ''})`;
+          : `${formatarCentavos(freteAtual.freteCentavos)}${freteAtual.distanciaKm != null || freteAtual.adicional ? ` (${[freteAtual.distanciaKm != null ? `${freteAtual.distanciaKm} km` : null, freteAtual.adicional].filter(Boolean).join(' · ')})` : ''}`;
         // Pino dentro da área: falta só o cliente confirmar que é a porta dele
         if (!pinoConfirmado) btn.classList.add('btn-pendente');
       }
@@ -1246,7 +1252,7 @@ function abrirModalCheckout() {
   function desenharConfirmacao() {
     const box = document.getElementById('chk-confirmar');
     if (!box) return;
-    const f = tipoAtual() === 'entrega' && temFrete && destino ? calcularFrete(loja, destino, new Date(), subtotalCentavos) : null;
+    const f = tipoAtual() === 'entrega' && temFrete && destino ? calcularFrete(loja, { ...destino, bairro: lerCampos().bairro }, new Date(), subtotalCentavos) : null;
     if (!f || f.fora || f.bloqueado || f.precisaLocal) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
     const rua = ruaDetectada ? `<small>📍 O pino está em: <strong>${esc(ruaDetectada)}</strong></small>` : '<small>📍 Identificando a rua...</small>';

@@ -9,6 +9,7 @@ import { signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-aut
 import { AppState } from './router.js';
 import { montarItem } from './cardapio.js';
 import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
+import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento } from './turno.js';
 import { carimbarPedido } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
@@ -53,7 +54,7 @@ const ehDono = () => ctx && ctx.papel === 'dono';
 const filaChave = () => `pdv_fila_offline_${AppState.lojaId}`;
 const lerFila = () => { try { return JSON.parse(localStorage.getItem(filaChave()) || '[]'); } catch (_) { return []; } };
 const gravarFila = (f) => { try { localStorage.setItem(filaChave(), JSON.stringify(f)); } catch (_) {} };
-const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), forma: 'dinheiro', trocoPara: '', obs: '', descontoCentavos: 0, acrescimoCentavos: 0 });
+const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), ...freteVazio(), forma: 'dinheiro', trocoPara: '', obs: '', descontoCentavos: 0, acrescimoCentavos: 0 });
 const paraCentavos = (t) => {
   let s = String(t ?? '').replace(/R\$|\s/g, '');
   if (!s) return 0;
@@ -593,6 +594,7 @@ function renderFormCliente() {
       </div>
       ${venda.tipo === 'entrega' ? `
         <label>Endereço e referência<input data-c="endereco" value="${esc(venda.endereco)}" maxlength="250" placeholder="Rua, número - bairro" /></label>
+        ${htmlFreteEntrega(venda)}
         <label>Taxa de entrega (R$)<input data-c="frete" inputmode="decimal" value="${(frete() / 100).toFixed(2).replace('.', ',')}" /></label>` : ''}
       <div class="pdv-linha2">
         <label>Pagamento<select data-c="forma">${['dinheiro', 'pix', 'cartao'].map(f => `<option value="${f}" ${venda.forma === f ? 'selected' : ''}>${NOME_FORMA[f]}</option>`).join('')}</select></label>
@@ -604,14 +606,16 @@ function renderFormCliente() {
     // Campo de texto: a cada tecla; lista de escolha: ao trocar (assim tocar na sugestão não redesenha a lista no meio do toque)
     el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => {
       const c = el.dataset.c;
-      if (c === 'frete') { const v = paraCentavos(el.value); venda.freteCentavos = v === null ? 0 : v; renderTotais(); salvarRascunho(); return; }
+      if (c === 'frete') { const v = paraCentavos(el.value); venda.freteCentavos = v === null ? 0 : v; venda.freteEditado = true; renderTotais(); salvarRascunho(); return; }
       venda[c] = el.value;
+      if (c === 'endereco' && enderecoMudou(venda)) { const i = box.querySelector('[data-fr-info]'); if (i) i.textContent = 'endereço mudou: calcule de novo'; }
       salvarRascunho();
       if (c === 'forma') box.querySelector('[data-troco]').classList.toggle('hidden', el.value !== 'dinheiro');
       if (c === 'tel') sugerirCliente();
     };
   });
   box.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => { venda.tipo = b.dataset.tipo; renderFormCliente(); renderTotais(); });
+  if (venda.tipo === 'entrega') ligarFreteEntrega(box, venda, { aoMudar: () => { renderFormCliente(); renderTotais(); salvarRascunho(); }, subtotalCentavos: () => subtotal() });
   carregarClientes();
 }
 
@@ -761,7 +765,9 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
     turnoId: estado.caixaAberto ? estado.turnoId : null,
     operadorId: auth.currentUser ? auth.currentUser.uid : null,
     operadorNome: ctx.nome || null,
-    adicionalChuva: Boolean(entrega && AppState.lojaDados.repasse && AppState.lojaDados.repasse.chuvaAtiva)
+    adicionalChuva: Boolean(entrega && AppState.lojaDados.repasse && AppState.lojaDados.repasse.chuvaAtiva),
+    // Frete congelado na criação: km, de onde veio o valor e o ganho do motoboy
+    ...(entrega ? { ...camposFretePedido(venda, frete()), ...(venda.freteEditado ? { freteEditado: true } : {}) } : {})
   };
   const baixa = itens.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); })
     .map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }));

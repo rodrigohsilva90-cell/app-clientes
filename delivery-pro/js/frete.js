@@ -67,10 +67,12 @@ export function adicionaisAgora(loja, data = new Date()) {
 //  'distancia' = taxa base com X km incluídos + R$ por km a mais (padrão das lojas antigas)
 //  'faixas'    = tabela "até N km = R$ X"
 //  'gratis'    = sem taxa
+//  'bairro'    = tabela por bairro (ver valorPorBairro); aqui, sem bairro, vale o menor valor da tabela
 export function valorFreteKm(f, km) {
   const modo = f.modo || 'distancia';
   if (modo === 'gratis') return 0;
   if (modo === 'fixo') return Number(f.fixoCentavos) || 0;
+  if (modo === 'bairro') { const v = (Array.isArray(f.bairros) ? f.bairros : []).map(b => Number(b.centavos) || 0); return v.length ? Math.min(...v) : 0; } // sem bairro: o menor valor da tabela
   if (modo === 'faixas') {
     const faixas = (Array.isArray(f.faixas) ? f.faixas : []).filter(x => Number(x.ateKm) > 0).sort((a, b) => Number(a.ateKm) - Number(b.ateKm));
     if (!faixas.length) return 0;
@@ -82,26 +84,62 @@ export function valorFreteKm(f, km) {
   return (Number(f.baseCentavos) || 0) + Math.ceil((excedente * (Number(f.porKmCentavos) || 0)) / 50) * 50;
 }
 
+// Modo 'bairro': tabela "bairro = R$ X". Bairro fora da lista usa o valor de "outros bairros" (ou não entrega).
+// O nome é comparado sem acento, maiúscula ou pontuação ("Jd. São José" = "jd sao jose").
+export const normalizarBairro = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export function valorPorBairro(f, bairro) {
+  const n = normalizarBairro(bairro);
+  if (!n || !f) return null;
+  const b = (Array.isArray(f.bairros) ? f.bairros : []).find(x => normalizarBairro(x.nome) === n);
+  if (b) return { centavos: Math.max(0, Number(b.centavos) || 0), nome: b.nome };
+  const outros = f.bairroOutrosCentavos;
+  return outros !== null && outros !== undefined && outros !== '' && Number(outros) >= 0 ? { centavos: Number(outros), nome: null, outros: true } : null;
+}
+
+// Faixas manuais (quando o endereço não é achado no mapa): o caixa escolhe a faixa e vale o km do fim da faixa
+export const FAIXAS_MANUAIS = [
+  { id: 'ate2', rotulo: 'Até 2 km', km: 2 },
+  { id: '2a4', rotulo: '2 a 4 km', km: 4 },
+  { id: '4a7', rotulo: '4 a 7 km', km: 7 },
+  { id: 'mais7', rotulo: 'Acima de 7 km', km: null }
+];
+export function kmDaFaixa(f, id) {
+  const fx = FAIXAS_MANUAIS.find(x => x.id === id);
+  if (!fx) return null;
+  return fx.km != null ? fx.km : Math.max(9, Number(f && f.raioMaxKm) || 0);
+}
+
+// destino = { lat, lng, bairro? } — no modo 'bairro' o valor vem do bairro (o mapa só confere o raio e as áreas sem entrega)
 export function calcularFrete(loja, destino, data = new Date(), subtotalCentavos = 0) {
   const f = loja && loja.frete;
   const origem = loja && loja.localizacao;
-  if (!f || !coordsValidas(origem)) return { configurado: false, freteCentavos: 0 };
-  if (!coordsValidas(destino)) return { configurado: true, precisaLocal: true };
+  const porBairro = Boolean(f && f.modo === 'bairro');
+  if (!f || (!coordsValidas(origem) && !porBairro)) return { configurado: false, freteCentavos: 0 };
+  const temCoords = coordsValidas(destino) && coordsValidas(origem);
+  const bairro = destino && destino.bairro ? String(destino.bairro) : '';
+  if (!temCoords && !(porBairro && normalizarBairro(bairro))) return { configurado: true, precisaLocal: true };
 
-  const km = distanciaRetaKm(origem, destino) * FATOR_RUAS;
-  const distanciaKm = Math.round(km * 10) / 10;
-  if (Number(f.raioMaxKm) > 0 && km > Number(f.raioMaxKm)) return { configurado: true, fora: true, distanciaKm };
-  const area = areaBloqueada(loja, destino, data);
-  if (area) return { configurado: true, bloqueado: true, distanciaKm, area: { nome: area.nome || 'esta região', sempre: !!area.sempre, inicio: area.inicio, fim: area.fim } };
+  let km = null, distanciaKm = null;
+  if (temCoords) {
+    km = distanciaRetaKm(origem, destino) * FATOR_RUAS;
+    distanciaKm = Math.round(km * 10) / 10;
+    if (Number(f.raioMaxKm) > 0 && km > Number(f.raioMaxKm)) return { configurado: true, fora: true, distanciaKm };
+    const area = areaBloqueada(loja, destino, data);
+    if (area) return { configurado: true, bloqueado: true, distanciaKm, area: { nome: area.nome || 'esta região', sempre: !!area.sempre, inicio: area.inicio, fim: area.fim } };
+  }
+  let base;
+  if (porBairro) {
+    if (!normalizarBairro(bairro)) return { configurado: true, precisaLocal: true, precisaBairro: true, distanciaKm };
+    const vb = valorPorBairro(f, bairro);
+    if (!vb) return { configurado: true, fora: true, foraBairro: true, bairro, distanciaKm };
+    base = vb.centavos;
+  } else base = valorFreteKm(f, km);
 
   // Frete grátis acima de um valor de pedido (opcional): zera a entrega, inclusive adicionais
   const gratisAcima = Number(f.gratisAcimaCentavos) || 0;
   if (gratisAcima > 0 && Number(subtotalCentavos) >= gratisAcima) return { configurado: true, freteCentavos: 0, distanciaKm, adicional: null, gratisPorValor: true };
-  let freteCentavos = valorFreteKm(f, km);
   const extra = adicionaisAgora(loja, data);
-  freteCentavos += extra.centavos;
-  const adicional = extra.texto;
-  return { configurado: true, freteCentavos, distanciaKm, adicional };
+  return { configurado: true, freteCentavos: base + extra.centavos, distanciaKm, adicional: extra.texto };
 }
 
 // Modo de operação da loja: 'completo' (entrega + retirada), 'retirada' (só retirada no balcão) ou
@@ -114,28 +152,49 @@ export function modoOperacaoAtual(loja, agora = Date.now()) {
   return ['completo', 'retirada', 'propria'].includes(loja && loja.modoPadrao) ? loja.modoPadrao : 'completo';
 }
 
-// Quanto o motoboy ganha numa corrida (igual ao Worker): valor fixo, % da taxa ou faixa de km,
-// nunca menos que o mínimo (frete grátis não tira o ganho dele) + adicional de chuva/horário nobre.
+// Quanto o motoboy ganha numa corrida (igual ao Worker): valor fixo, % da taxa, faixa de km ou por km
+// (taxa base + R$ por km, km arredondado para cima de 0,5 em 0,5), nunca menos que o piso mínimo
+// (frete grátis não tira o ganho dele) + adicional de chuva/horário nobre.
+// O valor é calculado e CONGELADO quando o pedido é criado (repasseMotoboyCentavos).
+export function valorTabelaFrete(loja, p) {
+  const f = loja && loja.frete;
+  if (!f || f.modo === 'gratis') return 0;
+  if (f.modo === 'bairro') { const vb = valorPorBairro(f, (p.enderecoPartes && p.enderecoPartes.bairro) || p.bairro); return vb ? vb.centavos : 0; }
+  return Number(p.distanciaKm) > 0 ? valorFreteKm(f, Number(p.distanciaKm)) : 0;
+}
+export const kmMeioEmMeio = (km) => Math.ceil((Number(km) || 0) * 2) / 2;
 export function calcularRepasse(rep, p, loja = null) {
   // Loja sem regra própria de repasse: o motoboy ganha a taxa de entrega do pedido. Frete grátis para o
   // cliente não zera o motoboy: vale o que a entrega custaria pela tabela de frete da loja.
   if (!rep || !rep.tipo) {
     let v = Number(p.freteCentavos) || 0;
-    if (!v && loja && loja.frete && loja.frete.modo !== 'gratis' && Number(p.distanciaKm) > 0) v = valorFreteKm(loja.frete, Number(p.distanciaKm));
+    if (!v) v = valorTabelaFrete(loja, p);
     if (p.adicionalChuva) v += Number(rep && rep.adicionalChuvaCentavos) || 0;
     return Math.max(0, Math.round(v));
   }
   let v;
-  if (rep.tipo === 'taxa') v = Math.round((Number(p.freteCentavos) || 0) * (Number(rep.percentualTaxa) || 100) / 100);
+  if (rep.tipo === 'taxa') v = Math.round((Number(p.freteCentavos) || valorTabelaFrete(loja, p)) * (Number(rep.percentualTaxa) || 100) / 100);
   else if (rep.tipo === 'faixas') {
     const km = Number(p.distanciaKm) || 0;
     const faixas = (Array.isArray(rep.faixas) ? rep.faixas : []).filter(f => Number(f.centavos) >= 0).sort((a, b) => Number(a.ateKm) - Number(b.ateKm));
     const f = faixas.find(x => km <= Number(x.ateKm)) || faixas[faixas.length - 1];
     v = f ? Number(f.centavos) || 0 : 0;
-  } else v = Number(rep.porEntregaCentavos) || 0;
+  } else if (rep.tipo === 'km') v = (Number(rep.taxaBaseCentavos) || 0) + Math.round(kmMeioEmMeio(p.distanciaKm) * (Number(rep.porKmCentavos) || 0));
+  else v = Number(rep.porEntregaCentavos) || 0;
   v = Math.max(v, Number(rep.minimoCentavos) || 0);
   if (p.adicionalChuva) v += Number(rep.adicionalChuvaCentavos) || 0;
   return Math.max(0, Math.round(v));
+}
+
+// Os 4 estados do frete de um pedido de entrega (igual ao Worker):
+//  frete_calculado (pedido criado) → frete_reservado (aceito / em preparo / na rua) →
+//  frete_devido (entregue: entra no "A receber" do motoboy) → frete_quitado (pago no acerto)
+export function estadoFrete(p) {
+  if (!p) return null;
+  if (p.acertoId || p.repasseMotoboyStatus === 'pago') return 'frete_quitado';
+  if (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)) return 'frete_devido';
+  if (['preparo', 'pronto', 'entrega'].includes(p.status)) return 'frete_reservado';
+  return 'frete_calculado';
 }
 
 // Estoque (igual ao Worker): com "repor todo dia", o primeiro movimento do dia começa da quantidade cheia

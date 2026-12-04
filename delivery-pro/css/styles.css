@@ -1273,3 +1273,14 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
 .pdv-portao .pin-campo, .pdv-portao input[name="fundo"] { font-size: 22px; text-align: center; }
 .pdv-portao-quem { font-weight: 700; margin: 0; }
 .pdv-pendencias { margin: 4px 0 10px; padding-left: 18px; line-height: 1.6; }
+
+/* ---- Bloco 2: frete no caixa e simulador ---- */
+.ce-exemplos-grade small { display: block; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.pdv-frete { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.pdv-frete-acoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pdv-frete-info { font-size: 13px; color: var(--text-muted); }
+.pdv-frete-info em { color: var(--danger); font-style: normal; display: inline-block; }
+.pdv-frete-faixas { background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; padding: 8px; }
+.pdv-frete-faixas > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin-top: 6px; }
+.pdv-frete-faixas button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; }
+.pdv-frete-faixas button b { font-size: 15px; }

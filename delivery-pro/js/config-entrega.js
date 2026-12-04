@@ -1,7 +1,7 @@
 // Painel do dono: local da loja no mapa e regras do frete (salvo no documento da loja)
 import { db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
-import { calcularFrete, coordsValidas, valorFreteKm } from './frete.js';
+import { calcularFrete, coordsValidas, valorFreteKm, calcularRepasse } from './frete.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reaisParaCentavos = (t) => {
@@ -27,9 +27,12 @@ export function abrirConfigEntrega() {
   let desenhando = null; // pontos da área sendo desenhada
   const end0 = loja.endereco || {};
   // Jeito de cobrar: lojas antigas continuam "pela distância"; loja nova começa com taxa única (mais simples)
-  let modo = ['fixo', 'distancia', 'faixas', 'gratis'].includes(f.modo) ? f.modo : (loja.frete ? 'distancia' : 'fixo');
+  let modo = ['fixo', 'distancia', 'faixas', 'bairro', 'gratis'].includes(f.modo) ? f.modo : (loja.frete ? 'distancia' : 'fixo');
   let faixas = (Array.isArray(f.faixas) && f.faixas.length ? f.faixas : [{ ateKm: 3, centavos: 500 }, { ateKm: 6, centavos: 800 }])
     .map(x => ({ ateKm: Number(x.ateKm) || 0, centavos: Number(x.centavos) || 0 }));
+  // Tabela por bairro (modo 'bairro')
+  let bairros = (Array.isArray(f.bairros) && f.bairros.length ? f.bairros : [{ nome: 'Centro', centavos: 500 }])
+    .map(x => ({ nome: String(x.nome || ''), centavos: Number(x.centavos) || 0 }));
   const horaOk = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || '');
 
   const overlay = document.createElement('div');
@@ -77,6 +80,7 @@ export function abrirConfigEntrega() {
             ${[['fixo', '🎯 Taxa única', 'Mesmo valor para qualquer endereço. O mais simples.'],
                ['distancia', '📏 Pela distância', 'Um valor até alguns km e um tanto a mais por km.'],
                ['faixas', '📊 Por faixas de km', 'Ex.: até 3 km R$ 5, até 6 km R$ 8.'],
+               ['bairro', '🏘 Por bairro', 'Cada bairro com o seu valor. Ex.: Centro R$ 5, Vila Nova R$ 8.'],
                ['gratis', '🎁 Grátis', 'Não cobra entrega de ninguém.']].map(([v, t, d]) => `
               <label class="ce-modo"><input type="radio" name="ce-modo" value="${v}" ${modo === v ? 'checked' : ''} /><span><strong>${t}</strong><small>${d}</small></span></label>`).join('')}
           </div>
@@ -94,6 +98,13 @@ export function abrirConfigEntrega() {
             <div id="ce-faixas"></div>
             <button class="btn-outline-sm" type="button" id="ce-add-faixa">+ Adicionar faixa</button>
             <p class="gc-dica">Mais longe que a última faixa (até o limite de "Entrega até"), vale o valor da última faixa.</p>
+          </div>
+          <div data-modo-campos="bairro">
+            <div id="ce-bairros"></div>
+            <button class="btn-outline-sm" type="button" id="ce-add-bairro">+ Adicionar bairro</button>
+            <label style="margin-top:8px;">Outros bairros (R$) <small>vazio = não entrega fora da lista</small></label>
+            <input id="ce-bairro-outros" inputmode="decimal" placeholder="vazio = não entrega" value="${f.bairroOutrosCentavos != null && f.bairroOutrosCentavos !== '' ? centavosTexto(f.bairroOutrosCentavos) : ''}" />
+            <p class="gc-dica">O valor vem do bairro que o cliente escreve (sem diferença de acento ou maiúscula). O mapa continua conferindo o limite de "Entrega até" e as áreas sem entrega.</p>
           </div>
           <div class="gc-linha">
             <div><label>Entrega até (km)</label><input id="ce-raio" inputmode="decimal" value="${f.raioMaxKm ?? 8}" /></div>
@@ -156,6 +167,8 @@ export function abrirConfigEntrega() {
     fixoCentavos: reaisParaCentavos($('#ce-fixo').value),
     faixas: faixas.map(x => ({ ateKm: Number(x.ateKm) || 0, centavos: Number(x.centavos) || 0 })).filter(x => x.ateKm > 0).sort((a, b) => a.ateKm - b.ateKm).slice(0, 12),
     gratisAcimaCentavos: reaisParaCentavos($('#ce-gratis-acima').value),
+    bairros: bairros.map(b => ({ nome: b.nome.trim().slice(0, 60), centavos: Number(b.centavos) || 0 })).filter(b => b.nome).slice(0, 80),
+    bairroOutrosCentavos: $('#ce-bairro-outros').value.trim() ? reaisParaCentavos($('#ce-bairro-outros').value) : null,
     baseCentavos: reaisParaCentavos($('#ce-base').value),
     kmInclusos: numero($('#ce-inclusos').value),
     porKmCentavos: reaisParaCentavos($('#ce-porkm').value),
@@ -285,6 +298,7 @@ export function abrirConfigEntrega() {
     const caixa = $('#ce-teste');
     if (!pontoTeste || !local) return;
     const r = calcularFrete({ localizacao: local, frete: lerFrete(), fusoHorario: loja.fusoHorario }, pontoTeste);
+    if (r.precisaBairro) { caixa.innerHTML = `📍 Ponto de teste a <strong>${r.distanciaKm} km</strong>: dentro da área. No modo <strong>por bairro</strong>, o valor sai do bairro que o cliente escreve (veja a tabela).`; return; }
     caixa.innerHTML = r.fora
       ? `📍 Ponto de teste a <strong>${r.distanciaKm} km</strong>: <strong style="color:var(--danger);">fora da área de entrega</strong>.`
       : r.bloqueado
@@ -315,6 +329,10 @@ export function abrirConfigEntrega() {
   }
   overlay.addEventListener('input', (e) => {
     const i = e.target;
+    if (i.dataset && i.dataset.bairro !== undefined) {
+      const b = bairros[Number(i.dataset.bairro)];
+      if (i.dataset.bcampo === 'nome') b.nome = i.value; else b.centavos = reaisParaCentavos(i.value) || 0;
+    }
     if (i.dataset && i.dataset.faixa !== undefined) {
       const fx = faixas[Number(i.dataset.faixa)];
       if (i.dataset.fcampo === 'km') fx.ateKm = numero(i.value) || 0; else fx.centavos = reaisParaCentavos(i.value) || 0;
@@ -351,14 +369,46 @@ export function abrirConfigEntrega() {
     faixas.push({ ateKm: (Number(ult.ateKm) || 0) + 3, centavos: (Number(ult.centavos) || 0) + 300 });
     listarFaixas(); mostrarExemplos();
   };
+  function listarBairros() {
+    $('#ce-bairros').innerHTML = bairros.map((b, i) => `
+      <div class="ce-faixa">
+        <input data-bairro="${i}" data-bcampo="nome" maxlength="60" value="${esc(b.nome)}" placeholder="Nome do bairro" aria-label="bairro" style="flex:2;" />
+        <span>R$</span><input data-bairro="${i}" data-bcampo="valor" inputmode="decimal" value="${centavosTexto(b.centavos)}" aria-label="valor" />
+        <button class="btn-outline-sm" type="button" data-rem-bairro="${i}" aria-label="Remover bairro">✕</button>
+      </div>`).join('');
+  }
+  $('#ce-bairros').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rem-bairro]');
+    if (!b) return;
+    bairros.splice(Number(b.dataset.remBairro), 1); listarBairros(); mostrarExemplos();
+  });
+  $('#ce-add-bairro').onclick = () => {
+    if (bairros.length >= 80) { showToast('Limite de 80 bairros.'); return; }
+    bairros.push({ nome: '', centavos: (bairros[bairros.length - 1] || { centavos: 500 }).centavos });
+    listarBairros();
+    const ult = $('#ce-bairros').querySelector('.ce-faixa:last-child input');
+    if (ult) ult.focus();
+  };
+  listarBairros();
   // Tabela "quanto o cliente paga" — o jeito mais fácil de entender a regra
   function mostrarExemplos() {
     const fr = lerFrete();
     const raio = Number(fr.raioMaxKm) || 0;
     const kms = [...new Set([1, 2, 3, 5, 8, 12].filter(k => !raio || k <= raio).concat(raio ? [raio] : []))].sort((a, b) => a - b).slice(0, 6);
     const valor = (k) => { const v = valorFreteKm(fr, k); return v === 0 ? 'Grátis' : (v == null || Number.isNaN(v) ? '—' : formatarCentavos(v)); };
-    $('#ce-exemplos').innerHTML = `<strong>Quanto o cliente paga:</strong>
-      <div class="ce-exemplos-grade">${kms.map(k => `<div><span>${String(k).replace('.', ',')} km</span><b>${valor(k)}</b></div>`).join('')}
+    // Quanto o motoboy ganha na mesma distância (regra do menu "Repasse dos motoboys")
+    const lojaSim = { frete: fr };
+    const motoboy = (p) => formatarCentavos(calcularRepasse(loja.repasse, p, lojaSim));
+    if (fr.modo === 'bairro') {
+      const lista = fr.bairros.slice(0, 12);
+      $('#ce-exemplos').innerHTML = `<strong>Quanto o cliente paga (e o motoboy ganha):</strong>
+        <div class="ce-exemplos-grade">${lista.map(b => `<div><span>${esc(b.nome)}</span><b>${b.centavos ? formatarCentavos(b.centavos) : 'Grátis'}</b><small>🛵 ${motoboy({ freteCentavos: b.centavos, bairro: b.nome })}</small></div>`).join('') || '<div><span>Nenhum bairro</span><b>—</b></div>'}
+        <div class="${fr.bairroOutrosCentavos == null ? 'fora' : ''}"><span>Outros bairros</span><b>${fr.bairroOutrosCentavos == null ? 'não entrega' : formatarCentavos(fr.bairroOutrosCentavos)}</b></div></div>
+        ${Number(fr.gratisAcimaCentavos) > 0 ? `<small>🎁 Pedidos a partir de ${formatarCentavos(fr.gratisAcimaCentavos)}: entrega grátis.</small>` : ''}`;
+      return;
+    }
+    $('#ce-exemplos').innerHTML = `<strong>Quanto o cliente paga (e o motoboy ganha):</strong>
+      <div class="ce-exemplos-grade">${kms.map(k => `<div><span>${String(k).replace('.', ',')} km</span><b>${valor(k)}</b><small>🛵 ${motoboy({ freteCentavos: valorFreteKm(fr, k), distanciaKm: k })}</small></div>`).join('')}
       ${raio ? `<div class="fora"><span>+${String(raio).replace('.', ',')} km</span><b>não entrega</b></div>` : ''}</div>
       ${Number(fr.gratisAcimaCentavos) > 0 && fr.modo !== 'gratis' ? `<small>🎁 Pedidos a partir de ${formatarCentavos(fr.gratisAcimaCentavos)}: entrega grátis.</small>` : ''}
       ${(fr.adicionalAtivo || fr.noturnoAtivo) ? '<small>+ adicionais (chuva / noturno) quando estiverem ligados.</small>' : ''}`;
@@ -470,6 +520,8 @@ export function abrirConfigEntrega() {
     if (!local) { showToast('Marque no mapa onde fica a loja.'); return; }
     if ([frete.baseCentavos, frete.porKmCentavos, frete.adicionalCentavos, frete.fixoCentavos, frete.gratisAcimaCentavos].includes(null)) { showToast('Confira os valores em R$ (use o formato 5,00).'); return; }
     if (frete.modo === 'faixas' && !frete.faixas.length) { showToast('Preencha pelo menos uma faixa de km.'); return; }
+    if (frete.modo === 'bairro' && !frete.bairros.length) { showToast('Escreva pelo menos um bairro com o valor.'); return; }
+    if (frete.modo === 'bairro' && $('#ce-bairro-outros').value.trim() && frete.bairroOutrosCentavos === null) { showToast('Confira o valor de "Outros bairros" (formato 8,00).'); return; }
     const endereco = lerEndereco();
     const enderecoTexto = textoEndereco(endereco);
     if ($('#ce-mostrar').checked && !endereco.rua) { showToast('Para mostrar o endereço aos clientes, preencha a rua.'); return; }

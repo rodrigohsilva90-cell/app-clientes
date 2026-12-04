@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 fd65a849f0ec3734f911f41db3f163372620a876d9e1897c4cbf611154b6c8a1).
+worker.js = cópia EXATA do que está no ar (sha256 788cccf3d2593500e236280bf02bfc8f88b64fd31ee9355c88e048276e8688e0).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -86,3 +86,12 @@ nada de vender antes; se outro operador está com o turno aberto, "Trocar operad
 ou dinheiro com motoboy: tela "Ainda não dá para fechar" → passar as pendências para outro caixa aberto (/api/pdv acao pendencias /
 transferirPendencias, PIN do supervisor, pedidos ganham turnoId do destino + turnoOriginalId, log TRANSFERENCIA_PENDENCIAS só o servidor grava).
 Recibo: busca aceita "#CX1-000123"; botão "Copiar recibo" e WhatsApp sempre visível.
+PDV Bloco 2 – frete (dez/2026): modo "Por bairro" (frete.bairros [{nome, centavos}] + bairroOutrosCentavos; null = não entrega; nome comparado
+sem acento) no site, no caixa e no servidor. Repasse tipo 'km' (taxaBaseCentavos + porKmCentavos x km arredondado de 0,5 em 0,5, piso =
+minimoCentavos) e entrega agrupada (regraEntregaAgrupada 'integral_por_pedido' | 'adicional_parada' + adicionalParadaCentavos: pedido que já
+estava na bag antes da entrega anterior terminar paga só a parada). POST /api/frete/calcular (dono/balcão): endereço → mapa (Nominatim) com
+cache 30 dias no KV FOTOS, chave geo:<lojaId>:<hash do endereço> (sem texto), ou faixa manual (Até 2 / 2 a 4 / 4 a 7 / Acima de 7 km) ou bairro.
+Frete em 4 estados (freteEstado): frete_calculado na criação (repasseMotoboyCentavos congelado, repasseMotoboyStatus 'aguardando_entrega');
+frete_reservado (aceito/preparo/rua, calculado por estadoFrete); frete_devido na conclusão (/api/fidelidade/carimbar grava 'pendente_acerto'
++ dataOperacional no fuso da loja); frete_quitado no acerto ('pago' + repassePagoCentavos). Tela do caixa: js/pdv-frete.js. Simulador
+1/3/5 km com o ganho do motoboy em Entrega e frete e em Repasse dos motoboys.

@@ -1368,7 +1368,7 @@ function desenharPlacar() {
     ${e.meta ? `<div class="mb-meta"><div class="mb-meta-barra"><div style="width:${pct}%"></div></div><small>${hojeQtd >= e.meta ? `🎉 Meta de hoje batida! Bônus de ${val(e.bonusMetaCentavos)} garantido.` : `Hoje: ${hojeQtd} / ${e.meta} entregas · faltam ${e.meta - hojeQtd} para o bônus de ${val(e.bonusMetaCentavos)}`}</small></div>` : ''}
     <details class="mb-extrato"><summary>Minhas corridas a receber (${e.corridas.length})</summary>
       ${e.corridas.length ? e.corridas.map(c => `<div class="mb-corrida">
-        <div class="mb-bag-linha"><span>${quando(c.em)} · <strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}</span><span class="mb-mais">${c.cancelado ? '⚠ Cancelado em rota ' : ''}${c.subsidio ? '🎁' : '💵'} + ${val(c.repasseCentavos)}${c.chuva ? ' 🌧' : ''}</span></div>
+        <div class="mb-bag-linha"><span>${quando(c.em)} · <strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}</span><span class="mb-mais">${c.cancelado ? '⚠ Cancelado em rota ' : ''}${c.subsidio ? '🎁' : '💵'} + ${val(c.repasseCentavos)}${c.chuva ? ' 🌧' : ''}${c.parada ? ' <small>(parada extra)</small>' : ''}</span></div>
         ${c.disputa ? `<small class="mb-disputa">⚠️ Divergência enviada: “${esc(c.divergencia || '')}”. O balcão vai conferir.</small>` : `<button class="mb-link" type="button" data-divergencia="${esc(c.id)}">Reportar divergência</button>`}
       </div>`).join('') : '<p class="gc-dica">Nenhuma corrida para receber.</p>'}
       <p class="gc-dica" style="margin-top:6px;">💵 = taxa de entrega · 🎁 = frete grátis pago pela loja · 🌧 = adicional</p>

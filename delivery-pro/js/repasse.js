@@ -38,15 +38,29 @@ export function abrirConfigRepasse() {
         <label><input type="radio" name="tipo" value="fixo" ${!r.tipo || r.tipo === 'fixo' ? 'checked' : ''} /> Valor fixo por entrega</label>
         <label><input type="radio" name="tipo" value="taxa" ${r.tipo === 'taxa' ? 'checked' : ''} /> Uma parte da taxa de entrega do cliente</label>
         <label><input type="radio" name="tipo" value="faixas" ${r.tipo === 'faixas' ? 'checked' : ''} /> Por distância (faixas de km)</label>
+        <label><input type="radio" name="tipo" value="km" ${r.tipo === 'km' ? 'checked' : ''} /> Por km (taxa base + valor por km)</label>
       </div>
       <div data-bloco="fixo"><label>Valor por entrega (R$)</label><input name="porEntrega" inputmode="decimal" value="${reais(r.porEntregaCentavos || 500)}" /></div>
       <div data-bloco="taxa"><label>Quanto da taxa vai para o motoboy (%)</label><input name="percentual" type="number" min="1" max="100" value="${esc(r.percentualTaxa || 100)}" /></div>
+      <div data-bloco="km">
+        <div class="gc-linha">
+          <div><small>Taxa base (R$)</small><input name="taxaBase" inputmode="decimal" value="${reais(r.taxaBaseCentavos ?? 300)}" /></div>
+          <div><small>Por km (R$)</small><input name="porKm" inputmode="decimal" value="${reais(r.porKmCentavos ?? 100)}" /></div>
+        </div>
+        <p class="gc-dica" data-sim-km></p>
+      </div>
       <div data-bloco="faixas">
         <label>Faixas de distância</label>
         ${faixas.slice(0, 4).map((f, i) => `<div class="gc-linha"><div><small>Até (km)</small><input name="km${i}" inputmode="decimal" value="${esc(String(f.ateKm).replace('.', ','))}" /></div><div><small>Paga (R$)</small><input name="vf${i}" inputmode="decimal" value="${reais(f.centavos)}" /></div></div>`).join('')}
       </div>
-      <label>Mínimo por corrida (R$) <small>vale também quando o cliente ganha frete grátis</small></label>
+      <label>Piso mínimo por corrida (R$) <small>vale também quando o cliente ganha frete grátis</small></label>
       <input name="minimo" inputmode="decimal" value="${reais(r.minimoCentavos)}" />
+      <label>Quando leva vários pedidos na mesma saída</label>
+      <div class="chk-tipo" style="flex-direction:column; align-items:stretch;">
+        <label><input type="radio" name="agrupada" value="integral_por_pedido" ${r.regraEntregaAgrupada !== 'adicional_parada' ? 'checked' : ''} /> Paga cada pedido inteiro</label>
+        <label><input type="radio" name="agrupada" value="adicional_parada" ${r.regraEntregaAgrupada === 'adicional_parada' ? 'checked' : ''} /> 1º pedido inteiro + adicional por parada extra</label>
+      </div>
+      <div data-agrupada><label>Adicional por parada extra (R$)</label><input name="adicionalParada" inputmode="decimal" value="${reais(r.adicionalParadaCentavos ?? 200)}" /></div>
       <label>🌧 Adicional de chuva / horário nobre (R$ por entrega)</label>
       <input name="chuva" inputmode="decimal" value="${reais(r.adicionalChuvaCentavos)}" />
       <label class="chk-lembrar"><input type="checkbox" name="chuvaAtiva" ${r.chuvaAtiva ? 'checked' : ''} /> <span><strong>Adicional ligado agora</strong> <small>Vale para os pedidos que entrarem a partir de agora.</small></span></label>
@@ -63,12 +77,24 @@ export function abrirConfigRepasse() {
   const mostrar = () => overlay.querySelectorAll('[data-bloco]').forEach(b => b.classList.toggle('hidden', b.dataset.bloco !== form.tipo.value));
   form.querySelectorAll('input[name="tipo"]').forEach(x => x.onchange = mostrar);
   mostrar();
+  // Prévia do "por km" (1, 3 e 5 km), com o piso mínimo; o km é arredondado para cima de 0,5 em 0,5
+  const simular = () => {
+    const base = centavos(form.taxaBase.value), km = centavos(form.porKm.value), piso = centavos(form.minimo.value);
+    overlay.querySelector('[data-sim-km]').innerHTML = 'Exemplo: ' + [1, 3, 5].map(k => `${k} km = <strong>${formatarCentavos(Math.max(base + k * km, piso))}</strong>`).join(' · ');
+    overlay.querySelector('[data-agrupada]').classList.toggle('hidden', form.agrupada.value !== 'adicional_parada');
+  };
+  form.addEventListener('input', simular);
+  form.addEventListener('change', simular);
+  simular();
   form.onsubmit = async (e) => {
     e.preventDefault();
     const fx = [0, 1, 2, 3].filter(i => form[`km${i}`]).map(i => ({ ateKm: Number(String(form[`km${i}`].value).replace(',', '.')) || 0, centavos: centavos(form[`vf${i}`].value) })).filter(f => f.ateKm > 0);
     const dados = {
       tipo: form.tipo.value, diariaCentavos: centavos(form.diaria.value), porEntregaCentavos: centavos(form.porEntrega.value),
       percentualTaxa: Math.min(100, Math.max(1, Number(form.percentual.value) || 100)), faixas: fx, minimoCentavos: centavos(form.minimo.value),
+      taxaBaseCentavos: centavos(form.taxaBase.value), porKmCentavos: centavos(form.porKm.value),
+      regraEntregaAgrupada: form.agrupada.value === 'adicional_parada' ? 'adicional_parada' : 'integral_por_pedido',
+      adicionalParadaCentavos: centavos(form.adicionalParada.value),
       adicionalChuvaCentavos: centavos(form.chuva.value), chuvaAtiva: form.chuvaAtiva.checked,
       metaEntregas: Math.max(0, Math.min(200, Number(form.meta.value) || 0)), bonusMetaCentavos: centavos(form.bonus.value)
     };
@@ -201,7 +227,7 @@ export function montarAcertos(raiz, ctx = null) {
           <div class="mb-saldo ${e.saldoCentavos >= 0 ? 'positivo' : 'negativo'}">${e.saldoCentavos >= 0 ? `A loja paga ao motoboy: <strong>${formatarCentavos(e.saldoCentavos)}</strong>` : `O motoboy entrega à loja: <strong>${formatarCentavos(-e.saldoCentavos)}</strong>`}</div>
         </div>
         <div data-lista="${esc(e.uid)}" class="hidden ac-corridas">
-          ${e.corridas.map(c => `<div class="mb-bag-linha"><span>${c.disputa ? '⚠️ ' : ''}${dataHora(c.em)} · #${esc(c.numero || '')} ${esc(c.bairro || '')} · ${NOME_FORMA[c.forma] || ''}${c.valorCentavos ? ' ' + formatarCentavos(c.valorCentavos) : ''}</span><span>ganho ${formatarCentavos(c.repasseCentavos)}</span></div>`).join('')}
+          ${e.corridas.map(c => `<div class="mb-bag-linha"><span>${c.disputa ? '⚠️ ' : ''}${dataHora(c.em)} · #${esc(c.numero || '')} ${esc(c.bairro || '')} · ${NOME_FORMA[c.forma] || ''}${c.valorCentavos ? ' ' + formatarCentavos(c.valorCentavos) : ''}</span><span>ganho ${formatarCentavos(c.repasseCentavos)}${c.parada ? ' (parada extra)' : ''}</span></div>`).join('')}
         </div>` : ''}
         <div class="cl-acoes" style="margin-top:6px; flex-wrap:wrap;">
           <button class="btn-outline-sm" type="button" data-troco="${esc(e.uid)}">💵 Troco ${e.fundoTrocoCentavos ? `(${formatarCentavos(e.fundoTrocoCentavos)})` : 'para levar'}</button>
