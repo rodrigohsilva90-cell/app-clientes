@@ -261,8 +261,9 @@ export async function fecharCaixa(estado, opcoes = {}) {
   }
   const r = calcularResumo(pedidos, estado);
   if (estado.motoboyTransferidoCentavos) r.motoboyTransferidoCentavos = estado.motoboyTransferidoCentavos;
-  // PDV: pedidos em andamento ou dinheiro com motoboy travam o fechamento (ou passam para outro caixa aberto com PIN)
-  if (aoPendencias && (r.emAberto > 0 || (r.dinheiroPendenteMotoboyCentavos > 0 && !estado.motoboyTransferidoCentavos))) {
+  // PDV: pedidos em andamento, dinheiro com motoboy ou corridas sem acerto travam o fechamento
+  // (ou passam para outro caixa aberto / próximo turno com PIN). O servidor confere tudo.
+  if (aoPendencias) {
     const escolha = await aoPendencias(r);
     if (escolha === 'transferido') return fecharCaixa(estado, opcoes);
     if (escolha !== 'motoboy_proximo' && escolha !== 'seguir') return false;

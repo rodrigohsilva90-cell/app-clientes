@@ -52,8 +52,49 @@ let saidaEsperada = false;    // abrir WhatsApp/impressora tira da tela cheia se
 const reais = (c) => formatarCentavos(c);
 const ehDono = () => ctx && ctx.papel === 'dono';
 const filaChave = () => `pdv_fila_offline_${AppState.lojaId}`;
-const lerFila = () => { try { return JSON.parse(localStorage.getItem(filaChave()) || '[]'); } catch (_) { return []; } };
-const gravarFila = (f) => { try { localStorage.setItem(filaChave(), JSON.stringify(f)); } catch (_) {} };
+// Fila de vendas sem internet: fica no IndexedDB do aparelho (cabe muito mais que o localStorage), com cópia na memória.
+// Aparelho sem IndexedDB (ou com erro): continua no localStorage, como antes. Vendas antigas do localStorage são trazidas.
+const lerFilaLS = () => { try { return JSON.parse(localStorage.getItem(filaChave()) || '[]'); } catch (_) { return []; } };
+const gravarFilaLS = (f) => { try { localStorage.setItem(filaChave(), JSON.stringify(f)); } catch (_) {} };
+let filaMem = null, filaSemIdb = false, filaGravando = Promise.resolve(), idbPromessa = null;
+const idb = () => idbPromessa || (idbPromessa = new Promise((ok, erro) => {
+  if (!window.indexedDB) return erro(new Error('sem IndexedDB'));
+  const r = indexedDB.open('deliverypro-pdv', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('fila');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => erro(r.error);
+}));
+const idbOp = (modo, fn) => idb().then(d => new Promise((ok, erro) => {
+  const tx = d.transaction('fila', modo); const req = fn(tx.objectStore('fila'));
+  tx.oncomplete = () => ok(req.result); tx.onerror = tx.onabort = () => erro(tx.error || new Error('IndexedDB'));
+}));
+const lerFila = () => filaMem || lerFilaLS();
+// Grava a fila inteira (em ordem: uma gravação nunca passa na frente da outra). Devolve a promessa da gravação.
+function gravarFila(f) {
+  if (filaMem === null || filaSemIdb) { if (filaMem !== null) filaMem = f; gravarFilaLS(f); return Promise.resolve(); }
+  filaMem = f;
+  const chave = filaChave(), copia = JSON.parse(JSON.stringify(f));
+  filaGravando = filaGravando.then(() => idbOp('readwrite', s => s.put(copia, chave))).catch((err) => {
+    console.error('pdv fila: IndexedDB falhou, usando localStorage', err);
+    filaSemIdb = true; gravarFilaLS(filaMem || copia);
+  });
+  return filaGravando;
+}
+async function carregarFila() {
+  const chave = filaChave();
+  try {
+    const salvo = await idbOp('readonly', s => s.get(chave));
+    if (chave !== filaChave()) return;
+    const lista = Array.isArray(salvo) ? salvo : [];
+    const ls = lerFilaLS();
+    for (const e of ls) if (!lista.some(x => x.id === e.id)) lista.push(e);
+    filaMem = lista;
+    if (ls.length) { await gravarFila(lista); if (!filaSemIdb) localStorage.removeItem(chave); }
+  } catch (err) {
+    console.warn('pdv fila: sem IndexedDB, usando localStorage', err);
+    filaSemIdb = true; filaMem = lerFilaLS();
+  }
+}
 const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), ...freteVazio(), forma: 'dinheiro', trocoPara: '', obs: '', descontoCentavos: 0, acrescimoCentavos: 0 });
 const paraCentavos = (t) => {
   let s = String(t ?? '').replace(/R\$|\s/g, '');
@@ -165,7 +206,7 @@ export function abrirPdv(opcoes) {
   window.addEventListener('offline', rede);
   desligar.push(() => { window.removeEventListener('online', rede); window.removeEventListener('offline', rede); });
   renderRede();
-  processarFila();
+  carregarFila().then(() => { renderRede(); processarFila(); });
   enviarLogs();
   focarBusca();
 }
@@ -178,6 +219,7 @@ function fecharPdv() {
   if (raiz) raiz.remove();
   raiz = null;
   terminal = null; turnoTerminal = null; rascunhoLido = false; travado = false; portao = null; clearTimeout(timerPortao);
+  filaMem = null; filaSemIdb = false;
   document.body.classList.remove('pdv-aberto');
   if (/\/pdv$/.test(location.pathname)) history.replaceState(null, '', `/${AppState.slug}/painel`);
   if (ctx && ctx.aoSair) ctx.aoSair();
@@ -778,7 +820,7 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
   const baixa = itens.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); })
     .map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }));
   const entrada = { id: ref.id, dados, criadoEmMs: agora, concluido: status === 'concluido', baixa, numero: null, ...(vale ? { vale: { codigo: vale.codigo, valorCentavos: vale.valorCentavos } } : {}) };
-  gravarFila([...lerFila(), entrada]);
+  await gravarFila([...lerFila(), entrada]); // só limpa o carrinho depois que a venda está guardada no aparelho
   registrarLog('VENDA', { codigoRecibo, pedidoId: ref.id, totalCentavos: dados.totalCentavos, formas, itens: itens.reduce((a, i) => a + i.quantidade, 0), tipo: telefone ? (entrega ? 'entrega' : 'retirada') : 'balcao', ...(dados.descontoCentavos ? { descontoCentavos: dados.descontoCentavos } : {}) });
   if (consumo) registrarLog('CONSUMO_INTERNO', { codigoRecibo, pedidoId: ref.id, valorCentavos: consumo, itens: itens.map(i => `${i.quantidade}x ${i.nome}`) }, autorizadoConsumo);
   renderRede();
@@ -801,11 +843,12 @@ let processando = null;
 function processarFila() {
   if (processando) return processando;
   processando = (async () => {
-    let fila = lerFila();
-    for (const e of fila) {
+    // Cada passo regrava a fila ATUAL (com a venda que entrou no meio), nunca uma cópia antiga
+    const salvar = (e) => gravarFila(lerFila().map(x => (x.id === e.id ? e : x)));
+    for (const e of lerFila().slice()) {
       if (!navigator.onLine) break;
       try {
-        if (!e.numero) { e.numero = await numeroDoPedido(); gravarFila(fila); }
+        if (!e.numero) { e.numero = await numeroDoPedido(); salvar(e); }
         if (e.vale && !e.valeUsado) {
           try { await apiPdv({ acao: 'usarVale', codigo: e.vale.codigo, valorCentavos: e.vale.valorCentavos, pedidoId: e.id }); }
           catch (err) {
@@ -813,7 +856,7 @@ function processarFila() {
             e.dados.valeErro = String(err.message).slice(0, 120);
             showToast(`⚠️ Vale ${e.vale.codigo}: ${err.message} Confira a venda ${e.dados.codigoRecibo}.`, 8000);
           }
-          e.valeUsado = true; gravarFila(fila);
+          e.valeUsado = true; salvar(e);
         }
         const ts = Timestamp.fromMillis(e.criadoEmMs);
         // Grava uma vez só: se já subiu, não regrava (o balcão pode ter mudado o status depois)
@@ -822,7 +865,7 @@ function processarFila() {
           ...(e.concluido ? { entregueEm: ts } : {}),
           ...(Date.now() - e.criadoEmMs > 60000 ? { pendenteConferenciaOffline: true } : {})
         }), 10000);
-        e.gravado = true; gravarFila(fila);
+        e.gravado = true; salvar(e);
         if (e.baixa.length) {
           try { await ctx.apiEstoque({ acao: 'venda', pedidoId: e.id, itens: e.baixa }); }
           catch (err) {
@@ -832,8 +875,7 @@ function processarFila() {
         }
         if (e.concluido && e.dados.clienteWhatsapp && e.dados.clienteWhatsapp.length >= 10) carimbarPedido(e.id);
         entradaNumeros.set(e.id, e.numero);
-        fila = lerFila().filter(x => x.id !== e.id);
-        gravarFila(fila);
+        gravarFila(lerFila().filter(x => x.id !== e.id));
       } catch (err) {
         console.error('pdv fila', err);
         break; // tenta de novo quando a internet voltar
@@ -1659,9 +1701,10 @@ async function pendenciasFechamento(turnoId, r) {
   try { info = await apiPdv({ acao: 'pendencias', turnoId }); }
   catch (err) { showToast(err instanceof TypeError ? 'Sem internet: conecte para conferir as pendências antes de fechar.' : err.message, 6000); return 'cancelar'; }
   const emAndamento = info.emAndamento, naRua = info.dinheiroMotoboyCentavos;
-  if (!info.pedidos) return 'seguir';
+  const rp = info.repassePendente || { corridas: 0, centavos: 0 };
+  if (!info.pedidos) return rp.corridas ? repassePendenteFechamento(turnoId, rp) : 'seguir';
   const destinos = info.destinos || [];
-  return new Promise((resolver) => {
+  const escolha = await new Promise((resolver) => {
     const m = abrirModal(`
       <form novalidate>
         <h3>⛔ Ainda não dá para fechar</h3>
@@ -1669,6 +1712,7 @@ async function pendenciasFechamento(turnoId, r) {
         <ul class="pdv-pendencias">
           ${emAndamento ? `<li>📦 <strong>${emAndamento}</strong> pedido(s) em preparo ou em rota</li>` : ''}
           ${naRua ? `<li>🛵 <strong>${reais(naRua)}</strong> em dinheiro de clientes com motoboys (sem acerto)</li>` : ''}
+          ${rp.corridas ? `<li>🧾 <strong>${rp.corridas}</strong> corrida(s) entregue(s) sem acerto com o motoboy (${reais(rp.centavos)} a pagar)</li>` : ''}
         </ul>
         ${destinos.length ? `
           <p class="gc-dica">Troca de turno: passe as pendências para um caixa que está aberto. Fica registrado na auditoria.</p>
@@ -1696,6 +1740,43 @@ async function pendenciasFechamento(turnoId, r) {
         m.fechar(true);
         showToast(`🔁 ${d.transferidos} pendência(s) passaram para o ${d.para}.`, 5000);
         resolver('transferido');
+      } catch (err) {
+        erro.textContent = err instanceof TypeError ? 'Sem internet.' : err.message;
+        if (f.pin) f.pin.value = '';
+        btn.disabled = false;
+      }
+    };
+  });
+  // Passou o dinheiro para o próximo turno: ainda falta liberar as corridas sem acerto (outro PIN)
+  if (escolha === 'motoboy_proximo' && rp.corridas) return (await repassePendenteFechamento(turnoId, rp)) === 'seguir' ? 'motoboy_proximo' : 'cancelar';
+  return escolha;
+}
+
+// Corridas entregues sem acerto com o motoboy: fazer o acerto antes, ou o supervisor libera (PIN) e o acerto fica para depois
+function repassePendenteFechamento(turnoId, rp) {
+  return new Promise((resolver) => {
+    const m = abrirModal(`
+      <form novalidate>
+        <h3>⛔ Ainda não dá para fechar</h3>
+        <p>🧾 <strong>${rp.corridas}</strong> corrida(s) deste turno foram entregues e ainda não tiveram <strong>acerto com o motoboy</strong> (${reais(rp.centavos)} a pagar).</p>
+        <p class="gc-dica">O certo é fazer o acerto antes de fechar. Se o acerto vai ser feito depois (ex.: acerto semanal), o supervisor libera com o PIN e fica registrado na auditoria.</p>
+        ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+        <p class="pdv-erro" data-erro></p>
+        <button class="btn-primary" type="submit">🔓 Liberar e continuar o fechamento</button>
+        <button class="btn-outline-sm pdv-largo" type="button" data-voltar>Voltar e fazer o acerto</button>
+      </form>`, () => resolver('cancelar'));
+    m.el.querySelector('[data-voltar]').onclick = () => { m.fechar(true); resolver('cancelar'); };
+    const f = m.el.querySelector('form');
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const erro = m.el.querySelector('[data-erro]');
+      if (f.pin && !/^\d{4}$/.test(f.pin.value.trim())) { erro.textContent = 'Digite o PIN do supervisor.'; return; }
+      const btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await apiPdv({ acao: 'liberarRepasse', turnoId, pin: f.pin ? f.pin.value.trim() : '' });
+        m.fechar(true);
+        resolver('seguir');
       } catch (err) {
         erro.textContent = err instanceof TypeError ? 'Sem internet.' : err.message;
         if (f.pin) f.pin.value = '';
