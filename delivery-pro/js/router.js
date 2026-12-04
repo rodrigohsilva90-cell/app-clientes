@@ -46,6 +46,14 @@ if ('serviceWorker' in navigator) {
     banner.querySelector('span').textContent = document.body.classList.contains('pdv-aberto') ? 'Nova versão disponível • Atualizar na troca de turno' : 'Nova versão disponível';
     banner.classList.remove('hidden');
   };
+  // Troca de turno (caixa fechado): se há versão nova esperando, o aviso discreto volta a aparecer. Nunca recarrega sozinho.
+  window.addEventListener('dp:turno-fechado', () => {
+    if (!esperando) return;
+    const banner = document.getElementById('sw-update-banner');
+    if (!banner) return;
+    banner.querySelector('span').textContent = 'Caixa fechado: boa hora para atualizar o app';
+    banner.classList.remove('hidden');
+  });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (pediuAtualizar) { pediuAtualizar = false; window.location.reload(); }
   });

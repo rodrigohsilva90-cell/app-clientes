@@ -348,6 +348,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
       overlay.remove();
       showToast('Caixa fechado. Resumo salvo.');
       if (aoFechar) { try { aoFechar(estado.turnoId); } catch (_) {} }
+      window.dispatchEvent(new CustomEvent('dp:turno-fechado')); // troca de turno: boa hora para atualizar o app
       resolverFechou(true);
     } catch (err) {
       console.error(err);
