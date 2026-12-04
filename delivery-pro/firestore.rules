@@ -66,6 +66,21 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // Auditoria do caixa (logs do PDV): IMUTÁVEL. Só o servidor (Worker) grava, com expiraEm para a limpeza automática
+      // (TTL: 90 dias rotina; 12 meses sangria, cancelamento/estorno, saída da tela cheia, fechamento de turno...).
+      // Pelo app ninguém cria, muda ou apaga — nem o dono. O dono só consulta.
+      match /auditoria/{logId} {
+        allow read: if ehDono(lojaId);
+        allow create, update, delete: if false;
+      }
+
+      // Áreas que só o servidor mexe (caixas cadastrados, acertos e turnos dos motoboys, ajustes de estoque):
+      // o app chega nelas pelas rotas /api do Worker, nunca direto.
+      match /terminais/{id} { allow read, write: if false; }
+      match /acertos_motoboy/{id} { allow read, write: if false; }
+      match /turnosMotoboy/{id} { allow read, write: if false; }
+      match /estoqueAjustes/{id} { allow read, write: if false; }
+
       match /equipe/{uid} {
         allow read: if ehEquipe(lojaId);
         allow write: if ehDono(lojaId);

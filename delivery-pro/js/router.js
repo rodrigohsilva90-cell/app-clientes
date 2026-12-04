@@ -18,33 +18,58 @@ const abrirCadastroLoja = async (...a) => (await telas.cadastro()).abrirCadastro
 const iniciarMaster = async (...a) => (await telas.master()).iniciarMaster(...a);
 import { aplicarTema } from './tema.js';
 
-// 1. Registro do Service Worker com aviso de atualização
+// 1. Registro do Service Worker com atualização segura
+// A versão nova fica esperando. Só troca quando: (a) o app acabou de abrir (nada em andamento) ou
+// (b) a pessoa toca em "Atualizar" e não há venda no carrinho do caixa, janela aberta nem entrega em rota.
+const carregadoEm = Date.now();
+function motivoParaEsperar() {
+  if (typeof window.__pdvPodeAtualizar === 'function' && !window.__pdvPodeAtualizar()) return 'Termine ou cancele a venda atual (carrinho vazio) para atualizar. Pode deixar para a troca de turno.';
+  if (document.querySelector('.gc-overlay, .pdv-modal, [role="dialog"], div[style*="inset:0"]')) return 'Feche a janela aberta e toque em Atualizar de novo.';
+  if (AppState.entregaAtiva) return 'Termine a entrega em rota para atualizar.';
+  return '';
+}
 if ('serviceWorker' in navigator) {
+  let pediuAtualizar = false;
+  let esperando = null;
+  const aplicar = () => {
+    if (!esperando) { window.location.reload(); return; }
+    pediuAtualizar = true;
+    esperando.postMessage({ tipo: 'ATUALIZAR_AGORA' });
+    setTimeout(() => { if (pediuAtualizar) window.location.reload(); }, 4000); // plano B se o aviso de troca não chegar
+  };
+  const mostrarAviso = (sw) => {
+    esperando = sw;
+    // Acabou de abrir e não tem nada em andamento: atualiza sozinho, sem perguntar
+    if (Date.now() - carregadoEm < 10000 && !motivoParaEsperar()) { aplicar(); return; }
+    const banner = document.getElementById('sw-update-banner');
+    if (!banner) return;
+    banner.querySelector('span').textContent = document.body.classList.contains('pdv-aberto') ? 'Nova versão disponível • Atualizar na troca de turno' : 'Nova versão disponível';
+    banner.classList.remove('hidden');
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (pediuAtualizar) { pediuAtualizar = false; window.location.reload(); }
+  });
   window.addEventListener('load', async () => {
     try {
       const reg = await navigator.serviceWorker.register('/sw.js');
+      if (reg.waiting && navigator.serviceWorker.controller) mostrarAviso(reg.waiting);
       reg.addEventListener('updatefound', () => {
         const newWorker = reg.installing;
         newWorker.addEventListener('statechange', () => {
-          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-            const banner = document.getElementById('sw-update-banner');
-            // No caixa (PDV) a atualização nunca recarrega no meio de uma venda: só com o carrinho vazio ou o caixa fechado
-            if (document.body.classList.contains('pdv-aberto')) banner.querySelector('span').textContent = 'Nova versão disponível • Atualizar na troca de turno';
-            banner.classList.remove('hidden');
-          }
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) mostrarAviso(newWorker);
         });
       });
+      // Caixa e motoboy ficam abertos o dia todo: procura versão nova a cada 30 min
+      setInterval(() => { reg.update().catch(() => {}); }, 30 * 60 * 1000);
     } catch (err) {
       console.warn('SW falhou:', err);
     }
   });
 
   document.getElementById('btn-sw-reload')?.addEventListener('click', () => {
-    if (typeof window.__pdvPodeAtualizar === 'function' && !window.__pdvPodeAtualizar()) {
-      showToast('Termine ou cancele a venda atual (carrinho vazio) para atualizar. Pode deixar para a troca de turno.', 6000);
-      return;
-    }
-    window.location.reload();
+    const motivo = motivoParaEsperar();
+    if (motivo) { showToast(motivo, 6000); return; }
+    aplicar();
   });
 }
 

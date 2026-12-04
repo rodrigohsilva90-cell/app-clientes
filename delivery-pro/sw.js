@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-pro-v82';
+const CACHE_NAME = 'delivery-pro-v83';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -47,11 +47,20 @@ const STATIC_ASSETS = [
   '/js/site.js'
 ];
 
+// Atualização segura: a versão nova baixa e ESPERA. Ela só entra quando o app pede (botão "Atualizar", com o
+// carrinho vazio e nenhuma janela aberta) ou quando o app é fechado e aberto de novo. Assim nunca troca o código
+// no meio de uma venda. Exceção única: quem ainda está numa versão antiga (até a v82, que não sabe pedir) troca direto.
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(STATIC_ASSETS);
+    const antigas = (await caches.keys()).some((k) => { const m = /^delivery-pro-v(\d+)$/.exec(k); return m && Number(m[1]) < 83; });
+    if (antigas) self.skipWaiting();
+  })());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.tipo === 'ATUALIZAR_AGORA') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

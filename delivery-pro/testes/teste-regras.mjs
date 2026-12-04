@@ -1,4 +1,4 @@
-// Teste das regras do Firestore no simulador oficial (29 situações: cozinha, balcão, dono, motoboy, cliente).
+// Teste das regras do Firestore no simulador oficial (cozinha, balcão, dono, motoboy, cliente, auditoria imutável).
 // Como rodar (numa pasta com firebase-tools@13.29.1, @firebase/rules-unit-testing@3.0.4 e firebase@10.14.1):
 //   npx firebase emulators:exec --only firestore --project demo-regras "node teste-regras.mjs"
 // (firebase.json com emulators.firestore.port = 8089 e rules apontando para delivery-pro/firestore.rules)
@@ -22,6 +22,8 @@ const preparar = async () => {
     await setDoc(doc(db, 'lojas/L1/publico/estado'), { caixaAberto: false });
     await setDoc(doc(db, 'lojas/L1/pedidos/p4'), { status: 'entrega', totalCentavos: 2000, motoboyId: 'm1', motoboyCoords: { naLoja: true } });
     await setDoc(doc(db, 'lojas/L1/turnos/t1'), { status: 'aberto' });
+    await setDoc(doc(db, 'lojas/L1/auditoria/a1'), { acao: 'SANGRIA', expiraEm: new Date() });
+    await setDoc(doc(db, 'lojas/L1/acertos_motoboy/x1'), { uid: 'm1', receberCentavos: 900 });
   });
 };
 const db = (uid) => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore();
@@ -65,6 +67,20 @@ await t('motoboy dá baixa na entrega dele', true, () => updateDoc(P(db('m1'), '
 await t('cliente abre o próprio pedido pelo link', true, () => getDoc(P(db(null), 'p1')));
 await t('cliente NÃO lista pedidos', false, () => getDocs(collection(db(null), 'lojas/L1/pedidos')));
 await t('cliente NÃO altera pedido', false, () => updateDoc(P(db(null), 'p1'), { status: 'concluido' }));
+// BLOCO 3: botões em sequência do Delivery no caixa (balcão)
+await t('balcão aceita pedido de entrega', true, () => updateDoc(P(db('bal1'), 'p1'), { status: 'preparo', aceitoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }));
+await t('balcão marca pronto (libera p/ motoboys)', true, () => updateDoc(P(db('bal1'), 'p2'), { pronto: true, prontoEm: serverTimestamp(), liberadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }));
+await t('balcão vincula motoboy e sai p/ entrega', true, () => updateDoc(P(db('bal1'), 'p3'), { status: 'entrega', motoboyId: 'm1', motoboyNome: 'Zé', saiuParaEntregaEm: serverTimestamp(), motoboyCoords: { naLoja: true }, atualizadoEm: serverTimestamp() }));
+// BLOCO 4: auditoria imutável e áreas só do servidor
+await t('dono consulta a auditoria', true, () => getDocs(collection(db('dono1'), 'lojas/L1/auditoria')));
+await t('balcão NÃO lê a auditoria', false, () => getDocs(collection(db('bal1'), 'lojas/L1/auditoria')));
+await t('dono NÃO cria log falso', false, () => setDoc(doc(db('dono1'), 'lojas/L1/auditoria/falso'), { acao: 'SANGRIA' }));
+await t('balcão NÃO cria log falso', false, () => setDoc(doc(db('bal1'), 'lojas/L1/auditoria/falso'), { acao: 'SANGRIA' }));
+await t('dono NÃO altera log', false, () => updateDoc(doc(db('dono1'), 'lojas/L1/auditoria/a1'), { acao: 'VENDA' }));
+await t('dono NÃO apaga log', false, () => deleteDoc(doc(db('dono1'), 'lojas/L1/auditoria/a1')));
+await t('motoboy NÃO lê acertos direto', false, () => getDoc(doc(db('m1'), 'lojas/L1/acertos_motoboy/x1')));
+await t('dono NÃO mexe em acertos direto', false, () => setDoc(doc(db('dono1'), 'lojas/L1/acertos_motoboy/x2'), { receberCentavos: 1 }));
+await t('balcão NÃO cria caixa direto', false, () => setDoc(doc(db('bal1'), 'lojas/L1/terminais/CX9'), { nome: 'x' }));
 console.log(res.join('\n'));
 console.log(`\n${res.filter(r => r.startsWith('✅')).length} de ${res.length} ok`);
 await env.cleanup();

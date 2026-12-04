@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 0eeb5bd4b58d8edb1dc6060dd3ccec4d8f05f98da89e3dc2310a098579bfd7f0).
+worker.js = cópia EXATA do que está no ar (sha256 ccdea69b5dd3eb6e6de1b69e614cd195dc9f8a28db46d449cc5f55b7ac0757d8).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -106,3 +106,14 @@ PDV Bloco 3 – fluxo de pedidos de entrega e financeiro do motoboy (dez/2026):
   /api/motoboy/turno devolve hoje + hojeLista (dataOperacional ou dia da saída no fuso da loja; etapa em_rota/a_receber/pago;
   legado = pedido sem repasseMotoboyCentavos, valor pela regra atual da loja, padrão = taxa de entrega) e acertosRecentes.
   Quitação com trava de saldo da gaveta e chave Pix: a mesma de antes (repasse.js + /api/acertos).
+
+PDV Bloco 4 – regras, índices e atualização segura (dez/2026):
+  firestore.rules: lojas/{id}/auditoria (os logs do PDV; a especificação chama de logs_auditoria_pdv) é IMUTÁVEL:
+  ninguém cria/muda/apaga pelo app (só o Worker grava), só o dono lê. terminais, acertos_motoboy, turnosMotoboy e
+  estoqueAjustes: só o servidor. Testes: testes/teste-regras.mjs (41 de 41 no simulador).
+  firestore.indexes.json: só 3 índices compostos — pedidos (tipoEntrega, dataOperacional desc), pedidos (motoboyId,
+  repasseMotoboyStatus), turnos (terminalId, status). Sem lojaId porque cada loja já tem a própria subcoleção;
+  "modalidade" = tipoEntrega; "caixa_turnos" = turnos. TTL no campo expiraEm de auditoria (90 dias / 12 meses).
+  Regras e índices são publicados no Firebase (Console ou firebase deploy --only firestore), não no Worker.
+  sw.js v83: a versão nova ESPERA (sem skipWaiting automático). Entra pelo botão "Atualizar" (bloqueado com venda no
+  carrinho, janela aberta ou entrega em rota), ou sozinha quando o app acabou de abrir. Do v82 para trás troca direto (uma vez).
