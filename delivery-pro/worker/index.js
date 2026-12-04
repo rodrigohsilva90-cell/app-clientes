@@ -1,4 +1,8 @@
 export default {
+  // Tarefa diária (agendada na Cloudflare): apaga os registros de auditoria cujo prazo de guarda acabou
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(limparAuditoriaVencida(env).then(r => console.log('limpeza auditoria', JSON.stringify(r))).catch(err => console.error('limpeza auditoria', err && err.stack || err)));
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const pathParts = url.pathname.split('/').filter(Boolean);
@@ -1704,6 +1708,26 @@ async function gravarLogPdv(fs, lojaId, l) {
   return id;
 }
 
+// Limpeza diária da auditoria (substitui o TTL do Firebase, que exige plano pago).
+// Apaga SÓ o que já passou do expiraEm gravado na criação: 90 dias para rotina, 12 meses para ocorrências críticas.
+// Registro sem expiraEm nunca é apagado. Pelo app continua impossível apagar (regras do Firestore).
+async function limparAuditoriaVencida(env, agora = new Date()) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) return { erro: 'sem conta' };
+  const fs = await firestore(env);
+  const lojas = await fs.listar('lojas');
+  let apagados = 0;
+  for (const loja of lojas) {
+    for (let rodada = 0; rodada < 10; rodada++) { // até 5.000 por loja por dia
+      const ids = await fs.consultarMenorQue(`lojas/${loja.id}`, 'auditoria', 'expiraEm', agora, 500);
+      if (!ids.length) break;
+      for (let i = 0; i < ids.length; i += 400) await fs.apagar(ids.slice(i, i + 400).map(id => `lojas/${loja.id}/auditoria/${id}`));
+      apagados += ids.length;
+      if (ids.length < 500) break;
+    }
+  }
+  return { lojas: lojas.length, apagados };
+}
+
 // PIN do supervisor (o mesmo PIN do dono) conferido NO SERVIDOR. O dono logado não precisa digitar.
 async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {}) {
   if (papel === 'dono') return 'dono';
@@ -3066,6 +3090,16 @@ async function firestore(env) {
       });
       if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
       return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));
+    },
+    // IDs dos documentos de uma subcoleção com campo < valor (índice simples, automático). Só os IDs, sem os dados.
+    async consultarMenorQue(pai, colecao, campo, valor, limite = 500) {
+      const resp = await fetch(`${url}/${pai}:runQuery`, {
+        method: 'POST',
+        headers: await cabecalhos(),
+        body: JSON.stringify({ structuredQuery: { select: { fields: [{ fieldPath: '__name__' }] }, from: [{ collectionId: colecao }], where: { fieldFilter: { field: { fieldPath: campo }, op: 'LESS_THAN', value: paraValor(valor) } }, limit: limite } })
+      });
+      if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
+      return (await resp.json()).filter(r => r.document).map(r => r.document.name.split('/').pop());
     },
     // Cria o documento só se ele ainda não existir. Retorna false se já existia.
     async criarSeNaoExiste(caminho, dados, camposHoraServidor = []) {

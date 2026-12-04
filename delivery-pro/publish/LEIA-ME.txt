@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 ccdea69b5dd3eb6e6de1b69e614cd195dc9f8a28db46d449cc5f55b7ac0757d8).
+worker.js = cópia EXATA do que está no ar (sha256 ed7464299a8e8d6e2dc606e01c3c17f51db2a602895388139f4ff888b2585bc3).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -114,7 +114,10 @@ PDV Bloco 4 – regras, índices e atualização segura (dez/2026):
   firestore.indexes.json: só 3 índices compostos — pedidos (tipoEntrega, dataOperacional desc), pedidos (motoboyId,
   repasseMotoboyStatus), turnos (terminalId, status). Sem lojaId porque cada loja já tem a própria subcoleção;
   "modalidade" = tipoEntrega; "caixa_turnos" = turnos. TTL (apagar sozinho pelo expiraEm) NÃO ligado: o Firebase
-  exige o plano pago (Blaze) para TTL. O campo expiraEm já vai gravado; basta ligar a política quando houver plano pago.
+  exige o plano pago (Blaze) para TTL. No lugar dele, o Worker tem um agendamento diário (cron "17 7 * * *" UTC =
+  04:17 de Brasília, em delivery-pro → Settings → Triggers) que chama limparAuditoriaVencida(): apaga só auditoria
+  com expiraEm já passado (até 5.000 por loja por dia). Sem expiraEm = nunca apaga. Se um dia houver plano pago,
+  dá para ligar o TTL do Firebase no campo expiraEm e desligar o agendamento.
   Regras e índices publicados no Firebase em 04/12/2026 (firebase deploy --only firestore), não no Worker.
   sw.js v83: a versão nova ESPERA (sem skipWaiting automático). Entra pelo botão "Atualizar" (bloqueado com venda no
   carrinho, janela aberta ou entrega em rota), ou sozinha quando o app acabou de abrir. Do v82 para trás troca direto (uma vez).
