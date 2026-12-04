@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 788cccf3d2593500e236280bf02bfc8f88b64fd31ee9355c88e048276e8688e0).
+worker.js = cópia EXATA do que está no ar (sha256 0eeb5bd4b58d8edb1dc6060dd3ccec4d8f05f98da89e3dc2310a098579bfd7f0).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -95,3 +95,14 @@ Frete em 4 estados (freteEstado): frete_calculado na criação (repasseMotoboyCe
 frete_reservado (aceito/preparo/rua, calculado por estadoFrete); frete_devido na conclusão (/api/fidelidade/carimbar grava 'pendente_acerto'
 + dataOperacional no fuso da loja); frete_quitado no acerto ('pago' + repassePagoCentavos). Tela do caixa: js/pdv-frete.js. Simulador
 1/3/5 km com o ganho do motoboy em Entrega e frete e em Repasse dos motoboys.
+
+PDV Bloco 3 – fluxo de pedidos de entrega e financeiro do motoboy (dez/2026):
+  Status mantidos (não renomeados): novo = novo; em_preparo = preparo; pronto_entrega = preparo + liberadoEm/pronto:true;
+  em_rota = entrega; entregue = concluido. Tudo continua na coleção "pedidos" (tipoEntrega/canal/origem).
+  Gaveta Delivery do Caixa (pdv.js): seção "Pedidos de entrega na loja" com contadores Novos / Em preparo / Prontos p/ motoboy
+  e botões em sequência: Aceitar (status preparo + aceitoEm) → Marcar pronto (pronto, prontoEm, liberadoEm) →
+  Vincular motoboy / Sair p/ entrega (mesma tela despacharParaEntregador do balcao.js, agora exportada).
+  App do motoboy: 4 abas (📦 Assumir entrega, 🛵 Minha rota, 💰 Hoje, 🧾 Acerto) — js/motoboy-financeiro.js.
+  /api/motoboy/turno devolve hoje + hojeLista (dataOperacional ou dia da saída no fuso da loja; etapa em_rota/a_receber/pago;
+  legado = pedido sem repasseMotoboyCentavos, valor pela regra atual da loja, padrão = taxa de entrega) e acertosRecentes.
+  Quitação com trava de saldo da gaveta e chave Pix: a mesma de antes (repasse.js + /api/acertos).

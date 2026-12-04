@@ -1102,7 +1102,28 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
   const dinheiroRecebido = corridas.reduce((a, c) => a + c.dinheiroCentavos, 0);
   const receber = diaria + somaCorridas + bonus;
   const devolver = dinheiroRecebido + fundoTroco;
+  // Aba "Hoje" do app do motoboy: tudo o que ele levou hoje (fuso da loja), com a etiqueta Em rota / A receber / Pago.
+  // Pedido antigo sem o ganho gravado (legado) usa a regra atual da loja (padrão = taxa de entrega) e ganha a marca "Legado".
+  const porId = new Map(corridas.map(c => [c.id, c]));
+  const diaOp = (p) => p.dataOperacional || diaDaLoja(loja, new Date(Date.parse(p.saiuParaEntregaEm || p.entregueEm || p.criadoEm) || Date.now()));
+  const hojeLista = pedidos
+    .filter(p => p.status === 'entrega' || p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse))
+    .filter(p => diaOp(p) === hoje)
+    .map(p => {
+      const c = porId.get(p.id);
+      const legado = p.repasseMotoboyCentavos == null;
+      const pagoJa = Boolean(p.acertoId) || p.repasseMotoboyStatus === 'pago';
+      const valor = c ? c.repasseCentavos : pagoJa && p.repassePagoCentavos != null ? Number(p.repassePagoCentavos) : legado ? calcularRepasse(rep, p, loja) : Number(p.repasseMotoboyCentavos) || 0;
+      return {
+        id: p.id, numero: p.numeroPedido || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
+        etapa: p.status === 'entrega' ? 'em_rota' : pagoJa ? 'pago' : 'a_receber',
+        repasseCentavos: valor, legado, parada: Boolean(c && c.parada), cancelado: p.status === 'cancelado',
+        disputa: p.repasseMotoboyStatus === 'disputa', saiuEm: p.saiuParaEntregaEm || null, em: p.entregueEm || p.canceladoEm || null
+      };
+    })
+    .sort((a, b) => String(b.saiuEm || b.em).localeCompare(String(a.saiuEm || a.em)));
   return {
+    hoje, hojeLista,
     status: (turno && turno.status) || 'aberto', encerradoEm: (turno && turno.encerradoEm) || null,
     periodo, diasTrabalhados: dias.length, entregasHoje, disputas: corridas.filter(c => c.disputa).length,
     pendentesForaDoPeriodo: pendentes.length - corridas.length,
@@ -1207,7 +1228,10 @@ async function turnoMotoboy(request, env) {
     const mes = diaDaLoja(loja).slice(0, 7);
     const meus = await fs.consultarIgual(`lojas/${lojaId}`, 'acertos_motoboy', 'uid', usuario.sub, 500);
     const doMes = meus.filter(a => a.confirmadoEm && diaDaLoja(loja, new Date(a.confirmadoEm)).slice(0, 7) === mes);
-    ext = { ...ext, recebidoMesCentavos: doMes.reduce((a, x) => a + (Number(x.receberCentavos) || 0), 0), acertosMes: doMes.length, chavePix: entregador.chavePix || null };
+    ext = { ...ext, recebidoMesCentavos: doMes.reduce((a, x) => a + (Number(x.receberCentavos) || 0), 0), acertosMes: doMes.length, chavePix: entregador.chavePix || null,
+      // Histórico do que já foi pago (aba Acerto): últimos acertos confirmados
+      acertosRecentes: meus.filter(a => a.confirmadoEm).sort((a, b) => String(b.confirmadoEm).localeCompare(String(a.confirmadoEm))).slice(0, 10)
+        .map(a => ({ em: a.confirmadoEm, receberCentavos: Number(a.receberCentavos) || 0, entregas: Number(a.entregas) || 0, forma: a.pagoComo || null })) };
     if (corpo.acao === 'encerrar') {
       if (ext.emRota) throw new ErroPedido('Conclua as entregas em rota antes de encerrar o turno.', 409);
       await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${usuario.sub}`, dados: { fundoTrocoCentavos: ext.fundoTrocoCentavos, status: 'aguardando_acerto', encerradoEm: new Date(), nome: entregador.nome || 'Entregador' } }]);

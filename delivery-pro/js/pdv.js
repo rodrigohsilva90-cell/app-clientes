@@ -11,7 +11,7 @@ import { montarItem } from './cardapio.js';
 import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
 import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento } from './turno.js';
-import { carimbarPedido } from './notificar.js';
+import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -328,11 +328,17 @@ function renderRede() {
 }
 function renderQtdDelivery() {
   if (!raiz) return;
-  const n = retiradasParaCobrar().length + pedidosAbertos.filter(p => p.status === 'entrega').length;
+  const n = retiradasParaCobrar().length + pedidosAbertos.filter(p => p.status === 'entrega').length + entregasNaLoja().length;
   $('[data-qtd-delivery]').textContent = n;
   $('[data-delivery]').classList.toggle('tem', n > 0);
 }
 const retiradasParaCobrar = () => pedidosAbertos.filter(p => p.tipoEntrega === 'retirada' && ['novo', 'preparo'].includes(p.status));
+// Pedidos de entrega (site, telefone ou balcão) que ainda estão na loja: novo → em preparo → pronto p/ motoboy.
+// "Pronto" = liberado para os motoboys (liberadoEm) ou marcado pronto pela cozinha (pronto: true), igual ao app do motoboy.
+const liberadoMotoboy = (p) => Boolean(p.liberadoEm) || p.pronto === true;
+const entregasNaLoja = () => pedidosAbertos.filter(p => p.tipoEntrega === 'entrega' && ['novo', 'preparo'].includes(p.status))
+  .sort((a, b) => (a.criadoEm?.toMillis?.() || 0) - (b.criadoEm?.toMillis?.() || 0));
+const etapaEntrega = (p) => (p.status === 'novo' ? 'novo' : liberadoMotoboy(p) ? 'pronto' : 'preparo');
 
 const nomeCurto = (t) => String(t.nome || t.id).split(' - ')[0];
 // Caixa extra com turno aberto por outra pessoa: só ela vende ali (sessão única por operador)
@@ -1069,8 +1075,27 @@ function abrirDelivery() {
   const render = () => {
     const ret = retiradasParaCobrar();
     const rua = pedidosAbertos.filter(p => p.status === 'entrega');
+    const naLoja = entregasNaLoja();
+    const qtd = (et) => naLoja.filter(p => etapaEntrega(p) === et).length;
+    const botaoEtapa = (p) => {
+      const et = etapaEntrega(p);
+      if (et === 'novo') return `<button type="button" class="btn-primary" data-aceitar="${esc(p.id)}">✅ Aceitar pedido</button>`;
+      if (et === 'preparo') return `<button type="button" class="btn-primary" data-pronto="${esc(p.id)}">📦 Marcar pronto</button>`;
+      return `<button type="button" class="btn-primary" data-despachar="${esc(p.id)}">🛵 Vincular motoboy / Sair p/ entrega</button>`;
+    };
     box.innerHTML = `
       <div class="pdv-del-topo"><h3>🔔 Delivery</h3><button type="button" class="btn-outline-sm" data-fechar-modal>✕</button></div>
+      <h4>🛵 Pedidos de entrega na loja (${naLoja.length})</h4>
+      <div class="pdv-del-contadores">
+        <div class="${qtd('novo') ? 'tem' : ''}"><strong>${qtd('novo')}</strong><small>Novos</small></div>
+        <div><strong>${qtd('preparo')}</strong><small>Em preparo</small></div>
+        <div class="${qtd('pronto') ? 'pronto' : ''}"><strong>${qtd('pronto')}</strong><small>Prontos p/ motoboy</small></div>
+      </div>
+      ${naLoja.map(p => `<div class="pdv-del-linha pdv-del-${etapaEntrega(p)}">
+        <span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${reais(p.totalCentavos)}
+          <small>${esc((p.enderecoPartes && p.enderecoPartes.bairro) || '')}${p.canal === 'balcao' ? ' · balcão/telefone' : ' · site'} · ${p.pagamentoStatus === 'aprovado' ? '✅ pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.reservadoPor ? ' · 📌 reservado' : ''}</small></span>
+        ${botaoEtapa(p)}
+      </div>`).join('') || '<p class="gc-dica">Nenhum pedido de entrega na loja agora.</p>'}
       <h4>🏪 Retiradas para cobrar (${ret.length})</h4>
       ${ret.map(p => `<div class="pdv-del-linha">
         <span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${reais(p.totalCentavos)}
@@ -1089,6 +1114,16 @@ function abrirDelivery() {
     box.querySelector('[data-fechar-modal]').onclick = () => m.fechar();
     box.querySelector('[data-acertos]').onclick = () => { m.fechar(); abrirAcertos(contextoAcerto()); };
     box.querySelectorAll('[data-cobrar]').forEach(b => b.onclick = () => cobrarRetirada(pedidosAbertos.find(p => p.id === b.dataset.cobrar), m));
+    box.querySelectorAll('[data-aceitar]').forEach(b => b.onclick = () => avancarEntrega(pedidosAbertos.find(p => p.id === b.dataset.aceitar), 'aceitar', b));
+    box.querySelectorAll('[data-pronto]').forEach(b => b.onclick = () => avancarEntrega(pedidosAbertos.find(p => p.id === b.dataset.pronto), 'pronto', b));
+    box.querySelectorAll('[data-despachar]').forEach(b => b.onclick = async () => {
+      const p = pedidosAbertos.find(x => x.id === b.dataset.despachar);
+      if (!p) return;
+      m.fechar();
+      // Mesma tela "Quem vai entregar?" do painel do Balcão (motoboy do app ou entregador da loja)
+      try { const { despacharParaEntregador } = await import('./balcao.js'); await despacharParaEntregador(p); }
+      catch (err) { console.error(err); showToast('Não foi possível abrir a lista de motoboys.'); }
+    });
     box.querySelectorAll('[data-forma-real]').forEach(b => b.onclick = () => trocarFormaReal(pedidosAbertos.find(p => p.id === b.dataset.formaReal)));
     box.querySelectorAll('[data-reimp]').forEach(b => b.onclick = () => { const p = vendasTurno.find(x => x.id === b.dataset.reimp); if (p) imprimir(paraRecibo(p)); });
     box.querySelectorAll('[data-estornar]').forEach(b => b.onclick = () => estornar(vendasTurno.find(x => x.id === b.dataset.estornar)));
@@ -1103,6 +1138,25 @@ function abrirDelivery() {
     }, (err) => console.error('vendas turno', err));
   }
   m.aoFechar = () => { if (pararVendas) pararVendas(); };
+}
+// Botões em sequência do pedido de entrega: Aceitar (novo → em preparo) e Marcar pronto (libera para os motoboys)
+async function avancarEntrega(p, passo, botao) {
+  if (!p) return;
+  if (botao) botao.disabled = true;
+  try {
+    const ref = doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id);
+    if (passo === 'aceitar') {
+      if (p.status !== 'novo') return;
+      await updateDoc(ref, { status: 'preparo', aceitoEm: serverTimestamp(), atualizadoEm: serverTimestamp() });
+      avisarCliente(p.id);
+      showToast(`Pedido #${p.numeroPedido || ''} aceito: foi para o preparo.`);
+    } else {
+      if (p.status !== 'preparo') return;
+      await updateDoc(ref, { pronto: true, prontoEm: serverTimestamp(), liberadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() });
+      showToast(`📦 Pedido #${p.numeroPedido || ''} pronto: os motoboys já estão vendo.`);
+    }
+    try { navigator.vibrate && navigator.vibrate(40); } catch (_) {}
+  } catch (err) { console.error(err); showToast('Não foi possível agora. Tente de novo.'); if (botao) botao.disabled = false; }
 }
 const paraRecibo = (p) => ({ ...p, criadoEmMs: p.criadoEm?.toMillis ? p.criadoEm.toMillis() : Date.now() });
 

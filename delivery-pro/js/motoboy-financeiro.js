@@ -1,0 +1,51 @@
+// App do motoboy: abas de dinheiro (💰 Hoje e 🧾 Acerto).
+// Os dados vêm do servidor (/api/motoboy/turno), porque o motoboy não pode ler pedidos já concluídos direto do banco.
+import { formatarCentavos, esc } from './config.js';
+
+// Dia de trabalho no fuso de São Paulo (AAAA-MM-DD), igual ao "dataOperacional" gravado no pedido
+export function hojeSP(data = new Date()) {
+  return data.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+}
+
+const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '');
+const dataCurta = (t) => (t ? new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) : '');
+
+// Etiqueta de cada corrida: cinza = Em rota · amarelo = Entregue, a receber · verde = Pago
+function selo(c, val) {
+  if (c.etapa === 'em_rota') return '<span class="mf-selo mf-rota">🛵 Em rota</span>';
+  if (c.etapa === 'pago') return `<span class="mf-selo mf-pago">✅ Pago ${val(c.repasseCentavos)}</span>`;
+  return `<span class="mf-selo mf-receber">Entregue — ${val(c.repasseCentavos)} a receber</span>`;
+}
+
+// 💰 Aba Hoje: tudo o que o motoboy levou hoje, da mais recente para a mais antiga
+export function desenharHoje(box, e, val = formatarCentavos) {
+  if (!box) return;
+  if (!e) { box.innerHTML = '<p class="gc-dica">Carregando suas corridas de hoje...</p>'; return; }
+  const lista = Array.isArray(e.hojeLista) ? e.hojeLista : [];
+  const soma = (etapa) => lista.filter(c => c.etapa === etapa && !c.cancelado).reduce((a, c) => a + (Number(c.repasseCentavos) || 0), 0);
+  const entregues = lista.filter(c => c.etapa !== 'em_rota' && !c.cancelado).length;
+  const dia = e.hoje ? e.hoje.split('-').reverse().join('/') : '';
+  box.innerHTML = `
+    <div class="mf-resumo">
+      <div><small>Entregas hoje</small><strong>${entregues}</strong></div>
+      <div class="mf-receber-box"><small>A receber</small><strong>${val(soma('a_receber'))}</strong></div>
+      <div class="mf-pago-box"><small>Já pago</small><strong>${val(soma('pago'))}</strong></div>
+    </div>
+    <p class="gc-dica">Dia ${esc(dia)} (horário de Brasília). Diária e bônus da meta aparecem na aba 🧾 Acerto.</p>
+    ${lista.length ? lista.map(c => `<div class="mf-linha${c.cancelado ? ' mf-cancelado' : ''}">
+      <div><strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}
+        <small>${[c.saiuEm ? 'saiu ' + hora(c.saiuEm) : '', c.em ? (c.cancelado ? 'cancelado ' : 'entregue ') + hora(c.em) : '', c.parada ? 'parada extra' : ''].filter(Boolean).join(' · ')}</small>
+        ${c.legado ? '<span class="mf-legado" title="Pedido antigo, sem o valor gravado: usamos a taxa de entrega">Legado</span>' : ''}
+        ${c.disputa ? '<span class="mf-legado">⚠️ Em conferência</span>' : ''}
+      </div>
+      ${selo(c, val)}
+    </div>`).join('') : '<p class="gc-dica" style="margin-top:8px;">Nenhuma corrida hoje ainda. Pegue uma na aba 📦 Assumir entrega.</p>'}`;
+}
+
+// 🧾 Aba Acerto: histórico do que já foi pago (soma do mês + últimos acertos)
+export function htmlHistoricoPago(e, val = formatarCentavos) {
+  const lista = (e && e.acertosRecentes) || [];
+  return `<details class="mb-extrato"><summary>📜 Já recebido (${val((e && e.recebidoMesCentavos) || 0)} no mês)</summary>
+    ${lista.length ? lista.map(a => `<div class="mb-bag-linha"><span>${dataCurta(a.em)} ${hora(a.em)} · ${a.entregas} entrega(s)${a.forma ? ' · ' + (a.forma === 'pix' ? 'Pix' : 'dinheiro') : ''}</span><strong>${val(a.receberCentavos)}</strong></div>`).join('') : '<p class="gc-dica">Nenhum acerto confirmado ainda.</p>'}
+  </details>`;
+}

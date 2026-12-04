@@ -633,7 +633,7 @@ function imprimirComandaTermica(p) {
 
 // Cria um cardápio de teste (pizza meio a meio + bebidas) no documento único da vitrine
 // Despacha o pedido para um entregador escolhido da lista (ele passa a ver no app na hora)
-async function despacharParaEntregador(p) {
+export async function despacharParaEntregador(p) {
   let entregadores = [];
   try {
     const snap = await getDocs(collection(db, 'lojas', AppState.lojaId, 'entregadores'));

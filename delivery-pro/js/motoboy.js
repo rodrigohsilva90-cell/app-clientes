@@ -2,6 +2,7 @@ import { auth, db, formatarCentavos, showToast, esc, saudacao, lerRapido } from 
 import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
+import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, runTransaction, updateDoc, serverTimestamp, Timestamp
@@ -80,16 +81,16 @@ export function iniciarMotoboy() {
       </div>
     </div>
 
-    <!-- Duas abas grandes: o que pegar / a rota que está fazendo -->
-    <nav class="mb-abas" id="mb-abas">
-      <button type="button" class="ativa" data-aba="fila">📦 Disponíveis <b id="mb-cont-fila">0</b></button>
+    <!-- Quatro abas grandes: o que pegar / a rota que está fazendo / ganhos de hoje / acerto com a loja -->
+    <nav class="mb-abas mb-abas-4" id="mb-abas">
+      <button type="button" class="ativa" data-aba="fila">📦 Assumir entrega <b id="mb-cont-fila">0</b></button>
       <button type="button" data-aba="rota">🛵 Minha rota <b id="mb-cont-rota">0</b></button>
+      <button type="button" data-aba="hoje">💰 Hoje</button>
+      <button type="button" data-aba="acerto">🧾 Acerto</button>
     </nav>
     <div id="mb-sem-sinal" class="mb-sem-sinal hidden"></div>
 
     <div data-painel="fila">
-      <!-- Placar de ganhos do turno -->
-      <div id="mb-placar" class="card mb-placar"><p class="gc-dica">Carregando seus ganhos...</p></div>
       <!-- Fila de Pedidos Prontos Disponíveis na Loja -->
       <div id="box-fila-disponivel">
         <div id="lista-entregas-disponiveis"></div>
@@ -100,7 +101,16 @@ export function iniciarMotoboy() {
       <!-- Container da Entrega Ativa (Visível apenas quando há rota assumida) -->
       <div id="box-entrega-ativa" class="hidden"></div>
       <div id="mb-reservas"></div>
-      <div id="mb-rota-vazia" class="card"><p style="color:var(--text-muted);">Nenhuma entrega na sua mão. Pegue uma na aba 📦 Disponíveis.</p></div>
+      <div id="mb-rota-vazia" class="card"><p style="color:var(--text-muted);">Nenhuma entrega na sua mão. Pegue uma na aba 📦 Assumir entrega.</p></div>
+    </div>
+
+    <div data-painel="hoje" class="hidden">
+      <div id="mb-hoje" class="card mb-placar"><p class="gc-dica">Carregando suas corridas de hoje...</p></div>
+    </div>
+
+    <div data-painel="acerto" class="hidden">
+      <!-- Placar de ganhos do turno: a receber agora, chave Pix, encerrar turno -->
+      <div id="mb-placar" class="card mb-placar"><p class="gc-dica">Carregando seus ganhos...</p></div>
     </div>
   `;
   // Nome cadastrado pelo dono (entregador) — ou o do dono/equipe, se for ele usando o app do motoboy
@@ -359,6 +369,7 @@ function mostrarAbaMotoboy(aba) {
   document.querySelectorAll('#mb-abas [data-aba]').forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba));
   document.querySelectorAll('[data-painel]').forEach(p => p.classList.toggle('hidden', p.dataset.painel !== aba));
   if (aba === 'rota' && mapaMotoboy) setTimeout(() => mapaMotoboy.invalidateSize(), 50);
+  if (aba === 'hoje' || aba === 'acerto') carregarExtrato();
 }
 function atualizarAbasMotoboy(qtdDisponiveis) {
   const cf = document.getElementById('mb-cont-fila'); if (cf) cf.textContent = qtdDisponiveis;
@@ -366,7 +377,7 @@ function atualizarAbasMotoboy(qtdDisponiveis) {
   const vazia = document.getElementById('mb-rota-vazia'); if (vazia) vazia.classList.toggle('hidden', minhasEntregas.length > 0 || minhasReservas.length > 0);
   // Pegou entrega: vai direto para a rota. Terminou tudo: volta para as disponíveis
   if (minhasEntregas.length > qtdRotaAnterior) mostrarAbaMotoboy('rota');
-  else if (!minhasEntregas.length && qtdRotaAnterior) mostrarAbaMotoboy('fila');
+  else if (!minhasEntregas.length && qtdRotaAnterior && document.querySelector('#mb-abas [data-aba="rota"].ativa')) mostrarAbaMotoboy('fila');
   qtdRotaAnterior = minhasEntregas.length;
 }
 function avisarBaixasGuardadas() {
@@ -459,7 +470,7 @@ function processarEntregas(motoboyUid) {
     novos.forEach(p => liberadosVistos.add(p.id));
     if (novos.length && !primeiraLeituraFila && !turnoEncerrado) {
       bipe(2);
-      showToast(`📤 ${novos.length > 1 ? `${novos.length} pedidos liberados` : `Pedido #${novos[0].numeroPedido || ''} liberado`} pelo balcão. Veja em 📦 Disponíveis.`, 5000);
+      showToast(`📤 ${novos.length > 1 ? `${novos.length} pedidos liberados` : `Pedido #${novos[0].numeroPedido || ''} liberado`} pelo balcão. Veja em 📦 Assumir entrega.`, 5000);
     }
     primeiraLeituraFila = false;
     const assinatura = JSON.stringify([minhasEntregas.map(p => [p.id, p.status, p.enderecoTexto, p.totalCentavos, aindaNaLoja(p)]), disponiveis.map(p => [p.id, liberado(p)]), reservasAgora.map(p => [p.id, liberado(p)])]);
@@ -930,7 +941,7 @@ function renderizarPlanoRota(box, motoboyUid) {
       </ol>
       ${manual && lista.length > 1 ? '<button class="btn-outline-sm" type="button" data-otimizar style="width:100%;">🧭 Voltar para o melhor caminho do app</button>' : ''}
       ${troco ? `<div class="mb-bag-total"><span>💵 Troco para levar</span><strong>${formatarCentavos(troco)}</strong></div>` : ''}
-      ${lista.length < maxRota() && !turnoEncerrado ? `<p class="gc-dica">Cabe mais ${maxRota() - lista.length} na bag. Quer aproveitar a viagem? Veja <a href="#" data-ver-fila>📦 Disponíveis</a> antes de sair.</p>` : ''}
+      ${lista.length < maxRota() && !turnoEncerrado ? `<p class="gc-dica">Cabe mais ${maxRota() - lista.length} na bag. Quer aproveitar a viagem? Veja <a href="#" data-ver-fila>📦 Assumir entrega</a> antes de sair.</p>` : ''}
       <div id="btn-iniciar-rota" class="mb-deslizar mb-deslizar-iniciar" role="slider" aria-label="Deslize para iniciar a rota" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
         <span class="mb-deslizar-texto">Deslize para iniciar rota →</span>
         <span class="mb-deslizar-bola">🛵</span>
@@ -1345,6 +1356,7 @@ async function carregarExtrato() {
 function desenharPlacar() {
   const box = document.getElementById('mb-placar');
   const e = extratoAtual;
+  desenharHoje(document.getElementById('mb-hoje'), e, val);
   if (!box || !e) return;
   const eraEncerrado = turnoEncerrado;
   turnoEncerrado = e.status === 'aguardando_acerto';
@@ -1373,6 +1385,7 @@ function desenharPlacar() {
       </div>`).join('') : '<p class="gc-dica">Nenhuma corrida para receber.</p>'}
       <p class="gc-dica" style="margin-top:6px;">💵 = taxa de entrega · 🎁 = frete grátis pago pela loja · 🌧 = adicional</p>
     </details>
+    ${htmlHistoricoPago(e, val)}
     <details class="mb-extrato"><summary>📲 Minha chave Pix ${e.chavePix ? '✔' : '(cadastre)'}</summary>
       <p class="gc-dica">A loja vê a chave na hora de te pagar por Pix.</p>
       <div style="display:flex; gap:6px;"><input data-chave-pix maxlength="80" placeholder="CPF, celular, e-mail ou chave aleatória" value="${esc(e.chavePix || '')}" style="flex:1;" /><button class="btn-outline-sm" type="button" data-salvar-pix>Salvar</button></div>
