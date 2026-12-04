@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 ed7464299a8e8d6e2dc606e01c3c17f51db2a602895388139f4ff888b2585bc3).
+worker.js = cópia EXATA do que está no ar (sha256 319b8e7902b8da9a349c5dccd6c68553fdb9f117267ea32941d46c80c523584f).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -121,3 +121,12 @@ PDV Bloco 4 – regras, índices e atualização segura (dez/2026):
   Regras e índices publicados no Firebase em 04/12/2026 (firebase deploy --only firestore), não no Worker.
   sw.js v83: a versão nova ESPERA (sem skipWaiting automático). Entra pelo botão "Atualizar" (bloqueado com venda no
   carrinho, janela aberta ou entrega em rota), ou sozinha quando o app acabou de abrir. Do v82 para trás troca direto (uma vez).
+
+Design System (Bloco 1 da especificação nova):
+- css/design-tokens.css: cores 60-30-10 (#F8FAFC dia / #0F172A noite), cores com significado (Azul Novo, Âmbar Preparo,
+  Índigo Rota, Verde Pronto/Pago, Vermelho Cancelado), densidade (compacta no caixa, ampla na cozinha/motoboy),
+  modo escuro por data-theme, classes .dp-* (botões, selos, skeleton, lista vazia, gaveta, onboarding).
+- icons.svg: sprite de ícones (3,5 KB). js/ui.js: icone(), skeleton(), estadoVazio().
+- js/onboarding.js: cartão "Primeiros passos" (logo/cor → produtos → frete → abrir CX1) que some a 100%.
+- tema.js: texto dos botões pela regra YIQ (com rede de segurança de contraste 4,5).
+- showToast: avisos por tipo (sucesso/erro/aviso), no máximo 3, somem em 3 s, não travam a tela.

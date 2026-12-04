@@ -47,13 +47,23 @@ export function formatarCentavos(centavos) {
 }
 
 // Toast visual global
-export function showToast(mensagem, duracao = 3500) {
+// Aviso rápido (toast): não trava a tela, some sozinho em 3 s (ou no tempo pedido). No máximo 3 na tela.
+// O tipo (sucesso / erro / aviso) sai do texto, ou pode ser passado: showToast('Salvo!', 3000, 'sucesso').
+const tipoDoAviso = (m) => (/^\s*(✅|🎉|✔)/.test(m) ? 'sucesso'
+  : /^\s*⚠|não foi possível|erro|inválid|falhou|sem internet/i.test(m) ? 'erro'
+  : /^\s*(🔒|⏳|⏸)|^(abra|termine|conclua|feche|confira|escreva|escolha|digite)/i.test(m) ? 'aviso' : '');
+export function showToast(mensagem, duracao = 3000, tipo = null) {
   const container = document.getElementById('toast-container');
+  if (!container) return;
+  const texto = String(mensagem ?? '');
+  const t = tipo || tipoDoAviso(texto);
+  while (container.children.length >= 3) container.firstElementChild.remove();
   const el = document.createElement('div');
-  el.className = 'toast';
-  el.textContent = mensagem;
+  el.className = 'toast' + (t ? ` dp-toast--${t}` : '');
+  el.setAttribute('role', t === 'erro' ? 'alert' : 'status');
+  el.textContent = texto;
   container.appendChild(el);
-  setTimeout(() => el.remove(), duracao);
+  setTimeout(() => { el.classList.add('dp-sai'); setTimeout(() => el.remove(), 220); }, duracao);
 }
 
 // Escapa texto antes de colocar em innerHTML (impede que um pedido injete código no painel)

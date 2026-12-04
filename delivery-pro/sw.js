@@ -1,8 +1,12 @@
-const CACHE_NAME = 'delivery-pro-v83';
+const CACHE_NAME = 'delivery-pro-v84';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
+  '/css/design-tokens.css',
   '/css/styles.css',
+  '/icons.svg',
+  '/js/ui.js',
+  '/js/onboarding.js',
   '/js/config.js',
   '/js/router.js',
   '/js/vitrine.js',

@@ -1,6 +1,7 @@
 // App do motoboy: abas de dinheiro (💰 Hoje e 🧾 Acerto).
 // Os dados vêm do servidor (/api/motoboy/turno), porque o motoboy não pode ler pedidos já concluídos direto do banco.
 import { formatarCentavos, esc } from './config.js';
+import { skeleton, estadoVazio } from './ui.js';
 
 // Dia de trabalho no fuso de São Paulo (AAAA-MM-DD), igual ao "dataOperacional" gravado no pedido
 export function hojeSP(data = new Date()) {
@@ -20,7 +21,7 @@ function selo(c, val) {
 // 💰 Aba Hoje: tudo o que o motoboy levou hoje, da mais recente para a mais antiga
 export function desenharHoje(box, e, val = formatarCentavos) {
   if (!box) return;
-  if (!e) { box.innerHTML = '<p class="gc-dica">Carregando suas corridas de hoje...</p>'; return; }
+  if (!e) { box.innerHTML = skeleton(3, { blocos: 1 }); return; }
   const lista = Array.isArray(e.hojeLista) ? e.hojeLista : [];
   const soma = (etapa) => lista.filter(c => c.etapa === etapa && !c.cancelado).reduce((a, c) => a + (Number(c.repasseCentavos) || 0), 0);
   const entregues = lista.filter(c => c.etapa !== 'em_rota' && !c.cancelado).length;
@@ -39,7 +40,7 @@ export function desenharHoje(box, e, val = formatarCentavos) {
         ${c.disputa ? '<span class="mf-legado">⚠️ Em conferência</span>' : ''}
       </div>
       ${selo(c, val)}
-    </div>`).join('') : '<p class="gc-dica" style="margin-top:8px;">Nenhuma corrida hoje ainda. Pegue uma na aba 📦 Assumir entrega.</p>'}`;
+    </div>`).join('') : estadoVazio({ icone: 'rota', titulo: 'Nenhuma corrida hoje ainda', texto: 'Pegue uma na aba 📦 Assumir entrega.' })}`;
 }
 
 // 🧾 Aba Acerto: histórico do que já foi pago (soma do mês + últimos acertos)

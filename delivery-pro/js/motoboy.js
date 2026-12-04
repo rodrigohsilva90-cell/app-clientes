@@ -3,6 +3,7 @@ import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
+import { skeleton } from './ui.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, runTransaction, updateDoc, serverTimestamp, Timestamp
@@ -105,12 +106,12 @@ export function iniciarMotoboy() {
     </div>
 
     <div data-painel="hoje" class="hidden">
-      <div id="mb-hoje" class="card mb-placar"><p class="gc-dica">Carregando suas corridas de hoje...</p></div>
+      <div id="mb-hoje" class="card mb-placar">${skeleton(3, { blocos: 1 })}</div>
     </div>
 
     <div data-painel="acerto" class="hidden">
       <!-- Placar de ganhos do turno: a receber agora, chave Pix, encerrar turno -->
-      <div id="mb-placar" class="card mb-placar"><p class="gc-dica">Carregando seus ganhos...</p></div>
+      <div id="mb-placar" class="card mb-placar">${skeleton(4)}</div>
     </div>
   `;
   // Nome cadastrado pelo dono (entregador) — ou o do dono/equipe, se for ele usando o app do motoboy

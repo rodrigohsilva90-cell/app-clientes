@@ -1,0 +1,132 @@
+/* =====================================================================
+   DESIGN SYSTEM DELIVERY PRO — tokens e utilitários .dp-*
+   Carregado ANTES de styles.css. Não muda nenhum id nem data-* do app:
+   as variáveis antigas (--bg, --surface, --text...) passam a vir daqui.
+   ===================================================================== */
+:root {
+  /* Marca (o lojista escolhe 1 cor; tema.js grava --brand-color e o texto por contraste YIQ) */
+  --brand-color: var(--primary, #ea1d2c);
+  --brand-text: var(--primary-text, #ffffff);
+  --brand-soft: color-mix(in srgb, var(--brand-color) 12%, var(--dp-surface));
+  --brand-strong: color-mix(in srgb, var(--brand-color) 85%, #000000);
+
+  /* 60-30-10: fundo neutro (60), cartões (30), marca (10) */
+  --dp-bg: #f8fafc;
+  --dp-surface: #ffffff;
+  --dp-surface-2: #f1f5f9;
+  --dp-text: #0f172a;
+  --dp-text-muted: #64748b;
+  --dp-border: #e2e8f0;
+
+  /* Cores com significado único no app inteiro */
+  --dp-novo: #2563eb;      --dp-novo-bg: #dbeafe;      /* Novo */
+  --dp-preparo: #b45309;   --dp-preparo-bg: #fef3c7;   /* Em preparo / pendente de acerto */
+  --dp-rota: #4f46e5;      --dp-rota-bg: #e0e7ff;      /* Em rota */
+  --dp-ok: #047857;        --dp-ok-bg: #d1fae5;        /* Pronto / entregue / pago */
+  --dp-alerta: #dc2626;    --dp-alerta-bg: #fee2e2;    /* Cancelado / alerta / atraso */
+  --dp-neutro: #475569;    --dp-neutro-bg: #e2e8f0;
+
+  /* Densidade: compacta (caixa, painel) e ampla (cozinha, motoboy) */
+  --dp-fs: 15px;
+  --dp-toque: 44px;
+  --dp-raio: 12px;
+  --dp-raio-sm: 8px;
+  --dp-sombra: 0 1px 2px rgba(15, 23, 42, .06), 0 4px 12px rgba(15, 23, 42, .06);
+  --dp-transicao: .18s ease;
+}
+[data-densidade="compacta"] { --dp-fs: 14px; --dp-toque: 40px; }
+[data-densidade="ampla"] { --dp-fs: 18px; --dp-toque: 52px; }
+
+/* Cozinha e motoboy: todo botão com pelo menos 52 px de altura */
+[data-densidade="ampla"] .btn-primary, [data-densidade="ampla"] .btn-outline-sm { min-height: var(--dp-toque); }
+
+/* Modo escuro: data-theme="dark" (a classe antiga .tema-escuro continua valendo) */
+:root[data-theme="dark"], :root.tema-escuro {
+  --dp-bg: #0f172a;
+  --dp-surface: #1e293b;
+  --dp-surface-2: #273449;
+  --dp-text: #e2e8f0;
+  --dp-text-muted: #94a3b8;
+  --dp-border: #334155;
+  --dp-novo: #60a5fa;      --dp-novo-bg: #1e3a8a;
+  --dp-preparo: #fbbf24;   --dp-preparo-bg: #78350f;
+  --dp-rota: #a5b4fc;      --dp-rota-bg: #312e81;
+  --dp-ok: #34d399;        --dp-ok-bg: #064e3b;
+  --dp-alerta: #f87171;    --dp-alerta-bg: #7f1d1d;
+  --dp-neutro: #cbd5e1;    --dp-neutro-bg: #334155;
+  --dp-sombra: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+  color-scheme: dark;
+}
+
+/* Valores em R$ alinhados (números com a mesma largura) */
+body, .dp-money, input[inputmode="decimal"], input[inputmode="numeric"] { font-variant-numeric: tabular-nums; }
+.dp-money { font-weight: 700; white-space: nowrap; }
+
+/* ---------- Ícones (sprite /icons.svg) ---------- */
+.dp-icone { width: 1.15em; height: 1.15em; display: inline-block; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---------- Botões ---------- */
+.dp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--dp-toque); padding: 0 16px; border-radius: var(--dp-raio-sm); border: 1px solid var(--dp-border); background: var(--dp-surface); color: var(--dp-text); font: 600 var(--dp-fs)/1.2 inherit; cursor: pointer; transition: background var(--dp-transicao), border-color var(--dp-transicao); text-decoration: none; }
+.dp-btn:hover { border-color: var(--dp-text-muted); }
+.dp-btn:disabled { opacity: .55; cursor: not-allowed; }
+.dp-btn--marca { background: var(--brand-color); color: var(--brand-text); border-color: transparent; }
+.dp-btn--marca:hover { background: var(--brand-strong); }
+.dp-btn--perigo { color: var(--dp-alerta); border-color: var(--dp-alerta); }
+.dp-btn--largo { width: 100%; }
+
+/* ---------- Cartões ---------- */
+.dp-card { background: var(--dp-surface); border: 1px solid var(--dp-border); border-radius: var(--dp-raio); padding: 16px; }
+
+/* ---------- Selos de situação (mesma cor em todas as telas) ---------- */
+.dp-selo { display: inline-flex; align-items: center; gap: 4px; border-radius: 99px; padding: 3px 10px; font-size: .82em; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+.dp-selo--novo { background: var(--dp-novo-bg); color: var(--dp-novo); }
+.dp-selo--preparo, .dp-selo--pendente { background: var(--dp-preparo-bg); color: var(--dp-preparo); }
+.dp-selo--rota { background: var(--dp-rota-bg); color: var(--dp-rota); }
+.dp-selo--ok, .dp-selo--pronto, .dp-selo--entregue, .dp-selo--pago { background: var(--dp-ok-bg); color: var(--dp-ok); }
+.dp-selo--alerta, .dp-selo--cancelado { background: var(--dp-alerta-bg); color: var(--dp-alerta); }
+.dp-selo--neutro { background: var(--dp-neutro-bg); color: var(--dp-neutro); }
+
+/* ---------- Avisos rápidos (toasts): não travam a tela, somem sozinhos ---------- */
+.toast-container { pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; border-left: 4px solid transparent; animation: dp-entra .2s ease-out; }
+.toast.dp-toast--sucesso { border-left-color: #34d399; }
+.toast.dp-toast--erro { border-left-color: #f87171; }
+.toast.dp-toast--aviso { border-left-color: #fbbf24; }
+.toast.dp-sai { animation: dp-sai .2s ease-in forwards; }
+@keyframes dp-entra { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes dp-sai { to { opacity: 0; transform: translateY(-6px); } }
+
+/* ---------- Carregando (skeleton) ---------- */
+.dp-skeleton { display: block; border-radius: var(--dp-raio-sm); background: linear-gradient(90deg, var(--dp-surface-2) 25%, var(--dp-border) 50%, var(--dp-surface-2) 75%); background-size: 200% 100%; animation: dp-brilho 1.2s linear infinite; min-height: 14px; }
+.dp-skeleton + .dp-skeleton { margin-top: 10px; }
+.dp-skeleton--titulo { height: 22px; width: 55%; }
+.dp-skeleton--linha { height: 14px; }
+.dp-skeleton--curta { width: 70%; }
+.dp-skeleton--bloco { height: 64px; }
+@keyframes dp-brilho { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* ---------- Lista vazia (empty state) ---------- */
+.dp-vazio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 12px; text-align: center; color: var(--dp-text-muted); }
+.dp-vazio .dp-icone { width: 44px; height: 44px; stroke-width: 1.5; opacity: .7; }
+.dp-vazio strong { color: var(--dp-text); }
+
+/* ---------- Gaveta lateral (drawer) ---------- */
+.dp-gaveta-fundo { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 1000; display: flex; justify-content: flex-end; }
+.dp-gaveta { width: min(440px, 100%); height: 100%; overflow-y: auto; background: var(--dp-surface); color: var(--dp-text); box-shadow: var(--dp-sombra); padding: 16px; animation: dp-gaveta .22s ease-out; }
+@keyframes dp-gaveta { from { transform: translateX(100%); } to { transform: none; } }
+
+/* ---------- Primeiros passos (onboarding) ---------- */
+.dp-onboarding h3 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 4px; }
+.dp-onb-barra { height: 8px; border-radius: 99px; background: var(--dp-surface-2); overflow: hidden; margin: 8px 0 12px; }
+.dp-onb-barra > div { height: 100%; background: var(--brand-color); border-radius: 99px; transition: width .4s ease; }
+.dp-onb-passos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.dp-onb-passo { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; border: 1px solid var(--dp-border); border-radius: var(--dp-raio-sm); background: var(--dp-surface); color: var(--dp-text); font: inherit; text-align: left; cursor: pointer; min-height: var(--dp-toque); }
+.dp-onb-passo small { color: var(--dp-text-muted); }
+.dp-onb-passo.feito { border-color: var(--dp-ok); background: var(--dp-ok-bg); color: var(--dp-ok); cursor: default; }
+.dp-onb-num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--dp-surface-2); font-weight: 800; font-size: 13px; }
+.feito .dp-onb-num { background: var(--dp-ok); color: #fff; }
+@media (max-width: 640px) { .dp-onb-passos { grid-template-columns: 1fr 1fr; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-skeleton, .toast, .dp-gaveta { animation: none; }
+}

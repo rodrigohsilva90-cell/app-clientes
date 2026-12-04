@@ -1,11 +1,12 @@
 :root {
   --primary: #ea1d2c;
   --primary-dark: #c4121f;
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --text: #1f2937;
-  --text-muted: #6b7280;
-  --border: #e5e7eb;
+  /* Vêm do design-tokens.css (60-30-10 e modo escuro) */
+  --bg: var(--dp-bg);
+  --surface: var(--dp-surface);
+  --text: var(--dp-text);
+  --text-muted: var(--dp-text-muted);
+  --border: var(--dp-border);
   --success: #16a34a;
   --warning: #d97706;
   --danger: #dc2626;
@@ -13,7 +14,7 @@
   --primary-text: #ffffff;
 }
 /* Modo escuro da vitrine (escolhido pelo lojista em 🎨 Aparência) */
-:root.tema-escuro { --bg: #0b1120; --surface: #111827; --text: #e5e7eb; --text-muted: #9ca3af; --border: #1f2937; color-scheme: dark; }
+/* As cores do modo escuro vêm do design-tokens.css ([data-theme="dark"] / .tema-escuro) */
 :root.tema-escuro input, :root.tema-escuro select, :root.tema-escuro textarea { background: #0f172a; color: var(--text); border-color: var(--border); }
 
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
@@ -691,15 +692,15 @@ html, body { overflow-x: clip; } /* sem rolagem de lado (clip não quebra o "gru
 .mf-resumo > div { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px; text-align: center; }
 .mf-resumo small { display: block; color: var(--text-muted); font-size: 12px; }
 .mf-resumo strong { font-size: 17px; }
-.mf-receber-box { border-color: #f59e0b !important; }
-.mf-pago-box { border-color: #16a34a !important; }
+.mf-receber-box { border-color: var(--dp-preparo) !important; }
+.mf-pago-box { border-color: var(--dp-ok) !important; }
 .mf-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
 .mf-linha small { display: block; color: var(--text-muted); }
 .mf-cancelado { opacity: .7; }
 .mf-selo { border-radius: 99px; padding: 4px 10px; font-size: 13px; font-weight: 800; white-space: nowrap; text-align: center; }
-.mf-rota { background: #e5e7eb; color: #374151; }
-.mf-receber { background: #fef3c7; color: #92400e; white-space: normal; max-width: 52%; }
-.mf-pago { background: #dcfce7; color: #166534; }
+.mf-rota { background: var(--dp-neutro-bg); color: var(--dp-neutro); }
+.mf-receber { background: var(--dp-preparo-bg); color: var(--dp-preparo); white-space: normal; max-width: 52%; }
+.mf-pago { background: var(--dp-ok-bg); color: var(--dp-ok); }
 .mf-legado { display: inline-block; margin-top: 2px; background: #ede9fe; color: #5b21b6; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
 .mb-sem-sinal { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 10px; padding: 10px; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
 .mb-piloto .mb-detalhe { display: none !important; }
@@ -1213,10 +1214,11 @@ body.pdv-aberto { overflow: hidden; }
 .pdv-del-contadores > div { border: 1px solid var(--border); border-radius: 10px; padding: 6px; text-align: center; background: var(--surface); }
 .pdv-del-contadores strong { display: block; font-size: 22px; }
 .pdv-del-contadores small { color: var(--text-muted); font-size: 12px; }
-.pdv-del-contadores .tem { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
-.pdv-del-contadores .pronto { border-color: #16a34a; background: #f0fdf4; color: #166534; }
-.pdv-del-novo { border-left: 4px solid #dc2626; padding-left: 6px; }
-.pdv-del-pronto { border-left: 4px solid #16a34a; padding-left: 6px; }
+.pdv-del-contadores .tem { border-color: var(--dp-novo); background: var(--dp-novo-bg); color: var(--dp-novo); }
+.pdv-del-contadores .pronto { border-color: var(--dp-ok); background: var(--dp-ok-bg); color: var(--dp-ok); }
+.pdv-del-novo { border-left: 4px solid var(--dp-novo); padding-left: 6px; }
+.pdv-del-preparo { border-left: 4px solid var(--dp-preparo); padding-left: 6px; }
+.pdv-del-pronto { border-left: 4px solid var(--dp-ok); padding-left: 6px; }
 .pdv-del-botoes { display: flex; gap: 6px; }
 .pdv-largo { width: 100%; padding: 10px; }
 .pdv-camera-caixa { background: #000; border-radius: 10px; overflow: hidden; min-height: 220px; }

@@ -213,6 +213,8 @@ async function resolverRota() {
       AppState.modoAtual = 'cliente';
       iniciarVitrine();
     }
+    // Densidade da tela: caixa/painel compactos; cozinha e motoboy com botões grandes (dedo na correria)
+    document.body.dataset.densidade = { balcao: 'compacta', cozinha: 'ampla', motoboy: 'ampla' }[AppState.modoAtual] || '';
   } catch (err) {
     console.error(err);
     showToast('Erro ao carregar dados da loja.');

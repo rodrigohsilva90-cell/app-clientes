@@ -24,6 +24,7 @@ import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
 import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
+import { montarOnboarding } from './onboarding.js';
 import { collection, query, where, onSnapshot, doc, getDoc, getDocs, updateDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let audioCtx = null;
@@ -71,6 +72,7 @@ export async function iniciarBalcao(opcoes = {}) {
   const ehDono = papel === 'dono';
 
   root.innerHTML = `
+    ${ehDono ? '<div id="dp-onboarding" class="card"></div>' : ''}
     <div class="card painel-topo">
       <div>
         ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
@@ -146,6 +148,10 @@ export async function iniciarBalcao(opcoes = {}) {
   document.querySelector('#bc-nav [data-nav="pedidos"]').onclick = () => { mostrarAba('novo'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   document.querySelector('#bc-nav [data-nav="cardapio"]').onclick = () => (ehDono ? abrirGestaoCardapio() : abrirEstoqueRapido());
   document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => document.getElementById('btn-caixa').click();
+  if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
+    aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
+    caixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); }
+  });
   const abrirCaixaPdv = () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque });
   document.querySelector('#bc-nav [data-nav="ajustes"]').onclick = () => (ehDono ? abrirMenuConfig() : abrirCaixaPdv());
   if (ehDono) desenharModoOperacao();
