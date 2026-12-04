@@ -1120,6 +1120,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
       const valor = c ? c.repasseCentavos : pagoJa && p.repassePagoCentavos != null ? Number(p.repassePagoCentavos) : legado ? calcularRepasse(rep, p, loja) : Number(p.repasseMotoboyCentavos) || 0;
       return {
         id: p.id, numero: p.numeroPedido || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
+        km: Number(p.distanciaKm) > 0 ? Math.round(Number(p.distanciaKm) * 10) / 10 : null,
         etapa: p.status === 'entrega' ? 'em_rota' : pagoJa ? 'pago' : 'a_receber',
         repasseCentavos: valor, legado, parada: Boolean(c && c.parada), cancelado: p.status === 'cancelado',
         disputa: p.repasseMotoboyStatus === 'disputa', saiuEm: p.saiuParaEntregaEm || null, em: p.entregueEm || p.canceladoEm || null
@@ -1236,6 +1237,7 @@ async function turnoMotoboy(request, env) {
       // Histórico do que já foi pago (aba Acerto): últimos acertos confirmados
       acertosRecentes: meus.filter(a => a.confirmadoEm).sort((a, b) => String(b.confirmadoEm).localeCompare(String(a.confirmadoEm))).slice(0, 10)
         .map(a => ({ em: a.confirmadoEm, receberCentavos: Number(a.receberCentavos) || 0, entregas: Number(a.entregas) || 0, forma: a.pagoComo || null })) };
+    try { ext.pagoHistorico = await fs.somarPagoMotoboy(lojaId, usuario.sub); } catch (err) { console.error('soma pago motoboy', err.message); }
     if (corpo.acao === 'encerrar') {
       if (ext.emRota) throw new ErroPedido('Conclua as entregas em rota antes de encerrar o turno.', 409);
       await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${usuario.sub}`, dados: { fundoTrocoCentavos: ext.fundoTrocoCentavos, status: 'aguardando_acerto', encerradoEm: new Date(), nome: entregador.nome || 'Entregador' } }]);
@@ -2967,6 +2969,22 @@ async function firestore(env) {
       const r = await resp.json();
       const campos = (r[0] && r[0].result && r[0].result.aggregateFields) || {};
       return { pedidos: deValor(campos.n || { integerValue: '0' }) || 0, totalCentavos: Math.round(deValor(campos.total || { integerValue: '0' }) || 0) };
+    },
+    // Soma nativa (sum) do que o motoboy já recebeu em corridas pagas, desde o início (usa o índice motoboyId + repasseMotoboyStatus)
+    async somarPagoMotoboy(lojaId, uid) {
+      const igual = (campo, v) => ({ fieldFilter: { field: { fieldPath: campo }, op: 'EQUAL', value: { stringValue: v } } });
+      const resp = await fetch(`${url}/lojas/${lojaId}:runAggregationQuery`, {
+        method: 'POST',
+        headers: await cabecalhos(),
+        body: JSON.stringify({ structuredAggregationQuery: {
+          structuredQuery: { from: [{ collectionId: 'pedidos' }], where: { compositeFilter: { op: 'AND', filters: [igual('motoboyId', uid), igual('repasseMotoboyStatus', 'pago')] } } },
+          aggregations: [{ alias: 'n', count: {} }, { alias: 'total', sum: { field: { fieldPath: 'repassePagoCentavos' } } }]
+        } })
+      });
+      if (!resp.ok) throw new Error(`Firestore agg: ${resp.status} ${await resp.text()}`);
+      const r = await resp.json();
+      const campos = (r[0] && r[0].result && r[0].result.aggregateFields) || {};
+      return { corridas: deValor(campos.n || { integerValue: '0' }) || 0, centavos: Math.round(deValor(campos.total || { integerValue: '0' }) || 0) };
     },
     async ultimoPedido(lojaId) {
       const resp = await fetch(`${url}/lojas/${lojaId}:runQuery`, {

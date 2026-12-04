@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 0fa66216492cc323d3238f4726ac59f013ae715643aa1dc1e69bc75746c4c516).
+worker.js = cópia EXATA do que está no ar (sha256 d81369b04cc552b344176b7fee44dc0eff5d4bdd8a540a4a9989192227e010f0).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -137,3 +137,8 @@ Caixa / PDV (Bloco 2 da especificação nova):
 - Fechar o caixa também trava com corridas entregues sem acerto com o motoboy (repasseMotoboyStatus = pendente_acerto).
   Saídas: fazer o acerto, passar as pendências para outro caixa aberto (PIN) ou o supervisor libera com PIN
   (rota /api/pdv acao "liberarRepasse"; fica na auditoria como TRANSFERENCIA_PENDENCIAS, tipo repasse_motoboy).
+
+Motoboy (Bloco 4 da especificação nova):
+- Aba Hoje mostra a distância (km) de cada corrida.
+- Aba Acerto mostra o total já recebido desde o início, somado pelo próprio Firestore (agregação sum() em pedidos
+  com motoboyId + repasseMotoboyStatus = 'pago', campo repassePagoCentavos; usa o índice que já existe).

@@ -35,7 +35,7 @@ export function desenharHoje(box, e, val = formatarCentavos) {
     <p class="gc-dica">Dia ${esc(dia)} (horário de Brasília). Diária e bônus da meta aparecem na aba 🧾 Acerto.</p>
     ${lista.length ? lista.map(c => `<div class="mf-linha${c.cancelado ? ' mf-cancelado' : ''}">
       <div><strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}
-        <small>${[c.saiuEm ? 'saiu ' + hora(c.saiuEm) : '', c.em ? (c.cancelado ? 'cancelado ' : 'entregue ') + hora(c.em) : '', c.parada ? 'parada extra' : ''].filter(Boolean).join(' · ')}</small>
+        <small>${[c.km ? `${String(c.km).replace('.', ',')} km` : '', c.saiuEm ? 'saiu ' + hora(c.saiuEm) : '', c.em ? (c.cancelado ? 'cancelado ' : 'entregue ') + hora(c.em) : '', c.parada ? 'parada extra' : ''].filter(Boolean).join(' · ')}</small>
         ${c.legado ? '<span class="mf-legado" title="Pedido antigo, sem o valor gravado: usamos a taxa de entrega">Legado</span>' : ''}
         ${c.disputa ? '<span class="mf-legado">⚠️ Em conferência</span>' : ''}
       </div>
@@ -47,6 +47,7 @@ export function desenharHoje(box, e, val = formatarCentavos) {
 export function htmlHistoricoPago(e, val = formatarCentavos) {
   const lista = (e && e.acertosRecentes) || [];
   return `<details class="mb-extrato"><summary>📜 Já recebido (${val((e && e.recebidoMesCentavos) || 0)} no mês)</summary>
+    ${e && e.pagoHistorico && e.pagoHistorico.corridas ? `<p class="gc-dica">Desde o início: <strong class="dp-money">${val(e.pagoHistorico.centavos)}</strong> em ${e.pagoHistorico.corridas} corrida(s) paga(s).</p>` : ''}
     ${lista.length ? lista.map(a => `<div class="mb-bag-linha"><span>${dataCurta(a.em)} ${hora(a.em)} · ${a.entregas} entrega(s)${a.forma ? ' · ' + (a.forma === 'pix' ? 'Pix' : 'dinheiro') : ''}</span><strong>${val(a.receberCentavos)}</strong></div>`).join('') : '<p class="gc-dica">Nenhum acerto confirmado ainda.</p>'}
   </details>`;
 }
