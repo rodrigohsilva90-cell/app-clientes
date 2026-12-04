@@ -113,7 +113,8 @@ PDV Bloco 4 – regras, índices e atualização segura (dez/2026):
   estoqueAjustes: só o servidor. Testes: testes/teste-regras.mjs (41 de 41 no simulador).
   firestore.indexes.json: só 3 índices compostos — pedidos (tipoEntrega, dataOperacional desc), pedidos (motoboyId,
   repasseMotoboyStatus), turnos (terminalId, status). Sem lojaId porque cada loja já tem a própria subcoleção;
-  "modalidade" = tipoEntrega; "caixa_turnos" = turnos. TTL no campo expiraEm de auditoria (90 dias / 12 meses).
-  Regras e índices são publicados no Firebase (Console ou firebase deploy --only firestore), não no Worker.
+  "modalidade" = tipoEntrega; "caixa_turnos" = turnos. TTL (apagar sozinho pelo expiraEm) NÃO ligado: o Firebase
+  exige o plano pago (Blaze) para TTL. O campo expiraEm já vai gravado; basta ligar a política quando houver plano pago.
+  Regras e índices publicados no Firebase em 04/12/2026 (firebase deploy --only firestore), não no Worker.
   sw.js v83: a versão nova ESPERA (sem skipWaiting automático). Entra pelo botão "Atualizar" (bloqueado com venda no
   carrinho, janela aberta ou entrega em rota), ou sozinha quando o app acabou de abrir. Do v82 para trás troca direto (uma vez).

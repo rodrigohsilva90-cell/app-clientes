@@ -4,33 +4,44 @@
       "collectionGroup": "pedidos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "tipoEntrega", "order": "ASCENDING" },
-        { "fieldPath": "dataOperacional", "order": "DESCENDING" }
+        {
+          "fieldPath": "tipoEntrega",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "dataOperacional",
+          "order": "DESCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "pedidos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "motoboyId", "order": "ASCENDING" },
-        { "fieldPath": "repasseMotoboyStatus", "order": "ASCENDING" }
+        {
+          "fieldPath": "motoboyId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "repasseMotoboyStatus",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "turnos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "terminalId", "order": "ASCENDING" },
-        { "fieldPath": "status", "order": "ASCENDING" }
+        {
+          "fieldPath": "terminalId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": [
-    {
-      "collectionGroup": "auditoria",
-      "fieldPath": "expiraEm",
-      "ttl": true,
-      "indexes": []
-    }
-  ]
+  "fieldOverrides": []
 }
