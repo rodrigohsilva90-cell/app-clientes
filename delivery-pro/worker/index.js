@@ -1048,7 +1048,8 @@ async function saldoGaveta(fs, lojaId, turnoId) {
     if (p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado') dinheiro -= Number(p.totalCentavos) || 0;
   }
   const movs = Array.isArray(tu.movimentos) ? tu.movimentos : [];
-  const soma = (...tipos) => movs.filter(m => tipos.includes(m.tipo)).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
+  // Despesa paga pela conta/Pix da loja não saiu da gaveta
+  const soma = (...tipos) => movs.filter(m => tipos.includes(m.tipo) && m.origem !== 'conta_pix').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
   return (Number(tu.fundoTrocoCentavos) || 0) + dinheiro - soma('despesa', 'sangria', 'saida_motoboy', 'troco_motoboy', 'transferencia_saida')
     + soma('suprimento', 'entrada_motoboy', 'troco_motoboy_volta', 'transferencia_entrada');
 }
@@ -1964,7 +1965,7 @@ async function pdvApi(request, env) {
         if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
       }
       const r = tu.resumo || {};
-      await gravarLogPdv(fs, lojaId, { ...quem, turnoId, acao: 'FECHAMENTO_TURNO', detalhes: { numeroTurno: tu.numeroTurno || null, esperado: r.dinheiroEsperadoCentavos ?? null, informado: r.informadoDinheiroGavetaCentavos ?? null, diferenca: r.diferencaDinheiroCentavos ?? null, total: r.totalCentavos ?? null } });
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId, acao: 'FECHAMENTO_TURNO', detalhes: { numeroTurno: tu.numeroTurno || null, esperado: r.dinheiroEsperadoCentavos ?? null, informado: r.informadoDinheiroGavetaCentavos ?? null, diferenca: r.diferencaDinheiroCentavos ?? null, total: r.totalCentavos ?? null, ...(tu.snapshotId ? { snapshotId: String(tu.snapshotId).slice(0, 40) } : {}), ...(tu.resumoFechamento && tu.resumoFechamento.justificativa ? { justificativa: String(tu.resumoFechamento.justificativa).slice(0, 300) } : {}), ...(tu.resumoFechamento ? { retirada: Number(tu.resumoFechamento.retiradaCentavos) || 0 } : {}) } });
       return jsonResponse({ ok: true });
     }
 

@@ -1,0 +1,441 @@
+// Fechamento de caixa v2: contagem cega (com calculadora de cédulas e rascunho no aparelho),
+// dupla checagem da diferença, tela de revisão em formato de recibo, checklist, impressão térmica e resumo no WhatsApp.
+// Quem chama (turno.js) monta o resumo e grava; aqui fica só a tela.
+import { formatarCentavos, showToast, esc } from './config.js';
+import { AppState } from './router.js';
+
+const reais = (c) => formatarCentavos(Number(c) || 0);
+const sinal = (c) => (c > 0 ? '+ ' : c < 0 ? '− ' : '') + reais(Math.abs(c));
+
+export function paraCentavos(t) {
+  let s = String(t ?? '').replace(/R\$|\s/g, '');
+  if (!s) return 0;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+}
+const paraTexto = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
+
+// ---------- Rascunho no aparelho (queda de internet, aba fechada sem querer) ----------
+const chaveRascunho = (turnoId) => `rascunho_fechamento_${turnoId}`;
+export function lerRascunho(turnoId) {
+  try { return JSON.parse(localStorage.getItem(chaveRascunho(turnoId)) || 'null') || {}; } catch (_) { return {}; }
+}
+function salvarRascunho(turnoId, dados) {
+  try { localStorage.setItem(chaveRascunho(turnoId), JSON.stringify({ ...lerRascunho(turnoId), ...dados, em: Date.now() })); } catch (_) {}
+}
+export function apagarRascunho(turnoId) {
+  try { localStorage.removeItem(chaveRascunho(turnoId)); } catch (_) {}
+}
+
+const CEDULAS = [20000, 10000, 5000, 2000, 1000, 500, 200];
+
+// ---------- Passo 1: pendências (pedidos em andamento, troco na rua, acerto de motoboy) ----------
+// Devolve { ocorrencias: [...], acertosPendentes } ou null (voltou para resolver).
+export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendentes = 0 }) {
+  if (!emAndamento.length && !trocos.length && !acertosPendentes) return Promise.resolve({ ocorrencias: [], acertosPendentes: false });
+  return new Promise((resolver) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <div class="card fc-modal" role="dialog" aria-modal="true">
+        <h3>${emAndamento.length || trocos.length ? '⛔ Antes de fechar' : '⚠️ Atenção'}</h3>
+        ${emAndamento.length ? `
+          <div class="fc-bloco-alerta fc-vermelho">
+            <strong>📦 ${emAndamento.length} pedido(s) ainda em andamento</strong>
+            <ul class="fc-lista">${emAndamento.slice(0, 12).map(p => `<li>#${esc(p.numero)} · ${esc(p.status)}</li>`).join('')}${emAndamento.length > 12 ? `<li>… e mais ${emAndamento.length - 12}</li>` : ''}</ul>
+            <label class="gc-check"><input type="checkbox" data-passar /> Passar estes pedidos para o próximo turno (fica registrado no fechamento)</label>
+          </div>` : ''}
+        ${trocos.length ? `
+          <div class="fc-bloco-alerta fc-vermelho">
+            <strong>🛵 Troco com motoboy ainda não devolvido</strong>
+            <ul class="fc-lista">${trocos.map(t => `<li>${esc(t.nome || 'Motoboy')} · ${reais(t.valorCentavos)}</li>`).join('')}</ul>
+            <label class="gc-check"><input type="checkbox" data-troco /> O troco fica como pendência no nome do motoboy (volta no acerto dele)</label>
+          </div>` : ''}
+        ${acertosPendentes ? `
+          <div class="fc-bloco-alerta fc-amarelo">
+            <strong>Há ${acertosPendentes} motoboy(s) com acerto pendente neste turno.</strong>
+            <p>Dá para acertar agora (🗺️ Motoboys → 💰 Hoje e acerto) ou fechar mesmo assim. As corridas já entram como custo no saldo do turno.</p>
+          </div>` : ''}
+        <p class="pdv-erro" data-erro></p>
+        <button class="btn-primary" type="button" data-seguir style="width:100%;">${emAndamento.length ? '✔ Seguir para a contagem' : acertosPendentes && !trocos.length ? 'Fechar mesmo assim' : 'Seguir para a contagem'}</button>
+        <button class="btn-outline-sm" type="button" data-voltar style="width:100%; margin-top:8px;">Voltar e resolver agora</button>
+      </div>`;
+    document.body.appendChild(overlay);
+    const fim = (v) => { overlay.remove(); resolver(v); };
+    overlay.querySelector('[data-voltar]').onclick = () => fim(null);
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } });
+    overlay.querySelector('[data-seguir]').onclick = () => {
+      const erro = overlay.querySelector('[data-erro]');
+      const passar = overlay.querySelector('[data-passar]');
+      const troco = overlay.querySelector('[data-troco]');
+      if (passar && !passar.checked) { erro.textContent = 'Finalize os pedidos ou marque que eles passam para o próximo turno.'; return; }
+      if (troco && !troco.checked) { erro.textContent = 'Receba o troco de volta ou marque que ele fica como pendência do motoboy.'; return; }
+      const ocorrencias = [];
+      if (emAndamento.length) ocorrencias.push(`${emAndamento.length} pedido(s) em andamento passaram para o próximo turno: ${emAndamento.slice(0, 20).map(p => '#' + p.numero).join(', ')}`);
+      if (trocos.length) ocorrencias.push(`Troco em trânsito ficou como pendência: ${trocos.map(t => `${t.nome || 'motoboy'} ${reais(t.valorCentavos)}`).join(', ')}`);
+      if (acertosPendentes) ocorrencias.push(`Fechado com ${acertosPendentes} motoboy(s) sem acerto`);
+      fim({ ocorrencias, acertosPendentes: acertosPendentes > 0 });
+    };
+    overlay.querySelector('[data-seguir]').focus();
+  });
+}
+
+// ---------- Passo 2: contagem cega com dupla checagem ----------
+// Devolve { contado, cedulas, tentativas } ou null (cancelou; o rascunho fica guardado).
+export function contagemCega({ turnoId, esperado }) {
+  return new Promise((resolver) => {
+    const rasc = lerRascunho(turnoId);
+    let tentativas = Number(rasc.tentativas) || 0;
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <form class="card fc-modal" novalidate role="dialog" aria-modal="true">
+        <h3>🔒 Fechar caixa · contagem</h3>
+        <p class="gc-dica">Conte <strong>todo</strong> o dinheiro da gaveta (notas e moedas, incluindo o troco). O sistema só mostra quanto deveria ter depois da contagem.</p>
+        <div class="fc-contagem">
+          <label>Dinheiro contado na gaveta (R$)<input name="valor" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" class="fc-valor-grande" /></label>
+          <button type="button" class="btn-outline-sm" data-cedulas>🧮 Contar por cédulas</button>
+        </div>
+        <div class="fc-cedulas hidden" data-painel-cedulas>
+          ${CEDULAS.map(c => `<label>${reais(c).replace(',00', '')}<input type="number" min="0" step="1" inputmode="numeric" data-ced="${c}" placeholder="0" /></label>`).join('')}
+          <label>Moedas (R$)<input type="text" inputmode="decimal" data-moedas placeholder="0,00" /></label>
+          <p class="fc-cedulas-total">Total: <strong data-total-ced>R$ 0,00</strong></p>
+        </div>
+        <div class="fc-bloco-alerta fc-amarelo hidden" data-aviso></div>
+        <button class="btn-primary" type="submit" style="margin-top:10px; width:100%;">Conferir ➜</button>
+        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar (a contagem fica guardada)</button>
+      </form>`;
+    document.body.appendChild(overlay);
+    const f = overlay.querySelector('form');
+    const painel = overlay.querySelector('[data-painel-cedulas]');
+    const aviso = overlay.querySelector('[data-aviso]');
+    const cedulasAtuais = () => {
+      const o = {};
+      painel.querySelectorAll('[data-ced]').forEach(i => { const q = Math.max(0, Math.floor(Number(i.value) || 0)); if (q) o[i.dataset.ced] = q; });
+      const m = paraCentavos(painel.querySelector('[data-moedas]').value);
+      if (m) o.moedas = m;
+      return o;
+    };
+    const totalCedulas = (o) => Object.entries(o).reduce((a, [k, q]) => a + (k === 'moedas' ? q : Number(k) * q), 0);
+    // Volta o rascunho
+    if (rasc.valor) f.valor.value = rasc.valor;
+    if (rasc.cedulas && Object.keys(rasc.cedulas).length) {
+      painel.classList.remove('hidden');
+      for (const [k, q] of Object.entries(rasc.cedulas)) {
+        if (k === 'moedas') painel.querySelector('[data-moedas]').value = paraTexto(q);
+        else { const i = painel.querySelector(`[data-ced="${k}"]`); if (i) i.value = q; }
+      }
+      overlay.querySelector('[data-total-ced]').textContent = reais(totalCedulas(rasc.cedulas));
+    }
+    if (rasc.valor) showToast('Contagem anterior recuperada deste aparelho.');
+    overlay.querySelector('[data-cedulas]').onclick = () => { painel.classList.toggle('hidden'); (painel.classList.contains('hidden') ? f.valor : painel.querySelector('[data-ced]')).focus(); };
+    painel.addEventListener('input', () => {
+      const o = cedulasAtuais();
+      const t = totalCedulas(o);
+      overlay.querySelector('[data-total-ced]').textContent = reais(t);
+      f.valor.value = paraTexto(t);
+      salvarRascunho(turnoId, { valor: f.valor.value, cedulas: o });
+    });
+    f.valor.addEventListener('input', () => salvarRascunho(turnoId, { valor: f.valor.value }));
+    f.valor.focus();
+    const fim = (v) => { overlay.remove(); resolver(v); };
+    overlay.querySelector('[data-fechar]').onclick = () => fim(null);
+    // Atalhos só desta janela (não mexem nas teclas F1–F12 do caixa)
+    overlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); }
+      else if (e.key === 'Enter') e.stopPropagation();
+    });
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      if (!f.valor.value.trim()) { showToast('Digite quanto contou (pode ser 0,00).'); return; }
+      const contado = paraCentavos(f.valor.value);
+      if (contado === null) { showToast('Valor inválido. Use o formato 150,00.'); return; }
+      const diferenca = contado - esperado;
+      if (diferenca !== 0 && tentativas < 1) {
+        tentativas = 1;
+        salvarRascunho(turnoId, { tentativas });
+        aviso.classList.remove('hidden');
+        aviso.innerHTML = `<strong>Diferença detectada (${sinal(diferenca)}).</strong><br/>Reconte a gaveta com calma antes de confirmar. Se der o mesmo valor, toque em Conferir de novo.`;
+        f.valor.select();
+        return;
+      }
+      fim({ contado, cedulas: cedulasAtuais(), tentativas: tentativas + 1 });
+    };
+  });
+}
+
+// ---------- Passo 3: revisão (formato recibo), checklist e selagem ----------
+// dados: { r, estado, contado, cedulas, tentativas, ocorrencias, acertosPendentes, podeVerGerencial, liberarGerencial(), calcularLucro(), media(), operadorFechou, aoSelar(snapshot) }
+export function telaRevisao(dados) {
+  const { r, estado, contado } = dados;
+  const turnoId = estado.turnoId;
+  const rasc = lerRascunho(turnoId);
+  const diferenca = contado - r.dinheiroEsperadoCentavos;
+  const terminal = estado.terminalId || 'Painel';
+  const abertoEm = estado.abertoEm?.toDate ? estado.abertoEm.toDate() : null;
+  const fechadoEm = new Date();
+  const dd = (n) => String(n).padStart(2, '0');
+  const hora = (d) => `${dd(d.getHours())}:${dd(d.getMinutes())}`;
+  const duracao = abertoEm ? (() => { const m = Math.max(0, Math.round((fechadoEm - abertoEm) / 60000)); return `${Math.floor(m / 60)}h${dd(m % 60)}`; })() : '';
+  const versao = Number(estado.versaoFechamento) || 1;
+  const snapshotId = `${terminal === 'Painel' ? 'CX' : terminal}-${dd(fechadoEm.getDate())}${dd(fechadoEm.getMonth() + 1)}-${dd(fechadoEm.getHours())}${dd(fechadoEm.getMinutes())}-v${versao}`;
+  const c = r.canais;
+  let fundoManter = rasc.fundoManter != null ? Number(rasc.fundoManter) : Math.min(r.fundoTrocoCentavos, contado);
+  let lucro = null; // { corridas, diariasBonus, despesas, estornos, saldo }
+  let gerencialAberto = false;
+  let media = null;
+
+  return new Promise((resolver) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay fc-overlay';
+    const pilula = (t, cls = '') => `<span class="fc-pilula ${cls}">${t}</span>`;
+    overlay.innerHTML = `
+      <div class="fc-tela" role="dialog" aria-modal="true" aria-label="Fechamento de caixa">
+        <div class="fc-banner ${diferenca === 0 ? 'fc-ok' : 'fc-erro'}">${diferenca === 0 ? '✅ GAVETA CONFERIDA · Diferença: R$ 0,00' : `⚠️ DIVERGÊNCIA NA GAVETA: ${diferenca > 0 ? '+' : '−'}${reais(Math.abs(diferenca))}`}</div>
+        <button type="button" class="fc-x no-print" data-fechar aria-label="Fechar">✕</button>
+        <div class="fc-corpo">
+          <header class="fc-cabeca">
+            <strong>FECHAMENTO DE CAIXA · ${esc((AppState.lojaDados.nome || '').toUpperCase())}</strong>
+            <small>Terminal: ${esc(terminal)}${estado.numeroTurno ? ` · Turno #${dd(estado.numeroTurno)}` : ''} · Abriu: ${esc(String(estado.operadorNome || '—').split(/\s+/)[0])} · Fechou: ${esc(String(dados.operadorFechou || '—').split(/\s+/)[0])}</small>
+            <small>Período: ${abertoEm ? `${dd(abertoEm.getDate())}/${dd(abertoEm.getMonth() + 1)} ${hora(abertoEm)}` : '—'} → ${hora(fechadoEm)}${duracao ? ` (${duracao})` : ''} · <span class="fc-id">#${esc(snapshotId)}</span></small>
+          </header>
+
+          <section class="fc-hero">
+            <small>VALOR REAL A RETIRAR DA GAVETA (MALOTE)</small>
+            <strong data-retirada>R$ 0,00</strong>
+            <span data-hero-sub></span>
+            <label class="fc-fundo no-print">Fundo de troco que fica na gaveta (R$)<input data-fundo type="text" inputmode="decimal" value="${paraTexto(fundoManter)}" /></label>
+            <div class="fc-bloco-alerta fc-amarelo hidden" data-falta-fundo></div>
+          </section>
+
+          <div class="fc-kpis">
+            <div class="fc-kpi"><small>FATURAMENTO BRUTO</small><strong>${reais(r.totalCentavos)}</strong><span class="fc-media hidden" data-media></span></div>
+            <div class="fc-kpi" data-kpi-saldo><small>SALDO LÍQUIDO DO TURNO</small>
+              <button type="button" class="btn-outline-sm fc-cadeado" data-liberar>🔒 Liberar visão gerencial (PIN)</button></div>
+          </div>
+
+          <section class="fc-card">
+            <h4>1. Conferência da gaveta</h4>
+            <div class="fc-linha"><span>Fundo de troco inicial</span><b>${reais(r.fundoTrocoCentavos)}</b></div>
+            <div class="fc-linha"><span>+ Vendas em dinheiro</span><b>${reais(r.vendasDinheiroBrutoCentavos)}</b></div>
+            ${r.reforcosCentavos ? `<div class="fc-linha"><span>+ Reforços de caixa</span><b>${reais(r.reforcosCentavos)}</b></div>` : ''}
+            ${r.saidasGavetaCentavos ? `<div class="fc-linha"><span>− Sangrias / despesas pagas em dinheiro</span><b>${reais(r.saidasGavetaCentavos)}</b></div>` : ''}
+            ${r.estornosDinheiroCentavos ? `<div class="fc-linha"><span>− Estornos devolvidos em dinheiro</span><b>${reais(r.estornosDinheiroCentavos)}</b></div>` : ''}
+            ${r.motoboyLiquidoCentavos ? `<div class="fc-linha"><span>${r.motoboyLiquidoCentavos > 0 ? '+' : '−'} Motoboys (acertos, troco e pagamentos)</span><b>${reais(Math.abs(r.motoboyLiquidoCentavos))}</b></div>` : ''}
+            ${r.trocoTransitoCentavos ? `<div class="fc-linha"><span>− Em trânsito (vale-troco c/ motoboys, volta no acerto)</span><b>${reais(r.trocoTransitoCentavos)}</b></div>` : ''}
+            ${r.transferidoLiquidoCentavos ? `<div class="fc-linha"><span>${r.transferidoLiquidoCentavos > 0 ? '+ Veio de outro caixa' : '− Foi para outro caixa'}</span><b>${reais(Math.abs(r.transferidoLiquidoCentavos))}</b></div>` : ''}
+            <div class="fc-linha fc-total"><span>= Dinheiro esperado na gaveta</span><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
+            <div class="fc-linha fc-destaque"><span>Dinheiro contado na gaveta</span><b>${reais(contado)}</b></div>
+            <div class="fc-linha"><span>Diferença apurada</span>${pilula(diferenca === 0 ? '✔ R$ 0,00' : sinal(diferenca), diferenca === 0 ? 'fc-verde' : 'fc-vermelha')}</div>
+            ${r.dinheiroPendenteMotoboyCentavos ? `<div class="fc-linha fc-info"><span>Dinheiro de clientes ainda com motoboys</span><b>${reais(r.dinheiroPendenteMotoboyCentavos)}</b></div>` : ''}
+          </section>
+
+          <section class="fc-card">
+            <h4>2. Recebimentos por canal</h4>
+            <div class="fc-canais">
+              <div class="fc-canal"><strong>Automáticos</strong> <small>(site / online)</small>
+                <div class="fc-linha"><span>Pix online</span><b>${reais(c.online.pix)}</b></div>
+                <div class="fc-linha"><span>Cartão online</span><b>${reais(c.online.cartao)}</b></div>
+              </div>
+              <div class="fc-canal"><strong>Presenciais</strong> <small>(balcão e entrega · conferir filipetas)</small>
+                <div class="fc-linha"><span>Dinheiro</span><b>${reais(c.presencial.dinheiro)}</b></div>
+                <div class="fc-linha"><span>Cartão maquininha</span><b>${reais(c.presencial.cartao)}</b></div>
+                <div class="fc-linha"><span>Pix balcão / chave</span><b>${reais(c.presencial.pix)}</b></div>
+                ${c.presencial.outros ? `<div class="fc-linha"><span>Vale-troca / outros</span><b>${reais(c.presencial.outros)}</b></div>` : ''}
+              </div>
+            </div>
+          </section>
+
+          <section class="fc-card" data-bloco3>
+            <h4>3. Apuração financeira do turno <small>🔒 gerencial</small></h4>
+            <div data-apuracao><p class="gc-dica">Visão do gerente: libere com o PIN no card “Saldo líquido”.</p></div>
+          </section>
+
+          <section class="fc-card">
+            <h4>4. Operação e movimentações</h4>
+            <div class="fc-pilulas">
+              ${pilula(`${r.quantidade} pedidos válidos`)}${pilula(`Ticket médio: ${reais(r.ticketMedioCentavos)}`)}
+              ${pilula(`${r.entregas} entregas / ${r.retiradas} retiradas`)}${pilula(`${r.porCanal.vitrine} site / ${r.porCanal.balcao} balcão`)}
+              ${pilula(`${r.cancelados} cancelados`)}${pilula(`${r.ocorrencias} com ocorrência`)}
+            </div>
+            ${r.suprimentosCentavos || r.sangriasCentavos ? `<div class="fc-pilulas">${pilula(`➕ Suprimento: ${reais(r.suprimentosCentavos)}`)}${pilula(`💵 Sangria: ${reais(r.sangriasCentavos)}`)}</div>` : ''}
+            <div class="fc-linha ${r.consumoInternoCentavos ? 'fc-consumo' : ''}"><span>${r.consumoInternoCentavos ? '⚠️ ' : ''}Consumo interno (preço cardápio)</span><b>${reais(r.consumoInternoCentavos || 0)}</b></div>
+            ${dados.ocorrencias.length ? `<ul class="fc-lista fc-ocorr">${dados.ocorrencias.map(o => `<li>📝 ${esc(o)}</li>`).join('')}</ul>` : ''}
+          </section>
+
+          <section class="fc-card no-print">
+            ${diferenca !== 0 ? `<label class="fc-just">Justificativa da diferença (obrigatória)<textarea data-just maxlength="300" rows="2" placeholder="Ex.: troco dado a mais para um cliente">${esc(rasc.justificativa || '')}</textarea></label>` : ''}
+            <h4>Checklist de encerramento</h4>
+            <label class="gc-check"><input type="checkbox" data-chk="filipetas" ${rasc.chk?.filipetas ? 'checked' : ''} /> Conferi filipetas da maquininha</label>
+            <label class="gc-check"><input type="checkbox" data-chk="fundo" ${rasc.chk?.fundo ? 'checked' : ''} /> Separei o fundo de troco na gaveta</label>
+            <label class="gc-check"><input type="checkbox" data-chk="motoboys" ${rasc.chk?.motoboys ? 'checked' : ''} /> Conferi acerto dos motoboys</label>
+            <p class="pdv-erro" data-erro></p>
+            <button type="button" class="btn-primary fc-selar" data-selar>🔏 Confirmar e selar fechamento</button>
+          </section>
+        </div>
+        <div class="fc-rodape no-print">
+          <button type="button" class="btn-outline-sm" data-imprimir="80">🖨️ Imprimir 80mm</button>
+          <button type="button" class="btn-outline-sm" data-imprimir="58">58mm</button>
+          <a class="btn-outline-sm" data-whats target="_blank" rel="noopener">📲 Enviar resumo WhatsApp</a>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const $ = (q) => overlay.querySelector(q);
+    const erro = $('[data-erro]');
+
+    const retirada = () => Math.max(0, contado - fundoManter);
+    const atualizarHero = () => {
+      $('[data-retirada]').textContent = reais(retirada());
+      $('[data-hero-sub]').textContent = `Contado: ${reais(contado)} − Fundo de troco mantido na gaveta: ${reais(Math.min(fundoManter, contado))}`;
+      const falta = $('[data-falta-fundo]');
+      const f = fundoManter - contado;
+      falta.classList.toggle('hidden', f <= 0);
+      if (f > 0) falta.textContent = `Gaveta abaixo do fundo de troco ideal (faltam ${reais(f)} para completar o troco).`;
+      atualizarWhats();
+    };
+    const alertas = () => {
+      const a = [];
+      if (diferenca !== 0) a.push(`Diferença na gaveta: ${sinal(diferenca)}`);
+      if (r.consumoInternoCentavos) a.push(`Consumo interno: ${reais(r.consumoInternoCentavos)}`);
+      if (r.ocorrencias) a.push(`${r.ocorrencias} pedido(s) com ocorrência`);
+      if (r.trocoTransitoCentavos) a.push(`Troco com motoboys: ${reais(r.trocoTransitoCentavos)}`);
+      dados.ocorrencias.forEach(o => a.push(o));
+      return a;
+    };
+    const textoWhats = () => {
+      const a = alertas();
+      return `${a.length ? '⚠️' : '✅'} *FECHAMENTO DE CAIXA* #${snapshotId}\n${AppState.lojaDados.nome || ''}\n`
+        + `Terminal: ${terminal} · Operador: ${String(dados.operadorFechou || estado.operadorNome || '—').split(/\s+/)[0]}\n`
+        + `${abertoEm ? `${abertoEm.toLocaleString('pt-BR')} → ` : ''}${fechadoEm.toLocaleString('pt-BR')}\n\n`
+        + `💰 Retirado da gaveta (malote): *${reais(retirada())}*\n`
+        + `Contado: ${reais(contado)} · Fundo mantido: ${reais(Math.min(fundoManter, contado))}\n`
+        + `Faturamento: ${reais(r.totalCentavos)}\n`
+        + (lucro ? `Saldo líquido: ${reais(lucro.saldo)}\n` : '')
+        + `\nOnline: Pix ${reais(c.online.pix)} · Cartão ${reais(c.online.cartao)}\nPresencial: Dinheiro ${reais(c.presencial.dinheiro)} · Cartão ${reais(c.presencial.cartao)} · Pix ${reais(c.presencial.pix)}\n`
+        + (a.length ? `\n*Alertas:*\n${a.map(x => `• ${x}`).join('\n')}` : '\nSem alertas.');
+    };
+    function atualizarWhats() { $('[data-whats]').href = `https://wa.me/?text=${encodeURIComponent(textoWhats())}`; }
+
+    $('[data-fundo]').addEventListener('input', (e) => {
+      const v = paraCentavos(e.target.value);
+      if (v === null) return;
+      fundoManter = v;
+      salvarRascunho(turnoId, { fundoManter });
+      atualizarHero();
+    });
+    overlay.querySelectorAll('[data-chk]').forEach(i => i.onchange = () => {
+      const chk = {}; overlay.querySelectorAll('[data-chk]').forEach(x => { chk[x.dataset.chk] = x.checked; });
+      salvarRascunho(turnoId, { chk });
+    });
+    const just = $('[data-just]');
+    if (just) just.addEventListener('input', () => salvarRascunho(turnoId, { justificativa: just.value }));
+    atualizarHero();
+
+    // Visão gerencial: dono vê direto; operador precisa do PIN
+    const mostrarGerencial = async () => {
+      gerencialAberto = true;
+      $('[data-kpi-saldo]').innerHTML = '<small>SALDO LÍQUIDO DO TURNO</small><strong>…</strong>';
+      try { lucro = await dados.calcularLucro(); } catch (_) { lucro = null; }
+      if (!lucro) { $('[data-kpi-saldo]').innerHTML = '<small>SALDO LÍQUIDO DO TURNO</small><span class="gc-dica">Não foi possível calcular agora.</span>'; return; }
+      $('[data-kpi-saldo]').innerHTML = `<small>SALDO LÍQUIDO DO TURNO</small><strong class="${lucro.saldo >= 0 ? 'fc-txt-verde' : 'fc-txt-vermelho'}">${reais(lucro.saldo)}</strong>`;
+      $('[data-apuracao]').innerHTML = `
+        <div class="fc-linha"><span>Faturamento bruto</span><b>${reais(r.totalCentavos)}</b></div>
+        <div class="fc-linha"><span>− Corridas dos motoboys</span><b>${reais(lucro.corridas)}</b></div>
+        <div class="fc-linha"><span>− Diárias e bônus acertados</span><b>${reais(lucro.diariasBonus)}</b></div>
+        <div class="fc-linha"><span>− Despesas do turno (gaveta + conta/Pix)</span><b>${reais(lucro.despesas)}</b></div>
+        ${lucro.estornos ? `<div class="fc-linha"><span>− Estornos / reembolsos do turno</span><b>${reais(lucro.estornos)}</b></div>` : ''}
+        <div class="fc-linha fc-total"><span>= Saldo líquido do turno</span><b>${reais(lucro.saldo)}</b></div>
+        <p class="gc-dica">Antes de descontar o custo dos produtos (CMV/insumos). Saídas pela conta/Pix abatem este saldo sem afetar a gaveta física.${lucro.semDiarias ? ' Diárias e bônus não puderam ser carregados agora.' : ''}</p>`;
+      atualizarWhats();
+      mostrarMedia();
+    };
+    $('[data-liberar]').onclick = async () => { if (await dados.liberarGerencial()) mostrarGerencial(); };
+
+    // Comparação com a média do mesmo dia da semana (gerencial; só aparece com histórico)
+    const mostrarMedia = () => Promise.resolve().then(() => dados.media()).then((m) => {
+      if (!m || !overlay.isConnected) return;
+      media = m;
+      const p = Math.round(((r.totalCentavos - m) / m) * 100);
+      const el = $('[data-media]');
+      el.textContent = `${p >= 0 ? '↑ +' : '↓ '}${p}% vs. média`;
+      el.title = `Média dos últimos turnos no mesmo dia da semana: ${reais(m)}`;
+      el.classList.add(p >= 0 ? 'fc-txt-verde' : 'fc-txt-vermelho');
+      el.classList.remove('hidden');
+    }).catch(() => {});
+    if (dados.podeVerGerencial) mostrarGerencial();
+
+    const imprimir = (largura = '80') => {
+      let area = document.getElementById('fc-recibo');
+      if (!area) { area = document.createElement('div'); area.id = 'fc-recibo'; document.body.appendChild(area); }
+      area.className = largura === '58' ? 'pr-58' : '';
+      const l = (a, b) => `<div class="pr-l"><span>${a}</span><span>${b}</span></div>`;
+      area.innerHTML = `
+        <div class="pr-c"><strong>${esc((AppState.lojaDados.nome || '').toUpperCase())}</strong><br/>FECHAMENTO DE CAIXA<br/>#${esc(snapshotId)}</div>
+        <div class="pr-sep"></div>
+        ${l('Terminal', esc(terminal))}${l('Abriu', esc(String(estado.operadorNome || '—').split(/\s+/)[0]))}${l('Fechou', esc(String(dados.operadorFechou || '—').split(/\s+/)[0]))}
+        ${l('Aberto', abertoEm ? abertoEm.toLocaleString('pt-BR') : '-')}${l('Fechado', fechadoEm.toLocaleString('pt-BR'))}
+        <div class="pr-sep"></div>
+        ${l('TOTAL CONTADO', reais(contado))}${l('FUNDO MANTIDO', reais(Math.min(fundoManter, contado)))}
+        <div class="pr-grande">${l('RETIRADO (MALOTE)', reais(retirada()))}</div>
+        <div class="pr-sep"></div>
+        ${l('Fundo inicial', reais(r.fundoTrocoCentavos))}${l('+ Vendas dinheiro', reais(r.vendasDinheiroBrutoCentavos))}
+        ${r.reforcosCentavos ? l('+ Reforços', reais(r.reforcosCentavos)) : ''}${r.saidasGavetaCentavos ? l('- Sangrias/despesas', reais(r.saidasGavetaCentavos)) : ''}
+        ${r.estornosDinheiroCentavos ? l('- Estornos dinheiro', reais(r.estornosDinheiroCentavos)) : ''}
+        ${r.motoboyLiquidoCentavos ? l('Motoboys', sinal(r.motoboyLiquidoCentavos)) : ''}${r.transferidoLiquidoCentavos ? l('Outros caixas', sinal(r.transferidoLiquidoCentavos)) : ''}
+        ${r.trocoTransitoCentavos ? l('- Troco c/ motoboys', reais(r.trocoTransitoCentavos)) : ''}
+        ${l('= Esperado', reais(r.dinheiroEsperadoCentavos))}${l('Diferença', diferenca === 0 ? 'R$ 0,00 OK' : sinal(diferenca))}
+        <div class="pr-sep"></div>
+        ${l('Faturamento', reais(r.totalCentavos))}${lucro ? l('Saldo líquido', reais(lucro.saldo)) : ''}
+        ${l('Pix online', reais(c.online.pix))}${l('Cartão online', reais(c.online.cartao))}
+        ${l('Dinheiro', reais(c.presencial.dinheiro))}${l('Cartão maquininha', reais(c.presencial.cartao))}${l('Pix balcão', reais(c.presencial.pix))}
+        ${c.presencial.outros ? l('Outros', reais(c.presencial.outros)) : ''}
+        ${l('Pedidos', r.quantidade)}${l('Cancelados', r.cancelados)}${r.consumoInternoCentavos ? l('Consumo interno', reais(r.consumoInternoCentavos)) : ''}
+        ${just && just.value.trim() ? `<div class="pr-sep"></div>Justificativa: ${esc(just.value.trim())}` : ''}
+        ${dados.ocorrencias.length ? `<div class="pr-sep"></div>${dados.ocorrencias.map(o => esc(o)).join('<br/>')}` : ''}
+        <div class="pr-assina">______________________________<br/>Assinatura do operador</div>`;
+      document.body.classList.add('fc-imprimindo');
+      const limpar = () => { document.body.classList.remove('fc-imprimindo'); window.removeEventListener('afterprint', limpar); };
+      window.addEventListener('afterprint', limpar);
+      window.print();
+      setTimeout(limpar, 1500);
+    };
+    overlay.querySelectorAll('[data-imprimir]').forEach(b => b.onclick = () => imprimir(b.dataset.imprimir));
+
+    const teclas = (e) => {
+      if (!overlay.isConnected) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); e.stopPropagation(); imprimir('80'); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(false); }
+      else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); e.stopPropagation(); } // Enter nunca sela
+    };
+    document.addEventListener('keydown', teclas, true);
+    const fim = (v) => { document.removeEventListener('keydown', teclas, true); overlay.remove(); resolver(v); };
+    $('[data-fechar]').onclick = () => fim(false);
+
+    $('[data-selar]').onclick = async (e) => {
+      erro.textContent = '';
+      const faltando = [...overlay.querySelectorAll('[data-chk]')].filter(i => !i.checked);
+      if (faltando.length) { erro.textContent = 'Marque os 3 itens do checklist antes de selar.'; return; }
+      const justificativa = just ? just.value.trim().slice(0, 300) : '';
+      if (diferenca !== 0 && justificativa.length < 5) { erro.textContent = 'Explique a diferença da gaveta (justificativa).'; just.focus(); return; }
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Selando…';
+      const snapshot = {
+        snapshotId, versao, chave: `${turnoId}_v${versao}`, terminalId: estado.terminalId || null, numeroTurno: estado.numeroTurno || null,
+        abriu: estado.operadorNome || null, fechou: dados.operadorFechou || null,
+        abertoEmMs: abertoEm ? abertoEm.getTime() : null, fechadoEmMs: fechadoEm.getTime(),
+        contadoCentavos: contado, esperadoCentavos: r.dinheiroEsperadoCentavos, diferencaCentavos: diferenca,
+        fundoInicialCentavos: r.fundoTrocoCentavos, fundoMantidoCentavos: Math.min(fundoManter, contado), retiradaCentavos: retirada(),
+        faturamentoCentavos: r.totalCentavos, canais: c, consumoInternoCentavos: r.consumoInternoCentavos || 0,
+        trocoTransitoCentavos: r.trocoTransitoCentavos || 0, saidasContaCentavos: r.despesasContaCentavos || 0,
+        acertosPendentes: Boolean(dados.acertosPendentes), ocorrencias: dados.ocorrencias, justificativa: justificativa || null,
+        tentativasContagem: dados.tentativas || 1, cedulas: dados.cedulas || null, checklist: true,
+        ...(lucro ? { saldoLiquidoCentavos: lucro.saldo } : {})
+      };
+      const ok = await dados.aoSelar(snapshot);
+      if (ok) { apagarRascunho(turnoId); fim(true); }
+      else { btn.disabled = false; btn.textContent = '🔏 Confirmar e selar fechamento'; }
+    };
+  });
+}

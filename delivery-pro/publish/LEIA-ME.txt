@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 daaa7d1787773bb8d01a4f6f198ad863e669efedea621a5993fd44e989f4de62).
+worker.js = cópia EXATA do que está no ar (sha256 5ef5ba5193d89d5a157dee5bcf2694373f0320e43d67f5fe8800a251401d485c).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -269,3 +269,11 @@ Privacidade do entregador + chat da entrega (sw v91):
   lojas e slugs: get sim, list não. equipe/entregadores: escrita só pelo Worker. chat_entrega: cliente não grava direto.
 - Regras: lojas/{id} update do dono NÃO pode mexer em plano, pagoAte, trialAte, bloqueio, ativo, demo, donoUid, slug, termos, pixOnline (só o Worker).
 - pedidoId: pedido do cardápio = checkoutToken "chk_" + UUID (122 bits, o Worker exige 20+ caracteres); pedido do PDV = ID automático do Firestore (20 caracteres aleatórios).
+
+== Fechamento de caixa v2 (sw v102) ==
+- Novo js/fechamento.js: pendências (pedidos em andamento, troco na rua, motoboy sem acerto), contagem cega com calculadora de cédulas e rascunho no aparelho (rascunho_fechamento_<turno>), dupla checagem da diferença, tela-recibo (480px) com valor a retirar (malote), KPIs, blocos 1–4, checklist obrigatório, justificativa da diferença, impressão 80/58mm (#fc-recibo), WhatsApp com ID #CX1-DDMM-HHMM-v1.
+- turno.js: despesa com origem (gaveta / conta_pix; só a gaveta mexe no esperado), canais online x presencial, estornos em dinheiro, passagem de bastão (turnos/bastao_<CX>), selagem idempotente (resumoFechamento, snapshotId, versao, chaveFechamento).
+- Saldo líquido só para o dono ou com PIN (PDV: supervisor; balcão: PIN do dono). Média do mesmo dia da semana só na visão gerencial.
+- pdv-admin (Fechamento geral): Consolidado do dia (sem somar fundo de troco), colunas Retirado e Situação (Bateu/Diferença), CSV com as colunas novas.
+- Worker: saldoGaveta ignora despesa paga pela conta/Pix; log FECHAMENTO_TURNO leva snapshotId, justificativa e retirada.
+- Publicado em 5 partes pela KV FOTOS (chaves deploytmp-c0..c4 com expiração de 15 min, somem sozinhas).

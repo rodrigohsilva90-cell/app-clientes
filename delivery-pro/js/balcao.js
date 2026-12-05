@@ -203,7 +203,7 @@ export async function iniciarBalcao(opcoes = {}) {
       status.style.color = 'var(--success)';
       btn.textContent = '🔒 Fechar caixa';
       btn.className = 'btn-outline-sm';
-      btn.onclick = async () => { if (!ehDono && !(await pedirPinDono('fechar o caixa'))) return; fecharCaixa(estadoCaixa, { dono: ehDono }); };
+      btn.onclick = async () => { if (!ehDono && !(await pedirPinDono('fechar o caixa'))) return; fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); };
     } else {
       status.textContent = '🔴 Caixa fechado — abra o caixa para começar o turno';
       status.style.color = 'var(--danger)';

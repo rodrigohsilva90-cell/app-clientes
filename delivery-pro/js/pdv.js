@@ -10,7 +10,7 @@ import { AppState } from './router.js';
 import { montarItem } from './cardapio.js';
 import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
 import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
-import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento } from './turno.js';
+import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem } from './turno.js';
 import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
@@ -521,6 +521,7 @@ async function fecharTurno() {
     secundario: Boolean(terminal && !terminal.principal),
     filaPendente: lerFila().length,
     pedirPin: pedirSupervisor,
+    operadorNome: ctx && ctx.nome ? ctx.nome : null,
     aoPendencias: (r) => pendenciasFechamento(turnoId, r),
     aoLog: registrarLog,
     aoFechar: () => {
@@ -1775,6 +1776,12 @@ function mostrarPortao() {
   const f = m.el.querySelector('form');
   if (!f) return;
   (f.fundo || f.pin || f.querySelector('button')).focus();
+  // Passagem de bastão: já traz o fundo que ficou na gaveta no último fechamento deste caixa
+  let bastao = null;
+  if (f.fundo) lerBastao(terminal.principal ? [terminal.id, 'painel'] : [terminal.id]).then((v) => {
+    bastao = v;
+    if (v != null && f.fundo.isConnected && !f.fundo.value.trim()) { f.fundo.value = (v / 100).toFixed(2).replace('.', ','); f.fundo.select(); }
+  }).catch(() => {});
   f.onsubmit = async (e) => {
     e.preventDefault();
     const erro = m.el.querySelector('[data-erro]');
@@ -1798,6 +1805,7 @@ function mostrarPortao() {
     btn.disabled = true;
     const ok = await abrirTurno(fundo);
     btn.disabled = false;
+    if (ok && f.fundo && bastao != null && bastao !== fundo && terminal && terminal.turnoAtivoId) registrarPassagem(terminal.turnoAtivoId, bastao, fundo);
     if (ok) { m.fechar(true); if (portao === m) portao = null; }
   };
 }

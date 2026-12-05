@@ -208,7 +208,9 @@ function fechamentoGeral(box) {
           turno: t.numeroTurno ? `#${String(t.numeroTurno).padStart(2, '0')}` : '', status: t.status || '',
           dinheiro: f.dinheiro || 0, pix: f.pix || 0, debito: f.debito || 0, credito: f.credito || 0, cartao: f.cartao || 0, outros: (f.vale || 0) + (f.consumo || 0),
           sangrias: soma('sangria', 'despesa'), motoboy: soma('saida_motoboy', 'troco_motoboy'), transf: soma('transferencia_entrada') - soma('transferencia_saida'),
-          diferenca: r && t.status === 'fechado' ? Number(r.diferencaDinheiroCentavos) || 0 : null
+          diferenca: r && t.status === 'fechado' ? Number(r.diferencaDinheiroCentavos) || 0 : null,
+          retirada: t.status === 'fechado' && t.resumoFechamento ? Number(t.resumoFechamento.retiradaCentavos) || 0 : null,
+          revisado: Number(t.versao) > 1, snapshotId: t.snapshotId || ''
         };
       }).sort((a, b) => String(a.caixa).localeCompare(String(b.caixa), 'pt-BR', { numeric: true }));
       // Bloco B: pago online direto na conta da loja
@@ -216,12 +218,25 @@ function fechamentoGeral(box) {
       const totalOnline = online.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
       // Bloco C: motoboys
       const motos = mot && Array.isArray(mot.entregadores) ? mot.entregadores : null;
+      // Consolidado do dia: soma faturamento, canais, saídas e o que foi retirado das gavetas.
+      // O fundo de troco NÃO entra (ele passa de um turno para o outro no mesmo caixa).
+      const consumo = pedidos.reduce((a, p) => a + partesDoPagamento(p).filter(x => x.forma === 'consumo').reduce((b, x) => b + x.valorCentavos, 0), 0);
+      const faturamentoDia = pedidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - consumo;
+      const presencialDia = faturamentoDia - totalOnline;
+      const saidasDia = linhasA.reduce((a, l) => a + l.sangrias, 0);
+      const retiradasDia = linhasA.reduce((a, l) => a + (l.retirada || 0), 0);
+      const fechadosSemSelo = linhasA.filter(l => l.status === 'fechado' && l.retirada === null).length;
+      const situacao = (l) => l.status !== 'fechado' ? '<span class="fc-pilula">Aberto</span>' : `${l.diferenca ? '<span class="fc-pilula fc-vermelha">Diferença</span>' : '<span class="fc-pilula fc-verde">Bateu</span>'}${l.revisado ? ' <span class="fc-pilula">Revisado v2</span>' : ''}`;
       const dif = (v) => (v === null ? '<small>aberto</small>' : v === 0 ? '✅ 0,00' : v > 0 ? `<span class="pa-verde">sobra ${reais(v)}</span>` : `<span style="color:#dc2626;">falta ${reais(-v)}</span>`);
       alvo.innerHTML = `
+        <h4 class="gc-subtitulo">📊 Consolidado do dia</h4>
+        <div class="pa-numeros"><div><small>Faturamento</small><strong>${reais(faturamentoDia)}</strong></div><div><small>Online (automático)</small><strong>${reais(totalOnline)}</strong></div><div><small>Presencial</small><strong>${reais(presencialDia)}</strong></div>
+          <div><small>Sangrias e despesas</small><strong>${reais(saidasDia)}</strong></div><div><small>Retirado das gavetas</small><strong>${reais(retiradasDia)}</strong></div><div><small>Consumo interno</small><strong>${reais(consumo)}</strong></div></div>
+        <p class="gc-dica">O fundo de troco não é somado (ele fica na gaveta e passa para o próximo turno).${fechadosSemSelo ? ` ${fechadosSemSelo} caixa(s) fechado(s) no modelo antigo não têm o valor retirado.` : ''}</p>
         <h4 class="gc-subtitulo">A) Caixas da loja</h4>
         ${linhasA.length ? `<div class="pa-tabela"><table>
-          <thead><tr><th>Caixa</th><th>Operador</th><th>Dinheiro</th><th>Pix</th><th>Débito</th><th>Crédito</th><th>Sangria/despesa</th><th>Motoboys</th><th>Quebra/sobra</th></tr></thead>
-          <tbody>${linhasA.map(l => `<tr><td><strong>${esc(l.caixa)}</strong> <small>${esc(l.turno)}</small></td><td>${esc(l.operador)}</td><td>${reais(l.dinheiro)}</td><td>${reais(l.pix)}</td><td>${reais(l.debito)}</td><td>${reais(l.credito + l.cartao)}</td><td>${reais(l.sangrias)}</td><td>${reais(l.motoboy)}</td><td>${dif(l.diferenca)}</td></tr>`).join('')}</tbody>
+          <thead><tr><th>Caixa</th><th>Operador</th><th>Dinheiro</th><th>Pix</th><th>Débito</th><th>Crédito</th><th>Sangria/despesa</th><th>Motoboys</th><th>Quebra/sobra</th><th>Retirado</th><th>Situação</th></tr></thead>
+          <tbody>${linhasA.map(l => `<tr><td><strong>${esc(l.caixa)}</strong> <small>${esc(l.turno)}</small>${l.snapshotId ? `<br/><small>#${esc(l.snapshotId)}</small>` : ''}</td><td>${esc(l.operador)}</td><td>${reais(l.dinheiro)}</td><td>${reais(l.pix)}</td><td>${reais(l.debito)}</td><td>${reais(l.credito + l.cartao)}</td><td>${reais(l.sangrias)}</td><td>${reais(l.motoboy)}</td><td>${dif(l.diferenca)}</td><td>${l.retirada === null ? '—' : reais(l.retirada)}</td><td>${situacao(l)}</td></tr>`).join('')}</tbody>
         </table></div>` : '<p class="gc-dica">Nenhum caixa neste dia.</p>'}
         <h4 class="gc-subtitulo">B) Pago online no app</h4>
         <div class="pa-numeros"><div><small>Pedidos</small><strong>${online.length}</strong></div><div><small>Caiu na conta da loja</small><strong>${reais(totalOnline)}</strong></div></div>
@@ -230,10 +245,11 @@ function fechamentoGeral(box) {
           : motos.length ? `<div class="pa-tabela"><table><thead><tr><th>Motoboy</th><th>Entregas</th><th>Já pago hoje</th><th>A pagar</th></tr></thead>
             <tbody>${motos.map(e => `<tr><td>${esc(e.nome)}${e.disputas ? ' ⚠️' : ''}</td><td>${e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)}</td><td>${reais((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0)}</td><td><strong>${reais(e.receberCentavos)}</strong></td></tr>`).join('')}</tbody></table></div>`
           : '<p class="gc-dica">Nenhum motoboy cadastrado.</p>'}`;
-      linhasCsv = [['Bloco', 'Caixa / Motoboy', 'Operador', 'Dinheiro', 'Pix', 'Débito', 'Crédito', 'Sangria/despesa', 'Pago a motoboys', 'Quebra/sobra', 'Entregas', 'Já pago', 'A pagar', 'Online']]
-        .concat(linhasA.map(l => ['A Caixas', `${l.caixa} ${l.turno}`, l.operador, num(l.dinheiro), num(l.pix), num(l.debito), num(l.credito + l.cartao), num(l.sangrias), num(l.motoboy), l.diferenca === null ? 'aberto' : num(l.diferenca), '', '', '', '']))
-        .concat([['B Online', 'Pago no app', '', '', '', '', '', '', '', '', String(online.length), '', '', num(totalOnline)]])
-        .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '']));
+      linhasCsv = [['Bloco', 'Caixa / Motoboy', 'Operador', 'Dinheiro', 'Pix', 'Débito', 'Crédito', 'Sangria/despesa', 'Pago a motoboys', 'Quebra/sobra', 'Entregas', 'Já pago', 'A pagar', 'Online', 'Retirado da gaveta', 'Situação', 'ID do fechamento']]
+        .concat([['Consolidado', 'Dia', '', '', '', '', '', num(saidasDia), '', '', '', '', '', num(totalOnline), num(retiradasDia), `Faturamento ${num(faturamentoDia)}`, '']])
+        .concat(linhasA.map(l => ['A Caixas', `${l.caixa} ${l.turno}`, l.operador, num(l.dinheiro), num(l.pix), num(l.debito), num(l.credito + l.cartao), num(l.sangrias), num(l.motoboy), l.diferenca === null ? 'aberto' : num(l.diferenca), '', '', '', '', l.retirada === null ? '' : num(l.retirada), l.status !== 'fechado' ? 'Aberto' : (l.diferenca ? 'Diferença' : 'Bateu') + (l.revisado ? ' (Revisado v2)' : ''), l.snapshotId]))
+        .concat([['B Online', 'Pago no app', '', '', '', '', '', '', '', '', String(online.length), '', '', num(totalOnline), '', '', '']])
+        .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '', '', '', '']));
       box.querySelector('[data-csv]').disabled = false;
     } catch (err) { console.error(err); alvo.innerHTML = '<p class="gc-dica">Não foi possível montar o fechamento agora.</p>'; }
   };
