@@ -3,14 +3,29 @@
 import { esc, formatarCentavos } from './config.js';
 
 const RECURSOS = [
-  ['🛍️', 'Cardápio com a sua marca', 'Link próprio e QR Code para Instagram, WhatsApp e mesa. Fotos, tamanhos, adicionais e ofertas do dia.'],
-  ['💠', 'Pix automático', 'O cliente paga pelo Pix e o pedido só chega na loja depois de confirmado. Sem conferir comprovante.'],
-  ['📍', 'Frete por distância', 'Valor fixo, por km ou por faixas, frete grátis acima de um valor e áreas sem entrega desenhadas no mapa.'],
-  ['🧾', 'Balcão e cozinha', 'Painel com alerta sonoro, tela da cozinha sem valores, impressão de comanda e pedido por telefone.'],
-  ['🛵', 'App do motoboy', 'Ele escolhe as entregas, o app monta a melhor rota e o cliente acompanha a moto ao vivo no mapa.'],
-  ['💰', 'Caixa e acerto', 'Abertura e fechamento de caixa, sangria, despesas e acerto do motoboy no fim do dia, tudo somado.'],
-  ['📦', 'Estoque e varejo', 'Estoque por tamanho e cor, várias fotos e lupa. Serve para roupas, calçados, adega e mercadinho.'],
-  ['⭐', 'Clientes e fidelidade', 'Ficha de cada cliente, cartão fidelidade automático e avaliação em 1 toque depois da entrega.']
+  ['🛍️', 'Cardápio com a sua marca', 'Link próprio e QR Code para Instagram, WhatsApp e mesa. Fotos, tamanhos, adicionais e ofertas do dia.', 'vermelho'],
+  ['💠', 'Pix automático', 'O cliente paga pelo Pix e o pedido só chega na loja depois de confirmado. Sem conferir comprovante.', 'verde'],
+  ['🔳', 'QR Pix com o valor', 'Cadastre a chave Pix da loja: no caixa, no balcão e na porta do cliente aparece o QR Code já com o valor certo.', 'verde'],
+  ['🖥️', 'Caixa (PDV) completo', 'Leitor de código de barras, vários caixas, atalhos de teclado, recibo, pagamento misto e troco calculado.', 'azul'],
+  ['📍', 'Frete por distância ou bairro', 'Valor fixo, por km, por faixas ou por bairro, frete grátis acima de um valor e áreas sem entrega no mapa.', 'laranja'],
+  ['🧾', 'Balcão e cozinha', 'Painel com alerta sonoro, tela da cozinha sem valores, impressão de comanda e pedido por telefone.', 'vermelho'],
+  ['🛵', 'App do motoboy', 'Ele escolhe as entregas, o app monta a melhor rota e o cliente acompanha a moto ao vivo no mapa.', 'azul'],
+  ['💬', 'Chat com o entregador', 'Cliente e motoboy conversam pelo app, sem trocar telefone. O chat fecha quando o pedido é entregue.', 'roxo'],
+  ['🔔', 'Avisos no celular', 'O cliente recebe aviso quando o pedido sai e quando o motoboy está chegando. Menos ligação para a loja.', 'roxo'],
+  ['💰', 'Caixa e acerto', 'Abertura e fechamento, sangria, troco levado pelo motoboy e acerto do fim do dia com recibo, tudo somado.', 'laranja'],
+  ['🛡️', 'Proteção antigolpe', 'PIN do dono para cancelar, senha para mexer no Pix, aviso de comprovante falso e histórico de tudo no caixa.', 'verde'],
+  ['📦', 'Estoque e varejo', 'Estoque por tamanho e cor, várias fotos e lupa. Serve para roupas, calçados, adega e mercadinho.', 'azul'],
+  ['⭐', 'Clientes e fidelidade', 'Ficha de cada cliente, cartão fidelidade automático e avaliação em 1 toque depois da entrega.', 'laranja'],
+  ['📊', 'Relatórios', 'Faturamento, mais vendidos, horário de pico e planilha do mês para o contador.', 'roxo'],
+  ['👥', 'Cada um no seu acesso', 'Dono, balcão, cozinha e motoboy entram com login próprio e só veem o que é da função deles.', 'vermelho'],
+  ['📶', 'Funciona sem internet', 'Caiu a internet? O caixa continua vendendo e tudo sobe sozinho quando a conexão voltar.', 'azul']
+];
+
+const NUMEROS = [
+  ['0%', 'de comissão por pedido'],
+  ['2 min', 'para criar a sua loja'],
+  ['7 dias', 'grátis, sem cartão'],
+  ['100%', 'no celular ou no computador']
 ];
 
 const PASSOS = [
@@ -24,7 +39,10 @@ const RAMOS = ['🍕 Pizzarias', '🍔 Lanchonetes', '🍱 Restaurantes', '🍰 
 const FAQ = [
   ['Preciso de computador?', 'Não. Tudo funciona no celular: o painel da loja, a cozinha, o app do motoboy e o cardápio do cliente. Pode instalar como aplicativo direto pelo navegador.'],
   ['Vocês cobram comissão por pedido?', 'Não. Você paga só a mensalidade do plano. Pode vender 10 ou 10 mil pedidos no mês: o valor é o mesmo.'],
-  ['O dinheiro do Pix cai para quem?', 'Direto na conta da sua loja, pelo seu Mercado Pago. O Delivery Pro não passa a mão no seu dinheiro.'],
+  ['O dinheiro do Pix cai para quem?', 'Direto na conta da sua loja: pelo seu Mercado Pago (Pix automático) ou pela sua chave Pix (QR Code com o valor). O Delivery Pro não passa a mão no seu dinheiro.'],
+  ['Funciona sem internet?', 'O caixa continua vendendo: a venda fica guardada no aparelho e sobe sozinha quando a internet voltar.'],
+  ['Posso usar leitor de código de barras e impressora?', 'Pode. O caixa aceita leitor USB ou Bluetooth e imprime recibo e comanda em impressora térmica (58 mm), inclusive Bluetooth no Android.'],
+  ['Funcionário pode cancelar pedido ou mexer no caixa escondido?', 'Não sem você saber. Cancelar e tirar item pedem o PIN do dono ou do supervisor, e tudo fica registrado num histórico que ninguém apaga.'],
   ['Meus motoboys precisam baixar algo?', 'Não. Eles entram pelo link que o app gera no cadastro da equipe, com e-mail e senha.'],
   ['Posso usar com motoboy de aplicativo ou avulso?', 'Pode. Dá para entregar com a sua equipe pelo app, ou mandar o resumo e o mapa para um motoboy avulso pelo WhatsApp.'],
   ['E se eu não gostar?', 'Você testa grátis por 7 dias, sem cartão. Se não fizer sentido, é só não assinar.']
@@ -34,6 +52,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   document.body.classList.add('pagina-site');
   root.innerHTML = `
     <div class="st">
+      <div class="st-hero-fundo">
       <header class="st-topo">
         <span class="st-marca">🛵 Delivery Pro</span>
         <nav class="st-nav">
@@ -45,8 +64,8 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       <section class="st-hero">
         <div class="st-hero-texto">
           <span class="st-selo">Sem comissão por pedido</span>
-          <h1>Seu delivery próprio, com a sua marca e o motoboy no mapa ao vivo</h1>
-          <p>Cardápio online, Pix automático, cozinha, caixa e app do motoboy com rota inteligente. Tudo no celular, por uma mensalidade fixa.</p>
+          <h1>Seu delivery próprio, com a sua marca e o <span class="st-destaque">motoboy no mapa ao vivo</span></h1>
+          <p>Cardápio online, Pix automático, caixa com leitor de código de barras, cozinha e app do motoboy com rota inteligente. Tudo no celular, por uma mensalidade fixa.</p>
           <div class="st-acoes" id="st-acoes">
             <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis por 7 dias</button>
             <button class="st-btn st-btn-sec" type="button" data-entrar>Já tenho conta — Entrar</button>
@@ -64,7 +83,14 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
             <div class="st-tela-status"><strong>🛵 Saiu para entrega</strong><span>Chega em ~12 min</span></div>
             <div class="st-tela-linha">✅ Pago no Pix · R$ 64,90</div>
           </div>
+          <div class="st-bolha st-bolha1">🔔 Novo pedido! #129</div>
+          <div class="st-bolha st-bolha2">💬 "Estou no portão"</div>
         </div>
+      </section>
+      </div>
+
+      <section class="st-numeros">
+        ${NUMEROS.map(([n, t]) => `<div><strong>${n}</strong><span>${t}</span></div>`).join('')}
       </section>
 
       <section class="st-sec st-compara">
@@ -93,7 +119,48 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       <section class="st-sec" id="recursos">
         <h2>Tudo o que a sua loja precisa, num app só</h2>
         <div class="st-grade">
-          ${RECURSOS.map(([i, t, d]) => `<div class="st-card"><span class="st-icone">${i}</span><h3>${t}</h3><p>${d}</p></div>`).join('')}
+          ${RECURSOS.map(([i, t, d, cor]) => `<div class="st-card"><span class="st-icone st-cor-${cor}">${i}</span><h3>${t}</h3><p>${d}</p></div>`).join('')}
+        </div>
+      </section>
+
+      <section class="st-sec st-pdv">
+        <div class="st-pdv-tela" aria-hidden="true">
+          <div class="st-pdv-barra"><span>Caixa 01 · Turno #05</span><span class="st-pdv-ok">● CAIXA ABERTO</span></div>
+          <div class="st-pdv-corpo">
+            <div class="st-pdv-itens">
+              <div><span>2x Refrigerante 2L</span><strong>R$ 19,00</strong></div>
+              <div><span>1x Pão de forma</span><strong>R$ 7,90</strong></div>
+              <div><span>3x Água 500ml <small>atacado</small></span><strong>R$ 7,50</strong></div>
+              <div class="st-pdv-total"><span>TOTAL</span><strong>R$ 34,40</strong></div>
+            </div>
+            <div class="st-pdv-pix"><div class="st-pdv-qr"></div><span>Pix<br/><strong>R$ 34,40</strong></span></div>
+          </div>
+          <div class="st-pdv-teclas"><kbd>F2</kbd> Buscar <kbd>F4</kbd> Pagar <kbd>F8</kbd> Troco motoboy <kbd>F9</kbd> Limpar</div>
+        </div>
+        <div>
+          <span class="st-etiqueta">Para mercadinho, adega, loja de roupas e balcão</span>
+          <h2>Caixa de loja de verdade</h2>
+          <ul class="st-lista">
+            <li>🔫 Bipe o código de barras e o produto entra na hora.</li>
+            <li>🔳 Escolheu Pix? O QR Code aparece na tela com o valor certo.</li>
+            <li>💵 Pagamento misto (parte no Pix, parte em dinheiro) com troco calculado.</li>
+            <li>🖨️ Recibo na impressora térmica ou pelo WhatsApp do cliente.</li>
+            <li>🧮 Vários caixas, cada um com sua gaveta, sangria e fechamento.</li>
+            <li>📶 Caiu a internet? Continua vendendo e sincroniza depois.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="st-protecao">
+        <div class="st-sec">
+          <h2>🛡️ Seu dinheiro protegido</h2>
+          <p class="st-sub">Golpe de comprovante falso, cancelamento escondido, troca da chave Pix… O Delivery Pro foi feito para fechar essas portas.</p>
+          <div class="st-grade st-grade-protecao">
+            <div class="st-card"><span class="st-icone">🔐</span><h3>PIN do dono</h3><p>Cancelar pedido, tirar item ou dar desconto pede o PIN do dono ou do supervisor.</p></div>
+            <div class="st-card"><span class="st-icone">🧾</span><h3>Histórico que ninguém apaga</h3><p>Quem vendeu, quem cancelou, quem abriu a gaveta. Fica gravado, nem o dono apaga.</p></div>
+            <div class="st-card"><span class="st-icone">🚫</span><h3>Print não vale</h3><p>O sistema lembra a equipe: Pix só conta quando aparece no extrato. Pix automático confirma sozinho.</p></div>
+            <div class="st-card"><span class="st-icone">🔑</span><h3>Chave Pix trancada</h3><p>Trocar a conta ou a chave que recebe o Pix pede a senha do dono de novo.</p></div>
+          </div>
         </div>
       </section>
 
@@ -105,7 +172,8 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
             <li>🧭 O app sugere o que combina com a rota de cada um.</li>
             <li>🗺️ Antes de sair, ele vê no mapa todas as entregas na melhor ordem.</li>
             <li>🛵 O cliente só recebe "saiu para entrega" quando ele inicia a rota.</li>
-            <li>💰 No fim do dia, o acerto já sai calculado e entra no caixa.</li>
+            <li>💬 Chat com o cliente sem trocar telefone, e QR Pix para cobrar na porta.</li>
+            <li>💰 No fim do dia, o acerto já sai calculado, com recibo, e entra no caixa.</li>
           </ul>
         </div>
         <div class="st-rota-demo" aria-hidden="true">
@@ -167,14 +235,20 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   ['st-c-pedidos', 'st-c-ticket', 'st-c-taxa'].forEach(id => $(id).addEventListener('input', calcular));
   calcular();
 
+  // QR de verdade na demonstração do caixa (se não carregar, fica o desenho)
+  import('./qr.js').then(m => m.qrSvg(window.location.origin + '/?ref=caixa', 3)).then(svg => {
+    const q = root.querySelector('.st-pdv-qr');
+    if (q) { q.innerHTML = svg; q.classList.add('st-pdv-qr-real'); }
+  }).catch(() => {});
+
   // Planos e WhatsApp do Master
   let cfg = {};
   try { const r = await fetch('/api/saas'); if (r.ok) cfg = await r.json(); } catch (_) {}
   const zap = String(cfg.whatsappSuporte || '').replace(/\D/g, '');
   const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o Delivery Pro.')}` : '';
   const planos = [
-    { nome: 'Essencial', preco: cfg.precoEssencialCentavos, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa', 'Pix automático e frete por distância'] },
-    { nome: 'Pro', preco: cfg.precoProCentavos, destaque: true, itens: ['Tudo do Essencial', 'App do motoboy com rota inteligente', 'Cliente acompanha a moto ao vivo', 'Equipe, acerto dos motoboys e relatórios'] }
+    { nome: 'Essencial', preco: cfg.precoEssencialCentavos, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'Estoque, fidelidade e avaliações'] },
+    { nome: 'Pro', preco: cfg.precoProCentavos, destaque: true, itens: ['Tudo do Essencial', 'App do motoboy com rota inteligente', 'Cliente acompanha a moto ao vivo', 'Chat cliente e entregador e avisos no celular', 'Vários caixas, auditoria e fechamento geral', 'Equipe, acerto dos motoboys e relatórios'] }
   ];
   const elPlanos = $('st-planos');
   if (elPlanos) elPlanos.innerHTML = planos.map(p => `
@@ -188,4 +262,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   elPlanos?.querySelectorAll('[data-cadastro]').forEach(b => { b.onclick = abrirCadastro; });
   const elZap = $('st-whats');
   if (elZap && linkZap) elZap.innerHTML = `<a class="st-zap" href="${esc(linkZap)}" target="_blank" rel="noopener">💬 Tirar dúvidas no WhatsApp</a>`;
+  if (linkZap && root.querySelector('.st') && !root.querySelector('.st-zap-flutuante')) {
+    root.querySelector('.st').insertAdjacentHTML('beforeend', `<a class="st-zap-flutuante" href="${esc(linkZap)}" target="_blank" rel="noopener" aria-label="Falar no WhatsApp">💬<span>Dúvidas? Fale com a gente</span></a>`);
+  }
 }
