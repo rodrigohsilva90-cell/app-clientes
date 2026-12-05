@@ -119,13 +119,14 @@ service cloud.firestore {
               && request.resource.data.status == 'entrega'
               && request.resource.data.diff(resource.data).affectedKeys()
                    .hasOnly(['motoboyId', 'status', 'saiuParaEntregaEm', 'motoboyCoords']))
-          // Entregador atualiza GPS / dá baixa só no pedido dele
+          // Entregador atualiza GPS / dá baixa / 📣 avisa a chegada (via loja) só no pedido dele
           || (ehEntregador(lojaId)
               && resource.data.get('motoboyId', null) == request.auth.uid
               && request.resource.data.motoboyId == request.auth.uid
               && request.resource.data.status in ['entrega', 'concluido', 'ocorrencia']
               && request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['status', 'motoboyCoords', 'gpsAtualizadoEm', 'entregueEm', 'coordsBaixa', 'justificativaBaixa']));
+                   .hasOnly(['status', 'motoboyCoords', 'gpsAtualizadoEm', 'entregueEm', 'coordsBaixa', 'justificativaBaixa',
+                             'avisoChegadaSolicitado', 'avisoChegadaEm']));
 
         allow delete: if ehDono(lojaId);
 

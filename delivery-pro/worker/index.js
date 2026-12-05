@@ -125,6 +125,9 @@ export default {
       if (url.pathname === '/api/entrega/tentativa' && request.method === 'POST') {
         return tentativaEntrega(request, env);
       }
+      if (url.pathname === '/api/notificar-chegada' && request.method === 'POST') {
+        return notificarChegada(request, env);
+      }
       if (url.pathname === '/api/clientes' && request.method === 'POST') {
         return painelClientes(request, env);
       }
@@ -2243,6 +2246,75 @@ async function tentativaEntrega(request, env) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('tentativaEntrega', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível registrar.' }, 500);
+  }
+}
+
+// 📣 Entregador chegou e pede para a LOJA avisar o cliente (ele não vê o telefone do cliente).
+// Marca o pedido (o balcão recebe bipe + cartão de 1 clique), escreve no chat da entrega e manda push ao cliente.
+// Se a loja tiver a API oficial do WhatsApp configurada (WHATSAPP_TOKEN + WHATSAPP_PHONE_ID + WHATSAPP_TEMPLATE_CHEGADA),
+// o aviso pelo WhatsApp sai sozinho; senão o balcão manda com 1 clique.
+async function notificarChegada(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const pedidoId = String(corpo.pedidoId || '');
+    if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId) || !/^[A-Za-z0-9_-]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    let usuario;
+    try { usuario = await verificarTokenFirebase(token, conta.project_id); }
+    catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
+    const fs = await firestore(env);
+    const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+    const [entregador, p] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(caminho)]);
+    if (!entregador || !p || p.motoboyId !== usuario.sub || p.status !== 'entrega') throw new ErroPedido('Sem permissão para este pedido.', 403);
+    const ultimo = p.avisoChegadaEm ? (new Date(p.avisoChegadaEm).getTime() || 0) : 0;
+    if (Date.now() - ultimo < 40000) return jsonResponse({ ok: true, repetido: true });
+    const agora = new Date();
+    const dados = { avisoChegadaSolicitado: true, avisoChegadaEm: agora };
+
+    // WhatsApp automático (só com a API oficial configurada pelo dono)
+    let whatsAuto = false;
+    const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
+    if (env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE_CHEGADA && numero.length >= 10) {
+      try {
+        const r = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(env.WHATSAPP_PHONE_ID)}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.WHATSAPP_TOKEN}` },
+          body: JSON.stringify({ messaging_product: 'whatsapp', to: numero.startsWith('55') ? numero : '55' + numero, type: 'template',
+            template: { name: env.WHATSAPP_TEMPLATE_CHEGADA, language: { code: 'pt_BR' } } })
+        });
+        whatsAuto = r.ok;
+      } catch (_) {}
+    }
+    if (whatsAuto) { dados.avisoChegadaWhatsAuto = true; dados.avisoChegadaAtendidoEm = agora; }
+    else dados.avisoChegadaWhatsAuto = false;
+    await fs.atualizar(caminho, dados);
+
+    // Mensagem no chat da entrega (o cliente vê na página do pedido)
+    try {
+      await fs.criarSeNaoExiste(`${caminho}/chat_entrega/chegada-${agora.getTime()}`, { de: 'motoboy', texto: '📣 Cheguei no seu endereço! A loja também foi avisada.' }, ['criadoEm']);
+    } catch (e) { console.error('chegada chat', e && e.message); }
+
+    // Push para o celular do cliente (se ele ativou as notificações)
+    let push = false;
+    if (env.VAPID_PRIVATE_JWK) {
+      try {
+        const [ins, loja] = await Promise.all([fs.ler(`lojas/${lojaId}/pushPedidos/${pedidoId}`), fs.ler(`lojas/${lojaId}`)]);
+        if (ins) {
+          const slug = /^[a-z0-9-]{2,40}$/.test(ins.slug || '') ? ins.slug : '';
+          const st = await enviarPush(env, ins, { title: `${(loja && loja.nome) || 'Seu pedido'}: o entregador chegou! 🛵📍`, body: 'Ele está no seu endereço. Toque para abrir o chat.', url: `/${slug}/pedido/${pedidoId}`, tag: `pedido-${pedidoId}-chegada`, icon: `/${slug}/icone.svg` }, new URL(request.url).origin);
+          push = st >= 200 && st < 300;
+        }
+      } catch (e) { console.error('chegada push', e && e.message); }
+    }
+    return jsonResponse({ ok: true, whatsAuto, push });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('notificarChegada', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível avisar.' }, 500);
   }
 }
 

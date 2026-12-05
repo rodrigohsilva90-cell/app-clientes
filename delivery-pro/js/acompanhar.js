@@ -150,6 +150,12 @@ function renderChat(p) {
   if (btn && chatCliente) btn.onclick = () => chatCliente.abrir();
   if (chatCliente) chatCliente.atualizarBadges();
   if (FINAIS.includes(p.status) && chatCliente) { chatCliente.definirAberto(false); }
+  // 📣 O entregador avisou que chegou (pela loja)
+  const chegando = document.getElementById('acomp-chegando');
+  if (chegando && emRota && p.avisoChegadaSolicitado) {
+    chegando.classList.remove('hidden');
+    chegando.innerHTML = '📣 <strong>O entregador chegou ao seu endereço!</strong><span>Pode receber. Se precisar, fale com ele pelo 💬 chat.</span>';
+  }
 }
 
 // Varejo (adega, farmácia, mercadinho) separa o pedido em vez de preparar

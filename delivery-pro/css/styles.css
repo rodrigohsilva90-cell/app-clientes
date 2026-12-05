@@ -1402,3 +1402,21 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
 .ce-enviar { width: 52px; min-height: 48px; border-radius: 12px; border: none; background: #1D4ED8; color: #FFFFFF; font-size: 20px; cursor: pointer; }
 body.ce-aberto { overflow: hidden; }
 .ac-chat-btn { position: relative; width: 100%; min-height: 52px; font-size: 17px; }
+
+/* ============ 📣 Avisar chegada (via loja) ============ */
+.mb-avisar-chegada { width: 100%; min-height: 56px; margin-top: 10px; border-radius: 12px; border: 2px solid #B45309; background: #FEF3C7; color: #78350F; font-size: 17px; font-weight: 900; cursor: pointer; font-family: inherit; }
+.mb-avisar-chegada:disabled { opacity: .65; cursor: wait; }
+.chegadas-motoboy { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; z-index: 1050; display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow-y: auto; }
+.chegadas-motoboy.hidden { display: none; }
+.chegadas-motoboy .chegada-card { margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+@media (min-width: 768px) { .chegadas-motoboy { left: auto; right: 16px; top: 16px; width: 440px; } }
+.chegada-card { border: 2px solid #B45309; background: #FFFBEB; color: #1C1917; animation: chegada-pulsar 1.6s ease-in-out 3; }
+.chegada-card p { margin: 6px 0; color: #1C1917; }
+.chegada-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.chegada-topo strong { font-size: 17px; color: #78350F; }
+.chegada-topo small { color: #57534E; }
+.chegada-ok { font-weight: 700; color: #065F46 !important; }
+.chegada-acoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.chegada-acoes .btn-whats { flex: 1 1 220px; display: flex; align-items: center; justify-content: center; min-height: 48px; }
+.chegada-acoes .btn-outline-sm { min-height: 48px; color: #1C1917; border-color: #A8A29E; background: #fff; }
+@keyframes chegada-pulsar { 0%, 100% { box-shadow: 0 0 0 0 rgba(180, 83, 9, .5); } 50% { box-shadow: 0 0 0 8px rgba(180, 83, 9, 0); } }

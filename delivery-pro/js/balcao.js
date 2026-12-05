@@ -99,6 +99,9 @@ export async function iniciarBalcao(opcoes = {}) {
     <!-- Pix gerado e ainda não confirmado (o pedido só entra na fila depois de pago) -->
     <div id="pix-pendentes" class="card pix-pendentes hidden"></div>
 
+    <!-- Entregador chegou no cliente e pediu para a loja avisar (1 clique abre o WhatsApp da loja) -->
+    <div id="chegadas-motoboy" class="chegadas-motoboy hidden" role="alert"></div>
+
     <!-- Kanban de Pedidos (no celular vira abas com contador) -->
     <nav class="bc-abas" id="bc-abas">
       <button type="button" class="ativa" data-aba="novo">🔔 Novos <b data-cont="novo">0</b></button>
@@ -337,6 +340,7 @@ function escutarPedidosEmTempoReal() {
     });
     renderizarColunas();
     adotarPedidosNoTurno();
+    renderizarChegadasMotoboy();
     if (temNovoPedido && campainhaAtiva) tocarBipeCampainha();
   }, (err) => {
     console.error(err);
@@ -600,6 +604,47 @@ function linkAvisoWhats(p) {
   const texto = `Olá${primeiroNome ? `, ${primeiroNome}` : ''}! Seu pedido #${p.numeroPedido || ''} da ${AppState.lojaDados.nome} saiu para entrega 🛵\nAcompanhe a moto ao vivo: ${link}`;
   return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
 }
+// 📣 Entregador na porta do cliente pediu para a loja avisar: bipe + cartão de 1 clique
+function linkChegadaWhats(p) {
+  const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
+  if (numero.length < 10) return null;
+  const primeiro = String(p.clienteNome || '').trim().split(/\s+/)[0] || '';
+  const texto = `Olá${primeiro ? `, ${primeiro}` : ''}! Aqui é da ${AppState.lojaDados.nome}. O entregador do seu pedido #${p.numeroPedido || ''} já está no seu endereço 🛵📍 Pode receber, por favor?`;
+  return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
+}
+const chegadasTocadas = new Set();
+function renderizarChegadasMotoboy() {
+  const box = document.getElementById('chegadas-motoboy');
+  if (!box || papel === 'cozinha') return;
+  const ms = (t) => (t?.toMillis ? t.toMillis() : 0);
+  const lista = ultimosPedidos.filter(p => p.status === 'entrega' && p.avisoChegadaSolicitado && ms(p.avisoChegadaEm) > ms(p.avisoChegadaAtendidoEm));
+  const novos = lista.filter(p => !chegadasTocadas.has(p.id + ':' + ms(p.avisoChegadaEm)));
+  novos.forEach(p => chegadasTocadas.add(p.id + ':' + ms(p.avisoChegadaEm)));
+  if (novos.length) { tocarAvisoChegada(); setTimeout(tocarAvisoChegada, 700); try { navigator.vibrate && navigator.vibrate([150, 80, 150]); } catch (_) {} }
+  box.classList.toggle('hidden', !lista.length);
+  if (!lista.length) { box.innerHTML = ''; return; }
+  box.innerHTML = lista.map(p => {
+    const link = linkChegadaWhats(p);
+    const min = Math.max(0, Math.round((Date.now() - ms(p.avisoChegadaEm)) / 60000));
+    return `<div class="card chegada-card">
+      <div class="chegada-topo"><strong>📣 Entregador chegou · Pedido #${esc(p.numeroPedido || p.id.slice(0, 4))}</strong><small>${esc(p.motoboyNome || 'Entregador')} · ${min ? `há ${min} min` : 'agora'}</small></div>
+      <p>${esc(String(p.clienteNome || 'Cliente').split(/\s+/)[0])} · ${esc(p.enderecoPartes && p.enderecoPartes.rua ? `${p.enderecoPartes.rua}${p.enderecoPartes.numero ? ', ' + p.enderecoPartes.numero : ''}` : p.enderecoTexto || '')}</p>
+      ${p.avisoChegadaWhatsAuto ? '<p class="chegada-ok">✅ O cliente já foi avisado automaticamente pelo WhatsApp da loja.</p>' : ''}
+      <div class="chegada-acoes">
+        ${link && !p.avisoChegadaWhatsAuto ? `<a class="btn-primary btn-whats" href="${esc(link)}" target="_blank" rel="noopener" data-chegada-whats="${esc(p.id)}">📲 Avisar cliente no WhatsApp</a>` : ''}
+        ${!link && !p.avisoChegadaWhatsAuto ? '<p class="gc-dica">Pedido sem WhatsApp do cliente: ligue para ele.</p>' : ''}
+        <button type="button" class="btn-outline-sm" data-chegada-ok="${esc(p.id)}">✓ Resolvido</button>
+      </div>
+    </div>`;
+  }).join('');
+  const resolver = (id) => updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', id), { avisoChegadaAtendidoEm: serverTimestamp() }).catch(err => { console.error(err); showToast('Não foi possível marcar.'); });
+  box.querySelectorAll('[data-chegada-whats]').forEach(a => a.addEventListener('click', () => {
+    const id = a.dataset.chegadaWhats;
+    updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', id), { avisoChegadaAtendidoEm: serverTimestamp(), avisoChegadaWhatsEm: serverTimestamp() }).catch(() => {});
+  }));
+  box.querySelectorAll('[data-chegada-ok]').forEach(b => { b.onclick = () => resolver(b.dataset.chegadaOk); });
+}
+
 function marcarAvisado(p) {
   updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), { avisoWhatsEm: serverTimestamp() }).catch(() => {});
 }

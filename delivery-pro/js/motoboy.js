@@ -671,6 +671,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         <button type="button" class="mb-atalho-chat" data-chat="${esc(pedido.id)}">💬<span>Chat com cliente</span><b class="mb-chat-badge hidden" data-chat-badge="${esc(pedido.id)}">0</b></button>
         <span class="mb-atalho-off" title="Telefone protegido">📞<span>${zapContato ? esc(mascararTelefone(zapContato)) : 'Sem telefone'}</span></span>
       </div>
+      <button type="button" id="btn-avisar-chegada" class="mb-avisar-chegada">${pedido.avisoChegadaSolicitado ? '📣 Loja já avisada · avisar de novo' : '📣 Avisar Chegada (via Loja)'}</button>
       <a class="mb-maps" href="${mapsUrl}" target="_blank" rel="noopener">ou abrir no Google Maps</a>
       <div id="btn-concluir-entrega" class="mb-deslizar" role="slider" aria-label="Deslize para confirmar a entrega" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
         <span class="mb-deslizar-texto">Deslize para confirmar entrega →</span>
@@ -699,6 +700,8 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       </div>` : ''}
   `;
   box.querySelectorAll('[data-chat]').forEach(b => { b.onclick = () => chats.get(b.dataset.chat)?.abrir(); });
+  const btnChegada = document.getElementById('btn-avisar-chegada');
+  if (btnChegada) btnChegada.onclick = () => avisarChegadaViaLoja(pedido, btnChegada);
   chats.get(pedido.id)?.atualizarBadges();
   const ids = minhasEntregas.map(p => p.id);
   const trocar = (i, j) => { const n = [...ids]; [n[i], n[j]] = [n[j], n[i]]; mudarOrdem(n, motoboyUid); };
@@ -769,6 +772,40 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   ligarBotaoVoz();
   ultimaFala = { id: '', marcos: new Set() };
   document.getElementById('btn-ocorrencia-entrega').onclick = () => tentarFinalizarEntrega(pedido, 'ocorrencia');
+}
+
+// 📣 Cheguei no cliente: a loja avisa (o entregador não vê o telefone). O servidor grava e manda o aviso;
+// sem resposta do servidor, grava direto no pedido (a regra do Firestore permite só esses 2 campos).
+let ultimoAvisoChegada = 0;
+async function avisarChegadaViaLoja(pedido, btn) {
+  if (Date.now() - ultimoAvisoChegada < 45000) { showToast('A loja já foi avisada agora há pouco. Aguarde um instante.'); return; }
+  btn.disabled = true;
+  const texto = btn.textContent;
+  btn.textContent = 'Avisando a loja...';
+  let ok = false;
+  try {
+    const u = auth.currentUser;
+    const r = await fetch('/api/notificar-chegada', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` },
+      body: JSON.stringify({ lojaId: AppState.lojaId, pedidoId: pedido.id, coords: ultimaPosicao || null })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) ok = true; else if (r.status < 500) { showToast(d.erro || 'Não foi possível avisar.'); btn.disabled = false; btn.textContent = texto; return; }
+  } catch (_) {}
+  if (!ok) {
+    try { await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', pedido.id), { avisoChegadaSolicitado: true, avisoChegadaEm: serverTimestamp() }); ok = true; } catch (err) { console.error(err); }
+  }
+  if (ok) {
+    ultimoAvisoChegada = Date.now();
+    pedido.avisoChegadaSolicitado = true;
+    showToast('✅ A loja foi avisada e vai chamar o cliente. Use o 💬 Chat enquanto espera.', 6000);
+    btn.textContent = '📣 Loja já avisada · avisar de novo';
+    setTimeout(() => { btn.disabled = false; }, 45000);
+  } else {
+    showToast('Sem internet agora. Tente de novo em instantes.');
+    btn.disabled = false; btn.textContent = texto;
+  }
 }
 
 // Círculo azul claro em volta da moto: mostra o tamanho do erro do GPS naquele momento (como no Google Maps)
