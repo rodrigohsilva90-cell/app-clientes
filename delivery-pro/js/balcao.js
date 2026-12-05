@@ -609,7 +609,8 @@ function linkChegadaWhats(p) {
   const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
   if (numero.length < 10) return null;
   const primeiro = String(p.clienteNome || '').trim().split(/\s+/)[0] || '';
-  const texto = `Olá${primeiro ? `, ${primeiro}` : ''}! Aqui é da ${AppState.lojaDados.nome}. O entregador do seu pedido #${p.numeroPedido || ''} já está no seu endereço 🛵📍 Pode receber, por favor?`;
+  const url = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}`;
+  const texto = `Olá${primeiro ? ` ${primeiro}` : ''}, seu pedido da ${AppState.lojaDados.nome} acabou de chegar! Acompanhe ou fale com o entregador pelo link: ${url}`;
   return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
 }
 const chegadasTocadas = new Set();
@@ -631,7 +632,7 @@ function renderizarChegadasMotoboy() {
       <p>${esc(String(p.clienteNome || 'Cliente').split(/\s+/)[0])} · ${esc(p.enderecoPartes && p.enderecoPartes.rua ? `${p.enderecoPartes.rua}${p.enderecoPartes.numero ? ', ' + p.enderecoPartes.numero : ''}` : p.enderecoTexto || '')}</p>
       ${p.avisoChegadaWhatsAuto ? '<p class="chegada-ok">✅ O cliente já foi avisado automaticamente pelo WhatsApp da loja.</p>' : ''}
       <div class="chegada-acoes">
-        ${link && !p.avisoChegadaWhatsAuto ? `<a class="btn-primary btn-whats" href="${esc(link)}" target="_blank" rel="noopener" data-chegada-whats="${esc(p.id)}">📲 Avisar cliente no WhatsApp</a>` : ''}
+        ${link && !p.avisoChegadaWhatsAuto ? `<a class="btn-primary btn-whats" href="${esc(link)}" target="_blank" rel="noopener" data-chegada-whats="${esc(p.id)}">📲 Enviar aviso de chegada no WhatsApp da Loja</a>` : ''}
         ${!link && !p.avisoChegadaWhatsAuto ? '<p class="gc-dica">Pedido sem WhatsApp do cliente: ligue para ele.</p>' : ''}
         <button type="button" class="btn-outline-sm" data-chegada-ok="${esc(p.id)}">✓ Resolvido</button>
       </div>
