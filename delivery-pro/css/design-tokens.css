@@ -96,7 +96,7 @@ body, .dp-money, input[inputmode="decimal"], input[inputmode="numeric"] { font-v
 
 /* ---------- Avisos rápidos (toasts): não travam a tela, somem sozinhos ---------- */
 .toast-container { pointer-events: none; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; border-left: 4px solid transparent; animation: dp-entra .2s ease-out; }
+.toast { pointer-events: none; display: flex; align-items: center; gap: 8px; border-left: 4px solid transparent; animation: dp-entra .2s ease-out; }
 .toast.dp-toast--sucesso { border-left-color: #34d399; }
 .toast.dp-toast--erro { border-left-color: #f87171; }
 .toast.dp-toast--aviso { border-left-color: #fbbf24; }

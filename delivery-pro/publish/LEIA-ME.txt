@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 1bb747ae03064abf3a79882cb1e0bbc58389908e69ae973326b66282829f7666).
+worker.js = cópia EXATA do que está no ar (sha256 5b96df26ed6dc29ca7194b2cfe97388c335a2496e5edc0eaab8a9d5c63098066).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -192,3 +192,8 @@ Privacidade do entregador + chat da entrega (sw v91):
 - Página do cliente: faixa "📣 O entregador chegou ao seu endereço!".
 - WhatsApp automático: só se o dono configurar os segredos WHATSAPP_TOKEN, WHATSAPP_PHONE_ID e
   WHATSAPP_TEMPLATE_CHEGADA (API oficial do WhatsApp Business, modelo aprovado em pt_BR). Hoje NÃO está configurado.
+
+== Avisos (toasts) no topo direito (dez/2026) ==
+- Os avisos curtos agora aparecem no canto de cima, à direita, somem em 3 segundos
+  e não bloqueiam toques na tela (pointer-events: none). Fundo #111827, texto #F8FAFC.
+- sw.js: delivery-pro-v93.
