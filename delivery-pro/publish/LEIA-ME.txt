@@ -265,5 +265,5 @@ Privacidade do entregador + chat da entrega (sw v91):
 ## Auditoria de segurança (regras + chat) — sw v101
 - Worker: rota nova /api/chat-cliente (mensagem do cliente sem login passa pelo servidor: 20/IP em 10 min, 60 por pedido, 1,5 s entre elas).
   js/chat-entrega.js: lado 'cliente' usa essa rota; motoboy continua gravando direto. checkoutToken agora exige 20+ caracteres.
-- firestore.rules (no repositório; PUBLICAR com "firebase deploy --only firestore:rules" depois do OK do dono):
+- firestore.rules (PUBLICADAS com o OK do dono; conferido: listar lojas/slugs dá 403, abrir uma loja continua liberado):
   lojas e slugs: get sim, list não. equipe/entregadores: escrita só pelo Worker. chat_entrega: cliente não grava direto.
