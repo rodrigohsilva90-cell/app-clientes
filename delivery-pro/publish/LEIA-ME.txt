@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 ef904e26124165803fda581ad5cd198d12585f08d481d27a82b7c3c390d7e0c8).
+worker.js = cópia EXATA do que está no ar (sha256 af2360926007ca06a63fda6f28e5ef4b773380438dc569d3685216f06bbf7579).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -295,3 +295,7 @@ Privacidade do entregador + chat da entrega (sw v91):
 - sw.js: voltou o código que MOSTRA as notificações (push + notificationclick). Tinha sumido sem querer na mudança de velocidade (commit 8bf3160); desde então nenhum aviso aparecia no celular.
 - App do motoboy: bolinha vermelha com o número na aba "Minha rota", botão 💬 com contador em cada entrega da bag, número no título e no ícone do app instalado (setAppBadge) quando o cliente escreve.
 - Publicado num envio só (sem KV).
+
+== Indicadores com visual novo + botão Relatórios (sw v106) ==
+- Painel: botão "📊 Relatórios" (dono e gerente) junto de Configurações; abre um menu com Indicadores ("Como está a loja"), Relatório de vendas, Clientes, Avaliações e Carrinhos (gerente: só Indicadores e Carrinhos). Saiu o botão solto "Indicadores"; no celular a aba de baixo virou "Relatórios".
+- Tela de Indicadores refeita: resumo grande das vendas (pedidos, caixas, comparação, entregas x retiradas), faixa "Precisa da sua atenção", cartões com ícone, cor e selo (Lucro estimado, Valor médio, Tempo de entrega com barra da meta, Dinheiro da gaveta), ranking com medalhas e lista de caixas fechados. Sem caixa fechado: passo a passo de como fazer.

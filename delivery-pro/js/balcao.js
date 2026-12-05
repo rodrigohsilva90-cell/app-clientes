@@ -91,7 +91,7 @@ export async function iniciarBalcao(opcoes = {}) {
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
       <div class="painel-botoes">
         <button id="btn-caixa" class="btn-primary" style="width:auto;" disabled>Caixa</button>
-        ${veIndicadores ? '<button id="btn-indicadores" class="btn-outline-sm">📈 Indicadores</button><button id="btn-central-caixa" class="btn-outline-sm">💰 Central do caixa</button>' : ''}
+        ${veIndicadores ? '<button id="btn-central-caixa" class="btn-outline-sm">💰 Central do caixa</button>' : ''}
         <button id="btn-som" class="btn-outline-sm">🔊 Ativar campainha</button>
         <button id="btn-pausa" class="btn-outline-sm">⏸ Pausar pedidos</button>
         <button id="btn-pedido-manual" class="btn-pdv-abrir">🧾 Pedido Balcão / Telefone</button>
@@ -100,6 +100,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <a id="btn-cozinha" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/cozinha" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}</a>
         <button id="btn-despesa" class="btn-outline-sm" hidden>💸 Despesa / Sangria</button>
         <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
+        ${veIndicadores ? '<button id="btn-relatorios" class="btn-outline-sm">📊 Relatórios</button>' : ''}
         ${ehDono ? '<button id="btn-config" class="btn-outline-sm btn-config-loja">⚙ Configurações</button>' : '<button id="btn-carrinhos" class="btn-outline-sm">🛒 Carrinhos abandonados</button>'}
       </div>
     </div>
@@ -139,7 +140,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <!-- Barra fixa de baixo (só no celular), na zona do polegar -->
     <nav class="bc-nav" id="bc-nav">
       <button type="button" data-nav="pedidos">📋<span>Pedidos</span></button>
-      ${veIndicadores ? '<button type="button" data-nav="indicadores">📈<span>Indicadores</span></button>' : ''}
+      ${veIndicadores ? '<button type="button" data-nav="indicadores">📊<span>Relatórios</span></button>' : ''}
       ${ehDono ? '' : '<button type="button" data-nav="cardapio">📦<span>Estoque</span></button>'}
       <button type="button" data-nav="caixa">💰<span>Caixa</span></button>
       <button type="button" data-nav="ajustes">${ehDono ? '⚙<span>Configurações</span>' : '➕<span>Pedido</span>'}</button>
@@ -175,6 +176,34 @@ export async function iniciarBalcao(opcoes = {}) {
       });
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };
+  // 📊 Relatórios: um botão só, com os Indicadores e os outros relatórios dentro
+  const abrirMenuRelatorios = () => {
+    const itens = [
+      { icone: '📈', nome: 'Como está a loja (Indicadores)', dica: 'Vendas, lucro estimado, tempo de entrega e mais vendidos', abrir: abrirTelaIndicadores },
+      ...(ehDono ? [
+        { icone: '🧾', nome: 'Relatório de vendas', dica: 'Pedidos por dia, forma de pagamento e produtos', abrir: () => abrirRelatorios() },
+        { icone: '📇', nome: 'Clientes', dica: 'Quem compra mais e quem sumiu', abrir: () => abrirClientes() },
+        { icone: '⭐', nome: 'Avaliações', dica: 'O que os clientes acharam dos pedidos', abrir: () => abrirAvaliacoes() }
+      ] : []),
+      { icone: '🛒', nome: 'Carrinhos abandonados', dica: 'Quem montou o pedido e não finalizou', abrir: () => abrirCarrinhos() }
+    ];
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <div class="card gc-form cfg-menu" style="max-width:520px; width:100%; margin:0;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3>📊 Relatórios</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button>
+        </div>
+        <div class="cfg-grade">
+          ${itens.map((it, i) => `<button type="button" class="cfg-item" data-i="${i}"><span class="cfg-icone">${it.icone}</span><span><strong>${esc(it.nome)}</strong><small>${esc(it.dica)}</small></span></button>`).join('')}
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const fechar = () => overlay.remove();
+    overlay.querySelector('[data-fechar]').onclick = fechar;
+    overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
+    overlay.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { fechar(); itens[b.dataset.i].abrir(); });
+  };
   const abrirCentral = async () => {
     try {
       (await import('./indicadores.js')).abrirCentralCaixa({
@@ -187,8 +216,8 @@ export async function iniciarBalcao(opcoes = {}) {
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };
   if (veIndicadores) {
-    document.querySelector('#bc-nav [data-nav="indicadores"]').onclick = abrirTelaIndicadores;
-    document.getElementById('btn-indicadores').onclick = abrirTelaIndicadores;
+    document.querySelector('#bc-nav [data-nav="indicadores"]').onclick = abrirMenuRelatorios;
+    document.getElementById('btn-relatorios').onclick = abrirMenuRelatorios;
     document.getElementById('btn-central-caixa').onclick = abrirCentral;
   }
   document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => (veIndicadores ? abrirCentral() : document.getElementById('btn-caixa').click());
@@ -962,7 +991,7 @@ function abrirMenuConfig() {
           <a class="btn-outline-sm" href="${esc(linkLoja)}" target="_blank" rel="noopener" style="text-decoration:none; color:inherit;">👀 Ver como o cliente vê</a>
         </div>
       </div>
-      ${avisoMigracao ? `<div class="cfg-migracao" data-migracao><span>📈 <strong>Novidade:</strong> os relatórios e indicadores agora ficam na aba <strong>Indicadores</strong>. O caixa (histórico, auditoria e acertos) fica na aba <strong>Caixa</strong>.</span><button class="btn-primary" type="button" data-ir-indicadores style="width:auto;">Ir para Indicadores</button></div>` : ''}
+      ${avisoMigracao ? `<div class="cfg-migracao" data-migracao><span>📈 <strong>Novidade:</strong> os relatórios e indicadores agora ficam no botão <strong>📊 Relatórios</strong>. O caixa (histórico, auditoria e acertos) fica na aba <strong>Caixa</strong>.</span><button class="btn-primary" type="button" data-ir-indicadores style="width:auto;">Abrir Relatórios</button></div>` : ''}
       ${MENU_CONFIG.map((g, gi) => `
         <h4 class="gc-subtitulo">${textoLoja(g.titulo, AppState.lojaDados)}</h4>
         <div class="cfg-grade">
@@ -980,7 +1009,7 @@ function abrirMenuConfig() {
     b.onclick = () => { fechar(); MENU_CONFIG[b.dataset.g].itens[b.dataset.i].abrir(); };
   });
   const irInd = overlay.querySelector('[data-ir-indicadores]');
-  if (irInd) irInd.onclick = () => { fechar(); const b = document.getElementById('btn-indicadores'); if (b) b.click(); };
+  if (irInd) irInd.onclick = () => { fechar(); const b = document.getElementById('btn-relatorios'); if (b) b.click(); };
 }
 
 
