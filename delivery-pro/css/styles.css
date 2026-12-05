@@ -1398,7 +1398,14 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
 .ce-campo { flex: 1; min-height: 48px; border-radius: 12px; border: 1px solid var(--dp-border); padding: 0 12px; font-size: 16px; }
 .ce-enviar { width: 52px; min-height: 48px; border-radius: 12px; border: none; background: #1D4ED8; color: #FFFFFF; font-size: 20px; cursor: pointer; }
 body.ce-aberto { overflow: hidden; }
-.ac-chat-btn { position: relative; width: 100%; min-height: 52px; font-size: 17px; }
+.ac-chat-topo { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.ac-chat-topo strong { font-size: 17px; }
+.ac-chat-topo small { font-size: 13px; color: var(--text-secondary); }
+.ce-inline { border: 1px solid var(--dp-border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg-card); color: var(--text-primary); transition: box-shadow .3s; }
+.ce-inline .ce-lista { min-height: 120px; max-height: 280px; }
+.ce-inline.ce-nova { animation: ce-brilho 1.6s ease-out 1; }
+@keyframes ce-brilho { 0% { box-shadow: 0 0 0 0 rgba(29, 78, 216, .55); } 40% { box-shadow: 0 0 0 6px rgba(29, 78, 216, .25); } 100% { box-shadow: 0 0 0 0 rgba(29, 78, 216, 0); } }
+@media (prefers-reduced-motion: reduce) { .ce-inline.ce-nova { animation: none; outline: 2px solid #1D4ED8; } }
 
 /* ============ 📣 Avisar chegada (via loja) ============ */
 .mb-avisar-chegada { width: 100%; min-height: 56px; margin-top: 10px; border-radius: 12px; border: 2px solid #B45309; background: #FEF3C7; color: #78350F; font-size: 17px; font-weight: 900; cursor: pointer; font-family: inherit; }

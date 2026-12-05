@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 4747abed58b8026f21668f5a92eb49ebaaea9893964f78b09c4c2893b0fd6ec5).
+worker.js = cópia EXATA do que está no ar (sha256 05ae40e9e1705091e4e4752bcc9aae6f9683ee968bfe205af7772fd4eb30354c).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -205,3 +205,11 @@ Privacidade do entregador + chat da entrega (sw v91):
 - Etiqueta de entrega agora é "DELIVERY". Texto secundário #94A3B8.
 - Tela acesa automática (Wake Lock) ao entrar e ao voltar para a tela.
 - sw.js: delivery-pro-v94.
+
+== Chat: mensagens prontas novas + chat embutido no acompanhar (dez/2026) ==
+- Entregador: "🚪 Cheguei no portão", "📍 Estou na frente do endereço", "🔔 Pode descer, por favor"
+  (mais "Estou a caminho" e "Não acho o endereço") + texto livre.
+- Cliente: o chat agora fica DENTRO da página de acompanhar (#acomp-chat-caixa), sem abrir janela.
+  Mensagem nova do entregador: "plim" baixinho (depois do 1º toque na página), vibração curta
+  e a caixa brilha. Fecha sozinho quando o pedido é entregue.
+- sw.js: delivery-pro-v95.

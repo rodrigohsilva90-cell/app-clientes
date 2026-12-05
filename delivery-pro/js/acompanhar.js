@@ -87,8 +87,8 @@ export function iniciarAcompanhamento(pedidoId) {
       <div id="acomp-mapa" style="height:260px; border-radius:8px; margin-top:10px; z-index:1;"></div>
     </div>
     <div class="card hidden acomp-chat" id="acomp-chat">
-      <button type="button" class="btn-primary ac-chat-btn" id="acomp-chat-btn">💬 Falar com o entregador <b class="ac-chat-badge hidden" data-chat-badge="${esc(pedidoId || '')}">0</b></button>
-      <small class="gc-dica">Sem trocar telefone. O chat fecha quando o pedido for entregue.</small>
+      <div class="ac-chat-topo"><strong>💬 Fale com o entregador</strong><small>Sem trocar telefone. O chat fecha quando o pedido for entregue.</small></div>
+      <div id="acomp-chat-caixa"></div>
     </div>
     <div class="card hidden" id="acomp-push"></div>
     <div class="card hidden" id="acomp-avaliar"></div>
@@ -146,15 +146,14 @@ function renderChat(p) {
   if (emRota && !chatCliente) chatCliente = criarChatEntrega({ lojaId: AppState.lojaId, pedidoId: p.id, lado: 'cliente', outro: 'Entregador' });
   if (chatCliente) chatCliente.definirAberto(emRota);
   card.classList.toggle('hidden', !emRota);
-  const btn = document.getElementById('acomp-chat-btn');
-  if (btn && chatCliente) btn.onclick = () => chatCliente.abrir();
-  if (chatCliente) chatCliente.atualizarBadges();
+  const caixa = document.getElementById('acomp-chat-caixa');
+  if (caixa && chatCliente && emRota && !caixa.firstElementChild) chatCliente.montarEm(caixa);
   if (FINAIS.includes(p.status) && chatCliente) { chatCliente.definirAberto(false); }
   // 📣 O entregador avisou que chegou (pela loja)
   const chegando = document.getElementById('acomp-chegando');
   if (chegando && emRota && p.avisoChegadaSolicitado) {
     chegando.classList.remove('hidden');
-    chegando.innerHTML = '📣 <strong>O entregador chegou ao seu endereço!</strong><span>Pode receber. Se precisar, fale com ele pelo 💬 chat.</span>';
+    chegando.innerHTML = '📣 <strong>O entregador chegou ao seu endereço!</strong><span>Pode receber. Se precisar, fale com ele pelo 💬 chat logo abaixo.</span>';
   }
 }
 

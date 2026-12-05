@@ -5,7 +5,7 @@ import { db, esc, showToast } from './config.js';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const RAPIDAS = {
-  motoboy: ['🛵 Estou a caminho', '📍 Cheguei! Estou na porta', '🔔 Pode descer, por favor?', '🏢 Estou na portaria', '❓ Não acho o endereço, pode me orientar?'],
+  motoboy: ['🚪 Cheguei no portão', '📍 Estou na frente do endereço', '🔔 Pode descer, por favor', '🛵 Estou a caminho', '❓ Não acho o endereço, pode me orientar?'],
   cliente: ['🏃 Já estou descendo', '🏢 Pode deixar na portaria', '🔔 Toque o interfone, por favor', '⏳ Aguarde 2 minutos, por favor', '📍 Vou te esperar no portão']
 };
 const MAX = 300;
@@ -35,6 +35,8 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
   let painel = null;
   let primeira = true;
   let enviando = false;
+  let inline = false; // caixa embutida na página (cliente) em vez da janela por cima
+  let somCtx = null;
 
   const marcarLido = () => {
     const ultimo = msgs.length ? tempoDe(msgs[msgs.length - 1]) : 0;
@@ -71,6 +73,8 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
       if (!primeira && novasDele.length && !painel) {
         showToast(`💬 ${outro}: ${novasDele[novasDele.length - 1].texto}`);
         try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (_) {}
+      } else if (!primeira && novasDele.length && inline) {
+        alertaDiscreto();
       }
       primeira = false;
       if (painel) marcarLido();
@@ -97,11 +101,44 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
     }
   };
 
+  // Aviso discreto na caixa embutida: um "plim" baixinho, uma vibração curta e a caixa brilha
+  const alertaDiscreto = () => {
+    try {
+      if (somCtx && somCtx.state === 'running') {
+        const o = somCtx.createOscillator(); const g = somCtx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(988, somCtx.currentTime); o.frequency.setValueAtTime(1319, somCtx.currentTime + 0.09);
+        g.gain.setValueAtTime(0.0001, somCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.12, somCtx.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, somCtx.currentTime + 0.35);
+        o.connect(g); g.connect(somCtx.destination); o.start(); o.stop(somCtx.currentTime + 0.36);
+      }
+    } catch (_) {}
+    try { navigator.vibrate && navigator.vibrate(80); } catch (_) {}
+    if (painel) { painel.classList.remove('ce-nova'); void painel.offsetWidth; painel.classList.add('ce-nova'); }
+    if (document.hidden) showToast(`💬 Nova mensagem do ${outro.toLowerCase()}`);
+  };
+
   const fecharPainel = () => {
-    if (!painel) return;
+    if (!painel || inline) return;
     painel.remove();
     painel = null;
     document.body.classList.remove('ce-aberto');
+    atualizarBadges();
+  };
+
+  const miolo = () => `
+        <div class="ce-lista" aria-live="polite"></div>
+        <div class="ce-fechado hidden">🔒 Chat encerrado: o pedido foi entregue.</div>
+        <div class="ce-rodape">
+          <div class="ce-rapidas">${RAPIDAS[lado].map(t => `<button type="button" data-rapida="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <form class="ce-form">
+            <input class="ce-campo" maxlength="${MAX}" placeholder="Escreva uma mensagem..." aria-label="Mensagem" autocomplete="off" />
+            <button type="submit" class="ce-enviar" aria-label="Enviar">➤</button>
+          </form>
+        </div>`;
+  const ligarControles = () => {
+    painel.querySelectorAll('[data-rapida]').forEach(b => b.onclick = () => enviar(b.dataset.rapida));
+    painel.querySelector('.ce-form').onsubmit = (e) => { e.preventDefault(); enviar(painel.querySelector('.ce-campo').value); };
+    marcarLido();
+    desenharMensagens();
     atualizarBadges();
   };
 
@@ -114,34 +151,36 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
         <div class="ce-topo">
           <div><strong>💬 ${esc(outro)}</strong><small>Sem trocar telefone · fecha quando o pedido for entregue</small></div>
           <button type="button" class="ce-x" aria-label="Fechar chat">✕</button>
-        </div>
-        <div class="ce-lista" aria-live="polite"></div>
-        <div class="ce-fechado hidden">🔒 Chat encerrado: o pedido foi entregue.</div>
-        <div class="ce-rodape">
-          <div class="ce-rapidas">${RAPIDAS[lado].map(t => `<button type="button" data-rapida="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-          <form class="ce-form">
-            <input class="ce-campo" maxlength="${MAX}" placeholder="Escreva uma mensagem..." aria-label="Mensagem" autocomplete="off" />
-            <button type="submit" class="ce-enviar" aria-label="Enviar">➤</button>
-          </form>
-        </div>
+        </div>${miolo()}
       </div>`;
     document.body.appendChild(painel);
     document.body.classList.add('ce-aberto');
     painel.addEventListener('click', (e) => { if (e.target === painel) fecharPainel(); });
     painel.querySelector('.ce-x').onclick = fecharPainel;
-    painel.querySelectorAll('[data-rapida]').forEach(b => b.onclick = () => enviar(b.dataset.rapida));
-    painel.querySelector('.ce-form').onsubmit = (e) => { e.preventDefault(); enviar(painel.querySelector('.ce-campo').value); };
-    marcarLido();
-    desenharMensagens();
-    atualizarBadges();
+    ligarControles();
+  };
+
+  // Caixa de chat dentro da própria página (usada na tela de acompanhar do cliente)
+  const montarEm = (el) => {
+    if (!el || painel) return;
+    inline = true;
+    el.innerHTML = `<div class="ce-inline" role="region" aria-label="Chat com o ${esc(outro.toLowerCase())}">${miolo()}</div>`;
+    painel = el.firstElementChild;
+    // O navegador só deixa tocar som depois de um toque na página: prepara no primeiro toque
+    const prepararSom = () => {
+      try { somCtx = somCtx || new (window.AudioContext || window.webkitAudioContext)(); if (somCtx.state === 'suspended') somCtx.resume(); } catch (_) {}
+    };
+    document.addEventListener('pointerdown', prepararSom, { once: true, capture: true });
+    ligarControles();
   };
 
   return {
     pedidoId,
     abrir,
+    montarEm,
     atualizarBadges,
     // Pedido saiu de "em rota" (entregue, cancelado...): fecha o envio
     definirAberto(v) { aberto = !!v; desenharMensagens(); },
-    encerrar() { try { parar(); } catch (_) {} fecharPainel(); }
+    encerrar() { try { parar(); } catch (_) {} if (inline) { painel = null; inline = false; } else fecharPainel(); }
   };
 }
