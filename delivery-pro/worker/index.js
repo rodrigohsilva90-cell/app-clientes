@@ -877,7 +877,7 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const eu = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
-  return { fs, uid: usuario.sub, papel, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0 };
+  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0 };
 }
 
 async function lojaPeloSlug(fs, slug) {
@@ -1781,13 +1781,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -1799,6 +1799,21 @@ function detalhesLimpos(d, nivel = 0) {
   if (typeof d === 'object') return Object.fromEntries(Object.entries(d).slice(0, 25).map(([k, v]) => [textoLimpo(k, 40), detalhesLimpos(v, nivel + 1)]));
   return null;
 }
+// Cópia limpa do resumo/snapshot do fechamento (só números, textos curtos, listas e objetos rasos)
+function snapshotLimpo(d, nivel = 0) {
+  if (d === null || d === undefined) return null;
+  if (typeof d === 'number') return Number.isFinite(d) ? d : null;
+  if (typeof d === 'boolean') return d;
+  if (typeof d === 'string') return textoLimpo(d, 300);
+  if (nivel > 3) return null;
+  if (Array.isArray(d)) return d.slice(0, 80).map(x => snapshotLimpo(x, nivel + 1));
+  if (typeof d === 'object') return Object.fromEntries(Object.entries(d).slice(0, 80).map(([k, v]) => [textoLimpo(k, 40), snapshotLimpo(v, nivel + 1)]));
+  return null;
+}
+// Campos financeiros líquidos: só o dono vê (gerente e balcão ficam com os indicadores operacionais)
+const CAMPOS_GERENCIAIS = ['financeiro', 'saldoLiquidoCentavos', 'lucratividade'];
+const semGerencial = (o) => { const c = { ...(o || {}) }; CAMPOS_GERENCIAIS.forEach(k => delete c[k]); return c; };
+
 async function gravarLogPdv(fs, lojaId, l) {
   const agora = l.criadoEmMs && Math.abs(Date.now() - l.criadoEmMs) < 30 * 86400000 ? new Date(l.criadoEmMs) : new Date();
   const acao = ACOES_LOG.has(l.acao) ? l.acao : 'PIN';
@@ -1864,7 +1879,7 @@ async function pdvApi(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid, papel, nome } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs, uid, papel, nome, gerente } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
     const base = `lojas/${lojaId}`;
     const quem = { operadorId: uid, operadorNome: nome, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId };
     const acao = corpo.acao;
@@ -1965,8 +1980,155 @@ async function pdvApi(request, env) {
         if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
       }
       const r = tu.resumo || {};
+      if (tu.logFechado) return jsonResponse({ ok: true }); // selado pelo servidor: o registro já foi feito
       await gravarLogPdv(fs, lojaId, { ...quem, turnoId, acao: 'FECHAMENTO_TURNO', detalhes: { numeroTurno: tu.numeroTurno || null, esperado: r.dinheiroEsperadoCentavos ?? null, informado: r.informadoDinheiroGavetaCentavos ?? null, diferenca: r.diferencaDinheiroCentavos ?? null, total: r.totalCentavos ?? null, ...(tu.snapshotId ? { snapshotId: String(tu.snapshotId).slice(0, 40) } : {}), ...(tu.resumoFechamento && tu.resumoFechamento.justificativa ? { justificativa: String(tu.resumoFechamento.justificativa).slice(0, 300) } : {}), ...(tu.resumoFechamento ? { retirada: Number(tu.resumoFechamento.retiradaCentavos) || 0 } : {}) } });
       return jsonResponse({ ok: true });
+    }
+
+    // ---------- Selar o fechamento: snapshot imutável em fechamentos_caixa/{turnoId}_v{versao} (repetir o envio não duplica) ----------
+    if (acao === 'selarFechamento') {
+      const turnoId = String(corpo.turnoId || '');
+      if (!/^[A-Za-z0-9]{6,40}$/.test(turnoId)) throw new ErroPedido('Turno inválido.');
+      const tu = await fs.ler(`${base}/turnos/${turnoId}`);
+      if (!tu) throw new ErroPedido('Turno não encontrado.', 404);
+      const s = snapshotLimpo(corpo.snapshot || {}) || {};
+      const versao = (Number(tu.versao) || 0) + (tu.status === 'fechado' ? 0 : 1);
+      const chave = `${turnoId}_v${versao}`;
+      if (tu.status === 'fechado') {
+        if (tu.chaveFechamento === chave && Number(s.versao) === versao) return jsonResponse({ ok: true, chave, repetido: true });
+        throw new ErroPedido('Este turno já foi fechado.', 409);
+      }
+      if (Number(s.versao) !== versao) throw new ErroPedido('O fechamento mudou em outro aparelho. Feche esta tela e comece de novo.', 409);
+      const financeiro = snapshotLimpo(corpo.financeiro || null);
+      const publico = semGerencial({ ...s, chave, versao });
+      await fs.criarSeNaoExiste(`${base}/fechamentos_caixa/${chave}`, {
+        ...publico, ...(financeiro ? { financeiro } : {}), turnoId, lojaId, status: 'selado',
+        terminalId: publico.terminalId || tu.terminalId || null, numeroTurno: publico.numeroTurno || tu.numeroTurno || null,
+        fechadoEm: new Date(), fechadoEmMs: Date.now(), fechadoPor: uid, fechadoPorNome: nome, papel
+      });
+      const resumo = semGerencial(snapshotLimpo(corpo.resumo || {}) || {});
+      await fs.atualizar(`${base}/turnos/${turnoId}`, {
+        status: 'fechado', fechadoEm: new Date(), fechadoPor: uid, resumo, resumoFechamento: publico,
+        snapshotId: textoLimpo(s.snapshotId, 40) || chave, versao, chaveFechamento: chave,
+        fundoMantidoCentavos: Math.max(0, Math.round(Number(s.fundoMantidoCentavos) || 0)), logFechado: true
+      });
+      if (tu.terminalId && TERMINAL_OK.test(tu.terminalId)) {
+        const t = await fs.ler(`${base}/terminais/${tu.terminalId}`);
+        if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${tu.terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
+      }
+      await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'FECHAMENTO_TURNO', detalhes: {
+        numeroTurno: tu.numeroTurno || null, versao, snapshotId: textoLimpo(s.snapshotId, 40), esperado: Number(s.esperadoCentavos) || 0,
+        informado: Number(s.contadoCentavos) || 0, diferenca: Number(s.diferencaCentavos) || 0, total: Number(s.faturamentoCentavos) || 0,
+        retirada: Number(s.retiradaCentavos) || 0, ...(s.justificativa ? { justificativa: textoLimpo(s.justificativa, 300) } : {}) } });
+      return jsonResponse({ ok: true, chave });
+    }
+
+    // ---------- Reabrir um fechamento (v1 → v2): PIN do supervisor + motivo. O v1 fica guardado como "reaberto". ----------
+    if (acao === 'reabrirTurno') {
+      const turnoId = String(corpo.turnoId || '');
+      if (!/^[A-Za-z0-9]{6,40}$/.test(turnoId)) throw new ErroPedido('Turno inválido.');
+      const motivo = textoLimpo(corpo.motivo, 200);
+      if (motivo.length < 5) throw new ErroPedido('Escreva o motivo da reabertura.');
+      const tu = await fs.ler(`${base}/turnos/${turnoId}`);
+      if (!tu || tu.status !== 'fechado') throw new ErroPedido('Só dá para reabrir um turno que está fechado.', 409);
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'reabrir um fechamento de caixa', quem);
+      const versaoAnterior = Number(tu.versao) || 1;
+      const chave = tu.chaveFechamento || `${turnoId}_v${versaoAnterior}`;
+      if (await fs.ler(`${base}/fechamentos_caixa/${chave}`)) {
+        await fs.atualizar(`${base}/fechamentos_caixa/${chave}`, { status: 'reaberto', reabertoEm: new Date(), reabertoEmMs: Date.now(), reabertoPor: uid, reabertoPorNome: nome, motivoReabertura: motivo });
+      }
+      await fs.atualizar(`${base}/turnos/${turnoId}`, { status: 'aberto', versao: versaoAnterior, reaberto: true, reabertoEm: new Date(), reabertoPor: uid, motivoReabertura: motivo, snapshotIdAnterior: tu.snapshotId || null, logFechado: false });
+      await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || null, turnoId, autorizadoPor: autorizado, acao: 'REABERTURA_TURNO', detalhes: { numeroTurno: tu.numeroTurno || null, versaoAnterior, snapshotId: tu.snapshotId || null, motivo } });
+      return jsonResponse({ ok: true, versaoNova: versaoAnterior + 1, turno: { turnoId, terminalId: tu.terminalId || null, numeroTurno: tu.numeroTurno || null, operadorNome: tu.operadorNome || null, fundoTrocoCentavos: Number(tu.fundoTrocoCentavos) || 0, abertoEmMs: tu.abertoEm ? Date.parse(tu.abertoEm) || null : null } });
+    }
+
+    // ---------- Corrigir a forma de pagamento de um pedido (turno ainda aberto), com PIN e registro na auditoria ----------
+    if (acao === 'trocarPagamento') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9_-]{6,60}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+      const nova = String(corpo.forma || '');
+      if (!['dinheiro', 'cartao', 'pix'].includes(nova)) throw new ErroPedido('Escolha a forma de pagamento.');
+      const motivo = textoLimpo(corpo.motivo, 200);
+      if (motivo.length < 5) throw new ErroPedido('Escreva o motivo da correção.');
+      const p = await fs.ler(`${base}/pedidos/${pedidoId}`);
+      if (!p) throw new ErroPedido('Pedido não encontrado.', 404);
+      const tu = p.turnoId ? await fs.ler(`${base}/turnos/${p.turnoId}`) : null;
+      if (!tu || tu.status !== 'aberto') throw new ErroPedido('Só dá para corrigir pedidos de um turno que ainda está aberto.', 409);
+      if (['cancelado', 'aguardando_pagamento'].includes(p.status)) throw new ErroPedido('Este pedido não pode ser alterado.', 409);
+      const de = String(p.formaPagamento || '');
+      if (p.pagamentoStatus === 'aprovado' && ['pix', 'cartao', 'credito', 'debito'].includes(de)) throw new ErroPedido('Pagamento online não pode ser trocado.', 409);
+      if (Array.isArray(p.pagamentos) && p.pagamentos.length > 1) throw new ErroPedido('Pagamento dividido não pode ser trocado aqui.', 409);
+      if (p.acertoId) throw new ErroPedido('Este pedido já entrou no acerto do motoboy.', 409);
+      if (!['dinheiro', 'cartao', 'cartao_entrega', 'debito', 'credito', 'pix'].includes(de)) throw new ErroPedido('Esta forma de pagamento não pode ser trocada aqui.', 409);
+      const igual = (de === nova) || (nova === 'cartao' && ['cartao', 'cartao_entrega', 'debito', 'credito'].includes(de));
+      if (igual) throw new ErroPedido('O pedido já está nessa forma de pagamento.');
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'trocar a forma de pagamento de um pedido', quem);
+      const dados = { formaPagamento: nova, atualizadoEm: new Date() };
+      if (Array.isArray(p.pagamentos) && p.pagamentos.length === 1) dados.pagamentos = [{ ...p.pagamentos[0], forma: nova }];
+      await fs.atualizar(`${base}/pedidos/${pedidoId}`, dados);
+      try { await fs.adicionarNaLista(`${base}/pedidos/${pedidoId}`, 'trocasPagamento', [{ de, para: nova, por: uid, porNome: nome, motivo, em: new Date() }]); } catch (_) {}
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId: p.turnoId, autorizadoPor: autorizado, acao: 'AJUSTE_PAGAMENTO', detalhes: { pedido: p.numeroPedido || pedidoId.slice(0, 8), de, para: nova, valor: Number(p.totalCentavos) || 0, motivo } });
+      return jsonResponse({ ok: true });
+    }
+
+    // ---------- Indicadores do dono/gerente: lidos dos fechamentos selados (poucas leituras). Gerente não recebe o financeiro líquido. ----------
+    if (acao === 'indicadores' || acao === 'fechamento') {
+      if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente veem os indicadores.', 403);
+      const soOperacional = papel !== 'dono';
+      const filtrar = (o) => (soOperacional ? semGerencial(o) : o);
+      if (acao === 'fechamento') {
+        const id = String(corpo.id || '');
+        if (!/^[A-Za-z0-9_]{6,60}$/.test(id)) throw new ErroPedido('Fechamento inválido.');
+        const s = await fs.ler(`${base}/fechamentos_caixa/${id}`);
+        if (!s) throw new ErroPedido('Fechamento não encontrado.', 404);
+        return jsonResponse({ fechamento: filtrar({ id, ...s }), soOperacional });
+      }
+      const agora = Date.now();
+      const desde = Math.max(agora - 62 * 86400000, Math.round(Number(corpo.desdeMs)) || 0);
+      const antes = Math.min(desde, Math.max(agora - 124 * 86400000, Math.round(Number(corpo.antesMs)) || desde));
+      const [lista, loja] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base)]);
+      const validos = lista.filter(s => s.status !== 'reaberto');
+      const atual = validos.filter(s => Number(s.fechadoEmMs) >= desde);
+      const anterior = validos.filter(s => Number(s.fechadoEmMs) < desde);
+      const n = (v) => Number(v) || 0;
+      const somar = (l) => {
+        const a = { turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0 };
+        const prod = new Map();
+        for (const s of l) {
+          a.faturamento += n(s.faturamentoCentavos); a.pedidos += n(s.quantidade); a.cancelados += n(s.cancelados);
+          a.entregas += n(s.entregas); a.retiradas += n(s.retiradas); a.consumo += n(s.consumoInternoCentavos); a.retirada += n(s.retiradaCentavos);
+          if (n(s.diferencaCentavos)) { a.quebras++; a.diferenca += n(s.diferencaCentavos); }
+          if (n(s.entregasComTempo) && n(s.tempoMedioEntregaMin)) { a.tempoSoma += n(s.tempoMedioEntregaMin) * n(s.entregasComTempo); a.tempoQtd += n(s.entregasComTempo); }
+          if (s.financeiro && Number.isFinite(Number(s.financeiro.saldoLiquidoCentavos))) { a.saldo += n(s.financeiro.saldoLiquidoCentavos); a.saldoTurnos++; a.taxas += n(s.financeiro.taxasCentavos); }
+          for (const p of Array.isArray(s.topProdutos) ? s.topProdutos : []) {
+            const nomeP = textoLimpo(p && p.nome, 60); if (!nomeP) continue;
+            const x = prod.get(nomeP) || { nome: nomeP, qtd: 0, valorCentavos: 0 }; x.qtd += n(p.qtd); x.valorCentavos += n(p.valorCentavos); prod.set(nomeP, x);
+          }
+        }
+        a.ticket = a.pedidos ? Math.round(a.faturamento / a.pedidos) : 0;
+        a.tempoMedioMin = a.tempoQtd ? Math.round(a.tempoSoma / a.tempoQtd) : null;
+        a.topProdutos = [...prod.values()].sort((x, y) => y.qtd - x.qtd).slice(0, 8);
+        delete a.tempoSoma;
+        if (soOperacional) { delete a.saldo; delete a.saldoTurnos; delete a.taxas; }
+        return a;
+      };
+      const ra = somar(atual), rb = somar(anterior);
+      const limite = n(loja && loja.limiteConsumoInternoCentavos);
+      const mediaConsumo = atual.length ? ra.consumo / atual.length : 0;
+      const alertas = [];
+      for (const s of [...atual].sort((x, y) => n(y.fechadoEmMs) - n(x.fechadoEmMs))) {
+        const motivos = [];
+        if (n(s.diferencaCentavos)) motivos.push({ tipo: 'quebra', valorCentavos: n(s.diferencaCentavos) });
+        if (n(s.consumoInternoCentavos) > 0 && n(s.consumoInternoCentavos) > (limite || 2 * mediaConsumo) && (limite || atual.length > 1)) motivos.push({ tipo: 'consumo', valorCentavos: n(s.consumoInternoCentavos) });
+        if (s.acertosPendentes) motivos.push({ tipo: 'acerto' });
+        if (motivos.length) alertas.push({ id: s.id, snapshotId: s.snapshotId || s.id, terminalId: s.terminalId || null, fechadoEmMs: n(s.fechadoEmMs), motivos });
+        if (alertas.length >= 15) break;
+      }
+      const turnos = [...atual].sort((x, y) => n(y.fechadoEmMs) - n(x.fechadoEmMs)).slice(0, 80).map(s => ({
+        id: s.id, snapshotId: s.snapshotId || s.id, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null, versao: n(s.versao) || 1,
+        fechadoEmMs: n(s.fechadoEmMs), abertoEmMs: n(s.abertoEmMs) || null, faturamentoCentavos: n(s.faturamentoCentavos), diferencaCentavos: n(s.diferencaCentavos),
+        retiradaCentavos: n(s.retiradaCentavos), quantidade: n(s.quantidade), fechou: s.fechou || s.fechadoPorNome || null }));
+      return jsonResponse({ atual: ra, anterior: { turnos: rb.turnos, faturamento: rb.faturamento, pedidos: rb.pedidos, ticket: rb.ticket, ...(soOperacional ? {} : { saldo: rb.saldo, saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional });
     }
 
     // ---------- Transferência de dinheiro (troco) entre caixas: sai de um, entra no outro no mesmo envio ----------
@@ -3357,6 +3519,16 @@ async function firestore(env) {
       if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
       return (await resp.json()).filter(r => r.document).map(r => r.document.name.split('/').pop());
     },
+    // Documentos de uma subcoleção com campo >= valor, do mais novo para o mais antigo (índice simples, automático)
+    async consultarMaiorIgual(pai, colecao, campo, valor, limite = 500) {
+      const resp = await fetch(`${url}/${pai}:runQuery`, {
+        method: 'POST',
+        headers: await cabecalhos(),
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: colecao }], where: { fieldFilter: { field: { fieldPath: campo }, op: 'GREATER_THAN_OR_EQUAL', value: paraValor(valor) } }, orderBy: [{ field: { fieldPath: campo }, direction: 'DESCENDING' }], limit: limite } })
+      });
+      if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
+      return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));
+    },
     // Cria o documento só se ele ainda não existir. Retorna false se já existia.
     async criarSeNaoExiste(caminho, dados, camposHoraServidor = []) {
       const resp = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
@@ -3566,6 +3738,17 @@ async function gerenciarEquipe(request, env) {
       const perfil = await fs.ler(`usuarios/${uid}`);
       if (perfil && perfil.lojaId === lojaId) caminhos.push(`usuarios/${uid}`);
       await fs.apagar(caminhos);
+      return jsonResponse({ ok: true });
+    }
+
+    // Gerente: conta do balcão que também vê os Indicadores (só os operacionais, sem o financeiro líquido)
+    if (corpo.acao === 'gerente') {
+      const uid = String(corpo.uid || '');
+      if (!/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Pessoa inválida.');
+      const alvo = await fs.ler(`lojas/${lojaId}/equipe/${uid}`);
+      if (!alvo) throw new ErroPedido('Essa pessoa não está na equipe.', 404);
+      if ((alvo.papel || 'balcao') !== 'balcao') throw new ErroPedido('Só contas do balcão podem ser gerente.');
+      await fs.atualizar(`lojas/${lojaId}/equipe/${uid}`, { gerente: corpo.ativo === true });
       return jsonResponse({ ok: true });
     }
 

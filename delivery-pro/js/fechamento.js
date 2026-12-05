@@ -31,9 +31,9 @@ export function apagarRascunho(turnoId) {
 const CEDULAS = [20000, 10000, 5000, 2000, 1000, 500, 200];
 
 // ---------- Passo 1: pendências (pedidos em andamento, troco na rua, acerto de motoboy) ----------
-// Devolve { ocorrencias: [...], acertosPendentes } ou null (voltou para resolver).
+// Devolve { ocorrencias, acertosPendentes, pedidosTransferidos, pendenciasTroco } ou null (voltou para resolver).
 export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendentes = 0 }) {
-  if (!emAndamento.length && !trocos.length && !acertosPendentes) return Promise.resolve({ ocorrencias: [], acertosPendentes: false });
+  if (!emAndamento.length && !trocos.length && !acertosPendentes) return Promise.resolve({ ocorrencias: [], acertosPendentes: false, pedidosTransferidos: [], pendenciasTroco: [] });
   return new Promise((resolver) => {
     const overlay = document.createElement('div');
     overlay.className = 'gc-overlay';
@@ -42,42 +42,131 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
         <h3>${emAndamento.length || trocos.length ? '⛔ Antes de fechar' : '⚠️ Atenção'}</h3>
         ${emAndamento.length ? `
           <div class="fc-bloco-alerta fc-vermelho">
-            <strong>📦 ${emAndamento.length} pedido(s) ainda em andamento</strong>
-            <ul class="fc-lista">${emAndamento.slice(0, 12).map(p => `<li>#${esc(p.numero)} · ${esc(p.status)}</li>`).join('')}${emAndamento.length > 12 ? `<li>… e mais ${emAndamento.length - 12}</li>` : ''}</ul>
-            <label class="gc-check"><input type="checkbox" data-passar /> Passar estes pedidos para o próximo turno (fica registrado no fechamento)</label>
+            <strong>📦 ${emAndamento.length} pedido(s) ainda em aberto</strong>
+            <ul class="fc-lista">${emAndamento.slice(0, 12).map(p => `<li>#${esc(p.numero)} - ${esc(p.status)}</li>`).join('')}${emAndamento.length > 12 ? `<li>… e mais ${emAndamento.length - 12}</li>` : ''}</ul>
+            <div class="fc-escolhas">
+              <button type="button" class="btn-outline-sm" data-finalizar>✅ Finalizar pedidos agora</button>
+              <button type="button" class="btn-outline-sm" data-passar>➡️ Transferir pedidos abertos para o próximo turno</button>
+            </div>
           </div>` : ''}
         ${trocos.length ? `
           <div class="fc-bloco-alerta fc-vermelho">
-            <strong>🛵 Troco com motoboy ainda não devolvido</strong>
+            <strong>🛵 Vale-troco com motoboy ainda não devolvido</strong>
             <ul class="fc-lista">${trocos.map(t => `<li>${esc(t.nome || 'Motoboy')} · ${reais(t.valorCentavos)}</li>`).join('')}</ul>
-            <label class="gc-check"><input type="checkbox" data-troco /> O troco fica como pendência no nome do motoboy (volta no acerto dele)</label>
+            <div class="fc-escolhas">
+              <button type="button" class="btn-outline-sm" data-devolver>↩️ Receber o troco de volta (acerto do motoboy)</button>
+              <button type="button" class="btn-outline-sm" data-troco>🧾 Converter em pendência no nome do motoboy</button>
+            </div>
           </div>` : ''}
         ${acertosPendentes ? `
           <div class="fc-bloco-alerta fc-amarelo">
             <strong>Há ${acertosPendentes} motoboy(s) com acerto pendente neste turno.</strong>
-            <p>Dá para acertar agora (🗺️ Motoboys → 💰 Hoje e acerto) ou fechar mesmo assim. As corridas já entram como custo no saldo do turno.</p>
+            <p>Dá para acertar agora (🗺️ Motoboys → 💰 Hoje e acerto) ou fechar mesmo assim. As corridas acumuladas entram automaticamente como provisão de custo no saldo do turno.</p>
           </div>` : ''}
         <p class="pdv-erro" data-erro></p>
-        <button class="btn-primary" type="button" data-seguir style="width:100%;">${emAndamento.length ? '✔ Seguir para a contagem' : acertosPendentes && !trocos.length ? 'Fechar mesmo assim' : 'Seguir para a contagem'}</button>
+        <button class="btn-primary" type="button" data-seguir style="width:100%;">${acertosPendentes && !emAndamento.length && !trocos.length ? 'Fechar mesmo assim' : 'Seguir para a contagem ➜'}</button>
         <button class="btn-outline-sm" type="button" data-voltar style="width:100%; margin-top:8px;">Voltar e resolver agora</button>
       </div>`;
     document.body.appendChild(overlay);
+    const $ = (q) => overlay.querySelector(q);
+    let passar = false, trocoPendente = false;
     const fim = (v) => { overlay.remove(); resolver(v); };
-    overlay.querySelector('[data-voltar]').onclick = () => fim(null);
+    $('[data-voltar]').onclick = () => fim(null);
+    if ($('[data-finalizar]')) $('[data-finalizar]').onclick = () => { showToast('Finalize os pedidos na tela de pedidos e depois feche o caixa de novo.', 5000); fim(null); };
+    if ($('[data-devolver]')) $('[data-devolver]').onclick = () => { showToast('Faça o acerto do motoboy (🗺️ Motoboys → 💰 Hoje e acerto): o troco volta para a gaveta. Depois feche o caixa.', 6000); fim(null); };
+    if ($('[data-passar]')) $('[data-passar]').onclick = (e) => { passar = !passar; e.currentTarget.classList.toggle('fc-escolhido', passar); $('[data-erro]').textContent = ''; };
+    if ($('[data-troco]')) $('[data-troco]').onclick = (e) => { trocoPendente = !trocoPendente; e.currentTarget.classList.toggle('fc-escolhido', trocoPendente); $('[data-erro]').textContent = ''; };
     overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } });
-    overlay.querySelector('[data-seguir]').onclick = () => {
-      const erro = overlay.querySelector('[data-erro]');
-      const passar = overlay.querySelector('[data-passar]');
-      const troco = overlay.querySelector('[data-troco]');
-      if (passar && !passar.checked) { erro.textContent = 'Finalize os pedidos ou marque que eles passam para o próximo turno.'; return; }
-      if (troco && !troco.checked) { erro.textContent = 'Receba o troco de volta ou marque que ele fica como pendência do motoboy.'; return; }
+    $('[data-seguir]').onclick = () => {
+      const erro = $('[data-erro]');
+      if (emAndamento.length && !passar) { erro.textContent = 'Escolha: finalizar os pedidos agora ou transferir para o próximo turno.'; return; }
+      if (trocos.length && !trocoPendente) { erro.textContent = 'Escolha: receber o troco de volta ou converter em pendência do motoboy.'; return; }
       const ocorrencias = [];
-      if (emAndamento.length) ocorrencias.push(`${emAndamento.length} pedido(s) em andamento passaram para o próximo turno: ${emAndamento.slice(0, 20).map(p => '#' + p.numero).join(', ')}`);
-      if (trocos.length) ocorrencias.push(`Troco em trânsito ficou como pendência: ${trocos.map(t => `${t.nome || 'motoboy'} ${reais(t.valorCentavos)}`).join(', ')}`);
-      if (acertosPendentes) ocorrencias.push(`Fechado com ${acertosPendentes} motoboy(s) sem acerto`);
-      fim({ ocorrencias, acertosPendentes: acertosPendentes > 0 });
+      if (emAndamento.length) ocorrencias.push(`${emAndamento.length} pedido(s) em aberto transferidos para o próximo turno: ${emAndamento.slice(0, 20).map(p => '#' + p.numero).join(', ')}`);
+      if (trocos.length) ocorrencias.push(`Vale-troco convertido em pendência do motoboy: ${trocos.map(t => `${t.nome || 'motoboy'} ${reais(t.valorCentavos)}`).join(', ')}`);
+      if (acertosPendentes) ocorrencias.push(`Fechado com ${acertosPendentes} motoboy(s) sem acerto (corridas provisionadas)`);
+      fim({ ocorrencias, acertosPendentes: acertosPendentes > 0,
+        pedidosTransferidos: emAndamento.slice(0, 50).map(p => ({ numero: String(p.numero), status: p.status })),
+        pendenciasTroco: trocos.map(t => ({ motoboyId: t.motoboyId || null, nome: t.nome || null, valorCentavos: t.valorCentavos })) });
     };
-    overlay.querySelector('[data-seguir]').focus();
+    $('[data-seguir]').focus();
+  });
+}
+
+// ---------- PIN do supervisor para as ações conferidas no servidor (o dono logado não precisa) ----------
+// Devolve '' (dono), o PIN digitado, ou null (cancelou).
+export function pedirPinServidor(motivo, ehDono = false) {
+  if (ehDono) return Promise.resolve('');
+  return new Promise((resolver) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <form class="card fc-modal" style="max-width:340px; text-align:center;" novalidate>
+        <h3>🔐 PIN do supervisor</h3>
+        <p class="gc-dica" style="margin:6px 0 10px;">Para ${esc(motivo)}, peça ao dono ou supervisor digitar o PIN.</p>
+        <input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" />
+        <button class="btn-primary" type="submit" style="width:100%; margin-top:10px;">Confirmar</button>
+        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar</button>
+      </form>`;
+    document.body.appendChild(overlay);
+    const f = overlay.querySelector('form');
+    const fim = (v) => { overlay.remove(); resolver(v); };
+    f.pin.focus();
+    overlay.querySelector('[data-fechar]').onclick = () => fim(null);
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } });
+    f.onsubmit = (e) => { e.preventDefault(); const pin = f.pin.value.trim(); if (!/^\d{4}$/.test(pin)) { showToast('O PIN tem 4 números.'); return; } fim(pin); };
+  });
+}
+
+// ---------- Corrigir a forma de pagamento de um pedido antes do fechamento (fica na auditoria) ----------
+// pedidos: lista do turno. api(corpo) chama /api/pdv. Devolve true se algum pedido mudou.
+const NOME_FORMA = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix' };
+export function corrigirPagamento({ pedidos = [], ehDono = false, api }) {
+  const elegiveis = pedidos.filter(p => !['cancelado', 'aguardando_pagamento'].includes(p.status) && NOME_FORMA[p.formaPagamento]
+    && !(p.pagamentoStatus === 'aprovado' && ['pix', 'cartao', 'credito', 'debito'].includes(p.formaPagamento))
+    && !(Array.isArray(p.pagamentos) && p.pagamentos.length > 1) && !p.acertoId)
+    .sort((a, b) => (Number(b.numeroPedido) || 0) - (Number(a.numeroPedido) || 0));
+  return new Promise((resolver) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <form class="card fc-modal" novalidate role="dialog" aria-modal="true">
+        <h3>✏️ Corrigir forma de pagamento</h3>
+        <p class="gc-dica">Use quando o pedido foi lançado com a forma errada (ex.: era Pix e entrou como dinheiro). Fica registrado na auditoria.</p>
+        ${elegiveis.length ? `
+          <label>Pedido<select name="pedido">${elegiveis.slice(0, 200).map(p => `<option value="${esc(p.id)}">#${esc(p.numeroPedido || p.id.slice(0, 6))} · ${reais(p.totalCentavos)} · ${esc(NOME_FORMA[p.formaPagamento])}${p.clienteNome ? ' · ' + esc(String(p.clienteNome).split(/\s+/)[0]) : ''}</option>`).join('')}</select></label>
+          <label>Forma correta<select name="forma"><option value="dinheiro">💵 Dinheiro</option><option value="cartao">💳 Cartão (maquininha)</option><option value="pix">💠 Pix</option></select></label>
+          <label>Motivo<input name="motivo" maxlength="200" placeholder="Ex.: cliente pagou no Pix, lançado errado" /></label>
+          ${ehDono ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" /></label>'}
+          <p class="pdv-erro" data-erro></p>
+          <button class="btn-primary" type="submit" style="width:100%;">Salvar correção</button>`
+        : '<p class="gc-dica">Nenhum pedido deste turno pode ser corrigido aqui (pagos online, divididos ou já acertados com o motoboy ficam de fora).</p>'}
+        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Voltar</button>
+      </form>`;
+    document.body.appendChild(overlay);
+    const f = overlay.querySelector('form');
+    let mudou = false;
+    const fim = () => { overlay.remove(); resolver(mudou); };
+    overlay.querySelector('[data-fechar]').onclick = fim;
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(); } else if (e.key === 'Enter') e.stopPropagation(); });
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!elegiveis.length) return;
+      const erro = overlay.querySelector('[data-erro]');
+      erro.textContent = '';
+      const motivo = f.motivo.value.trim();
+      if (motivo.length < 5) { erro.textContent = 'Escreva o motivo da correção.'; return; }
+      const pin = f.pin ? f.pin.value.trim() : '';
+      if (f.pin && !/^\d{4}$/.test(pin)) { erro.textContent = 'Digite o PIN do supervisor (4 números).'; return; }
+      const btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await api({ acao: 'trocarPagamento', pedidoId: f.pedido.value, forma: f.forma.value, motivo, pin });
+        mudou = true;
+        showToast('Forma de pagamento corrigida. O fechamento será recalculado.', 5000);
+        fim();
+      } catch (err) { erro.textContent = err.message; btn.disabled = false; }
+    };
   });
 }
 
@@ -86,7 +175,8 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
 export function contagemCega({ turnoId, esperado }) {
   return new Promise((resolver) => {
     const rasc = lerRascunho(turnoId);
-    let tentativas = Number(rasc.tentativas) || 0;
+    // A recontagem obrigatória vale para o mesmo valor esperado; se ele mudou (pagamento corrigido), pede de novo
+    let tentativas = rasc.esperadoTentativa === esperado ? Number(rasc.tentativas) || 0 : 0;
     const overlay = document.createElement('div');
     overlay.className = 'gc-overlay';
     overlay.innerHTML = `
@@ -154,7 +244,7 @@ export function contagemCega({ turnoId, esperado }) {
       const diferenca = contado - esperado;
       if (diferenca !== 0 && tentativas < 1) {
         tentativas = 1;
-        salvarRascunho(turnoId, { tentativas });
+        salvarRascunho(turnoId, { tentativas, esperadoTentativa: esperado });
         aviso.classList.remove('hidden');
         aviso.innerHTML = `<strong>Diferença detectada (${sinal(diferenca)}).</strong><br/>Reconte a gaveta com calma antes de confirmar. Se der o mesmo valor, toque em Conferir de novo.`;
         f.valor.select();
@@ -245,6 +335,7 @@ export function telaRevisao(dados) {
                 ${c.presencial.outros ? `<div class="fc-linha"><span>Vale-troca / outros</span><b>${reais(c.presencial.outros)}</b></div>` : ''}
               </div>
             </div>
+            ${dados.corrigirPagamento ? '<button type="button" class="btn-outline-sm no-print" data-corrigir style="margin-top:8px;">✏️ Corrigir forma de pagamento de um pedido</button>' : ''}
           </section>
 
           <section class="fc-card" data-bloco3>
@@ -345,8 +436,9 @@ export function telaRevisao(dados) {
         <div class="fc-linha"><span>− Diárias e bônus acertados</span><b>${reais(lucro.diariasBonus)}</b></div>
         <div class="fc-linha"><span>− Despesas do turno (gaveta + conta/Pix)</span><b>${reais(lucro.despesas)}</b></div>
         ${lucro.estornos ? `<div class="fc-linha"><span>− Estornos / reembolsos do turno</span><b>${reais(lucro.estornos)}</b></div>` : ''}
+        <div class="fc-linha"><span>− Taxas estimadas de pagamento (${String(lucro.taxaPct || 0).replace('.', ',')}% sobre cartão e Pix online)</span><b>${reais(lucro.taxas || 0)}</b></div>
         <div class="fc-linha fc-total"><span>= Saldo líquido do turno</span><b>${reais(lucro.saldo)}</b></div>
-        <p class="gc-dica">Antes de descontar o custo dos produtos (CMV/insumos). Saídas pela conta/Pix abatem este saldo sem afetar a gaveta física.${lucro.semDiarias ? ' Diárias e bônus não puderam ser carregados agora.' : ''}</p>`;
+        <p class="gc-dica">Antes de descontar o custo dos produtos (CMV/insumos). A taxa % muda em Configurações → Caixa e taxas. Saídas pela conta/Pix abatem este saldo sem afetar a gaveta física.${lucro.semDiarias ? ' Diárias e bônus não puderam ser carregados agora.' : ''}</p>`;
       atualizarWhats();
       mostrarMedia();
     };
@@ -411,6 +503,7 @@ export function telaRevisao(dados) {
     document.addEventListener('keydown', teclas, true);
     const fim = (v) => { document.removeEventListener('keydown', teclas, true); overlay.remove(); resolver(v); };
     $('[data-fechar]').onclick = () => fim(false);
+    if ($('[data-corrigir]')) $('[data-corrigir]').onclick = async () => { if (await dados.corrigirPagamento()) fim('recalcular'); };
 
     $('[data-selar]').onclick = async (e) => {
       erro.textContent = '';
@@ -431,9 +524,15 @@ export function telaRevisao(dados) {
         trocoTransitoCentavos: r.trocoTransitoCentavos || 0, saidasContaCentavos: r.despesasContaCentavos || 0,
         acertosPendentes: Boolean(dados.acertosPendentes), ocorrencias: dados.ocorrencias, justificativa: justificativa || null,
         tentativasContagem: dados.tentativas || 1, cedulas: dados.cedulas || null, checklist: true,
-        ...(lucro ? { saldoLiquidoCentavos: lucro.saldo } : {})
+        // Operação (alimenta a aba Indicadores sem reler os pedidos)
+        quantidade: r.quantidade, ticketMedioCentavos: r.ticketMedioCentavos, cancelados: r.cancelados, pedidosComOcorrencia: r.ocorrencias,
+        entregas: r.entregas, retiradas: r.retiradas, pedidosSite: r.porCanal.vitrine, pedidosBalcao: r.porCanal.balcao,
+        tempoMedioEntregaMin: r.tempoMedioEntregaMin || null, entregasComTempo: r.entregasComTempo || 0, topProdutos: r.topProdutos || [],
+        pedidosTransferidos: dados.pedidosTransferidos || [], pendenciasTroco: dados.pendenciasTroco || [],
+        provisaoCorridasCentavos: dados.acertosPendentes ? (r.corridasMotoboyCentavos || 0) : 0,
+        ...(estado.motivoReabertura ? { reabertura: { motivo: String(estado.motivoReabertura).slice(0, 200), snapshotAnterior: estado.snapshotIdAnterior || null } } : {})
       };
-      const ok = await dados.aoSelar(snapshot);
+      const ok = await dados.aoSelar(snapshot, lucro);
       if (ok) { apagarRascunho(turnoId); fim(true); }
       else { btn.disabled = false; btn.textContent = '🔏 Confirmar e selar fechamento'; }
     };

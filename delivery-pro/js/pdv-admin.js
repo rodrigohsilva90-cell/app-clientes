@@ -2,7 +2,7 @@
 // A auditoria é gravada só pelo servidor (/api/pdv) e não pode ser apagada pelo app.
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
-import { partesDoPagamento } from './turno.js';
+import { partesDoPagamento, reabrirFechamento, fecharCaixa } from './turno.js';
 import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reais = (c) => formatarCentavos(c);
@@ -12,9 +12,9 @@ const NOME_ACAO = {
   DEVOLUCAO_TROCA: 'Devolução / troca', SAIDA_TELA_CHEIA: 'Saiu da tela cheia', FECHAMENTO_TURNO: 'Fechou o caixa', ESTORNO: 'Estorno',
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
   TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor',
-  TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy'
+  TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy', REABERTURA_TURNO: '↺ Reabriu um fechamento (v2)'
 };
-const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS']);
+const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO']);
 
 async function apiPdv(corpo) {
   const u = auth.currentUser;
@@ -24,7 +24,10 @@ async function apiPdv(corpo) {
   return d;
 }
 
-export function abrirPainelCaixas(abaInicial = 'aovivo') {
+export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
+  // Gerente (balcão): só o histórico/consolidado. Auditoria, planilhas e configuração ficam com o dono.
+  const soGeral = Boolean(opcoes.gerente);
+  if (soGeral) abaInicial = 'geral';
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
@@ -33,11 +36,12 @@ export function abrirPainelCaixas(abaInicial = 'aovivo') {
         <h3>🖥 Caixas (PDV)</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
       </div>
       <div class="rl-periodos" style="margin:8px 0;">
+        ${soGeral ? '<button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>' : `
         <button type="button" class="rl-chip" data-aba="aovivo">📺 Caixa ao vivo</button>
-        <button type="button" class="rl-chip" data-aba="geral">📊 Fechamento geral</button>
+        <button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>
         <button type="button" class="rl-chip" data-aba="auditoria">📜 Auditoria</button>
         <button type="button" class="rl-chip" data-aba="csv">📥 Planilhas do mês</button>
-        <button type="button" class="rl-chip" data-aba="terminais">⚙ Caixas</button>
+        <button type="button" class="rl-chip" data-aba="terminais">⚙ Caixas</button>`}
       </div>
       <div data-conteudo></div>
     </div>`;
@@ -210,7 +214,7 @@ function fechamentoGeral(box) {
           sangrias: soma('sangria', 'despesa'), motoboy: soma('saida_motoboy', 'troco_motoboy'), transf: soma('transferencia_entrada') - soma('transferencia_saida'),
           diferenca: r && t.status === 'fechado' ? Number(r.diferencaDinheiroCentavos) || 0 : null,
           retirada: t.status === 'fechado' && t.resumoFechamento ? Number(t.resumoFechamento.retiradaCentavos) || 0 : null,
-          revisado: Number(t.versao) > 1, snapshotId: t.snapshotId || ''
+          revisado: Number(t.versao) > 1, versao: Number(t.versao) || 1, snapshotId: t.snapshotId || '', id, reaberto: t.status === 'aberto' && Boolean(t.reaberto)
         };
       }).sort((a, b) => String(a.caixa).localeCompare(String(b.caixa), 'pt-BR', { numeric: true }));
       // Bloco B: pago online direto na conta da loja
@@ -226,7 +230,8 @@ function fechamentoGeral(box) {
       const saidasDia = linhasA.reduce((a, l) => a + l.sangrias, 0);
       const retiradasDia = linhasA.reduce((a, l) => a + (l.retirada || 0), 0);
       const fechadosSemSelo = linhasA.filter(l => l.status === 'fechado' && l.retirada === null).length;
-      const situacao = (l) => l.status !== 'fechado' ? '<span class="fc-pilula">Aberto</span>' : `${l.diferenca ? '<span class="fc-pilula fc-vermelha">Diferença</span>' : '<span class="fc-pilula fc-verde">Bateu</span>'}${l.revisado ? ' <span class="fc-pilula">Revisado v2</span>' : ''}`;
+      const situacao = (l) => (l.reaberto ? '<span class="fc-pilula fc-amarela">Reaberto</span>' : l.status !== 'fechado' ? '<span class="fc-pilula">Aberto</span>' : `${l.diferenca ? '<span class="fc-pilula fc-vermelha">Diferença</span>' : '<span class="fc-pilula fc-verde">Bateu</span>'}${l.revisado ? ` <span class="fc-pilula">Revisado v${l.versao}</span>` : ''}`)
+        + (l.id === '_sem' ? '' : l.reaberto ? `<br/><button type="button" class="btn-outline-sm" data-refechar="${esc(l.id)}">🔒 Fechar de novo</button>` : l.status === 'fechado' ? `<br/><button type="button" class="btn-outline-sm" data-reabrir="${esc(l.id)}" title="Reabrir com PIN e motivo (gera a versão seguinte)">↺ Reabrir</button>` : '');
       const dif = (v) => (v === null ? '<small>aberto</small>' : v === 0 ? '✅ 0,00' : v > 0 ? `<span class="pa-verde">sobra ${reais(v)}</span>` : `<span style="color:#dc2626;">falta ${reais(-v)}</span>`);
       alvo.innerHTML = `
         <h4 class="gc-subtitulo">📊 Consolidado do dia</h4>
@@ -251,6 +256,13 @@ function fechamentoGeral(box) {
         .concat([['B Online', 'Pago no app', '', '', '', '', '', '', '', '', String(online.length), '', '', num(totalOnline), '', '', '']])
         .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '', '', '', '']));
       box.querySelector('[data-csv]').disabled = false;
+      const dono = AppState.papelLoja === 'dono';
+      alvo.querySelectorAll('[data-reabrir]').forEach(b => b.onclick = async () => { if (await reabrirFechamento(b.dataset.reabrir, { dono })) carregar(); else carregar(); });
+      alvo.querySelectorAll('[data-refechar]').forEach(b => b.onclick = async () => {
+        const t = turnos.get(b.dataset.refechar) || {};
+        await fecharCaixa({ turnoId: b.dataset.refechar, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno, operadorNome: t.operadorNome, fundoTrocoCentavos: t.fundoTrocoCentavos, abertoEm: t.abertoEm || null }, { dono, secundario: true, semBastao: true });
+        carregar();
+      });
     } catch (err) { console.error(err); alvo.innerHTML = '<p class="gc-dica">Não foi possível montar o fechamento agora.</p>'; }
   };
   box.querySelector('[data-dia]').onchange = carregar;

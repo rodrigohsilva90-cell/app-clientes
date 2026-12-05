@@ -50,6 +50,7 @@ export async function iniciarBalcao(opcoes = {}) {
   // Nível de acesso: dono | balcao | cozinha (documento lojas/{id}/equipe/{uid})
   papel = null;
   let meuNome = '';
+  let souGerente = false;
   let erroLeitura = false;
   // Só quem entrou com uma conta da equipe vê o painel (quem digita /painel no endereço cai no login)
   if (!auth.currentUser) return telaSoEquipe(root, 'login', opcoes.cozinha);
@@ -64,6 +65,8 @@ export async function iniciarBalcao(opcoes = {}) {
       papel = papelLocal = papelDe(snap);
       AppState.papelLoja = papel;
       meuNome = snap.exists() ? (snap.data().nome || '') : '';
+      souGerente = snap.exists() && (snap.data().papel || 'balcao') === 'balcao' && snap.data().gerente === true;
+      AppState.gerenteLoja = souGerente;
     } catch (_) { papel = null; erroLeitura = true; }
   }
   if (!papel) return telaSoEquipe(root, erroLeitura ? 'erro' : 'fora', opcoes.cozinha);
@@ -72,6 +75,7 @@ export async function iniciarBalcao(opcoes = {}) {
   // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
   if (papel === 'cozinha' || opcoes.cozinha) return iniciarKds(meuNome, { voltar: papel !== 'cozinha' });
   const ehDono = papel === 'dono';
+  const veIndicadores = ehDono || souGerente;
 
   root.innerHTML = `
     ${ehDono ? '<div id="dp-onboarding" class="card"></div>' : ''}
@@ -87,6 +91,7 @@ export async function iniciarBalcao(opcoes = {}) {
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
       <div class="painel-botoes">
         <button id="btn-caixa" class="btn-primary" style="width:auto;" disabled>Caixa</button>
+        ${veIndicadores ? '<button id="btn-indicadores" class="btn-outline-sm">📈 Indicadores</button><button id="btn-central-caixa" class="btn-outline-sm">💰 Central do caixa</button>' : ''}
         <button id="btn-som" class="btn-outline-sm">🔊 Ativar campainha</button>
         <button id="btn-pausa" class="btn-outline-sm">⏸ Pausar pedidos</button>
         <button id="btn-pedido-manual" class="btn-pdv-abrir">🧾 Pedido Balcão / Telefone</button>
@@ -134,9 +139,10 @@ export async function iniciarBalcao(opcoes = {}) {
     <!-- Barra fixa de baixo (só no celular), na zona do polegar -->
     <nav class="bc-nav" id="bc-nav">
       <button type="button" data-nav="pedidos">📋<span>Pedidos</span></button>
-      <button type="button" data-nav="cardapio">${ehDono ? textoLoja('🍕<span>Cardápio</span>', AppState.lojaDados) : '📦<span>Estoque</span>'}</button>
+      ${veIndicadores ? '<button type="button" data-nav="indicadores">📈<span>Indicadores</span></button>' : ''}
+      ${ehDono ? '' : '<button type="button" data-nav="cardapio">📦<span>Estoque</span></button>'}
       <button type="button" data-nav="caixa">💰<span>Caixa</span></button>
-      <button type="button" data-nav="ajustes">${ehDono ? '⚙<span>Ajustes</span>' : '➕<span>Pedido</span>'}</button>
+      <button type="button" data-nav="ajustes">${ehDono ? '⚙<span>Configurações</span>' : '➕<span>Pedido</span>'}</button>
     </nav>
 
     <!-- Área oculta exclusiva para Impressão Térmica (58mm/80mm) -->
@@ -152,8 +158,40 @@ export async function iniciarBalcao(opcoes = {}) {
   };
   document.querySelectorAll('#bc-abas [data-aba]').forEach(b => { b.onclick = () => { mostrarAba(b.dataset.aba); window.scrollTo({ top: document.getElementById('bc-abas').offsetTop - 60, behavior: 'smooth' }); }; });
   document.querySelector('#bc-nav [data-nav="pedidos"]').onclick = () => { mostrarAba('novo'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
-  document.querySelector('#bc-nav [data-nav="cardapio"]').onclick = () => (ehDono ? abrirGestaoCardapio() : abrirEstoqueRapido());
-  document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => document.getElementById('btn-caixa').click();
+  const navCardapio = document.querySelector('#bc-nav [data-nav="cardapio"]');
+  if (navCardapio) navCardapio.onclick = () => (ehDono ? abrirGestaoCardapio() : abrirEstoqueRapido());
+  // Dono e gerente: Indicadores (leitura e análise) e Central do caixa (fechamento, histórico, consolidado e CSV)
+  const abrirTelaIndicadores = async () => {
+    try {
+      (await import('./indicadores.js')).abrirIndicadores({
+        dono: ehDono,
+        abrirConfigCaixa: ehDono ? (foco) => import('./config-caixa.js').then(m => m.abrirConfigCaixa(foco)) : null,
+        atalhos: ehDono ? [
+          { icone: '📊', nome: 'Relatório de vendas (pedidos)', abrir: () => abrirRelatorios() },
+          { icone: '📇', nome: 'Clientes', abrir: () => abrirClientes() },
+          { icone: '⭐', nome: 'Avaliações', abrir: () => abrirAvaliacoes() },
+          { icone: '🛒', nome: 'Carrinhos abandonados', abrir: () => abrirCarrinhos() }
+        ] : [{ icone: '🛒', nome: 'Carrinhos abandonados', abrir: () => abrirCarrinhos() }]
+      });
+    } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
+  };
+  const abrirCentral = async () => {
+    try {
+      (await import('./indicadores.js')).abrirCentralCaixa({
+        dono: ehDono, caixaAberto: Boolean(estadoCaixa.caixaAberto),
+        abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
+        despesa: () => lancarMovimento(estadoCaixa),
+        acertos: () => abrirAcertos(),
+        painelCaixas: (aba) => abrirPainelPdv(aba, { gerente: !ehDono })
+      });
+    } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
+  };
+  if (veIndicadores) {
+    document.querySelector('#bc-nav [data-nav="indicadores"]').onclick = abrirTelaIndicadores;
+    document.getElementById('btn-indicadores').onclick = abrirTelaIndicadores;
+    document.getElementById('btn-central-caixa').onclick = abrirCentral;
+  }
+  document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => (veIndicadores ? abrirCentral() : document.getElementById('btn-caixa').click());
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
     aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
     caixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); }
@@ -881,37 +919,32 @@ const MENU_CONFIG = [
     { icone: '🛵', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
     { icone: '🔳', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },
     { icone: '💠', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
-    { icone: '💳', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() }
+    { icone: '💳', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() },
+    { icone: '🎁', nome: 'Cartão fidelidade', dica: 'A cada X pedidos o cliente ganha desconto', abrir: () => abrirConfigFidelidade() }
+  ] },
+  { titulo: '💰 Caixa', itens: [
+    { icone: '💰', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },
+    { icone: '⚙', nome: 'Configurar caixas (CX1–CX8)', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
+    { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() }
   ] },
   { titulo: '👥 Equipe', itens: [
-    { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, cozinha e motoboys', abrir: () => abrirEquipe() },
-    { icone: '🛵', nome: 'Repasse dos motoboys', dica: 'Diária, valor por entrega, chuva e meta', abrir: () => abrirConfigRepasse() },
-    { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela pedido com seu PIN', abrir: () => abrirConfigPin() },
-    { icone: '💰', nome: 'Acerto dos motoboys', dica: 'Fechar o turno e ver quanto pagar', abrir: () => abrirAcertos() }
-  ] },
-  { titulo: '🖥 Caixas (PDV)', itens: [
-    { icone: '📺', nome: 'Caixa ao vivo', dica: 'Cada caixa aberto agora: vendas, Pix, dinheiro na gaveta', abrir: () => abrirPainelPdv('aovivo') },
-    { icone: '📜', nome: 'Auditoria e planilhas', dica: 'Quem fez o quê (descontos, estornos...) e CSV do mês', abrir: () => abrirPainelPdv('auditoria') },
-    { icone: '⚙', nome: 'Configurar caixas', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') }
-  ] },
-  { titulo: '📈 Vendas e clientes', itens: [
-    { icone: '📊', nome: 'Relatórios', dica: 'Faturamento, mais vendidos, horário de pico', abrir: () => abrirRelatorios() },
-    { icone: '📇', nome: 'Clientes', dica: 'Quem compra, quanto gasta e quando voltou', abrir: () => abrirClientes() },
-    { icone: '🎁', nome: 'Cartão fidelidade', dica: 'A cada X pedidos o cliente ganha desconto', abrir: () => abrirConfigFidelidade() },
-    { icone: '⭐', nome: 'Avaliações', dica: 'O que os clientes acharam', abrir: () => abrirAvaliacoes() },
-    { icone: '🛒', nome: 'Carrinhos abandonados', dica: 'Quem desistiu no meio do pedido', abrir: () => abrirCarrinhos() }
+    { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha e motoboys', abrir: () => abrirEquipe() },
+    { icone: '🛵', nome: 'Repasse dos motoboys', dica: 'Diária, valor por entrega, chuva e meta', abrir: () => abrirConfigRepasse() }
   ] },
   { titulo: '🔒 Segurança', itens: [
     { icone: '📦', nome: 'Baixar backup da loja', dica: 'Arquivo com cardápio, pedidos, clientes e acertos', abrir: () => baixarBackupLoja() }
   ] }
 ];
 
-async function abrirPainelPdv(aba) {
-  try { (await import('./pdv-admin.js')).abrirPainelCaixas(aba); }
+async function abrirPainelPdv(aba, opcoes = {}) {
+  try { (await import('./pdv-admin.js')).abrirPainelCaixas(aba, opcoes); }
   catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
 }
 
 function abrirMenuConfig() {
+  // Aviso único (por aparelho) da mudança de lugar dos relatórios
+  let avisoMigracao = false;
+  try { avisoMigracao = !localStorage.getItem('dp_aviso_indicadores_v1'); localStorage.setItem('dp_aviso_indicadores_v1', '1'); } catch (_) {}
   const slug = AppState.lojaDados.slug || AppState.slug || '';
   const linkLoja = `${window.location.origin}/${slug}`;
   const overlay = document.createElement('div');
@@ -929,6 +962,7 @@ function abrirMenuConfig() {
           <a class="btn-outline-sm" href="${esc(linkLoja)}" target="_blank" rel="noopener" style="text-decoration:none; color:inherit;">👀 Ver como o cliente vê</a>
         </div>
       </div>
+      ${avisoMigracao ? `<div class="cfg-migracao" data-migracao><span>📈 <strong>Novidade:</strong> os relatórios e indicadores agora ficam na aba <strong>Indicadores</strong>. O caixa (histórico, auditoria e acertos) fica na aba <strong>Caixa</strong>.</span><button class="btn-primary" type="button" data-ir-indicadores style="width:auto;">Ir para Indicadores</button></div>` : ''}
       ${MENU_CONFIG.map((g, gi) => `
         <h4 class="gc-subtitulo">${textoLoja(g.titulo, AppState.lojaDados)}</h4>
         <div class="cfg-grade">
@@ -945,6 +979,8 @@ function abrirMenuConfig() {
   overlay.querySelectorAll('.cfg-item').forEach(b => {
     b.onclick = () => { fechar(); MENU_CONFIG[b.dataset.g].itens[b.dataset.i].abrir(); };
   });
+  const irInd = overlay.querySelector('[data-ir-indicadores]');
+  if (irInd) irInd.onclick = () => { fechar(); const b = document.getElementById('btn-indicadores'); if (b) b.click(); };
 }
 
 

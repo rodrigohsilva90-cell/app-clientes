@@ -78,12 +78,23 @@ export function abrirEquipe() {
           <div class="eq-pessoa">
             <div>
               <strong>${f.icone} ${esc(p.nome || 'Sem nome')}</strong>${souEu ? ' <small>(você)</small>' : ''}
-              <div class="gc-dica" style="margin:2px 0 0;">${esc(f.nome)}${p.email ? ` · ${esc(p.email)}` : ''}</div>
+              <div class="gc-dica" style="margin:2px 0 0;">${esc(f.nome)}${p.papel === 'balcao' && p.gerente ? ' · 📈 Gerente' : ''}${p.email ? ` · ${esc(p.email)}` : ''}</div>
+              ${p.tipo === 'equipe' && p.papel === 'balcao' ? `<label class="gc-check" style="margin-top:4px; font-size:13px;"><input type="checkbox" data-gerente="${esc(p.uid)}" ${p.gerente ? 'checked' : ''} /> Gerente (vê os Indicadores da operação, sem saldo e lucro)</label>` : ''}
             </div>
             ${souEu || p.papel === 'dono' ? '' : `<button class="btn-outline-sm gc-perigo" data-remover="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">Remover</button>`}
           </div>`;
       }).join('') : '<p class="gc-dica">Ninguém cadastrado ainda.</p>';
 
+      lista.querySelectorAll('[data-gerente]').forEach(chk => {
+        chk.onchange = async () => {
+          chk.disabled = true;
+          try {
+            await chamarApi({ acao: 'gerente', uid: chk.dataset.gerente, ativo: chk.checked });
+            showToast(chk.checked ? 'Agora é gerente. Ela vê a aba Indicadores (sem saldo e lucro) ao entrar de novo.' : 'Deixou de ser gerente.');
+            carregarLista();
+          } catch (err) { showToast(err.message); chk.checked = !chk.checked; chk.disabled = false; }
+        };
+      });
       lista.querySelectorAll('[data-remover]').forEach(btn => {
         btn.onclick = async () => {
           if (!confirm(`Remover ${btn.dataset.nome || 'esta pessoa'} da equipe? Ela perde o acesso ao painel desta loja.`)) return;

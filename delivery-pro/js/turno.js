@@ -5,7 +5,7 @@ import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { calcularRepasse } from './frete.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
-import { guardaPendencias, contagemCega, telaRevisao } from './fechamento.js';
+import { guardaPendencias, contagemCega, telaRevisao, corrigirPagamento, pedirPinServidor } from './fechamento.js';
 import {
   doc, setDoc, updateDoc, getDoc, collection, query, where, getDocs, onSnapshot, serverTimestamp, arrayUnion, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -27,6 +27,19 @@ const reaisParaCentavos = (t) => {
 
 const refEstado = () => doc(db, 'lojas', AppState.lojaId, 'publico', 'estado');
 
+// Chamada ao servidor do caixa (/api/pdv): selar fechamento, reabrir, corrigir pagamento
+export async function apiCaixa(corpo) {
+  const u = auth.currentUser;
+  if (!u) throw new Error('Entre de novo na sua conta.');
+  let resp;
+  try {
+    resp = await fetch('/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
+  } catch (_) { throw new Error('Sem internet agora. Tente de novo quando a conexão voltar.'); }
+  const d = await resp.json().catch(() => ({}));
+  if (!resp.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = resp.status; throw e; }
+  return d;
+}
+
 export function escutarEstadoCaixa(callback) {
   return onSnapshot(refEstado(),
     (snap) => callback(snap.exists() ? snap.data() : { caixaAberto: false }),
@@ -38,7 +51,8 @@ export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null 
   // Passagem de bastão: sugere o fundo que ficou na gaveta no último fechamento
   const bastao = await lerBastao(['painel', terminalId || 'CX1']);
   if (fundoTrocoCentavos === null) {
-    const sugestao = bastao != null ? (bastao / 100).toFixed(2).replace('.', ',') : '0,00';
+    const padrao = Number(AppState.lojaDados && AppState.lojaDados.fundoTrocoPadraoCentavos) || 0;
+    const sugestao = ((bastao != null ? bastao : padrao) / 100).toFixed(2).replace('.', ',');
     const texto = prompt(`Abrir caixa\n\nQuanto há de dinheiro no caixa para troco? (R$)${bastao != null ? `\n\nO último fechamento deixou ${formatarCentavos(bastao)} na gaveta.` : ''}`, sugestao);
     if (texto === null) return false;
     fundoTrocoCentavos = reaisParaCentavos(texto);
@@ -141,6 +155,8 @@ function calcularResumo(pedidos, estado) {
     canais: { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 } },
     cancelados: 0, ocorrencias: 0, emAberto: 0, retiradas: 0, entregas: 0, estornosDinheiroCentavos: 0, estornosCentavos: 0
   };
+  let tempoSoma = 0, tempoQtd = 0;
+  const produtos = new Map();
   for (const p of pedidos) {
     if (p.status === 'aguardando_pagamento') continue; // Pix ainda não pago não é venda
     if (p.status === 'cancelado') {
@@ -172,7 +188,21 @@ function calcularResumo(pedidos, estado) {
     }
     if (p.canal === 'vitrine') r.porCanal.vitrine++; else r.porCanal.balcao++;
     if (p.tipoEntrega === 'retirada') r.retiradas++; else r.entregas++;
+    // Tempo de entrega: do pedido (ou do pagamento do Pix) até a entrega
+    const ini = p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : null;
+    const fimEnt = p.entregueEm?.toMillis ? p.entregueEm.toMillis() : null;
+    if (p.tipoEntrega !== 'retirada' && p.status === 'concluido' && ini && fimEnt && fimEnt > ini && fimEnt - ini < 6 * 3600000) { tempoSoma += (fimEnt - ini) / 60000; tempoQtd++; }
+    for (const i of p.itens || []) {
+      const nome = String(i.nome || 'Item').slice(0, 60);
+      const q = Number(i.quantidade) || 1;
+      const x = produtos.get(nome) || { nome, qtd: 0, valorCentavos: 0 };
+      x.qtd += q; x.valorCentavos += (Number(i.unitarioCentavos) || 0) * q;
+      produtos.set(nome, x);
+    }
   }
+  r.tempoMedioEntregaMin = tempoQtd ? Math.round(tempoSoma / tempoQtd) : null;
+  r.entregasComTempo = tempoQtd;
+  r.topProdutos = [...produtos.values()].sort((a, b) => b.qtd - a.qtd).slice(0, 15);
   r.totalCentavos -= r.consumoInternoCentavos || 0; // consumo interno/cortesia não é faturamento
   r.ticketMedioCentavos = r.quantidade ? Math.round(r.totalCentavos / r.quantidade) : 0;
   r.fundoTrocoCentavos = Number(estado.fundoTrocoCentavos) || 0;
@@ -272,7 +302,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
         terminalId: estado.terminalId || d.terminalId || null, operadorNome: estado.operadorNome || d.operadorNome || null,
         abertoEm: estado.abertoEm || d.abertoEm || null, numeroTurno: estado.numeroTurno || d.numeroTurno || null,
         fundoTrocoCentavos: estado.fundoTrocoCentavos ?? d.fundoTrocoCentavos, divergenciaPassagem: d.divergenciaPassagem || null,
-        versaoFechamento: (Number(d.versao) || 0) + 1 };
+        versaoFechamento: (Number(d.versao) || 0) + 1, motivoReabertura: d.reaberto ? d.motivoReabertura || null : null, snapshotIdAnterior: d.snapshotIdAnterior || null };
     }
   } catch (err) {
     console.error(err);
@@ -304,13 +334,14 @@ export async function fecharCaixa(estado, opcoes = {}) {
   // Passo 1: pendências (pedidos em andamento, troco na rua, motoboys sem acerto)
   const NOME_STATUS = { novo: 'Novo', preparo: 'Em preparo', entrega: 'Em rota' };
   const emAndamento = pedidos.filter(p => NOME_STATUS[p.status]).map(p => ({ numero: p.numeroPedido || p.id.slice(0, 6), status: NOME_STATUS[p.status] }));
-  const trocos = (estado.movimentos || []).filter(m => m.tipo === 'troco_motoboy' && m.status === 'em_transito').map(m => ({ nome: m.motoboyNome, valorCentavos: Number(m.valorCentavos) || 0 }));
+  const trocos = (estado.movimentos || []).filter(m => m.tipo === 'troco_motoboy' && m.status === 'em_transito').map(m => ({ motoboyId: m.motoboyId || null, nome: m.motoboyNome, valorCentavos: Number(m.valorCentavos) || 0 }));
   const semAcerto = new Set(pedidos.filter(p => p.motoboyId && p.status === 'concluido' && !p.acertoId).map(p => p.motoboyId)).size;
   const guarda = await guardaPendencias({ emAndamento, trocos, acertosPendentes: aoPendencias ? 0 : semAcerto });
   if (!guarda) return false;
   const ocorrencias = [...guarda.ocorrencias];
   if (aoPendencias && semAcerto) ocorrencias.push(`Fechado com ${semAcerto} motoboy(s) sem acerto (liberado no caixa)`);
   if (r.motoboyTransferidoCentavos) ocorrencias.push(`Dinheiro com motoboys passou para o próximo turno: ${formatarCentavos(r.motoboyTransferidoCentavos)}`);
+  if (estado.motivoReabertura) ocorrencias.push(`Turno reaberto (revisão v${estado.versaoFechamento}): ${estado.motivoReabertura}`);
   if (estado.divergenciaPassagem) ocorrencias.push(`Divergência na passagem de turno: anterior deixou ${formatarCentavos(estado.divergenciaPassagem.esperadoCentavos)}, abertura informou ${formatarCentavos(estado.divergenciaPassagem.informadoCentavos)}`);
 
   // Passo 2: contagem cega (com dupla checagem se der diferença)
@@ -333,9 +364,13 @@ export async function fecharCaixa(estado, opcoes = {}) {
         if (a.confirmadoEm && new Date(a.confirmadoEm).getTime() >= desde) diariasBonusCentavos += (Number(a.diariaCentavos) || 0) + (Number(a.bonusCentavos) || 0);
       }
     } catch (_) { semDiarias = true; }
-    const saldo = r.totalCentavos - r.corridasMotoboyCentavos - diariasBonusCentavos - r.despesasCentavos;
+    // Taxa estimada (% configurável, padrão 0%) sobre o que passa por maquininha ou pagamento online
+    const taxaPct = Math.min(30, Math.max(0, Number(AppState.lojaDados && AppState.lojaDados.taxaPagamentoPct) || 0));
+    const baseTaxa = r.canais.online.pix + r.canais.online.cartao + r.canais.presencial.cartao;
+    const taxas = Math.round(baseTaxa * taxaPct / 100);
+    const saldo = r.totalCentavos - r.corridasMotoboyCentavos - diariasBonusCentavos - r.despesasCentavos - taxas;
     // Estornos já ficam fora do faturamento (pedido cancelado), por isso não são descontados de novo
-    return { corridas: r.corridasMotoboyCentavos, diariasBonus: diariasBonusCentavos, despesas: r.despesasCentavos, estornos: 0, saldo, semDiarias };
+    return { corridas: r.corridasMotoboyCentavos, diariasBonus: diariasBonusCentavos, despesas: r.despesasCentavos, estornos: 0, taxas, taxaPct, saldo, semDiarias };
   };
 
   // Passo 3: revisão, checklist e selagem
@@ -343,23 +378,23 @@ export async function fecharCaixa(estado, opcoes = {}) {
   const ref = doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId);
   const fechou = await telaRevisao({
     r, estado, contado, cedulas: contagem.cedulas, tentativas: contagem.tentativas, ocorrencias, acertosPendentes: guarda.acertosPendentes || semAcerto > 0,
+    pedidosTransferidos: guarda.pedidosTransferidos || [], pendenciasTroco: guarda.pendenciasTroco || [],
     operadorFechou, podeVerGerencial: dono,
     liberarGerencial: async () => (pedirPinGerencial ? Boolean(await pedirPinGerencial('ver o saldo do turno')) : (showToast('Só o dono vê o saldo do turno.'), false)),
     calcularLucro, media: () => mediaMesmoDia(estado, estado.turnoId),
-    aoSelar: async (snapshot) => {
+    corrigirPagamento: () => corrigirPagamento({ pedidos, ehDono: dono, api: (c) => apiCaixa({ terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, ...c }) }),
+    aoSelar: async (snapshot, lucroVisto) => {
       try {
-        // Idempotente: se o turno já foi selado (clique duplo, outra aba), não grava de novo
-        let jaFechado = false;
-        try { const atual = await getDoc(ref); jaFechado = atual.exists() && atual.data().status === 'fechado'; } catch (_) {}
-        if (!jaFechado) {
-          await updateDoc(ref, {
-            status: 'fechado', fechadoEm: serverTimestamp(), fechadoPor: auth.currentUser?.uid || null,
-            resumo: r, resumoFechamento: snapshot, snapshotId: snapshot.snapshotId, versao: snapshot.versao,
-            chaveFechamento: snapshot.chave, fundoMantidoCentavos: snapshot.fundoMantidoCentavos
-          });
+        // O servidor grava o snapshot imutável (fechamentos_caixa/{turno}_v{versão}) e fecha o turno.
+        // Repetir o envio (clique duplo, internet caindo no meio) não cria outro fechamento.
+        let lucro = lucroVisto;
+        if (!lucro) { try { lucro = await calcularLucro(); } catch (_) { lucro = null; } }
+        const financeiro = lucro ? { saldoLiquidoCentavos: lucro.saldo, corridasCentavos: lucro.corridas, diariasBonusCentavos: lucro.diariasBonus, despesasCentavos: lucro.despesas, taxasCentavos: lucro.taxas, taxaPct: lucro.taxaPct, semDiarias: Boolean(lucro.semDiarias) } : null;
+        await apiCaixa({ acao: 'selarFechamento', terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, snapshot, resumo: r, financeiro });
+        if (!opcoes.semBastao) {
+          setDoc(refBastao(snapshot.terminalId), { bastao: true, fundoMantidoCentavos: snapshot.fundoMantidoCentavos, turnoId: estado.turnoId, snapshotId: snapshot.snapshotId, emMs: Date.now() })
+            .catch(err => console.error('bastão', err));
         }
-        setDoc(refBastao(snapshot.terminalId), { bastao: true, fundoMantidoCentavos: snapshot.fundoMantidoCentavos, turnoId: estado.turnoId, snapshotId: snapshot.snapshotId, emMs: Date.now() })
-          .catch(err => console.error('bastão', err));
         if (!secundario) await setDoc(refEstado(), { caixaAberto: false, turnoId: null, ultimoTurnoId: estado.turnoId, fechadoEm: serverTimestamp() }, { merge: true });
         showToast(`Caixa fechado e selado (#${snapshot.snapshotId}).`, 5000);
         if (aoFechar) { try { aoFechar(estado.turnoId); } catch (_) {} }
@@ -367,11 +402,13 @@ export async function fecharCaixa(estado, opcoes = {}) {
         return true;
       } catch (err) {
         console.error(err);
-        showToast('Erro ao fechar o caixa. A contagem continua guardada neste aparelho.');
+        showToast(`${err.message || 'Erro ao fechar o caixa.'} A contagem continua guardada neste aparelho.`, 7000);
         return false;
       }
     }
   });
+  // Corrigiu a forma de pagamento de um pedido: refaz as contas (a contagem fica guardada)
+  if (fechou === 'recalcular') return fecharCaixa(estado, opcoes);
   return fechou;
 }
 
@@ -384,4 +421,21 @@ export async function pausarPedidos(pausar) {
     console.error(err);
     showToast('Não foi possível alterar. Confira as regras do Firestore.');
   }
+}
+
+// Reabrir um fechamento selado (v1 → v2): PIN do supervisor + motivo. Logo em seguida abre a recontagem.
+// O fechamento antigo fica guardado como "reaberto" e o novo sai como "Revisado v2".
+export async function reabrirFechamento(turnoId, { dono = false, operadorNome = null } = {}) {
+  const motivo = (prompt('Reabrir este fechamento\n\nQual o motivo? (ex.: esqueci de lançar uma despesa)') || '').trim();
+  if (!motivo) return false;
+  if (motivo.length < 5) { showToast('Escreva o motivo com mais detalhes.'); return false; }
+  const pin = await pedirPinServidor('reabrir o fechamento', dono);
+  if (pin === null) return false;
+  let d;
+  try { d = await apiCaixa({ acao: 'reabrirTurno', turnoId, motivo, pin }); }
+  catch (err) { showToast(err.message, 6000); return false; }
+  showToast(`Fechamento reaberto. Conte a gaveta de novo para gerar a versão v${d.versaoNova}.`, 6000);
+  const t = d.turno || {};
+  return fecharCaixa({ turnoId, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno, operadorNome: t.operadorNome, fundoTrocoCentavos: t.fundoTrocoCentavos,
+    abertoEm: t.abertoEmMs ? Timestamp.fromMillis(t.abertoEmMs) : null }, { dono, secundario: true, semBastao: true, operadorNome });
 }
