@@ -12,7 +12,7 @@ const NOME_ACAO = {
   DEVOLUCAO_TROCA: 'Devolução / troca', SAIDA_TELA_CHEIA: 'Saiu da tela cheia', FECHAMENTO_TURNO: 'Fechou o caixa', ESTORNO: 'Estorno',
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
   TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor',
-  TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa'
+  TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy'
 };
 const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS']);
 

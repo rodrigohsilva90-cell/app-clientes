@@ -13,6 +13,7 @@ import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, end
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento } from './turno.js';
 import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
+import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FORMAS = [
@@ -140,6 +141,7 @@ export function abrirPdv(opcoes) {
       <button type="button" data-tecla="F6">[F6] Cadastro rápido</button>
       <button type="button" data-tecla="F7">[F7] Entrada estoque</button>
       <button type="button" data-tecla="F8">[F8] Sangria/Suprimento</button>
+      <button type="button" data-troco-motoboy class="pdv-troco-motoboy">💵 Troco Motoboy</button>
       <button type="button" data-tecla="F9">[F9] Reimprimir</button>
       <button type="button" data-tecla="Escape">[ESC] Cancelar/Voltar</button>
     </nav>
@@ -240,6 +242,7 @@ function ligarEventos() {
   $('[data-abrir-gaveta]').onclick = () => $('[data-dir]').classList.add('aberta');
   $('[data-fechar-gaveta]').onclick = () => { $('[data-dir]').classList.remove('aberta'); focarBusca(); };
   raiz.querySelectorAll('[data-tecla]').forEach(b => b.onclick = () => tecla(b.dataset.tecla));
+  $('[data-troco-motoboy]').onclick = () => enviarTrocoMotoboy();
   raiz.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { venda.modo = b.dataset.modo; renderFormCliente(); renderRecibo(); });
 
   const busca = $('#pdv-busca');
@@ -287,6 +290,13 @@ function tecla(t) {
     else if (venda.itens.length) { descartarVenda('Cancelar esta venda? Os itens serão tirados do recibo.').then(ok => { if (ok) { venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); } }); }
     else sair();
   }
+}
+
+// 💵 Troco ao motoboy: sai da gaveta deste caixa e volta no acerto dele (não é sangria)
+function enviarTrocoMotoboy() {
+  if (!estado.caixaAberto || !estado.turnoId) return showToast('Abra o caixa primeiro.');
+  if (terminal && terminal.possuiGavetaDinheiro === false) return showToast('Este caixa não tem gaveta de dinheiro: envie o troco pelo caixa com gaveta.');
+  abrirTrocoMotoboy({ turnoId: estado.turnoId, terminalId: terminal ? terminal.id : null });
 }
 
 // Sair do Modo Caixa: funcionário precisa do PIN do supervisor; o dono só confirma

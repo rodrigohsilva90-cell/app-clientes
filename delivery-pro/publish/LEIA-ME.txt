@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 638655939792f6fd95d5faa14c02e940ec3e4527beceb110fac30e998def0071).
+worker.js = cópia EXATA do que está no ar (sha256 563234342482ff614fd03d293b128322c28c82b4800f95574595a1a2d9665cd0).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -223,3 +223,18 @@ Privacidade do entregador + chat da entrega (sw v91):
 - Regras: o Firestore não consegue esconder campos de um documento; o entregador só lê/escreve
   o chat do pedido que é dele e só enquanto está "entrega" (já publicado).
 - sw.js: delivery-pro-v96.
+
+## 💵 Troco ao motoboy (Balcão / PDV)
+- Botão "💵 Enviar Troco ao Motoboy" no Balcão (ao lado de Sangria/Despesa), "💵 Troco Motoboy" na
+  barra do PDV e chip "🛵 Troco ao motoboy" dentro da janela F8. Janela: motoboy, valor (+R$20/50/100),
+  pedido vinculado e observação (opcionais).
+- Servidor /api/acertos: novas ações 'trocoOpcoes' (lista entregadores e pedidos de entrega abertos) e
+  'enviarTroco' (confere caixa aberto, gaveta e saldo). Grava no turno do caixa o movimento
+  tipo 'troco_motoboy', status 'em_transito', motoboyId, motoboyNome, valorCentavos, criadoEm; soma no
+  turnosMotoboy.fundoTrocoCentavos (+ trocoTurnos) e grava espelho entregadores/{uid}.trocoLevadoCentavos.
+  Log de auditoria TROCO_MOTOBOY.
+- Fechamento do caixa: linha "Troco em trânsito — Nome: −R$ X" (sai da gaveta esperada, não é furo).
+- App do motoboy (Acerto): card "💵 Troco levado" em tempo real e conferência
+  "Dinheiro recebido na rua + Troco levado = Total físico a devolver no caixa".
+- No acerto: movimentos viram status 'devolvido', o dinheiro volta na entrada do acerto e o espelho zera.
+- sw.js: delivery-pro-v97 (novo arquivo js/troco-motoboy.js).

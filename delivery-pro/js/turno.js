@@ -4,6 +4,7 @@
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { calcularRepasse } from './frete.js';
+import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import {
   doc, setDoc, updateDoc, getDoc, collection, query, where, getDocs, onSnapshot, serverTimestamp, arrayUnion, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -80,6 +81,7 @@ export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null }
         <button type="button" class="rl-chip ativo" data-tipo="despesa">🧾 Despesa</button>
         <button type="button" class="rl-chip" data-tipo="sangria">💵 Sangria</button>
         <button type="button" class="rl-chip" data-tipo="suprimento">➕ Suprimento</button>
+        <button type="button" class="rl-chip" data-troco-motoboy>🛵 Troco ao motoboy</button>
         ${aoTransferir ? '<button type="button" class="rl-chip" data-transferir>🔁 Para outro caixa</button>' : ''}
       </div>
       <p class="gc-dica" data-explica>Algo que foi pago com o dinheiro da gaveta (gás, gelo, embalagem...).</p>
@@ -92,6 +94,7 @@ export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null }
   let tipo = 'despesa';
   $('[data-fechar]').onclick = () => overlay.remove();
   if (aoTransferir) $('[data-transferir]').onclick = () => { overlay.remove(); aoTransferir(); };
+  $('[data-troco-motoboy]').onclick = () => { overlay.remove(); abrirTrocoMotoboy({ turnoId: estado.turnoId, terminalId: estado.terminalId || null }); };
   overlay.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => {
     tipo = b.dataset.tipo;
     overlay.querySelectorAll('[data-tipo]').forEach(x => x.classList.toggle('ativo', x === b));
@@ -148,7 +151,7 @@ function calcularResumo(pedidos, estado) {
   r.despesasCentavos = movs.filter(m => m.tipo === 'despesa').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
   r.sangriasCentavos = movs.filter(m => m.tipo === 'sangria').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
   r.suprimentosCentavos = movs.filter(m => m.tipo === 'suprimento').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
-  r.movimentos = movs.map(m => ({ tipo: m.tipo, valorCentavos: Number(m.valorCentavos) || 0, descricao: String(m.descricao || '') }));
+  r.movimentos = movs.map(m => ({ tipo: m.tipo, valorCentavos: Number(m.valorCentavos) || 0, descricao: String(m.descricao || ''), status: m.status || null, motoboyNome: m.motoboyNome || '' }));
   // Dinheiro de entrega feita pelo motoboy do app fica com ele até o acerto: não está na gaveta ainda.
   // Quando o acerto é confirmado, entra aqui como movimento (entrada_motoboy / saida_motoboy).
   const dinheiroComMotoboy = (p) => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && !['cancelado', 'ocorrencia'].includes(p.status);
@@ -156,17 +159,28 @@ function calcularResumo(pedidos, estado) {
   r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   r.dinheiroPendenteMotoboyCentavos = pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   r.motoboyEntradaCentavos = soma('entrada_motoboy') + soma('troco_motoboy_volta');
-  r.motoboySaidaCentavos = soma('saida_motoboy') + soma('troco_motoboy');
+  // Troco enviado ao motoboy e ainda na rua: sai da gaveta "em trânsito" (não é furo de caixa) e volta no acerto dele
+  r.trocoTransitoCentavos = movs.filter(m => m.tipo === 'troco_motoboy' && m.status === 'em_transito').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
+  r.motoboySaidaCentavos = soma('saida_motoboy') + soma('troco_motoboy') - r.trocoTransitoCentavos;
   // Dinheiro passado de um caixa para outro (troco)
   r.transferidoEntradaCentavos = soma('transferencia_entrada');
   r.transferidoSaidaCentavos = soma('transferencia_saida');
   r.dinheiroEsperadoCentavos = r.fundoTrocoCentavos + r.dinheiroBalcaoCentavos - r.despesasCentavos - r.sangriasCentavos + r.suprimentosCentavos
-    + r.motoboyEntradaCentavos - r.motoboySaidaCentavos + r.transferidoEntradaCentavos - r.transferidoSaidaCentavos;
+    + r.motoboyEntradaCentavos - r.motoboySaidaCentavos - r.trocoTransitoCentavos + r.transferidoEntradaCentavos - r.transferidoSaidaCentavos;
   // Repasse das corridas dos motoboys deste turno (o que a loja paga por entrega)
   const rep = AppState.lojaDados && AppState.lojaDados.repasse;
   r.corridasMotoboyCentavos = pedidos.filter(p => p.motoboyId && p.status === 'concluido')
     .reduce((a, p) => a + (p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, AppState.lojaDados)), 0);
   return r;
+}
+
+// Linha do extrato do caixa. Troco do motoboy: "Troco em trânsito — Nome: −R$ 50,00" até o acerto; depois "devolvido".
+const SAIDAS = new Set(['sangria', 'despesa', 'troco_motoboy', 'saida_motoboy', 'transferencia_saida']);
+function textoMovimento(m) {
+  if (m.tipo === 'troco_motoboy' && m.status === 'em_transito') return `🛵 ${esc(m.descricao || `Troco em trânsito — ${m.motoboyNome}`)}`;
+  if (m.tipo === 'troco_motoboy' && m.status === 'devolvido') return `🛵 Troco (saiu e voltou no acerto) — ${esc(m.motoboyNome || m.descricao)}`;
+  const nome = ({ sangria: '💵 Sangria', despesa: '🧾 Despesa', troco_motoboy: '🛵 Troco entregue', troco_motoboy_volta: '🛵 Troco devolvido', suprimento: '➕ Suprimento', entrada_motoboy: '🛵 Acerto (entrou)', saida_motoboy: '🛵 Pagamento motoboy', transferencia_entrada: '🔁 Veio de outro caixa', transferencia_saida: '🔁 Foi para outro caixa' })[m.tipo] || esc(m.tipo);
+  return `${nome}: ${esc(m.descricao)}`;
 }
 
 function htmlResumo(r, estado, paraImpressao = false) {
@@ -191,6 +205,7 @@ function htmlResumo(r, estado, paraImpressao = false) {
     ${r.suprimentosCentavos ? linha('Suprimentos (dinheiro colocado)', '+ ' + formatarCentavos(r.suprimentosCentavos)) : ''}
     ${r.motoboyEntradaCentavos ? linha('Acertos dos motoboys (entrou na gaveta)', '+ ' + formatarCentavos(r.motoboyEntradaCentavos)) : ''}
     ${r.motoboySaidaCentavos ? linha('Troco/pagamento a motoboys (saiu da gaveta)', '− ' + formatarCentavos(r.motoboySaidaCentavos)) : ''}
+    ${r.trocoTransitoCentavos ? linha('🛵 Troco em trânsito (com motoboys, volta no acerto)', '− ' + formatarCentavos(r.trocoTransitoCentavos)) : ''}
     ${r.transferidoEntradaCentavos ? linha('Veio de outro caixa', '+ ' + formatarCentavos(r.transferidoEntradaCentavos)) : ''}
     ${r.transferidoSaidaCentavos ? linha('Foi para outro caixa', '− ' + formatarCentavos(r.transferidoSaidaCentavos)) : ''}
     ${linha('Dinheiro esperado na gaveta', formatarCentavos(r.dinheiroEsperadoCentavos))}
@@ -198,7 +213,7 @@ function htmlResumo(r, estado, paraImpressao = false) {
     ${r.dinheiroPendenteMotoboyCentavos ? (paraImpressao ? linha('Ainda com motoboys (sem acerto)', formatarCentavos(r.dinheiroPendenteMotoboyCentavos)) : `<div class="tr-alerta">🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes. Faça o acerto em 🗺️ Motoboys → 💰 Hoje e acerto antes de fechar, para esse dinheiro entrar na gaveta.</div>`) : ''}
     ${linha('Cancelados', r.cancelados)}
     ${linha('Com ocorrência', r.ocorrencias)}
-    ${r.movimentos.length ? (paraImpressao ? '<br/>' : '<hr/>') + r.movimentos.map(m => linha(`${({ sangria: '💵 Sangria', despesa: '🧾 Despesa', troco_motoboy: '🛵 Troco entregue', troco_motoboy_volta: '🛵 Troco devolvido', suprimento: '➕ Suprimento', entrada_motoboy: '🛵 Acerto (entrou)', saida_motoboy: '🛵 Pagamento motoboy', transferencia_entrada: '🔁 Veio de outro caixa', transferencia_saida: '🔁 Foi para outro caixa' })[m.tipo] || m.tipo}: ${esc(m.descricao)}`, formatarCentavos(m.valorCentavos))).join('') : ''}
+    ${r.movimentos.length ? (paraImpressao ? '<br/>' : '<hr/>') + r.movimentos.map(m => linha(textoMovimento(m), (SAIDAS.has(m.tipo) ? '−' : '+') + formatarCentavos(m.valorCentavos))).join('') : ''}
     ${r.lucro ? (paraImpressao ? '<br/>' : '<hr/>') + `
       ${linha('Faturamento', formatarCentavos(r.totalCentavos))}
       ${linha('− Corridas dos motoboys', formatarCentavos(r.lucro.corridasCentavos))}

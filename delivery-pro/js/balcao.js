@@ -3,6 +3,7 @@ import { AppState } from './router.js';
 import { abrirGestaoCardapio } from './gestao-cardapio.js';
 import { abrirConfigEntrega } from './config-entrega.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento } from './turno.js';
+import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { iniciarKds } from './kds.js';
 import { abrirPdv } from './pdv.js';
 import { abrirEquipe } from './equipe.js';
@@ -92,6 +93,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-frota" class="btn-outline-sm">🗺️ Motoboys</button>
         <a id="btn-cozinha" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/cozinha" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}</a>
         <button id="btn-despesa" class="btn-outline-sm" hidden>💸 Despesa / Sangria</button>
+        <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
         ${ehDono ? '<button id="btn-config" class="btn-outline-sm btn-config-loja">⚙ Configurações</button>' : '<button id="btn-carrinhos" class="btn-outline-sm">🛒 Carrinhos abandonados</button>'}
       </div>
     </div>
@@ -174,6 +176,7 @@ export async function iniciarBalcao(opcoes = {}) {
   }
   escutarPedidosDeAjuda();
   document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa);
+  document.getElementById('btn-troco-motoboy').onclick = () => abrirTrocoMotoboy({ turnoId: estadoCaixa && estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null, terminalId: (estadoCaixa && estadoCaixa.terminalId) || null });
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;
 
@@ -191,6 +194,8 @@ export async function iniciarBalcao(opcoes = {}) {
     btn.disabled = false;
     const btnDesp = document.getElementById('btn-despesa');
     if (btnDesp) btnDesp.hidden = !estado.caixaAberto;
+    const btnTroco = document.getElementById('btn-troco-motoboy');
+    if (btnTroco) btnTroco.hidden = !estado.caixaAberto;
     if (estado.caixaAberto) {
       const desde = estado.abertoEm?.toDate ? estado.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
       status.innerHTML = `🟢 Caixa aberto${desde ? ` desde ${desde}` : ''} · fundo ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;

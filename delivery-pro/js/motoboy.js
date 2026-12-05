@@ -78,7 +78,7 @@ export function iniciarMotoboy() {
         <div id="gps-status-badge" style="font-size:13px; color:var(--warning);">📡 Aguardando ativação do GPS...</div>
       </div>
       <div style="text-align:right;">
-        <span style="font-size:12px; color:var(--text-muted); display:block;">Troco para levar agora</span>
+        <span style="font-size:12px; color:var(--text-muted); display:block;">Troco para os clientes da rota</span>
         <strong id="carteira-troco-valor" style="color:var(--primary); font-size:16px;">R$ 0,00</strong>
       </div>
     </div>
@@ -137,6 +137,7 @@ export function iniciarMotoboy() {
 
   carregarExtrato();
   setInterval(carregarExtrato, 3 * 60 * 1000);
+  escutarTrocoLevado(user.uid);
   sincronizarFilaOffline();
   window.addEventListener('online', sincronizarFilaOffline);
 
@@ -1398,6 +1399,30 @@ async function chamarTurno(acao, extra = {}) {
   return d;
 }
 
+// 💵 Troco levado: o balcão grava um espelho no cadastro do entregador; aqui o card atualiza na hora
+let pararTroco = null;
+let trocoAoVivo = null;   // centavos, ou null enquanto não chegou nada
+let trocoMarca = null;
+function escutarTrocoLevado(uid) {
+  if (pararTroco) { try { pararTroco(); } catch (_) {} }
+  trocoMarca = null;
+  pararTroco = onSnapshot(doc(db, 'lojas', AppState.lojaId, 'entregadores', uid), (snap) => {
+    if (!snap.exists()) return;
+    const d = snap.data();
+    const marca = d.trocoAtualizadoEm && d.trocoAtualizadoEm.toMillis ? d.trocoAtualizadoEm.toMillis() : 0;
+    const novo = Number(d.trocoLevadoCentavos) || 0;
+    const mudou = trocoMarca !== null && marca && marca !== trocoMarca;
+    const antes = trocoAoVivo;
+    trocoMarca = marca;
+    trocoAoVivo = marca ? novo : null;
+    if (mudou) {
+      if (novo > (antes || 0)) { showToast(`💵 A loja te passou ${formatarCentavos(novo - (antes || 0))} de troco. Total com você: ${formatarCentavos(novo)}.`, 5000); try { navigator.vibrate && navigator.vibrate([100, 60, 100]); } catch (_) {} }
+      carregarExtrato();
+    }
+    if (extratoAtual) desenharPlacar();
+  }, () => {});
+}
+
 async function carregarExtrato() {
   if (!auth.currentUser || !navigator.onLine) return;
   try { extratoAtual = await chamarTurno('extrato'); desenharPlacar(); } catch (_) {}
@@ -1414,19 +1439,25 @@ function desenharPlacar() {
   const hojeQtd = e.entregasHoje ?? e.entregas;
   const pct = e.meta ? Math.min(100, Math.round((hojeQtd / e.meta) * 100)) : 0;
   const quando = (t) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+  // Troco levado: o espelho em tempo real vale mais que o extrato (que atualiza a cada poucos minutos)
+  const troco = trocoAoVivo !== null ? trocoAoVivo : (Number(e.fundoTrocoCentavos) || 0);
+  const rua = Number(e.dinheiroRecebidoCentavos) || 0;
   box.innerHTML = `
     <div class="mb-placar-topo">
       <div><small>A receber agora</small><strong>${val(e.receberCentavos)}</strong></div>
       <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar' : '🙈 Esconder'}</button>
     </div>
-    <div class="mb-ganhos">
+    <div class="mb-ganhos mb-ganhos-3">
       <div><small>Entregas a acertar</small><strong>${e.entregas}</strong></div>
       <div><small>Já recebido no mês</small><strong>${val(e.recebidoMesCentavos || 0)}</strong></div>
+      <div class="mb-troco-levado" id="mb-troco-levado"><small>💵 Troco levado</small><strong>${val(troco)}</strong></div>
     </div>
-    <div class="mb-placar-dados">
-      <span>💵 A devolver à loja: <strong>${val(e.devolverCentavos)}</strong></span>
-      ${e.chuvaAtiva ? '<span>🌧 Adicional de chuva ligado</span>' : ''}
+    <div class="mb-conferencia" aria-label="Conferência do dinheiro a devolver">
+      <div class="mb-conf-linha"><span>Dinheiro recebido na rua</span><strong>${val(rua)}</strong></div>
+      <div class="mb-conf-linha"><span>+ Troco levado</span><strong>${val(troco)}</strong></div>
+      <div class="mb-conf-total"><span>= Total físico a devolver no caixa</span><strong>${val(rua + troco)}</strong></div>
     </div>
+    ${e.chuvaAtiva ? '<div class="mb-placar-dados"><span>🌧 Adicional de chuva ligado</span></div>' : ''}
     ${e.meta ? `<div class="mb-meta"><div class="mb-meta-barra"><div style="width:${pct}%"></div></div><small>${hojeQtd >= e.meta ? `🎉 Meta de hoje batida! Bônus de ${val(e.bonusMetaCentavos)} garantido.` : `Hoje: ${hojeQtd} / ${e.meta} entregas · faltam ${e.meta - hojeQtd} para o bônus de ${val(e.bonusMetaCentavos)}`}</small></div>` : ''}
     <details class="mb-extrato"><summary>Minhas corridas a receber (${e.corridas.length})</summary>
       ${e.corridas.length ? e.corridas.map(c => `<div class="mb-corrida">
@@ -1477,7 +1508,7 @@ function comprovanteHtml(e) {
       ${e.bonusCentavos ? `<div class="mb-bag-total"><span>Bônus da meta</span><strong>${formatarCentavos(e.bonusCentavos)}</strong></div>` : ''}
       <div class="mb-bag-total"><span><strong>Total a receber</strong></span><strong>${formatarCentavos(e.receberCentavos)}</strong></div>
       <div class="mb-bag-total"><span>Dinheiro recebido dos clientes</span><strong>− ${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong></div>
-      ${e.fundoTrocoCentavos ? `<div class="mb-bag-total"><span>Troco inicial da loja</span><strong>− ${formatarCentavos(e.fundoTrocoCentavos)}</strong></div>` : ''}
+      ${e.fundoTrocoCentavos ? `<div class="mb-bag-total"><span>Troco levado (volta para a loja)</span><strong>− ${formatarCentavos(e.fundoTrocoCentavos)}</strong></div>` : ''}
       <div class="mb-saldo ${saldo >= 0 ? 'positivo' : 'negativo'}">${saldo >= 0 ? `A loja te paga <strong>${formatarCentavos(saldo)}</strong>` : `Você devolve à loja <strong>${formatarCentavos(-saldo)}</strong>`}</div>
     </div>`;
 }
