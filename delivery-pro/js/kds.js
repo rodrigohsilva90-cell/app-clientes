@@ -1,5 +1,6 @@
 // Tela da cozinha / separação (KDS): só os itens, em letra grande, sem valores nem dados do cliente.
-// Escura (#0F172A), 1 barra de topo, 3 etapas: Novos → Em preparo → Prontos.
+// Escura (#0F172A), 1 barra de topo de 48 px (loja · selo · Som · ● online · Sair), 3 etapas: Novos → Preparo → Prontos.
+// A tela fica acesa sozinha (Wake Lock) enquanto a cozinha estiver aberta.
 // Celular (< 768 px): 3 abas. Tablet/TV (≥ 768 px): 3 colunas na altura da tela.
 import { db, showToast, esc } from './config.js';
 import { AppState } from './router.js';
@@ -34,18 +35,18 @@ function modalidade(p) {
   if (p.origem === 'pdv' && p.tipoEntrega !== 'entrega') return '<span class="kds-mod kds-mod-balcao">🧾 BALCÃO</span>';
   return p.tipoEntrega === 'retirada'
     ? '<span class="kds-mod kds-mod-retirada">🏪 RETIRADA</span>'
-    : '<span class="kds-mod kds-mod-entrega">🛵 ENTREGA</span>';
+    : '<span class="kds-mod kds-mod-entrega">🛵 DELIVERY</span>';
 }
 
 export function iniciarKds(nome = '', { voltar = false } = {}) {
   const varejo = AppState.lojaDados.layoutVitrine === 'varejo';
   const P = varejo
     ? { icone: '📦', area: 'Separação', iniciar: '▶ Iniciar separação', etapa: 'Separando' }
-    : { icone: '👨‍🍳', area: 'Cozinha', iniciar: '▶ Iniciar preparo', etapa: 'Em preparo' };
+    : { icone: '👨‍🍳', area: 'Cozinha', iniciar: '▶ Iniciar preparo', etapa: 'Preparo' };
   const ETAPAS = [
-    { id: 'novo', titulo: '🆕 Novos' },
-    { id: 'preparo', titulo: `🔥 ${P.etapa}` },
-    { id: 'pronto', titulo: '✅ Prontos' }
+    { id: 'novo', titulo: 'Novos' },
+    { id: 'preparo', titulo: P.etapa },
+    { id: 'pronto', titulo: 'Prontos' }
   ];
 
   // O topo geral (nome + "Modo Cozinha" + troca de modo) some: a cozinha tem a sua barra única
@@ -58,22 +59,19 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
       <header class="kds-barra">
         <strong class="kds-loja">${esc(AppState.lojaDados.nome)}</strong>
         <span class="kds-selo" title="${P.area}">${P.icone}<span class="kds-selo-txt"> ${P.area}</span></span>
-        <span id="kds-online" class="kds-online" role="status">🟢 Online</span>
         <span class="kds-espaco"></span>
-        ${voltar ? `<a id="kds-voltar" class="kds-btn-topo" href="/${encodeURIComponent(AppState.slug)}/painel" title="Voltar ao balcão">← Balcão</a>` : ''}
+        <button type="button" id="kds-som" class="kds-som kds-som-off" aria-pressed="false">🔇 Som</button>
+        <span id="kds-online" class="kds-online" role="status" title="Online" aria-label="Online">●</span>
+        ${voltar ? `<a id="kds-voltar" class="kds-btn-topo" href="/${encodeURIComponent(AppState.slug)}/painel" title="Voltar ao balcão" aria-label="Voltar ao balcão">←</a>` : ''}
         <button type="button" id="kds-sair" class="kds-btn-topo">Sair</button>
       </header>
-      <div class="kds-ferramentas">
-        <button type="button" id="kds-som" class="kds-som kds-som-off" aria-pressed="false">🔇 Som desligado — toque para ligar</button>
-        <button type="button" id="kds-simular" class="kds-simular">🧪 Simular pedido teste</button>
-      </div>
       <nav class="kds-abas" id="kds-abas" role="tablist">
-        ${ETAPAS.map((e, i) => `<button type="button" role="tab" data-etapa="${e.id}" class="${i === 0 ? 'ativa' : ''}">${e.titulo} <b data-cont="${e.id}">0</b></button>`).join('')}
+        ${ETAPAS.map((e, i) => `<button type="button" role="tab" data-etapa="${e.id}" class="${i === 0 ? 'ativa' : ''}">${e.titulo} (<b data-cont="${e.id}">0</b>)</button>`).join('')}
       </nav>
       <div class="kds-grade" id="kds-lista">
         ${ETAPAS.map((e, i) => `
           <section class="kds-coluna ${i === 0 ? 'ativa' : ''}" data-coluna="${e.id}">
-            <h2 class="kds-col-titulo">${e.titulo} <b data-cont="${e.id}">0</b></h2>
+            <h2 class="kds-col-titulo">${e.titulo} (<b data-cont="${e.id}">0</b>)</h2>
             <div class="kds-col-lista" data-lista="${e.id}"><p class="kds-vazio">Carregando pedidos...</p></div>
           </section>`).join('')}
       </div>
@@ -88,11 +86,23 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   const voltarEl = document.getElementById('kds-voltar');
   if (voltarEl) voltarEl.onclick = (e) => { if (!confirm('Sair da cozinha e voltar ao balcão?')) e.preventDefault(); };
 
+  // Tela sempre acesa: pede ao entrar e de novo quando a tela volta a aparecer
+  let travaTela = null;
+  const manterAcesa = async () => {
+    if (!document.getElementById('kds-lista') || document.visibilityState !== 'visible') return;
+    if (travaTela && !travaTela.released) return;
+    try { if ('wakeLock' in navigator) travaTela = await navigator.wakeLock.request('screen'); } catch (_) {}
+  };
+  manterAcesa();
+  document.addEventListener('visibilitychange', manterAcesa);
+
   // Som: verde quando ligado; âmbar piscando quando desligado
   const btnSom = document.getElementById('kds-som');
   const desenharSom = () => {
     btnSom.className = `kds-som ${somLigado ? 'kds-som-on' : 'kds-som-off'}`;
-    btnSom.textContent = somLigado ? '🔊 Som ligado' : '🔇 Som desligado — toque para ligar';
+    btnSom.textContent = somLigado ? '🔊 Som' : '🔇 Som';
+    btnSom.title = somLigado ? 'Som ligado (toque para desligar)' : 'Som desligado — toque para ligar';
+    btnSom.setAttribute('aria-label', btnSom.title);
     btnSom.setAttribute('aria-pressed', String(somLigado));
   };
   btnSom.onclick = async () => {
@@ -104,7 +114,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     somLigado = true;
     desenharSom();
     bipe();
-    try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (_) {}
+    manterAcesa();
   };
   desenharSom();
 
@@ -117,45 +127,20 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   };
   root.querySelectorAll('#kds-abas [data-etapa]').forEach(b => b.onclick = () => trocarAba(b.dataset.etapa));
 
-  // Pedido de teste: só nesta tela, nunca vai para o banco
-  let teste = null;
-  document.getElementById('kds-simular').onclick = () => {
-    if (teste) { showToast('O pedido teste já está na tela.'); return; }
-    teste = {
-      id: '__teste', teste: true, numeroPedido: 'TESTE-01', status: 'novo', pronto: false, tipoEntrega: 'entrega',
-      criadoEm: Date.now(),
-      itens: varejo
-        ? [{ quantidade: 1, nome: 'Camiseta básica', detalhes: ['Tam. M', 'Preta'] }, { quantidade: 2, nome: 'Meia esportiva' }]
-        : [{ quantidade: 1, nome: 'Pizza grande calabresa', detalhes: ['Borda catupiry'] }, { quantidade: 2, nome: 'Refrigerante lata' }],
-      observacao: 'Pedido de teste — sem cebola'
-    };
-    if (audio && somLigado) bipe(); else showToast('🧪 Pedido teste criado. Ligue o 🔊 som para ouvir o aviso.');
-    trocarAba('novo');
-    render();
-  };
-
   let ultimos = [];
   const cartao = (p) => {
     const min = minutosDesde(p);
     const etapa = etapaDe(p);
-    let botao;
-    if (p.teste) {
-      botao = etapa === 'novo' ? `<button type="button" class="kds-acao kds-acao-iniciar" data-teste="iniciar">${P.iniciar}</button>`
-        : etapa === 'preparo' ? `<button type="button" class="kds-acao kds-acao-pronto" data-teste="pronto">✅ Marcar pronto</button>`
-        : `<button type="button" class="kds-acao kds-acao-desfazer" data-teste="concluir">🏁 Concluir teste</button>`;
-    } else {
-      botao = etapa === 'novo' ? `<button type="button" class="kds-acao kds-acao-iniciar" data-aceitar="${esc(p.id)}">${P.iniciar}</button>`
-        : etapa === 'preparo' ? `<button type="button" class="kds-acao kds-acao-pronto kds-pronto" data-pronto="${esc(p.id)}">✅ Marcar pronto</button>`
-        : `<button type="button" class="kds-acao kds-acao-desfazer" data-desfazer="${esc(p.id)}">↩ Voltar para preparo</button>`;
-    }
+    const botao = etapa === 'novo' ? `<button type="button" class="kds-acao kds-acao-iniciar" data-aceitar="${esc(p.id)}">${P.iniciar}</button>`
+      : etapa === 'preparo' ? `<button type="button" class="kds-acao kds-acao-pronto kds-pronto" data-pronto="${esc(p.id)}">✅ Marcar pronto</button>`
+      : `<button type="button" class="kds-acao kds-acao-desfazer" data-desfazer="${esc(p.id)}">↩ Voltar para preparo</button>`;
     return `
-      <article class="kds-card kds-etapa-${etapa} ${p.teste ? 'kds-card-teste' : ''}">
+      <article class="kds-card kds-etapa-${etapa}">
         <div class="kds-topo">
           <strong class="kds-num">#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong>
           ${modalidade(p)}
           <span class="kds-tempo ${corTempo(min)}">⏱ ${min} min</span>
         </div>
-        ${p.teste ? '<div class="kds-aviso-teste">🧪 Teste — só nesta tela, não vai para o balcão</div>' : ''}
         ${p.liberadoEm ? '<div class="kds-liberado">📤 Balcão já chamou o motoboy</div>' : ''}
         <ul class="kds-itens">
           ${(p.itens || []).map(i => `
@@ -170,7 +155,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
 
   const render = () => {
     if (!document.getElementById('kds-lista')) return;
-    const todos = teste ? [teste, ...ultimos] : ultimos;
+    const todos = ultimos;
     for (const e of ETAPAS) {
       const daEtapa = todos.filter(p => etapaDe(p) === e.id);
       root.querySelectorAll(`[data-cont="${e.id}"]`).forEach(b => { b.textContent = daEtapa.length; });
@@ -181,13 +166,6 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     root.querySelectorAll('[data-aceitar]').forEach(b => b.onclick = () => atualizar(b, b.dataset.aceitar, { status: 'preparo', aceitoEm: serverTimestamp() }));
     root.querySelectorAll('[data-pronto]').forEach(b => b.onclick = () => atualizar(b, b.dataset.pronto, { pronto: true, prontoEm: serverTimestamp() }));
     root.querySelectorAll('[data-desfazer]').forEach(b => b.onclick = () => { if (confirm('Voltar este pedido para preparo?')) atualizar(b, b.dataset.desfazer, { pronto: false }); });
-    root.querySelectorAll('[data-teste]').forEach(b => b.onclick = () => {
-      const a = b.dataset.teste;
-      if (a === 'iniciar') { teste.status = 'preparo'; trocarAba('preparo'); }
-      else if (a === 'pronto') { teste.pronto = true; trocarAba('pronto'); }
-      else { teste = null; showToast('✅ Teste concluído. Está tudo funcionando!'); trocarAba('novo'); }
-      render();
-    });
   };
 
   const atualizar = async (botao, id, dados) => {
@@ -208,7 +186,9 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   const desenharOnline = () => {
     if (!onlineEl) return;
     const ok = navigator.onLine !== false && !doCache;
-    onlineEl.textContent = ok ? '🟢 Online' : '🔴 Sem conexão';
+    onlineEl.textContent = ok ? '●' : '● Sem conexão';
+    onlineEl.title = ok ? 'Online' : 'Sem conexão';
+    onlineEl.setAttribute('aria-label', onlineEl.title);
     onlineEl.classList.toggle('kds-offline', !ok);
   };
   window.addEventListener('online', desenharOnline);
@@ -230,7 +210,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     },
     (err) => {
       console.error(err);
-      if (onlineEl) { onlineEl.textContent = '🔴 Sem conexão'; onlineEl.classList.add('kds-offline'); }
+      if (onlineEl) { onlineEl.textContent = '● Sem conexão'; onlineEl.title = 'Sem conexão'; onlineEl.classList.add('kds-offline'); }
       const lista = root.querySelector('[data-lista="novo"]');
       if (lista) lista.innerHTML = err && err.code === 'permission-denied'
         ? '<p class="kds-vazio">🔒 Esta conta não tem acesso aos pedidos desta loja. Peça ao dono para conferir o cadastro em ⚙ Configurações → Equipe (e entre de novo).</p>'

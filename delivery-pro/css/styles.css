@@ -1315,38 +1315,36 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
 .pdv-frete-faixas button b { font-size: 15px; }
 
 /* ============ Cozinha / Separação (KDS) — tela escura ============ */
-:root.kds-modo { --bg: #0F172A; --surface: #1E293B; --text: #F8FAFC; --text-muted: #CBD5E1; --border: #334155; color-scheme: dark; }
+:root.kds-modo { --bg: #0F172A; --surface: #1E293B; --text: #F8FAFC; --text-muted: #94A3B8; --border: #334155; color-scheme: dark; }
 :root.kds-modo body { background: #0F172A; color: #F8FAFC; }
 :root.kds-modo .app-container { max-width: none; padding: 0; margin: 0; }
 .kds-tela { display: flex; flex-direction: column; min-height: 100vh; background: #0F172A; color: #F8FAFC; }
-.kds-barra { height: 52px; flex: 0 0 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: #0B1220; border-bottom: 1px solid #334155; position: sticky; top: 0; z-index: 5; }
-.kds-loja { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.kds-selo { background: #334155; color: #F8FAFC; border-radius: 99px; padding: 3px 10px; font-size: 13px; font-weight: 700; white-space: nowrap; }
-.kds-online { font-size: 13px; font-weight: 700; color: #4ADE80; white-space: nowrap; }
+.kds-barra { height: 48px; flex: 0 0 48px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #0B1220; border-bottom: 1px solid #334155; position: sticky; top: 0; z-index: 5; }
+.kds-loja { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kds-selo { background: transparent; color: #94A3B8; border: 1px solid #334155; border-radius: 99px; padding: 2px 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.kds-online { font-size: 14px; font-weight: 700; color: #22C55E; white-space: nowrap; line-height: 1; }
 .kds-online.kds-offline { color: #F87171; }
 .kds-espaco { flex: 1; }
-.kds-btn-topo { background: transparent; color: #F8FAFC; border: 1px solid #475569; border-radius: 8px; padding: 0 12px; height: 36px; display: inline-flex; align-items: center; font-weight: 700; font-size: 14px; text-decoration: none; cursor: pointer; white-space: nowrap; }
-.kds-ferramentas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px; }
-.kds-som, .kds-simular { min-height: 52px; border-radius: 12px; font-size: 16px; font-weight: 800; cursor: pointer; border: 2px solid transparent; padding: 6px 10px; }
+.kds-btn-topo { background: transparent; color: #F8FAFC; border: 1px solid #475569; border-radius: 8px; padding: 0 10px; height: 34px; display: inline-flex; align-items: center; font-weight: 700; font-size: 14px; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.kds-som { height: 34px; border-radius: 99px; font-size: 14px; font-weight: 800; cursor: pointer; border: 2px solid transparent; padding: 0 12px; white-space: nowrap; }
 .kds-som-on { background: #15803D; color: #FFFFFF; border-color: #22C55E; }
 .kds-som-off { background: #78350F; color: #FEF3C7; border-color: #F59E0B; animation: kds-pulsar 1.4s ease-in-out infinite; }
 @keyframes kds-pulsar { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, .6); } 50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); } }
-.kds-simular { background: #1E293B; color: #F8FAFC; border-color: #475569; }
-.kds-abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 12px 8px; }
-.kds-abas button { height: 48px; border-radius: 10px; background: #1E293B; color: #CBD5E1; border: 1px solid #334155; font-size: 15px; font-weight: 800; cursor: pointer; }
+.kds-abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px 12px; }
+.kds-abas button { height: 48px; border-radius: 10px; background: #1E293B; color: #94A3B8; border: 1px solid #334155; font-size: 15px; font-weight: 800; cursor: pointer; }
 .kds-abas button.ativa { background: #F8FAFC; color: #0F172A; border-color: #F8FAFC; }
-.kds-abas b, .kds-col-titulo b { display: inline-block; min-width: 24px; padding: 0 6px; border-radius: 99px; background: #DC2626; color: #FFFFFF; font-size: 14px; font-variant-numeric: tabular-nums; }
+.kds-abas b, .kds-col-titulo b { font-weight: 900; font-variant-numeric: tabular-nums; }
 .kds-grade { display: block; padding: 0 12px 16px; }
+@media (min-width: 768px) { .kds-grade { padding-top: 12px; } }
 .kds-coluna { display: none; }
 .kds-coluna.ativa { display: block; }
 .kds-col-titulo { display: none; }
 .kds-col-lista { display: flex; flex-direction: column; gap: 12px; }
-.kds-vazio { color: #CBD5E1; background: #1E293B; border: 1px dashed #334155; border-radius: 12px; padding: 16px; font-size: 16px; }
+.kds-vazio { color: #94A3B8; background: #1E293B; border: 1px dashed #334155; border-radius: 12px; padding: 16px; font-size: 16px; }
 .kds-card { background: #1E293B; border: 1px solid #334155; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; color: #F8FAFC; }
 .kds-card.kds-etapa-novo { border-left: 6px solid #60A5FA; }
 .kds-card.kds-etapa-preparo { border-left: 6px solid #FBBF24; }
 .kds-card.kds-etapa-pronto { border-left: 6px solid #34D399; }
-.kds-card-teste { border-style: dashed; }
 .kds-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .kds-num { font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; margin-right: auto; }
 .kds-mod { border-radius: 99px; padding: 3px 10px; font-size: 13px; font-weight: 800; }
@@ -1357,11 +1355,10 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
 .kds-t-neutro { background: #334155; color: #F8FAFC; }
 .kds-t-ambar { background: #F59E0B; color: #1C1917; }
 .kds-t-vermelho { background: #DC2626; color: #FFFFFF; }
-.kds-aviso-teste { font-size: 13px; font-weight: 700; color: #FDE68A; }
 .kds-liberado { font-size: 14px; font-weight: 700; color: #93C5FD; }
 .kds-itens { list-style: none; font-size: 18px; font-weight: 700; display: flex; flex-direction: column; gap: 8px; line-height: 1.3; }
 .kds-qtd { display: inline-block; min-width: 34px; color: #FBBF24; font-variant-numeric: tabular-nums; }
-.kds-det { font-size: 15px; font-weight: 500; color: #CBD5E1; margin-left: 38px; }
+.kds-det { font-size: 15px; font-weight: 500; color: #94A3B8; margin-left: 38px; }
 .kds-obs { background: #FEF3C7; color: #78350F; border-radius: 10px; padding: 10px 12px; font-size: 16px; font-weight: 800; }
 .kds-acao { min-height: 54px; width: 100%; border: none; border-radius: 12px; font-size: 18px; font-weight: 900; cursor: pointer; }
 .kds-acao:disabled { opacity: .6; cursor: wait; }
@@ -1376,7 +1373,7 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
   .kds-col-titulo { display: block; font-size: 18px; padding: 12px 14px; border-bottom: 1px solid #334155; }
   .kds-col-lista { flex: 1; overflow-y: auto; padding: 12px; }
 }
-@media (max-width: 420px) { .kds-selo-txt { display: none; } .kds-barra { gap: 6px; padding: 0 8px; } .kds-som, .kds-simular { font-size: 14px; } .kds-abas button { font-size: 13px; padding: 0 2px; white-space: nowrap; } }
+@media (max-width: 420px) { .kds-selo-txt { display: none; } .kds-barra { gap: 6px; padding: 0 8px; } .kds-som { padding: 0 8px; } .kds-loja { font-size: 15px; } .kds-abas button { font-size: 13px; padding: 0 2px; white-space: nowrap; } }
 
 /* ============ Chat da entrega (entregador ↔ cliente) ============ */
 .ce-fundo { position: fixed; inset: 0; z-index: 1100; background: rgba(15, 23, 42, .6); display: flex; align-items: flex-end; justify-content: center; }
