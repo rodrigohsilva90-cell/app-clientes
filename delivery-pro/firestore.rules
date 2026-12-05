@@ -48,7 +48,13 @@ service cloud.firestore {
       // Vitrine abre a loja pelo ID; listar todas as lojas do sistema é proibido
       allow get: if true;
       allow list: if false;
-      allow update: if ehDono(lojaId);
+      // O dono edita a loja (nome, cores, horários, frete...), mas NUNCA os campos do sistema:
+      // plano, vencimento, teste grátis, bloqueio, dono, termos e Pix automático só mudam pelo servidor (Worker/Master).
+      allow update: if ehDono(lojaId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+             'plano', 'pagoAte', 'trialAte', 'planoAntesDoBloqueio', 'bloqueadaEm', 'ativo', 'demo',
+             'donoUid', 'transferidaEm', 'slug', 'criadoEm', 'origemParceiro',
+             'termosVersao', 'termosAceitoEm', 'termosAceitoPor', 'pixOnline']);
       allow create, delete: if false;
 
       // Cardápio consolidado (vitrine)

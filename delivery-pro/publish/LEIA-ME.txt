@@ -267,3 +267,5 @@ Privacidade do entregador + chat da entrega (sw v91):
   js/chat-entrega.js: lado 'cliente' usa essa rota; motoboy continua gravando direto. checkoutToken agora exige 20+ caracteres.
 - firestore.rules (PUBLICADAS com o OK do dono; conferido: listar lojas/slugs dá 403, abrir uma loja continua liberado):
   lojas e slugs: get sim, list não. equipe/entregadores: escrita só pelo Worker. chat_entrega: cliente não grava direto.
+- Regras: lojas/{id} update do dono NÃO pode mexer em plano, pagoAte, trialAte, bloqueio, ativo, demo, donoUid, slug, termos, pixOnline (só o Worker).
+- pedidoId: pedido do cardápio = checkoutToken "chk_" + UUID (122 bits, o Worker exige 20+ caracteres); pedido do PDV = ID automático do Firestore (20 caracteres aleatórios).
