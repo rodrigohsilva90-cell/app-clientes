@@ -99,7 +99,7 @@ function modoDaUrl() {
   if (partes[0] === 'master') return 'master';
   if (partes[1] === 'painel' || partes[1] === 'pdv') return 'balcao';
   if (partes[1] === 'motoboy') return 'motoboy';
-  if (partes[1] === 'cozinha') return 'cozinha';
+  if (partes[1] === 'cozinha' || partes[1] === 'kds') return 'cozinha';
   return 'cliente';
 }
 AppState.modoAtual = modoDaUrl();
@@ -150,6 +150,7 @@ async function resolverRota() {
   // Vitrine ou Painel de uma Loja específica
   const slug = pathParts[0].toLowerCase();
   let subRota = pathParts[1] || 'vitrine';
+  if (subRota === 'kds') subRota = 'cozinha'; // /loja/kds = mesma tela da cozinha
   // Modo Caixa (quiosque): com a trava ligada neste aparelho, qualquer tela da loja volta para o PDV
   try {
     if (localStorage.getItem('pdv_kiosk_lock') === slug && subRota !== 'pdv') {

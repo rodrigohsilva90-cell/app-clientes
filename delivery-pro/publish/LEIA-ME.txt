@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 951f77d3585c5abfbb903e3ad58b12ab736ee60a0823e700634aac8cecefbb45).
+worker.js = cópia EXATA do que está no ar (sha256 377166db5d81e2a47aee1afbb5669d1270e43a1ebd4a3aa3ad01285faf2517ca).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -163,3 +163,13 @@ Contraste global (sw v89):
 - Acerto do motoboy: cards "Entregas a acertar" / "Já recebido no mês" em #1E293B, borda #334155, texto #F8FAFC, valor #34D399.
 - Verde/âmbar de sucesso/alerta mais escuros no claro (#15803d / #b45309) e claros no modo noite.
 - Botão WhatsApp em verde mais escuro (#0e7a6d) e corrigido no recibo do PDV (texto estava escuro sobre verde).
+
+Cozinha / Separação — KDS (sw v90):
+- /loja/cozinha e /loja/kds abrem a mesma tela. Escura (#0F172A), cartões #1E293B borda #334155.
+- Barra única de 52 px: nome da loja + selo Cozinha/Separação + Online + Sair (o topo geral com "Modo Cozinha"
+  e a troca de modo some nessa tela). "← Balcão" só aparece para dono/balcão e pede confirmação.
+- Som: verde ligado; âmbar piscando desligado. "🧪 Simular pedido teste" cria #TESTE-01 só na tela (não grava nada):
+  Iniciar → Marcar pronto → Concluir teste.
+- Celular: 3 abas (Novos / Em preparo / Prontos). A partir de 768 px: 3 colunas na altura da tela.
+- Cartão: número 28 px, ENTREGA/RETIRADA/BALCÃO, tempo (até 10 min neutro, 11–20 âmbar, >20 vermelho),
+  itens 18 px, observação em amarelo, 1 botão de 54 px. Pronto → "Voltar para preparo" (com confirmação).

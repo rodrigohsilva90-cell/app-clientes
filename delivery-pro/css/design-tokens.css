@@ -48,7 +48,7 @@
 [data-densidade="ampla"] .btn-primary, [data-densidade="ampla"] .btn-outline-sm { min-height: var(--dp-toque); }
 
 /* Modo escuro: data-theme="dark" (a classe antiga .tema-escuro continua valendo) */
-:root[data-theme="dark"], :root.tema-escuro, :root.mb-noite {
+:root[data-theme="dark"], :root.tema-escuro, :root.mb-noite, :root.kds-modo {
   --dp-bg: #0f172a;
   --bg-input: #0f172a;
   --dp-surface: #1e293b;
