@@ -6,6 +6,7 @@ import { criarMapaRastreamento, criarMarcadorMoto, criarLinhaRota } from './geo.
 import { cartaoNotificacao } from './push-cliente.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { avisoCompraSegura } from './ui.js';
+import { criarChatEntrega } from './chat-entrega.js';
 
 const CHAVE_LOCAL = (lojaId) => `meus_pedidos_${lojaId}`;
 const VALIDADE_MS = 24 * 60 * 60 * 1000; // aviso no cardápio some depois de 24h
@@ -67,6 +68,7 @@ let linhaRota = null;
 export function iniciarAcompanhamento(pedidoId) {
   const root = document.getElementById('app-root');
   if (pararEscuta) { pararEscuta(); pararEscuta = null; }
+  if (chatCliente) { chatCliente.encerrar(); chatCliente = null; }
   mapa = null;
   marcadorMoto = null;
   linhaRota = null;
@@ -83,6 +85,10 @@ export function iniciarAcompanhamento(pedidoId) {
       <p class="acomp-antes hidden" id="acomp-antes"></p>
       <small class="acomp-atualizado" id="acomp-atualizado"></small>
       <div id="acomp-mapa" style="height:260px; border-radius:8px; margin-top:10px; z-index:1;"></div>
+    </div>
+    <div class="card hidden acomp-chat" id="acomp-chat">
+      <button type="button" class="btn-primary ac-chat-btn" id="acomp-chat-btn">💬 Falar com o entregador <b class="ac-chat-badge hidden" data-chat-badge="${esc(pedidoId || '')}">0</b></button>
+      <small class="gc-dica">Sem trocar telefone. O chat fecha quando o pedido for entregue.</small>
     </div>
     <div class="card hidden" id="acomp-push"></div>
     <div class="card hidden" id="acomp-avaliar"></div>
@@ -113,6 +119,7 @@ export function iniciarAcompanhamento(pedidoId) {
       renderAvaliacao(p);
       renderRetirada(p);
       renderAjuda(p);
+      renderChat(p);
       if (p.status === 'concluido') { renderFidelidade(p); confirmarPinoPeloGps(p); }
       const boxPush = document.getElementById('acomp-push');
       if (FINAIS.includes(p.status)) boxPush?.classList.add('hidden');
@@ -128,6 +135,21 @@ export function iniciarAcompanhamento(pedidoId) {
       document.getElementById('acomp-status').innerHTML = '<h3>Não foi possível carregar o pedido.</h3><p style="color:var(--text-muted);">Verifique sua internet e recarregue a página.</p>';
     }
   );
+}
+
+// Chat com o entregador: aparece quando o pedido sai para entrega; fecha quando é entregue
+let chatCliente = null;
+function renderChat(p) {
+  const card = document.getElementById('acomp-chat');
+  if (!card) return;
+  const emRota = p.status === 'entrega' && p.tipoEntrega !== 'retirada' && Boolean(p.motoboyId);
+  if (emRota && !chatCliente) chatCliente = criarChatEntrega({ lojaId: AppState.lojaId, pedidoId: p.id, lado: 'cliente', outro: 'Entregador' });
+  if (chatCliente) chatCliente.definirAberto(emRota);
+  card.classList.toggle('hidden', !emRota);
+  const btn = document.getElementById('acomp-chat-btn');
+  if (btn && chatCliente) btn.onclick = () => chatCliente.abrir();
+  if (chatCliente) chatCliente.atualizarBadges();
+  if (FINAIS.includes(p.status) && chatCliente) { chatCliente.definirAberto(false); }
 }
 
 // Varejo (adega, farmácia, mercadinho) separa o pedido em vez de preparar

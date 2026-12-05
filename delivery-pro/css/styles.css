@@ -667,9 +667,14 @@ html, body { overflow-x: clip; } /* sem rolagem de lado (clip não quebra o "gru
 :root.mb-noite .mb-mais { color: #34D399; }
 :root.mb-dia #carteira-troco-valor { color: var(--brand-strong) !important; }
 .mb-atalhos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-.mb-atalhos > a, .mb-atalhos > span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; border: 2px solid var(--border); border-radius: 12px; text-decoration: none; color: var(--text); font-size: 24px; background: var(--surface); }
-.mb-atalhos span span, .mb-atalhos a span { font-size: 13px; font-weight: 700; }
+.mb-atalhos > a, .mb-atalhos > span, .mb-atalhos > button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; border: 2px solid var(--border); border-radius: 12px; text-decoration: none; color: var(--text); font-size: 24px; background: var(--surface); }
+.mb-atalhos span span, .mb-atalhos a span, .mb-atalhos button span { font-size: 13px; font-weight: 700; }
 .mb-atalho-off { opacity: .4; }
+.mb-atalhos > span.mb-atalho-off[title] { opacity: .75; }
+.mb-atalhos > .mb-atalho-chat { position: relative; cursor: pointer; border-color: var(--primary); font-family: inherit; }
+.mb-chat-badge, .ac-chat-badge { position: absolute; top: -6px; right: -6px; min-width: 24px; height: 24px; border-radius: 99px; background: #DC2626; color: #fff; font-size: 13px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.mb-chat-badge.hidden, .ac-chat-badge.hidden { display: none; }
+.mb-tel-mascara { font-size: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mb-maps { display: block; text-align: center; font-size: 13px; margin: 6px 0 2px; color: var(--text-muted); }
 .mb-deslizar { --progresso: 0%; position: relative; margin-top: 10px; height: 64px; border-radius: 99px; background: linear-gradient(90deg, #16a34a var(--progresso), var(--primary) var(--progresso)); color: #fff; display: flex; align-items: center; justify-content: center; user-select: none; touch-action: pan-y; overflow: hidden; }
 .mb-deslizar.mb-na-cerca { background: linear-gradient(90deg, #15803d var(--progresso), #166534 var(--progresso)); }
@@ -1372,3 +1377,28 @@ body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 
   .kds-col-lista { flex: 1; overflow-y: auto; padding: 12px; }
 }
 @media (max-width: 420px) { .kds-selo-txt { display: none; } .kds-barra { gap: 6px; padding: 0 8px; } .kds-som, .kds-simular { font-size: 14px; } .kds-abas button { font-size: 13px; padding: 0 2px; white-space: nowrap; } }
+
+/* ============ Chat da entrega (entregador ↔ cliente) ============ */
+.ce-fundo { position: fixed; inset: 0; z-index: 1100; background: rgba(15, 23, 42, .6); display: flex; align-items: flex-end; justify-content: center; }
+.ce-painel { width: 100%; max-width: 520px; height: min(80vh, 640px); background: var(--bg-card); color: var(--text-primary); border-radius: 18px 18px 0 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 -8px 30px rgba(0,0,0,.3); padding-bottom: env(safe-area-inset-bottom, 0px); }
+@media (min-width: 600px) { .ce-fundo { align-items: center; } .ce-painel { border-radius: 18px; } }
+.ce-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--dp-border); }
+.ce-topo div { display: flex; flex-direction: column; min-width: 0; }
+.ce-topo strong { font-size: 17px; }
+.ce-topo small { font-size: 12px; color: var(--text-secondary); }
+.ce-x { width: 44px; height: 44px; border-radius: 99px; border: 1px solid var(--dp-border); background: transparent; color: var(--text-primary); font-size: 18px; cursor: pointer; flex: none; }
+.ce-lista { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-page); }
+.ce-vazio { color: var(--text-secondary); text-align: center; margin: auto 0; font-size: 14px; }
+.ce-msg { max-width: 82%; padding: 8px 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 2px; font-size: 16px; line-height: 1.3; word-break: break-word; }
+.ce-msg small { font-size: 11px; opacity: .8; align-self: flex-end; font-variant-numeric: tabular-nums; }
+.ce-minha { align-self: flex-end; background: #1D4ED8; color: #FFFFFF; border-bottom-right-radius: 4px; }
+.ce-dele { align-self: flex-start; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--dp-border); border-bottom-left-radius: 4px; }
+.ce-fechado { padding: 14px; text-align: center; font-weight: 700; background: var(--dp-surface-2); color: var(--text-primary); }
+.ce-rodape { border-top: 1px solid var(--dp-border); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+.ce-rapidas { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.ce-rapidas button { flex: none; min-height: 40px; border-radius: 99px; border: 1px solid var(--dp-border); background: var(--dp-surface-2); color: var(--text-primary); padding: 0 12px; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.ce-form { display: flex; gap: 8px; }
+.ce-campo { flex: 1; min-height: 48px; border-radius: 12px; border: 1px solid var(--dp-border); padding: 0 12px; font-size: 16px; }
+.ce-enviar { width: 52px; min-height: 48px; border-radius: 12px; border: none; background: #1D4ED8; color: #FFFFFF; font-size: 20px; cursor: pointer; }
+body.ce-aberto { overflow: hidden; }
+.ac-chat-btn { position: relative; width: 100%; min-height: 52px; font-size: 17px; }

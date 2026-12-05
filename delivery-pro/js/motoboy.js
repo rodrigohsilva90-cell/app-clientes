@@ -4,6 +4,7 @@ import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
+import { criarChatEntrega, mascararTelefone, primeiroNome } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, runTransaction, updateDoc, serverTimestamp, Timestamp
@@ -431,6 +432,14 @@ function renderizarReservas(motoboyUid) {
 }
 
 // 2. Escuta Entregas Prontas e Entrega Ativa do Próprio Motoboy (LGPD)
+// Chat com o cliente: um por entrega na bag (abre em rota, fecha quando sai da rota)
+const chats = new Map();
+function sincronizarChats() {
+  const ids = new Set(minhasEntregas.map(p => p.id));
+  for (const [id, c] of chats) if (!ids.has(id)) { c.encerrar(); chats.delete(id); }
+  for (const p of minhasEntregas) if (!chats.has(p.id)) chats.set(p.id, criarChatEntrega({ lojaId: AppState.lojaId, pedidoId: p.id, lado: 'motoboy', outro: `Cliente ${primeiroNome(p.clienteNome)}` }));
+}
+
 function processarEntregas(motoboyUid) {
     if (!ultimoSnap) return;
     const guardadas = baixasGuardadas();
@@ -455,6 +464,7 @@ function processarEntregas(motoboyUid) {
     });
 
     minhasEntregas = ordenarRota(minhas);
+    sincronizarChats();
     pedidoEmRotaAtual = minhasEntregas[0] || null;
     AppState.entregaAtiva = Boolean(pedidoEmRotaAtual);
     ajustarGps();
@@ -598,7 +608,6 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
     : p.formaPagamento === 'pix' ? '<span class="mb-cobrar">Pix: confirme com a loja</span>'
     : `<span class="mb-cobrar">💵 Cobrar ${formatarCentavos(p.totalCentavos)} · ${esc(FORMA[p.formaPagamento] || p.formaPagamento || '')}</span>`;
   const ep = pedido.enderecoPartes || null;
-  const zapCliente = String(pedido.clienteWhatsapp || '').replace(/\D/g, '');
   // Quem recebe (se for outra pessoa com telefone) é quem o entregador chama na porta
   const zapContato = String(pedido.recebedorWhats || pedido.clienteWhatsapp || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
 
@@ -623,8 +632,8 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         </div>
       ` : ''}
 
-      <p style="margin-top:8px;"><strong>Cliente:</strong> ${esc(pedido.clienteNome)}${pedido.clienteVip ? ' <span class="badge-vip">⭐ VIP</span>' : ''}</p>
-      ${pedido.recebedorNome ? `<div class="mb-recebedor">👤 Quem recebe: <strong>${esc(pedido.recebedorNome)}</strong>${pedido.recebedorWhats ? ` · <a href="https://wa.me/55${esc(String(pedido.recebedorWhats).replace(/^55/, ''))}" target="_blank" rel="noopener">💬 chamar</a>` : ''}</div>` : ''}
+      <p style="margin-top:8px;"><strong>Cliente:</strong> ${esc(primeiroNome(pedido.clienteNome))}${pedido.clienteVip ? ' <span class="badge-vip">⭐ VIP</span>' : ''}${mascararTelefone(pedido.clienteWhatsapp) ? ` <span class="mb-tel-mascara">📞 ${esc(mascararTelefone(pedido.clienteWhatsapp))}</span>` : ''}</p>
+      ${pedido.recebedorNome ? `<div class="mb-recebedor">👤 Quem recebe: <strong>${esc(primeiroNome(pedido.recebedorNome))}</strong>${mascararTelefone(pedido.recebedorWhats) ? ` · ${esc(mascararTelefone(pedido.recebedorWhats))}` : ''}</div>` : ''}
       ${pedido.tipoLocal === 'condominio' ? '<div class="mb-alerta-pino">🏢 Condomínio: entregue na portaria se não puder subir.</div>' : pedido.tipoLocal === 'rural' ? '<div class="mb-alerta-pino">🌳 Sítio / área rural: siga o pino; a referência ajuda na entrada.</div>' : ''}
       ${ep && ep.rua ? `
         ${ep.bairro ? `<p class="mb-bairro">${esc(ep.bairro.toUpperCase())}</p>` : ''}
@@ -632,7 +641,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         ${ep.compl ? `<p class="mb-referencia">🏠 <strong>${esc(ep.compl)}</strong></p>` : ''}
         ${ep.apelido ? `<p class="gc-dica" style="margin:2px 0;">Endereço salvo como: ${esc(ep.apelido)}</p>` : ''}`
         : `<p class="mb-endereco"><strong>📍 ${esc(pedido.enderecoTexto)}</strong></p>`}
-      ${pedido.pinoManual ? `<div class="mb-alerta-pino">⚠ O cliente ajustou o pino no mapa à mão. Confira a referência${zapCliente ? ` ou <a href="https://wa.me/55${esc(zapCliente.replace(/^55/, ''))}" target="_blank" rel="noopener">chame no WhatsApp</a>` : ''} se não achar.</div>` : ''}
+      ${pedido.pinoManual ? `<div class="mb-alerta-pino">⚠ O cliente ajustou o pino no mapa à mão. Confira a referência ou fale pelo 💬 Chat se não achar.</div>` : ''}
       ${!pedido.destinoCoords && pedido.tipoEntrega === 'entrega' ? '<div class="mb-alerta-pino">⚠ Sem pino no mapa: o GPS vai pelo nome da rua. Confira a referência.</div>' : ''}
       ${pago(pedido) ? '<div class="mb-selo-pago">✅ PAGO ONLINE <small>não cobrar nada</small></div>' : `<p class="mb-valor">${linhaCobranca(pedido)}</p>`}
       ${!pago(pedido) && /cartao/.test(pedido.formaPagamento || '') ? `<p class="mb-alerta-pino">💳 Digite exatamente <strong>${formatarCentavos(pedido.totalCentavos)}</strong> na maquininha e <strong>mostre o visor ao cliente</strong> antes de ele passar o cartão.</p>` : ''}
@@ -659,8 +668,8 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       <p class="mb-distancia" id="mb-distancia">${pedido.destinoCoords ? '📍 Calculando a distância até o cliente...' : ''}</p>
       <div class="mb-atalhos">
         <a href="${wazeUrl}" target="_blank" rel="noopener">🗺️<span>Rota (Waze)</span></a>
-        ${zapContato ? `<a href="https://wa.me/55${esc(zapContato)}?text=${encodeURIComponent(`Olá, sou o entregador da ${AppState.lojaDados.nome || 'loja'} e cheguei no seu endereço!`)}" target="_blank" rel="noopener">💬<span>WhatsApp</span></a>
-        <a href="tel:+55${esc(zapContato)}">📞<span>Ligar</span></a>` : '<span class="mb-atalho-off">💬<span>Sem telefone</span></span><span class="mb-atalho-off">📞<span>Sem telefone</span></span>'}
+        <button type="button" class="mb-atalho-chat" data-chat="${esc(pedido.id)}">💬<span>Chat com cliente</span><b class="mb-chat-badge hidden" data-chat-badge="${esc(pedido.id)}">0</b></button>
+        <span class="mb-atalho-off" title="Telefone protegido">📞<span>${zapContato ? esc(mascararTelefone(zapContato)) : 'Sem telefone'}</span></span>
       </div>
       <a class="mb-maps" href="${mapsUrl}" target="_blank" rel="noopener">ou abrir no Google Maps</a>
       <div id="btn-concluir-entrega" class="mb-deslizar" role="slider" aria-label="Deslize para confirmar a entrega" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
@@ -689,6 +698,8 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
           </div>`).join('')}
       </div>` : ''}
   `;
+  box.querySelectorAll('[data-chat]').forEach(b => { b.onclick = () => chats.get(b.dataset.chat)?.abrir(); });
+  chats.get(pedido.id)?.atualizarBadges();
   const ids = minhasEntregas.map(p => p.id);
   const trocar = (i, j) => { const n = [...ids]; [n[i], n[j]] = [n[j], n[i]]; mudarOrdem(n, motoboyUid); };
   box.querySelectorAll('[data-subir]').forEach(b => { b.onclick = () => { const i = ids.indexOf(b.dataset.subir); if (i > 0) trocar(i, i - 1); }; });

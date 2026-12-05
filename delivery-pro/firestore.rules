@@ -128,6 +128,27 @@ service cloud.firestore {
                    .hasOnly(['status', 'motoboyCoords', 'gpsAtualizadoEm', 'entregueEm', 'coordsBaixa', 'justificativaBaixa']));
 
         allow delete: if ehDono(lojaId);
+
+        // Chat da entrega (entregador ↔ cliente), sem trocar telefone.
+        // Ler: quem tem o link do pedido (o mesmo critério do acompanhamento: ID longo e aleatório).
+        // Enviar: só enquanto o pedido está "em rota". O entregador só fala no pedido que é dele.
+        // Ninguém edita nem apaga mensagem (só o dono apaga).
+        match /chat_entrega/{msgId} {
+          function pedidoPai() {
+            return get(/databases/$(database)/documents/lojas/$(lojaId)/pedidos/$(pedidoId)).data;
+          }
+          allow read: if true;
+          allow create: if pedidoPai().status == 'entrega'
+            && request.resource.data.keys().hasOnly(['de', 'texto', 'criadoEm'])
+            && textoAte(request.resource.data.texto, 300)
+            && request.resource.data.criadoEm == request.time
+            && (request.resource.data.de == 'cliente'
+                || (request.resource.data.de == 'motoboy'
+                    && logado()
+                    && pedidoPai().get('motoboyId', null) == request.auth.uid));
+          allow update: if false;
+          allow delete: if ehDono(lojaId);
+        }
       }
     }
   }

@@ -1,0 +1,147 @@
+// Chat da entrega (entregador ↔ cliente), em tempo real, só enquanto o pedido está "em rota".
+// Mensagens em lojas/{lojaId}/pedidos/{pedidoId}/chat_entrega. Ninguém vê o telefone de ninguém.
+// Depois de entregue, o chat fecha: dá para ler, mas não para enviar.
+import { db, esc, showToast } from './config.js';
+import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+const RAPIDAS = {
+  motoboy: ['🛵 Estou a caminho', '📍 Cheguei! Estou na porta', '🔔 Pode descer, por favor?', '🏢 Estou na portaria', '❓ Não acho o endereço, pode me orientar?'],
+  cliente: ['🏃 Já estou descendo', '🏢 Pode deixar na portaria', '🔔 Toque o interfone, por favor', '⏳ Aguarde 2 minutos, por favor', '📍 Vou te esperar no portão']
+};
+const MAX = 300;
+
+const tempoDe = (m) => (m.criadoEm?.toMillis ? m.criadoEm.toMillis() : Date.now());
+const horaDe = (m) => new Date(tempoDe(m)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+// Telefone mascarado para o entregador: (11) *****-4821
+export function mascararTelefone(tel) {
+  const d = String(tel || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  if (d.length < 10) return '';
+  return `(${d.slice(0, 2)}) *****-${d.slice(-4)}`;
+}
+export const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0] || 'Cliente';
+
+/**
+ * Cria (ou reaproveita) o chat de um pedido.
+ * lado: 'motoboy' | 'cliente'. outro: como chamar a outra pessoa ("Cliente Ana", "Entregador").
+ * Contador de não lidas: qualquer elemento [data-chat-badge="<pedidoId>"] na página.
+ */
+export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
+  const chaveLido = `chat_lido_${pedidoId}_${lado}`;
+  let lido = 0;
+  try { lido = Number(localStorage.getItem(chaveLido)) || 0; } catch (_) {}
+  let msgs = [];
+  let aberto = true; // pedido em rota (pode enviar)
+  let painel = null;
+  let primeira = true;
+  let enviando = false;
+
+  const marcarLido = () => {
+    const ultimo = msgs.length ? tempoDe(msgs[msgs.length - 1]) : 0;
+    if (ultimo > lido) { lido = ultimo; try { localStorage.setItem(chaveLido, String(lido)); } catch (_) {} }
+  };
+  const naoLidas = () => msgs.filter(m => m.de !== lado && tempoDe(m) > lido).length;
+
+  const atualizarBadges = () => {
+    const n = painel ? 0 : naoLidas();
+    document.querySelectorAll(`[data-chat-badge="${CSS.escape(pedidoId)}"]`).forEach(b => {
+      b.textContent = n > 9 ? '9+' : String(n);
+      b.classList.toggle('hidden', !n);
+    });
+  };
+
+  const desenharMensagens = () => {
+    if (!painel) return;
+    const lista = painel.querySelector('.ce-lista');
+    lista.innerHTML = msgs.length
+      ? msgs.map(m => `<div class="ce-msg ${m.de === lado ? 'ce-minha' : 'ce-dele'}"><span>${esc(m.texto)}</span><small>${horaDe(m)}</small></div>`).join('')
+      : `<p class="ce-vazio">Nenhuma mensagem ainda. Use um botão pronto abaixo ou escreva.</p>`;
+    lista.scrollTop = lista.scrollHeight;
+    const rodape = painel.querySelector('.ce-rodape');
+    rodape.classList.toggle('hidden', !aberto);
+    painel.querySelector('.ce-fechado').classList.toggle('hidden', aberto);
+  };
+
+  const parar = onSnapshot(
+    query(collection(db, 'lojas', lojaId, 'pedidos', pedidoId, 'chat_entrega'), orderBy('criadoEm', 'asc')),
+    (snap) => {
+      const antes = msgs.length;
+      msgs = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
+      const novasDele = msgs.slice(antes).filter(m => m.de !== lado);
+      if (!primeira && novasDele.length && !painel) {
+        showToast(`💬 ${outro}: ${novasDele[novasDele.length - 1].texto}`);
+        try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (_) {}
+      }
+      primeira = false;
+      if (painel) marcarLido();
+      desenharMensagens();
+      atualizarBadges();
+    },
+    (err) => console.error('chat', err)
+  );
+
+  const enviar = async (texto) => {
+    texto = String(texto || '').trim().slice(0, MAX);
+    if (!texto || enviando) return;
+    if (!aberto) { showToast('O chat foi encerrado: o pedido já foi entregue.'); return; }
+    enviando = true;
+    try {
+      await addDoc(collection(db, 'lojas', lojaId, 'pedidos', pedidoId, 'chat_entrega'), { de: lado, texto, criadoEm: serverTimestamp() });
+      const campo = painel && painel.querySelector('.ce-campo');
+      if (campo) campo.value = '';
+    } catch (err) {
+      console.error(err);
+      showToast(err && err.code === 'permission-denied' ? 'O chat está fechado para este pedido.' : 'Não foi possível enviar. Confira a internet.');
+    } finally {
+      enviando = false;
+    }
+  };
+
+  const fecharPainel = () => {
+    if (!painel) return;
+    painel.remove();
+    painel = null;
+    document.body.classList.remove('ce-aberto');
+    atualizarBadges();
+  };
+
+  const abrir = () => {
+    if (painel) return;
+    painel = document.createElement('div');
+    painel.className = 'ce-fundo';
+    painel.innerHTML = `
+      <div class="ce-painel" role="dialog" aria-modal="true" aria-label="Chat da entrega">
+        <div class="ce-topo">
+          <div><strong>💬 ${esc(outro)}</strong><small>Sem trocar telefone · fecha quando o pedido for entregue</small></div>
+          <button type="button" class="ce-x" aria-label="Fechar chat">✕</button>
+        </div>
+        <div class="ce-lista" aria-live="polite"></div>
+        <div class="ce-fechado hidden">🔒 Chat encerrado: o pedido foi entregue.</div>
+        <div class="ce-rodape">
+          <div class="ce-rapidas">${RAPIDAS[lado].map(t => `<button type="button" data-rapida="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <form class="ce-form">
+            <input class="ce-campo" maxlength="${MAX}" placeholder="Escreva uma mensagem..." aria-label="Mensagem" autocomplete="off" />
+            <button type="submit" class="ce-enviar" aria-label="Enviar">➤</button>
+          </form>
+        </div>
+      </div>`;
+    document.body.appendChild(painel);
+    document.body.classList.add('ce-aberto');
+    painel.addEventListener('click', (e) => { if (e.target === painel) fecharPainel(); });
+    painel.querySelector('.ce-x').onclick = fecharPainel;
+    painel.querySelectorAll('[data-rapida]').forEach(b => b.onclick = () => enviar(b.dataset.rapida));
+    painel.querySelector('.ce-form').onsubmit = (e) => { e.preventDefault(); enviar(painel.querySelector('.ce-campo').value); };
+    marcarLido();
+    desenharMensagens();
+    atualizarBadges();
+  };
+
+  return {
+    pedidoId,
+    abrir,
+    atualizarBadges,
+    // Pedido saiu de "em rota" (entregue, cancelado...): fecha o envio
+    definirAberto(v) { aberto = !!v; desenharMensagens(); },
+    encerrar() { try { parar(); } catch (_) {} fecharPainel(); }
+  };
+}
