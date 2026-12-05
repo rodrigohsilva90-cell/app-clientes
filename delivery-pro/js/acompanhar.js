@@ -7,6 +7,7 @@ import { cartaoNotificacao } from './push-cliente.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { avisoCompraSegura } from './ui.js';
 import { criarChatEntrega } from './chat-entrega.js';
+import { pixLoja, desenharPixLoja } from './pix-loja.js';
 
 const CHAVE_LOCAL = (lojaId) => `meus_pedidos_${lojaId}`;
 const VALIDADE_MS = 24 * 60 * 60 * 1000; // aviso no cardápio some depois de 24h
@@ -76,6 +77,7 @@ export function iniciarAcompanhamento(pedidoId) {
   root.innerHTML = `
     <a href="/${esc(AppState.slug)}" class="btn-outline-sm" style="text-decoration:none; display:inline-block; margin-bottom:12px;">${AppState.lojaDados && AppState.lojaDados.layoutVitrine === 'varejo' ? '← Voltar à loja' : '← Voltar ao cardápio'}</a>
     <div class="card" id="acomp-status"><p>Carregando seu pedido...</p></div>
+    <div class="card hidden acomp-pixloja" id="acomp-pixloja"></div>
     <div class="card hidden acomp-chegando" id="acomp-chegando">🏁 <strong>O entregador está chegando ao seu endereço!</strong><span>Fique de olho no portão ou no interfone.</span></div>
     <div class="card hidden acomp-retirada" id="acomp-retirada"></div>
     <div class="card hidden acomp-tentativa" id="acomp-tentativa"></div>
@@ -115,6 +117,7 @@ export function iniciarAcompanhamento(pedidoId) {
       if (p.status === 'entrega' && p.motoboyCoords && p.motoboyCoords.naLoja) p = { ...p, status: 'preparo', comEntregador: true, motoboyCoords: null };
       renderStatus(p);
       renderItens(p);
+      renderPixLoja(p);
       renderMapa(p);
       renderAvaliacao(p);
       renderRetirada(p);
@@ -405,6 +408,24 @@ function renderAvaliacao(p) {
       box.innerHTML = ok ? `<p>💚 Obrigado pela avaliação (${'★'.repeat(nota)})!</p>` : '<p>Não foi possível enviar agora. Tente de novo pelo cardápio.</p>';
     };
   });
+}
+
+// Pix combinado (sem Mercado Pago): QR da chave da loja com o valor do pedido, se o dono deixou mostrar
+function renderPixLoja(p) {
+  const box = document.getElementById('acomp-pixloja');
+  if (!box) return;
+  const chave = pixLoja();
+  const mostrar = chave && chave.mostrarCliente !== false && p.formaPagamento === 'pix' && !p.pix && p.pagamentoStatus !== 'aprovado'
+    && !['concluido', 'cancelado', 'ocorrencia', 'aguardando_pagamento'].includes(p.status) && Number(p.totalCentavos) > 0;
+  box.classList.toggle('hidden', !mostrar);
+  if (!mostrar) { box.dataset.valor = ''; box.innerHTML = ''; return; }
+  if (box.dataset.valor === String(p.totalCentavos)) return; // já está na tela (não piscar)
+  box.dataset.valor = String(p.totalCentavos);
+  box.innerHTML = `<strong>💠 Pague com Pix</strong>
+    <p class="gc-dica">No celular: toque em <strong>Copiar código Pix</strong>, abra o app do banco → Pix → <strong>Pix Copia e Cola</strong>. No computador: aponte a câmera do app do banco para o QR Code.</p>
+    <div data-pixl></div>
+    <p class="gc-dica">A loja confere o pagamento no extrato. Se preferir, pague na entrega ou na retirada.</p>`;
+  desenharPixLoja(box.querySelector('[data-pixl]'), { valorCentavos: Number(p.totalCentavos), txid: `PED${p.numeroPedido || ''}` });
 }
 
 function renderItens(p) {

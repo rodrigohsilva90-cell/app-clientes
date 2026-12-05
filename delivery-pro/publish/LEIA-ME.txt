@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 81c73593ae8681eabe4f9e8f0cba5d2ba17eee29d38e7b30b7da2a426c9404a4).
+worker.js = cópia EXATA do que está no ar (sha256 840ee0ebf95329284baa6bcfe684bad132a9e39a07c0fa47a97b9e6209728bea).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -248,3 +248,11 @@ Privacidade do entregador + chat da entrega (sw v91):
 - F3/F4/F5/F6/F11/F12: preventDefault + stopPropagation. Funciona com o cursor na busca; não age
   com uma lista (select) nativa aberta. Alt+número usa e.code (funciona no Mac).
 - sw.js: delivery-pro-v98.
+
+## Chave Pix da loja (QR Code com o valor) — sw v99
+- ⚙ Configurações → Página da loja → "💠 Chave Pix da loja" (js/pix-loja.js). Opcional. Pede a senha do dono de novo para salvar.
+- Fica em lojas/{id}.pixLoja = { ativo, tipo, chave, nome, cidade, mostrarCliente }. Só o dono grava (regras já existentes).
+- Gera o Pix Copia e Cola (BR Code estático do Banco Central, com CRC16) e o QR (qr.js). Não passa por servidor.
+- Onde aparece: PDV (pagamento → Pix mostra o QR com o valor), cartão do pedido Pix no balcão (botão "QR Pix" + WhatsApp),
+  app do motoboy (pedido Pix não pago) e tela de acompanhar do cliente (se "mostrarCliente" e não for Pix automático).
+- Antigolpe: sempre o aviso "só conte como pago quando aparecer no extrato".

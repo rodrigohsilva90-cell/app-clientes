@@ -14,6 +14,7 @@ import { statusAssinatura } from './plano.js';
 import { abrirAvaliacoes } from './avaliacoes.js';
 import { abrirCarrinhos } from './carrinhos.js';
 import { abrirConfigPix } from './config-pix.js';
+import { abrirConfigPixLoja, abrirPixLoja, pixLoja } from './pix-loja.js';
 import { abrirImportarCardapio } from './importar-cardapio.js';
 import { pedirAceiteTermos } from './termos.js';
 import { abrirRelatorios } from './relatorios.js';
@@ -522,7 +523,7 @@ function criarCardPedidoBalcao(p) {
       <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}</span>
       <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? '<strong class="pago-ok">✅ PAGO</strong>' : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
     </div>
-    ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? '<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.</div>' : ''}
+    ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? `<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.${pixLoja() ? ' <button type="button" class="btn-outline-sm" data-pix-qr>💠 QR Pix</button>' : ''}</div>` : ''}
     ${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? `<div class="pc-troco">💵 Troco: ${formatarCentavos(p.trocoParaCentavos - p.totalCentavos)}</div>` : ''}
     ${situacao}
     ${principal}
@@ -546,6 +547,7 @@ function criarCardPedidoBalcao(p) {
   const det = div.querySelector('[data-detalhes]');
   det.addEventListener('toggle', () => { if (det.open) cardsAbertos.add(p.id); else cardsAbertos.delete(p.id); });
 
+  div.querySelector('[data-pix-qr]')?.addEventListener('click', () => abrirPixLoja({ valorCentavos: p.totalCentavos, txid: `PED${p.numeroPedido || ''}`, titulo: `Pix do pedido #${p.numeroPedido || p.id.slice(0, 4)}`, whatsapp: p.clienteWhatsapp }));
   div.querySelector('[data-print]')?.addEventListener('click', () => imprimirComandaTermica(p));
   div.querySelector('[data-resumo]')?.addEventListener('click', () => copiarResumoAvulso(p));
   div.querySelector('[data-converter]')?.addEventListener('click', () => converterParaRetirada(p));
@@ -878,6 +880,7 @@ const MENU_CONFIG = [
     { icone: '🕒', nome: 'Horários', dica: 'Dias e horas de funcionamento', abrir: () => abrirConfigHorarios() },
     { icone: '🛵', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
     { icone: '🔳', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },
+    { icone: '💠', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
     { icone: '💳', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() }
   ] },
   { titulo: '👥 Equipe', itens: [

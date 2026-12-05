@@ -6,7 +6,7 @@ import { AppState } from './router.js';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
 // Antigolpe: pede a senha do dono de novo antes de trocar/desligar a conta que recebe o Pix
-function confirmarSenha() {
+export function confirmarSenha() {
   return new Promise((resolver) => {
     const ov = document.createElement('div');
     ov.className = 'gc-overlay';

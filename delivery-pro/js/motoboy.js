@@ -4,6 +4,7 @@ import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
+import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
@@ -646,6 +647,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       ${!pedido.destinoCoords && pedido.tipoEntrega === 'entrega' ? '<div class="mb-alerta-pino">⚠ Sem pino no mapa: o GPS vai pelo nome da rua. Confira a referência.</div>' : ''}
       ${pago(pedido) ? '<div class="mb-selo-pago">✅ PAGO ONLINE <small>não cobrar nada</small></div>' : `<p class="mb-valor">${linhaCobranca(pedido)}</p>`}
       ${!pago(pedido) && /cartao/.test(pedido.formaPagamento || '') ? `<p class="mb-alerta-pino">💳 Digite exatamente <strong>${formatarCentavos(pedido.totalCentavos)}</strong> na maquininha e <strong>mostre o visor ao cliente</strong> antes de ele passar o cartão.</p>` : ''}
+      ${!pago(pedido) && pedido.formaPagamento === 'pix' && pixLoja() ? `<button type="button" class="btn-outline-sm mb-pix-qr" id="btn-pix-qr">💠 Mostrar QR Pix de ${formatarCentavos(pedido.totalCentavos)} ao cliente</button>` : ''}
 
       <div class="mb-detalhe" style="margin:10px 0; padding:8px; background:var(--bg); border-radius:8px; font-size:13px;">
         <strong>Conferência de Itens:</strong>
@@ -766,6 +768,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       if (ligar && aqui) mapaMotoboy.setView([aqui.lat, aqui.lng], 17);
     }, 120);
   };
+  document.getElementById('btn-pix-qr')?.addEventListener('click', () => abrirPixLoja({ valorCentavos: pedido.totalCentavos, txid: `PED${pedido.numeroPedido || ''}`, titulo: `Pix do pedido #${pedido.numeroPedido || ''}` }));
   document.getElementById('btn-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(true));
   document.getElementById('btn-sair-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(false));
   if (telaCheiaMapa && pedido.destinoCoords) { document.body.classList.add('mb-mapa-aberto'); setTimeout(() => { if (mapaMotoboy) mapaMotoboy.invalidateSize(); }, 300); }

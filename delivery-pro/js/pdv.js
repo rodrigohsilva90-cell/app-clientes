@@ -14,6 +14,7 @@ import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento } from './
 import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
+import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FORMAS = [
@@ -1011,6 +1012,7 @@ function pedirPagamento(valorTotal, iniciais = []) {
       ${gaveta ? '' : '<p class="gc-dica">💡 Este caixa não tem gaveta: dinheiro só no caixa com gaveta.</p>'}
       <label data-rotulo>Valor recebido (R$)<input data-valor inputmode="decimal" autocomplete="off" /></label>
       <div class="pdv-troco" data-troco></div>
+      <div class="pdv-pixqr hidden" data-pixqr></div>
       <button type="button" class="btn-outline-sm" data-add>➕ Lançar este pagamento (Enter)</button>
       <div class="pdv-pag-linhas" data-linhas></div>
       <div class="pdv-pag-falta" data-falta></div>
@@ -1023,6 +1025,16 @@ function pedirPagamento(valorTotal, iniciais = []) {
       const v = paraCentavos(inp.value) || 0;
       const troco = forma === 'dinheiro' && v > falta() ? v - falta() : 0;
       el.querySelector('[data-troco]').innerHTML = troco ? `TROCO: <strong>${reais(troco)}</strong>` : '';
+      // Pix: QR Code da chave da loja já com o valor (se o dono cadastrou a chave)
+      const boxPix = el.querySelector('[data-pixqr]');
+      const valorPix = forma === 'pix' && pixLoja() ? Math.min(v || falta(), falta()) : 0;
+      boxPix.classList.toggle('hidden', !valorPix);
+      if (!valorPix) boxPix.dataset.valor = '';
+      else if (boxPix.dataset.valor !== String(valorPix)) {
+        boxPix.dataset.valor = String(valorPix);
+        clearTimeout(boxPix._t);
+        boxPix._t = setTimeout(() => { if (el.isConnected && boxPix.dataset.valor === String(valorPix)) desenharPixLoja(boxPix, { valorCentavos: valorPix, compacto: true }); }, 250);
+      }
       el.querySelector('[data-linhas]').innerHTML = linhas.map((l, i) => `<div><span>${NOME_FORMA[l.forma]}${l.codigo ? ` ${esc(l.codigo)}` : ''}${l.trocoCentavos ? ` <small>(recebeu ${reais(l.recebidoCentavos)}, troco ${reais(l.trocoCentavos)})</small>` : ''}</span><strong>${reais(l.valorCentavos)}</strong><button type="button" data-tirar-pag="${i}" aria-label="Tirar">✕</button></div>`).join('');
       el.querySelectorAll('[data-tirar-pag]').forEach(b => b.onclick = () => { linhas.splice(Number(b.dataset.tirarPag), 1); inp.value = (falta() / 100).toFixed(2).replace('.', ','); render(); inp.focus(); });
       el.querySelector('[data-falta]').innerHTML = falta() ? `Falta: <strong>${reais(falta())}</strong>` : '✅ Pago';

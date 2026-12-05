@@ -897,7 +897,7 @@ function abrirModalCheckout() {
 
     <label style="${rotulo}">Forma de Pagamento</label>
     <select id="chk-pagamento" style="${campo}">
-      <option value="pix">${loja.pixOnline ? 'Pix — pague agora pelo QR Code (aprovação automática)' : 'Pix (a loja combina com você)'}</option>
+      <option value="pix">${loja.pixOnline ? 'Pix — pague agora pelo QR Code (aprovação automática)' : (loja.pixLoja && loja.pixLoja.ativo && loja.pixLoja.chave && loja.pixLoja.mostrarCliente !== false ? 'Pix — o QR Code com o valor aparece depois do pedido' : 'Pix (a loja combina com você)')}</option>
       <option value="cartao_entrega">Cartão na Entrega (Maquininha)</option>
       <option value="dinheiro">Dinheiro na Entrega</option>
     </select>
