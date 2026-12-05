@@ -65,8 +65,12 @@ service cloud.firestore {
       }
 
       // Histórico de turnos do caixa (abertura, fechamento e resumo)
+      // Turno fechado (selado) é imutável: ninguém altera pelo app, nem o dono. Correção só pelo servidor.
+      // (bastao_CX* guarda o fundo que ficou na gaveta; não tem status, então pode ser atualizado.)
       match /turnos/{turnoId} {
-        allow read, create, update: if ehEquipeTotal(lojaId);
+        allow read: if ehEquipeTotal(lojaId);
+        allow create: if ehEquipeTotal(lojaId) && request.resource.data.get('status', '') != 'fechado';
+        allow update: if ehEquipeTotal(lojaId) && resource.data.get('status', '') != 'fechado';
         allow delete: if false;
       }
 

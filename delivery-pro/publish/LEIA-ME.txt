@@ -277,3 +277,5 @@ Privacidade do entregador + chat da entrega (sw v91):
 - pdv-admin (Fechamento geral): Consolidado do dia (sem somar fundo de troco), colunas Retirado e Situação (Bateu/Diferença), CSV com as colunas novas.
 - Worker: saldoGaveta ignora despesa paga pela conta/Pix; log FECHAMENTO_TURNO leva snapshotId, justificativa e retirada.
 - Publicado em 5 partes pela KV FOTOS (chaves deploytmp-c0..c4 com expiração de 15 min, somem sozinhas).
+
+- Regras do Firestore publicadas: turno fechado (selado) não pode ser alterado pelo app; criar turno já "fechado" também é recusado. Turnos abertos e bastao_CX* seguem normais.
