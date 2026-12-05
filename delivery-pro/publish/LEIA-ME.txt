@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 31f718bef37488fe499ca0c60c11792e1590a545146145c785de6554b8e98a16).
+worker.js = cópia EXATA do que está no ar (sha256 6ebef1f43cafe79e027e8e437e202cded7b2d201a19fa0710152504a51949c4c).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -281,3 +281,11 @@ Privacidade do entregador + chat da entrega (sw v91):
 - Regras do Firestore publicadas: turno fechado (selado) não pode ser alterado pelo app; criar turno já "fechado" também é recusado. Turnos abertos e bastao_CX* seguem normais.
 
 - WhatsApp da loja editável em Ajustes → Aparência (só números, com DDD; tira o 55 se vier junto). sw v103.
+
+== Fechamento selado no servidor + Indicadores (sw v104) ==
+- Worker /api/pdv: selarFechamento grava fechamentos_caixa/{turnoId}_v{versao} (idempotente; versão velha = 409), reabrirTurno (PIN do supervisor + motivo; v1 fica "reaberto", fecha de novo como v2), trocarPagamento (dinheiro/cartão/pix, turno aberto, PIN, log AJUSTE_PAGAMENTO), indicadores/fechamento (dono e gerente; gerente não recebe financeiro/saldo).
+- fechamentos_caixa não tem regra no Firestore: só o Worker lê/grava.
+- Gerente = conta do balcão com gerente:true (Equipe → marcar; /api/equipe acao "gerente", só o dono).
+- Loja: taxaPagamentoPct, fundoTrocoPadraoCentavos, metaTempoEntregaMin, limiteConsumoInternoCentavos (Configurações → 💰 Caixa e taxas, js/config-caixa.js).
+- Telas: guarda com Finalizar/Transferir e Devolver/Converter troco, corrigir forma de pagamento antes de selar, taxas no bloco 3, js/indicadores.js (Hoje/7/30 dias, faixa de atenção, KPIs, top produtos, tempo de entrega), Central do caixa, abas Pedidos/Indicadores/Caixa/Configurações, aviso de mudança no menu (uma vez).
+- Publicado em 7 partes pela KV FOTOS (deploytmp-c0..c6, expiram em 15 min).
