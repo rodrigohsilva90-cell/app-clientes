@@ -1444,3 +1444,7 @@ body.ce-aberto { overflow: hidden; }
 .tm-rapidos .tm-zerar { font-weight: 600; color: var(--text-secondary); }
 .tm-enviar { margin-top: 12px; min-height: 50px; font-size: 17px; }
 .pdv-atalhos button.pdv-troco-motoboy { background: #B45309; color: #FFFFFF; font-weight: 700; }
+/* ⌨ Atalhos do PDV: "F4 / Alt+4" */
+.pdv-atalhos button kbd { font-family: inherit; font-size: 12px; font-weight: 800; background: #0F172A; color: #F8FAFC; border: 1px solid #475569; border-radius: 4px; padding: 1px 5px; margin-right: 4px; white-space: nowrap; }
+.pdv-atalhos button.pdv-troco-motoboy kbd { background: #78350F; border-color: #FBBF24; }
+.pdv-atalhos button.pdv-atalho-2 { background: #1E293B; border: 1px solid #334155; }

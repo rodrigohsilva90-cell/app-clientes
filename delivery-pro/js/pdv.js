@@ -3,7 +3,7 @@
 // Cada venda vira um pedido (canal 'balcao', origem 'pdv'), então relatórios, fechamento e fidelidade continuam iguais.
 // Recibo NÃO FISCAL (controle interno). Sem internet: a venda entra na fila do aparelho e sobe sozinha depois.
 // v2: cada aparelho é um terminal (CX1, CX2...) com turno próprio, recibo CX1-000001, modo quiosque (tela cheia travada),
-// auditoria imutável no servidor (/api/pdv), vale-troca, cadastro relâmpago (F6), entrada de estoque (F7) e trava por inatividade.
+// auditoria imutável no servidor (/api/pdv), vale-troca, cadastro relâmpago (F1), entrada de estoque (F7) e trava por inatividade.
 import { db, auth, formatarCentavos, showToast, esc, FIREBASE_CONFIG } from './config.js';
 import { signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { AppState } from './router.js';
@@ -136,14 +136,17 @@ export function abrirPdv(opcoes) {
       </div>
     </header>
     <nav class="pdv-atalhos">
-      <button type="button" data-tecla="F2">[F2] Buscar</button>
-      <button type="button" data-tecla="F4">[F4] Pagamento</button>
-      <button type="button" data-tecla="F6">[F6] Cadastro rápido</button>
-      <button type="button" data-tecla="F7">[F7] Entrada estoque</button>
-      <button type="button" data-tecla="F8">[F8] Sangria/Suprimento</button>
-      <button type="button" data-troco-motoboy class="pdv-troco-motoboy">💵 Troco Motoboy</button>
-      <button type="button" data-tecla="F9">[F9] Reimprimir</button>
-      <button type="button" data-tecla="Escape">[ESC] Cancelar/Voltar</button>
+      <button type="button" data-tecla="busca"><kbd>F2 / Alt+2</kbd> Buscar</button>
+      <button type="button" data-tecla="cliente"><kbd>F3 / Alt+3</kbd> Cliente</button>
+      <button type="button" data-tecla="pagamento"><kbd>F4 / Alt+4</kbd> Pagamento</button>
+      <button type="button" data-tecla="ajuste"><kbd>F6 / Alt+6</kbd> Desconto/Acréscimo</button>
+      <button type="button" data-troco-motoboy class="pdv-troco-motoboy"><kbd>F8 / Alt+8</kbd> 💵 Troco Motoboy</button>
+      <button type="button" data-tecla="limpar"><kbd>F9 / Alt+9</kbd> Limpar carrinho</button>
+      <button type="button" data-tecla="Escape"><kbd>Esc</kbd> Fechar/Voltar</button>
+      <button type="button" data-tecla="cadastro" class="pdv-atalho-2"><kbd>F1 / Alt+1</kbd> Cadastro rápido</button>
+      <button type="button" data-tecla="estoque" class="pdv-atalho-2"><kbd>F7 / Alt+7</kbd> Entrada estoque</button>
+      <button type="button" data-tecla="sangria" class="pdv-atalho-2"><kbd>Alt+5</kbd> Sangria/Suprimento</button>
+      <button type="button" data-tecla="reimprimir" class="pdv-atalho-2"><kbd>Alt+0</kbd> Reimprimir</button>
     </nav>
     <main class="pdv-corpo">
       <section class="pdv-esq">
@@ -253,36 +256,82 @@ function ligarEventos() {
     else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); destaque = Math.max(0, destaque - (e.key === 'ArrowUp' ? colunasGrade() : 1)); marcarDestaque(); }
     else if (e.key === 'Enter') { e.preventDefault(); entrarBusca(); }
   };
+  // Teclado do caixa: UM ouvinte global (fase de captura). Funciona até com o cursor na busca.
+  // Atalho duplo: F-tecla ou Alt+número (para teclados de notebook sem F-teclas fáceis).
   const tec = (e) => {
     if (!raiz) return;
-    if (modais.length) {
-      const m = modais[modais.length - 1];
-      if (/^F\d+$/.test(e.key) && !(m.teclas && ['F4', 'F9'].includes(e.key))) e.preventDefault();
-      if (e.key === 'Escape') { e.preventDefault(); if (!m.fixo) m.fechar(); return; }
-      if (m.teclas) m.teclas(e);
+    if (selectAberto && document.activeElement && document.activeElement.tagName === 'SELECT') { // lista nativa aberta: as teclas são dela
+      if (['Escape', 'Enter', 'Tab', ' '].includes(e.key)) selectAberto = false;
       return;
     }
-    // Janela do painel por cima (fechar caixa, sangria, PIN): ela cuida das próprias teclas
-    if (document.querySelector('.gc-overlay:not(.pdv-modal-fundo)')) return;
-    if (['F2', 'F4', 'F6', 'F7', 'F8', 'F9', 'Escape'].includes(e.key)) { e.preventDefault(); tecla(e.key); }
+    const cmd = comandoDaTecla(e);
+    if (/^F\d{1,2}$/.test(e.key)) e.preventDefault();               // nenhuma F-tecla faz a ação do navegador (F3 busca, F5 recarrega, F11, F12…)
+    if (BLOQUEAR.has(e.key)) e.stopPropagation();
+    if (modais.length) {
+      const m = modais[modais.length - 1];
+      if (e.key === 'Escape') { e.preventDefault(); if (!m.fixo) m.fechar(); return; }
+      if (cmd) e.preventDefault();
+      // Alt+número vale como a F-tecla dentro das janelas do caixa (Alt+Enter = F10)
+      if (m.teclas) m.teclas(cmd && e.altKey ? comoTecla(e, cmd) : e);
+      return;
+    }
+    // Janela do painel por cima (fechar caixa, sangria, troco, PIN): Esc fecha; as outras teclas ficam com ela
+    const ov = document.querySelector('.gc-overlay:not(.pdv-modal-fundo)');
+    if (ov) {
+      if (e.key === 'Escape') { const x = ov.querySelector('[data-fechar]'); if (x) { e.preventDefault(); e.stopPropagation(); x.click(); } }
+      return;
+    }
+    if (cmd) { e.preventDefault(); e.stopPropagation(); tecla(cmd); }
   };
+  // Lista de escolha (select) aberta com o mouse/toque: as setas e o Enter são dela
+  const marcarSelect = (e) => { selectAberto = Boolean(e.target && e.target.tagName === 'SELECT'); };
+  const soltarSelect = () => { selectAberto = false; };
+  document.addEventListener('pointerdown', marcarSelect, true);
+  document.addEventListener('change', soltarSelect, true);
+  document.addEventListener('focusout', soltarSelect, true);
+  desligar.push(() => { document.removeEventListener('pointerdown', marcarSelect, true); document.removeEventListener('change', soltarSelect, true); document.removeEventListener('focusout', soltarSelect, true); });
   document.addEventListener('keydown', tec, true);
   desligar.push(() => document.removeEventListener('keydown', tec, true));
 }
 
+// Mapa das teclas. F5/F11/F12 ficam bloqueadas (não recarregam nem saem da tela cheia sem querer).
+const TECLAS_F = { F1: 'cadastro', F2: 'busca', F3: 'cliente', F4: 'pagamento', F6: 'ajuste', F7: 'estoque', F8: 'troco', F9: 'limpar', F10: 'concluir' };
+const TECLAS_ALT = { 1: 'cadastro', 2: 'busca', 3: 'cliente', 4: 'pagamento', 5: 'sangria', 6: 'ajuste', 7: 'estoque', 8: 'troco', 9: 'limpar', 0: 'reimprimir' };
+const BLOQUEAR = new Set(['F3', 'F4', 'F5', 'F6', 'F11', 'F12']);
+const F_DO_COMANDO = { cadastro: 'F1', busca: 'F2', cliente: 'F3', pagamento: 'F4', ajuste: 'F6', estoque: 'F7', troco: 'F8', limpar: 'F9', concluir: 'F10', sangria: 'Alt5', reimprimir: 'Alt0' };
+let selectAberto = false;
+function comandoDaTecla(e) {
+  if (e.key === 'Escape') return 'Escape';
+  if (TECLAS_F[e.key] && !e.ctrlKey && !e.metaKey) return TECLAS_F[e.key];
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (e.key === 'Enter') return 'concluir';
+    const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code || ''); // e.code: no Mac o Alt+número vira outro símbolo em e.key
+    if (m) return TECLAS_ALT[m[1]] || null;
+  }
+  return null;
+}
+// Evento "como se fosse" a F-tecla, para as janelas que já entendem F4/F9/F10
+const comoTecla = (e, cmd) => ({ key: F_DO_COMANDO[cmd] || e.key, code: e.code, altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, target: e.target,
+  preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() });
+
 function tecla(t) {
-  if (t === 'F2') { $('[data-dir]').classList.remove('aberta'); const b = $('#pdv-busca'); b.focus(); b.select(); }
-  else if (t === 'F4') finalizar();
-  else if (t === 'F6') abrirCadastroRapido(ultimoNaoAchado);
-  else if (t === 'F7') abrirEntradaEstoque();
-  else if (t === 'F8') {
+  if (t === 'busca') { $('[data-dir]').classList.remove('aberta'); const b = $('#pdv-busca'); b.focus(); b.select(); }
+  else if (t === 'cliente') focarCliente();
+  else if (t === 'pagamento') finalizar();
+  else if (t === 'ajuste') escolherAjuste();
+  else if (t === 'troco') enviarTrocoMotoboy();
+  else if (t === 'limpar') limparCarrinho();
+  else if (t === 'concluir') showToast('F10 / Alt+Enter conclui a venda com a janela de pagamento aberta. Abra com F4.');
+  else if (t === 'cadastro') abrirCadastroRapido(ultimoNaoAchado);
+  else if (t === 'estoque') abrirEntradaEstoque();
+  else if (t === 'sangria') {
     if (!estado.caixaAberto) return showToast('Abra o caixa primeiro.');
     lancarMovimento(estado, {
       aoLancar: (tipo, valorCentavos, descricao) => registrarLog(tipo === 'sangria' ? 'SANGRIA' : tipo === 'suprimento' ? 'SUPRIMENTO' : 'DESPESA', { valorCentavos, descricao }),
       aoTransferir: terminal && terminal.possuiGavetaDinheiro ? abrirTransferencia : null
     });
   }
-  else if (t === 'F9') reimprimir();
+  else if (t === 'reimprimir') reimprimir();
   else if (t === 'Escape') {
     const b = $('#pdv-busca');
     if ($('[data-dir]').classList.contains('aberta')) { $('[data-dir]').classList.remove('aberta'); focarBusca(); }
@@ -290,6 +339,42 @@ function tecla(t) {
     else if (venda.itens.length) { descartarVenda('Cancelar esta venda? Os itens serão tirados do recibo.').then(ok => { if (ok) { venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); } }); }
     else sair();
   }
+}
+
+// F3: vai para os dados do cliente (telefone primeiro). Na venda de balcão, troca para "Telefone / Entrega".
+function focarCliente() {
+  if (venda.modo !== 'telefone') { venda.modo = 'telefone'; renderFormCliente(); renderRecibo(); }
+  $('[data-dir]').classList.add('aberta');
+  const campo = $('[data-form-cliente] [data-c="tel"]');
+  if (campo) { campo.focus(); campo.select(); }
+}
+
+// F6: desconto ou acréscimo (D / A ou 1 / 2)
+function escolherAjuste() {
+  if (!venda.itens.length) return showToast('Coloque um produto no carrinho primeiro.');
+  const m = abrirModal(`
+    <h3>Desconto ou acréscimo?</h3>
+    <div class="pdv-formas">
+      <button type="button" data-aj="d">[D] ➖ Desconto</button>
+      <button type="button" data-aj="a">[A] ➕ Acréscimo</button>
+    </div>
+    <p class="gc-dica">Esc fecha sem mudar nada.</p>`);
+  const ir = (q) => { m.fechar(true); setTimeout(() => (q === 'd' ? editarDesconto() : editarAcrescimo()), 0); };
+  m.el.querySelectorAll('[data-aj]').forEach(b => b.onclick = () => ir(b.dataset.aj));
+  m.teclas = (e) => {
+    const k = String(e.key || '').toLowerCase();
+    if (k === 'd' || k === '1') { e.preventDefault(); ir('d'); }
+    else if (k === 'a' || k === '2') { e.preventDefault(); ir('a'); }
+  };
+  m.el.querySelector('[data-aj="d"]').focus();
+}
+
+// F9: limpar o carrinho (pergunta antes; pode pedir o PIN, igual a cancelar a venda)
+async function limparCarrinho() {
+  if (!venda.itens.length) return showToast('O carrinho já está vazio.');
+  if (!(await descartarVenda('Limpar o carrinho? Todos os itens serão tirados desta venda.'))) return;
+  venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca();
+  showToast('🧹 Carrinho limpo.');
 }
 
 // 💵 Troco ao motoboy: sai da gaveta deste caixa e volta no acerto dele (não é sangria)
@@ -335,7 +420,7 @@ function entrarBusca() {
   if (/^\d{6,}$/.test(termo) || !lista.length) {
     bipe(false);
     if (/^[0-9A-Za-z-]{4,20}$/.test(termo)) ultimoNaoAchado = termo;
-    showToast(`Código "${termo}" não encontrado. F6 = cadastro rápido.`);
+    showToast(`Código "${termo}" não encontrado. F1 = cadastro rápido.`);
     b.select(); return;
   }
   adicionarProduto(lista[Math.min(destaque, lista.length - 1)], qtd);
@@ -929,7 +1014,7 @@ function pedirPagamento(valorTotal, iniciais = []) {
       <button type="button" class="btn-outline-sm" data-add>➕ Lançar este pagamento (Enter)</button>
       <div class="pdv-pag-linhas" data-linhas></div>
       <div class="pdv-pag-falta" data-falta></div>
-      <button type="button" class="pdv-finalizar" data-confirmar>CONFIRMAR VENDA (F4)</button>`, () => resolver(null));
+      <button type="button" class="pdv-finalizar" data-confirmar>CONFIRMAR VENDA (F10 / Alt+Enter)</button>`, () => resolver(null));
     const el = m.el;
     const inp = el.querySelector('[data-valor]');
     const render = () => {
@@ -978,7 +1063,7 @@ function pedirPagamento(valorTotal, iniciais = []) {
     m.teclas = (e) => {
       const f = FORMAS.find(x => x.tecla === e.key);
       if (f && document.activeElement !== inp) { e.preventDefault(); escolher(f.id, true); return; }
-      if (e.key === 'F4') { e.preventDefault(); confirmar(); }
+      if (e.key === 'F4' || e.key === 'F10') { e.preventDefault(); confirmar(); }
       else if (e.key === 'Enter') {
         if (document.activeElement && document.activeElement.matches('[data-tirar-pag]')) return;
         e.preventDefault();
@@ -1292,7 +1377,7 @@ async function abrirCamera() {
     ultimo = c; ultimoEm = Date.now();
     const prod = acharPorCodigo(c);
     if (prod) { adicionarProduto(prod, 1); ultimoProd = prod; mais1.disabled = false; mais1.textContent = `+1 ${prod.nome.slice(0, 18)}`; status.textContent = `✔ ${prod.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; }
-    else { bipe(false); ultimoNaoAchado = c; status.textContent = `Código ${c} não cadastrado. Feche e use F6 (cadastro rápido).`; }
+    else { bipe(false); ultimoNaoAchado = c; status.textContent = `Código ${c} não cadastrado. Feche e use F1 (cadastro rápido).`; }
   };
   // "+1": mesmo produto de novo sem precisar mirar outra vez (ex.: 6 latas iguais)
   mais1.onclick = () => { if (ultimoProd) { adicionarProduto(ultimoProd, 1); status.textContent = `✔ +1 ${ultimoProd.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; } };
@@ -1572,7 +1657,7 @@ function contextoAcerto() {
   return terminal && estado.turnoId ? { terminalId: terminal.id, terminalNome: nomeCurto(terminal), turnoId: estado.turnoId, gaveta: Boolean(terminal.possuiGavetaDinheiro), dono: ehDono() } : { dono: ehDono() };
 }
 
-// F8 → "Para outro caixa": troco passado de uma gaveta para outra (sai daqui e entra lá no mesmo instante)
+// Alt+5 (Sangria/Suprimento) → "Para outro caixa": troco passado de uma gaveta para outra (sai daqui e entra lá no mesmo instante)
 async function abrirTransferencia() {
   if (!estado.caixaAberto || !estado.turnoId) return showToast('Abra o caixa primeiro.');
   let lista = [];
@@ -1947,11 +2032,11 @@ async function aplicarVale(codigo) {
   } catch (err) { bipe(false); showToast(err instanceof TypeError ? 'O vale-troca precisa de internet para ser conferido.' : err.message, 5000); }
 }
 
-// ===================== F6: cadastro relâmpago =====================
+// ===================== F1: cadastro relâmpago =====================
 function abrirCadastroRapido(codigo = '') {
   const m = abrirModal(`
     <form novalidate>
-      <h3>⚡ Cadastro relâmpago (F6)</h3>
+      <h3>⚡ Cadastro relâmpago (F1)</h3>
       <p class="gc-dica">O produto entra na hora para vender e fica marcado <strong>“revisar cadastro”</strong> para o dono completar depois (foto, categoria, custo).</p>
       <label>Nome do produto<input name="nome" maxlength="80" autocomplete="off" /></label>
       <label>Preço de venda (R$)<input name="preco" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
@@ -2020,7 +2105,7 @@ function abrirEntradaEstoque() {
     achados.innerHTML = lista.map(p => `<button type="button" class="pdv-opcao" data-ep="${esc(p.id)}">${esc(p.nome)}</button>`).join('');
     achados.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => escolher(produtos.find(p => p.id === b.dataset.ep)));
   };
-  f.busca.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const p = acharPorCodigo(f.busca.value) || produtos.find(x => x.id === (achados.querySelector('[data-ep]') || {}).dataset?.ep); if (p) escolher(p); else showToast('Produto não encontrado. Use F6 para cadastrar.'); } };
+  f.busca.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const p = acharPorCodigo(f.busca.value) || produtos.find(x => x.id === (achados.querySelector('[data-ep]') || {}).dataset?.ep); if (p) escolher(p); else showToast('Produto não encontrado. Use F1 para cadastrar.'); } };
   f.busca.focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
