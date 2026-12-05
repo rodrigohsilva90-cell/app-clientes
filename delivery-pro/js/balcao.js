@@ -876,7 +876,7 @@ const MENU_CONFIG = [
     { icone: '📥', nome: 'Importar cardápio', dica: 'Modelo pronto do seu ramo ou planilha', abrir: () => abrirImportarCardapio() }
   ] },
   { titulo: '🏪 Página da loja', itens: [
-    { icone: '🎨', nome: 'Aparência', dica: 'Logo, capa, cores e descrição', abrir: () => abrirConfigAparencia() },
+    { icone: '🎨', nome: 'Aparência', dica: 'Logo, capa, cores, descrição e WhatsApp da loja', abrir: () => abrirConfigAparencia() },
     { icone: '🕒', nome: 'Horários', dica: 'Dias e horas de funcionamento', abrir: () => abrirConfigHorarios() },
     { icone: '🛵', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
     { icone: '🔳', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },

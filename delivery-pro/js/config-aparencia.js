@@ -66,6 +66,10 @@ export function abrirConfigAparencia() {
       <label style="${rotulo}">Faixa de aviso no topo (opcional, até 80 letras)</label>
       <input name="aviso" maxlength="80" placeholder="Ex: Frete grátis acima de R$ 60 🎉" value="${esc(l.avisoTopo || '')}" style="${campo}" />
 
+      <label style="${rotulo}">WhatsApp da loja (com DDD)</label>
+      <input name="whatsapp" type="tel" inputmode="numeric" maxlength="20" placeholder="(11) 98765-4321" value="${esc(String(l.whatsapp || '').replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3'))}" style="${campo}" />
+      <p class="gc-dica" style="margin:2px 0 8px;">O cliente usa este número quando precisa de ajuda com o pedido (na página de acompanhamento).</p>
+
       <label style="${rotulo}">Instagram da loja (opcional)</label>
       <input name="instagram" maxlength="40" placeholder="@sualoja" value="${esc(l.instagram ? '@' + l.instagram : '')}" style="${campo}" />
 
@@ -172,6 +176,11 @@ export function abrirConfigAparencia() {
       instagram: form.instagram.value.trim().replace(/^@/, '').replace(/[^A-Za-z0-9._]/g, '').slice(0, 30) || null,
       temaVersao: Date.now()
     };
+    // WhatsApp: só números, com DDD (tira o 55 do Brasil se vier junto)
+    let zap = form.whatsapp.value.replace(/\D/g, '');
+    if (/^55\d{10,11}$/.test(zap)) zap = zap.slice(2);
+    if (zap && !/^\d{10,11}$/.test(zap)) return showToast('WhatsApp inválido. Digite com DDD, ex.: (11) 98765-4321.');
+    dados.whatsapp = zap || null;
     if (dados.nome.length < 2) return showToast('Informe o nome da loja.');
     if (dados.pedidoMinimoCentavos === null) return showToast('Pedido mínimo inválido. Use o formato 20,00.');
     if (!urlOk(dados.logoUrl) || !urlOk(dados.bannerUrl)) return showToast('Os links de imagem precisam começar com https://');
