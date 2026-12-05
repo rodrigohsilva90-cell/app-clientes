@@ -289,6 +289,7 @@ function escutarPixPendentes() {
     if (!lista.length) { box.innerHTML = ''; return; }
     box.innerHTML = `<strong>⏳ Pix aguardando pagamento (${lista.length})</strong>
       <p class="gc-dica">Entram na fila sozinhos quando o banco confirma. Se o cliente disser que já pagou, toque em verificar.</p>
+      <p class="mb-alerta-pino">🛡️ <strong>Print ou foto de comprovante não vale</strong>: pode ser falso, editado ou Pix agendado. Só vale quando o banco confirma (o pedido entra sozinho ou o "Verificar no banco" confirma).</p>
       ${lista.map(p => `<div class="mb-bag-linha" style="align-items:center;">
         <span>#${esc(p.numeroPedido || p.id.slice(0, 4))} · ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${formatarCentavos(p.totalCentavos)} <small>· há ${Math.max(0, Math.round((Date.now() - (p.criadoEm?.toMillis?.() || Date.now())) / 60000))} min</small></span>
         <button type="button" class="btn-outline-sm" data-verificar-pix="${esc(p.id)}">🔄 Verificar no banco</button>
@@ -512,6 +513,7 @@ function criarCardPedidoBalcao(p) {
       <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}</span>
       <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? '<strong class="pago-ok">✅ PAGO</strong>' : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
     </div>
+    ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? '<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.</div>' : ''}
     ${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? `<div class="pc-troco">💵 Troco: ${formatarCentavos(p.trocoParaCentavos - p.totalCentavos)}</div>` : ''}
     ${situacao}
     ${principal}

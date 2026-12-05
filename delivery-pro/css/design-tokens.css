@@ -127,6 +127,11 @@ body, .dp-money, input[inputmode="decimal"], input[inputmode="numeric"] { font-v
 .feito .dp-onb-num { background: var(--dp-ok); color: #fff; }
 @media (max-width: 640px) { .dp-onb-passos { grid-template-columns: 1fr 1fr; } }
 
+/* ---------- Aviso antigolpe (compra segura) ---------- */
+.dp-seguro { border: 1px solid var(--dp-ok); background: var(--dp-ok-bg); color: var(--dp-text); border-radius: var(--dp-raio-sm); padding: 10px 12px; margin: 10px 0; font-size: 13px; line-height: 1.45; }
+.dp-seguro > strong { color: var(--dp-ok); display: block; margin-bottom: 2px; }
+.dp-seguro p { margin: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .dp-skeleton, .toast, .dp-gaveta { animation: none; }
 }

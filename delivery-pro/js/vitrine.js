@@ -1,6 +1,7 @@
 import { db, auth, formatarCentavos, showToast, esc, WORKER_API_URL } from './config.js';
 import { AppState } from './router.js';
 import { montarItem, ofertaDoDia } from './cardapio.js';
+import { avisoCompraSegura } from './ui.js';
 import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanhar.js';
 import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja } from './frete.js';
 import { situacaoLoja } from './horario.js';
@@ -901,6 +902,7 @@ function abrirModalCheckout() {
       <option value="dinheiro">Dinheiro na Entrega</option>
     </select>
 
+    <div id="chk-seguro"></div>
     <div id="box-troco" class="hidden" style="margin-bottom:10px;">
       <label style="${rotulo}">Troco para quanto? (R$)</label>
       <input id="chk-troco" type="number" inputmode="decimal" placeholder="Ex: 100" style="${campo}" />
@@ -939,9 +941,15 @@ function abrirModalCheckout() {
   });
 
   const selPag = document.getElementById('chk-pagamento');
+  const desenharSeguro = () => {
+    const f = selPag.value === 'pix' && loja.pixOnline ? 'pix_online' : selPag.value;
+    document.getElementById('chk-seguro').innerHTML = avisoCompraSegura(f, '', esc(loja.nome || 'a loja'));
+  };
   selPag.onchange = () => {
     document.getElementById('box-troco').classList.toggle('hidden', selPag.value !== 'dinheiro');
+    desenharSeguro();
   };
+  desenharSeguro();
   const tipoAtual = () => content.querySelector('input[name="chk-tipo"]:checked').value;
 
   const lerCampos = () => ({

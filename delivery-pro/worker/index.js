@@ -808,8 +808,13 @@ async function configMercadoPago(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+    const { fs, authTime } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
     const caminhoSeg = `lojas/${lojaId}/segredos/mercadopago`;
+    // Antigolpe: trocar ou desligar a conta que recebe o Pix só com a senha digitada há pouco (até 5 min).
+    // Assim, quem pegar o celular já logado (ou uma sessão roubada) não consegue desviar o dinheiro.
+    if ((corpo.acao === 'salvar' || corpo.acao === 'desligar') && Date.now() / 1000 - authTime > 300) {
+      throw new ErroPedido('Por segurança, digite sua senha de novo para mexer na conta que recebe o Pix.', 428);
+    }
     if (corpo.acao === 'status') {
       const seg = await fs.ler(caminhoSeg);
       return jsonResponse({ conectado: Boolean(seg && seg.token), conta: (seg && seg.conta) || null, atualizadoEm: (seg && seg.atualizadoEm) || null });
@@ -866,7 +871,7 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const eu = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
-  return { fs, uid: usuario.sub, papel, nome: String(eu.nome || '').slice(0, 60) };
+  return { fs, uid: usuario.sub, papel, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0 };
 }
 
 async function lojaPeloSlug(fs, slug) {

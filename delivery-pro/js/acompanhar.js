@@ -5,6 +5,7 @@ import { AppState } from './router.js';
 import { criarMapaRastreamento, criarMarcadorMoto, criarLinhaRota } from './geo.js';
 import { cartaoNotificacao } from './push-cliente.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { avisoCompraSegura } from './ui.js';
 
 const CHAVE_LOCAL = (lojaId) => `meus_pedidos_${lojaId}`;
 const VALIDADE_MS = 24 * 60 * 60 * 1000; // aviso no cardápio some depois de 24h
@@ -400,7 +401,15 @@ function renderItens(p) {
       <strong>${formatarCentavos(p.totalCentavos)}</strong>
     </div>
     ${p.tipoEntrega !== 'retirada' ? `<p style="font-size:13px; color:var(--text-muted); margin-top:8px;">📍 ${esc(p.enderecoTexto)}</p>` : ''}
+    ${['concluido', 'cancelado', 'aguardando_pagamento'].includes(p.status) ? '' : avisoCompraSegura(formaSegura(p), formatarCentavos(p.totalCentavos), esc((AppState.lojaDados && AppState.lojaDados.nome) || 'a loja'))}
   `;
+}
+// Qual aviso antigolpe mostrar para este pedido
+function formaSegura(p) {
+  if (p.pagamentoStatus === 'aprovado') return 'pago';
+  if (p.formaPagamento === 'pix') return p.pix ? 'pix_online' : 'pix';
+  if (/cartao/.test(p.formaPagamento || '')) return 'cartao_entrega';
+  return p.formaPagamento === 'dinheiro' ? 'dinheiro' : '';
 }
 
 function distanciaMetros(a, b) {

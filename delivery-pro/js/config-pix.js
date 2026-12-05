@@ -3,8 +3,48 @@
 import { auth, db, showToast, esc } from './config.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { AppState } from './router.js';
+import { EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
-async function chamar(corpo) {
+// Antigolpe: pede a senha do dono de novo antes de trocar/desligar a conta que recebe o Pix
+function confirmarSenha() {
+  return new Promise((resolver) => {
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.innerHTML = `<form class="card" style="max-width:380px; width:100%; margin:0;" novalidate>
+      <h3>🔐 Confirme sua senha</h3>
+      <p class="gc-dica">Para proteger o seu dinheiro, mexer na conta que recebe o Pix pede a senha de novo.</p>
+      <label style="display:block; margin-top:8px;">Senha de ${esc(auth.currentUser?.email || 'acesso')}
+        <input name="senha" type="password" autocomplete="current-password" style="width:100%; padding:10px; margin-top:4px;" /></label>
+      <p class="gc-dica" data-erro style="color:var(--dp-alerta);"></p>
+      <button class="btn-primary" type="submit" style="width:100%;">Confirmar</button>
+      <button class="btn-outline-sm" type="button" data-cancelar style="width:100%; margin-top:8px;">Cancelar</button>
+    </form>`;
+    document.body.appendChild(ov);
+    const f = ov.querySelector('form');
+    f.senha.focus();
+    const sair = (ok) => { ov.remove(); resolver(ok); };
+    ov.querySelector('[data-cancelar]').onclick = () => sair(false);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, f.senha.value));
+        await auth.currentUser.getIdToken(true); // token novo, com a hora do login atualizada
+        sair(true);
+      } catch (err) {
+        f.querySelector('[data-erro]').textContent = /wrong-password|invalid-credential|invalid-login/.test(err.code || '') ? 'Senha errada.' : /too-many/.test(err.code || '') ? 'Muitas tentativas. Espere alguns minutos.' : 'Não foi possível confirmar. Tente de novo.';
+        f.senha.value = ''; btn.disabled = false;
+      }
+    };
+  });
+}
+
+async function chamar(corpo, jaConfirmou = false) {
+  if (!jaConfirmou && (corpo.acao === 'salvar' || corpo.acao === 'desligar')) {
+    if (!(await confirmarSenha())) throw new Error('Cancelado.');
+    jaConfirmou = true;
+  }
   const token = await auth.currentUser.getIdToken();
   const r = await fetch('/api/mp/config', {
     method: 'POST',
