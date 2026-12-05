@@ -28,14 +28,16 @@ export function abrirIndicadores(opcoes = {}) {
   overlay.className = 'gc-overlay in-overlay';
   overlay.innerHTML = `
     <div class="card in-janela" role="dialog" aria-modal="true" aria-label="Indicadores">
-      <div class="in-topo">
-        <div><h3>📈 Como está a loja</h3><small class="in-sub" data-sub>Resumo de hoje</small></div>
-        <button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button>
-      </div>
-      <div class="in-seg" role="tablist" aria-label="Período">
-        <button type="button" class="ativo" data-per="hoje" role="tab">Hoje</button>
-        <button type="button" data-per="7d" role="tab">7 dias</button>
-        <button type="button" data-per="30d" role="tab">30 dias</button>
+      <div class="in-cabeca">
+        <div class="in-topo">
+          <div><h3>📈 Como está a loja</h3><small class="in-sub" data-sub>Resumo de hoje</small></div>
+          <button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕ Fechar</button>
+        </div>
+        <div class="in-seg" role="tablist" aria-label="Período">
+          <button type="button" class="ativo" data-per="hoje" role="tab">Hoje</button>
+          <button type="button" data-per="7d" role="tab">7 dias</button>
+          <button type="button" data-per="30d" role="tab">30 dias</button>
+        </div>
       </div>
       ${dono ? '' : '<p class="in-nota">👤 Visão do gerente: números da operação. Lucro fica só com o dono.</p>'}
       <div data-resumo><div class="in-carregando">Carregando os números...</div></div>
@@ -132,6 +134,7 @@ export function abrirIndicadores(opcoes = {}) {
         <div class="in-split-legenda"><span>🛵 ${n(a.entregas)} entrega${n(a.entregas) === 1 ? '' : 's'}</span><span>🏪 ${n(a.retiradas)} retirada${n(a.retiradas) === 1 ? '' : 's'}</span></div>` : ''}
         ${mixPagamentos(a.pagamentos)}
       </div>
+      ${!p.semana && d.maisAntigoMs && Number(d.maisAntigoMs) > p.desde + DIA ? `<p class="in-nota">📅 Contando a partir de <b>${new Date(Number(d.maisAntigoMs)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</b>: é o primeiro caixa fechado pelo fechamento novo. Caixas fechados antes disso não entram nos relatórios, e os ${esc(p.nome)} vão se completando a cada dia.</p>` : ''}
       ${confiavel ? '' : `<p class="in-nota">ℹ️ Só ${turnos} caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'} até agora. ${p.semana ? `A comparação com os ${esc(p.dia)} anteriores aparece quando houver histórico.` : 'A comparação aparece a partir de 3.'}</p>`}`;
 
     // 2. Faixa de atenção: só aparece se houver algo fora do normal
@@ -193,9 +196,11 @@ export function abrirIndicadores(opcoes = {}) {
     // 4. Mais vendidos
     const MEDALHA = ['🥇', '🥈', '🥉'];
     const temValor = (a.topProdutos || []).some(x => n(x.valorCentavos));
+    let topTodos = false;
     const desenharTop = (modo) => {
       const porValor = modo === 'valor' && temValor;
-      const top = [...(a.topProdutos || [])].sort((x, y) => porValor ? n(y.valorCentavos) - n(x.valorCentavos) : n(y.qtd) - n(x.qtd)).slice(0, 8);
+      const ordenados = [...(a.topProdutos || [])].sort((x, y) => porValor ? n(y.valorCentavos) - n(x.valorCentavos) : n(y.qtd) - n(x.qtd));
+      const top = ordenados.slice(0, topTodos ? 12 : 5);
       const chave = (x) => (porValor ? n(x.valorCentavos) : n(x.qtd));
       const max = top.length ? chave(top[0]) || 1 : 1;
       $('[data-top]').innerHTML = `
@@ -205,7 +210,9 @@ export function abrirIndicadores(opcoes = {}) {
           <li><span class="in-pos">${MEDALHA[i] || `${i + 1}º`}</span>
             <span class="in-rk-nome">${esc(x.nome)}<span class="in-rk-barra"><i style="width:${Math.max(4, Math.round((chave(x) / max) * 100))}%"></i></span></span>
             ${porValor ? `<b>${reais(x.valorCentavos)}<small>${n(x.qtd)} un.</small></b>` : `<b>${n(x.qtd)} un.<small>${n(x.valorCentavos) ? reais(x.valorCentavos) : 'vendido' + (n(x.qtd) === 1 ? '' : 's')}</small></b>`}</li>`).join('')}</ol>`;
+      if (ordenados.length > 5) $('[data-top]').insertAdjacentHTML('beforeend', `<button type="button" class="in-ver-mais" data-top-mais>${topTodos ? 'Mostrar menos' : `Ver todos (${Math.min(12, ordenados.length)})`}</button>`);
       overlay.querySelectorAll('[data-top]').forEach(bt => bt.onclick = () => desenharTop(bt.dataset.top));
+      const mais = $('[data-top-mais]'); if (mais) mais.onclick = () => { topTodos = !topTodos; desenharTop(modo); };
     };
     if ((a.topProdutos || []).length) desenharTop('valor');
 

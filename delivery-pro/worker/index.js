@@ -2140,7 +2140,7 @@ async function pdvApi(request, env) {
         fechadoEmMs: n(s.fechadoEmMs), abertoEmMs: n(s.abertoEmMs) || null, faturamentoCentavos: n(s.faturamentoCentavos), diferencaCentavos: n(s.diferencaCentavos),
         retiradaCentavos: n(s.retiradaCentavos), quantidade: n(s.quantidade), fechou: s.fechou || s.fechadoPorNome || null }));
       const media = (v) => (semanas ? Math.round(v / semanas) : v);
-      return jsonResponse({ atual: ra, anterior: { turnos: rb.turnos, faturamento: media(rb.faturamento), pedidos: media(rb.pedidos), ticket: rb.ticket, semanas, ...(soOperacional ? {} : { saldo: media(rb.saldo), saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional });
+      return jsonResponse({ atual: ra, anterior: { turnos: rb.turnos, faturamento: media(rb.faturamento), pedidos: media(rb.pedidos), ticket: rb.ticket, semanas, ...(soOperacional ? {} : { saldo: media(rb.saldo), saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional, maisAntigoMs: validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) === Infinity ? null : validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) });
     }
 
     // ---------- Transferência de dinheiro (troco) entre caixas: sai de um, entra no outro no mesmo envio ----------

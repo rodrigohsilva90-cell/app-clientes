@@ -1735,3 +1735,70 @@ form.fc-modal > label:not(.gc-check) select, form.fc-modal > label:not(.gc-check
 .in-card .in-chip { white-space: normal; }
 .in-pagamentos b { white-space: nowrap; }
 @media (max-width: 480px) { .in-pagamentos { gap: 4px; } .in-pagamentos span { padding: 6px 8px; } .in-pagamentos b { font-size: 13.5px; } }
+
+/* ===== Indicadores compactos (v108): menos rolagem, números menores, nada passando por cima ===== */
+body:has(.in-overlay), body:has(.gc-overlay.dp-tela-cheia) { overflow: hidden; }
+.in-overlay, .gc-overlay.dp-tela-cheia { background: var(--bg, #f1f5f9); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.in-overlay > .in-janela { gap: 10px; padding-top: 0 !important; padding-bottom: 24px; box-shadow: none; border: 0; background: var(--bg, #f1f5f9); }
+.in-cabeca { position: sticky; top: 0; z-index: 5; background: var(--bg, #f1f5f9); padding: 10px 0 8px; margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); }
+.in-cabeca .in-topo { flex: 1 1 260px; align-items: center; }
+.in-topo h3 { font-size: 18px; }
+.in-sub { font-size: 12.5px; }
+.in-seg { padding: 3px; }
+.in-seg button { font-size: 14px; padding: 6px 14px; min-height: 36px; }
+.in-hero { padding: 12px 14px; border-radius: 14px; gap: 4px; box-shadow: none; }
+.in-hero > small { font-size: 12px; }
+.in-hero-valor { font-size: 30px; }
+.in-hero-linha { font-size: 13.5px; gap: 4px 12px; }
+.in-comp { font-size: 12.5px; padding: 3px 9px; }
+.in-split { height: 6px; margin-top: 4px; }
+.in-split-legenda { font-size: 12px; }
+.in-pagamentos { margin-top: 4px; gap: 4px; }
+.in-pagamentos span { padding: 4px 8px; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.in-pagamentos b { font-size: 13.5px; }
+.in-pagamentos small, .in-pagamentos em { font-size: 11.5px; }
+.in-atencao { padding: 8px 10px; gap: 6px; border-radius: 12px; }
+.in-atencao > strong { font-size: 14px; }
+.in-atencao-item { padding: 7px 10px; font-size: 13px; }
+.in-atencao-item small { font-size: 11.5px; }
+.in-grade { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.in-card { padding: 10px 12px; gap: 4px; border-top-width: 3px; border-radius: 12px; }
+.in-card-topo { gap: 6px; }
+.in-card-topo small { font-size: 11px; letter-spacing: .02em; }
+.in-icone { width: 26px; height: 26px; font-size: 15px; border-radius: 8px; }
+.in-valor { font-size: 21px; }
+.in-chip { font-size: 11.5px; padding: 2px 8px; }
+.in-ajuste { font-size: 11.5px; padding: 2px 8px; }
+.in-meta { height: 6px; margin: 2px 0; }
+.in-meta b { top: -3px; height: 12px; }
+.in-frase { font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.in-titulo { font-size: 15px; margin: 6px 0 -2px; }
+.in-titulo-linha { margin: 6px 0 2px; }
+.in-ranking { gap: 4px; }
+.in-ranking li { grid-template-columns: 26px 1fr auto; gap: 8px; padding: 6px 10px; border-radius: 10px; }
+.in-pos { font-size: 16px; }
+.in-rk-nome { font-size: 13.5px; gap: 4px; }
+.in-rk-barra { height: 5px; }
+.in-ranking b { font-size: 14px; }
+.in-ver-mais { margin-top: 4px; background: none; border: 0; color: var(--primary); font: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; padding: 6px 0; }
+.in-turnos { gap: 4px; }
+.in-turno { padding: 6px 10px; min-height: 46px; gap: 10px; border-radius: 10px; }
+.in-turno-cx { width: 40px; height: 32px; font-size: 12.5px; }
+.in-turno-info b { font-size: 14px; }
+.in-turno-info small { font-size: 11.5px; }
+.in-atalhos { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.in-atalho { min-height: 42px; padding: 8px 10px; font-size: 13.5px; }
+.in-atalho span { font-size: 17px; }
+.in-vazio-grande { padding: 18px 12px; }
+.in-vazio-grande > span { font-size: 34px; }
+@media (max-width: 560px) {
+  .in-grade { grid-template-columns: 1fr 1fr; }
+  .in-valor { font-size: 19px; }
+  .in-frase { -webkit-line-clamp: 2; font-size: 11.5px; }
+  .in-card { padding: 9px 10px; }
+  .in-card-topo small { font-size: 10.5px; }
+  .in-hero-valor { font-size: 28px; }
+  .in-cabeca .in-topo { flex-basis: 100%; }
+  .in-seg { width: 100%; }
+  .in-seg button { flex: 1; }
+}
