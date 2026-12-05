@@ -119,6 +119,9 @@ export default {
       if (url.pathname === '/api/ajuda' && request.method === 'POST') {
         return pedidoAjuda(request, env);
       }
+      if (url.pathname === '/api/chat-cliente' && request.method === 'POST') {
+        return chatClienteEnviar(request, env);
+      }
       if (url.pathname === '/api/cheguei' && request.method === 'POST') {
         return clienteChegou(request, env);
       }
@@ -228,7 +231,7 @@ async function criarPedidoSeguro(request, env) {
     const slug = String(corpo.slug || '').toLowerCase();
     if (!/^[a-z0-9-]{2,40}$/.test(slug)) throw new ErroPedido('Loja inválida.');
     const token = String(corpo.checkoutToken || '');
-    if (!/^chk_[A-Za-z0-9_]{8,80}$/.test(token)) throw new ErroPedido('Atualize a página e tente de novo.');
+    if (!/^chk_[A-Za-z0-9_]{20,80}$/.test(token)) throw new ErroPedido('Atualize a página e tente de novo.');
     const nome = String(corpo.clienteNome || '').trim();
     const whatsapp = String(corpo.clienteWhatsapp || '').replace(/\D/g, '');
     const tipoEntrega = corpo.tipoEntrega === 'retirada' ? 'retirada' : 'entrega';
@@ -2292,6 +2295,38 @@ async function pedidoAjuda(request, env) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('pedidoAjuda', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível avisar a loja agora.' }, 500);
+  }
+}
+
+// Chat da entrega: a mensagem do CLIENTE (sem login) passa por aqui, com limite, para ninguém lotar o chat com um robô.
+// Limites: 20 por IP a cada 10 min, 60 por pedido e 1,5 s entre uma e outra. O motoboy continua gravando direto (tem login).
+async function chatClienteEnviar(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`chat:${ip}`, 20)) throw new ErroPedido('Muitas mensagens seguidas. Aguarde alguns minutos.', 429);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const pedidoId = String(corpo.pedidoId || '');
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const texto = String(corpo.texto || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 300);
+    if (!texto) throw new ErroPedido('Escreva a mensagem.');
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, corpo.slug);
+    const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+    const p = await fs.ler(caminho);
+    if (!p) throw new ErroPedido('Pedido não encontrado.', 404);
+    if (p.status !== 'entrega') throw new ErroPedido('O chat está fechado para este pedido.', 409);
+    const qtd = Number(p.chatClienteQtd) || 0;
+    if (qtd >= 60) throw new ErroPedido('Limite de mensagens deste pedido atingido. Ligue para a loja se precisar.', 429);
+    if (Date.now() - (Date.parse(p.chatClienteEm) || 0) < 1500) throw new ErroPedido('Espere um instante antes de mandar outra.', 429);
+    await fs.atualizar(caminho, { chatClienteQtd: qtd + 1, chatClienteEm: new Date() });
+    await fs.criarSeNaoExiste(`${caminho}/chat_entrega/cli-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`, { de: 'cliente', texto }, ['criadoEm']);
+    return jsonResponse({ ok: true });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('chatCliente', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível enviar agora.' }, 500);
   }
 }
 

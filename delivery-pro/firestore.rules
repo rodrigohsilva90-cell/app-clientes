@@ -37,14 +37,17 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Endereço da loja (/pizzariateste). Público para leitura; criado pelo Console/Master.
+    // Endereço da loja (/pizzariateste). Abre UM endereço por vez; listar todos é proibido (ninguém baixa a lista de lojas).
     match /slugs/{slug} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if false;
       allow write: if false;
     }
 
     match /lojas/{lojaId} {
-      allow read: if true;
+      // Vitrine abre a loja pelo ID; listar todas as lojas do sistema é proibido
+      allow get: if true;
+      allow list: if false;
       allow update: if ehDono(lojaId);
       allow create, delete: if false;
 
@@ -81,14 +84,16 @@ service cloud.firestore {
       match /turnosMotoboy/{id} { allow read, write: if false; }
       match /estoqueAjustes/{id} { allow read, write: if false; }
 
+      // Equipe e entregadores: só o servidor grava (/api/equipe confere papel, nome e e-mail e não deixa a loja sem dono).
+      // Pelo app ninguém cria, muda ou apaga direto — nem uma conta de dono invadida consegue se dar acesso escondido.
       match /equipe/{uid} {
         allow read: if ehEquipe(lojaId);
-        allow write: if ehDono(lojaId);
+        allow write: if false;
       }
 
       match /entregadores/{uid} {
         allow read: if ehEquipe(lojaId) || (logado() && request.auth.uid == uid);
-        allow write: if ehDono(lojaId);
+        allow write: if false;
       }
 
       match /pedidos/{pedidoId} {
@@ -133,6 +138,7 @@ service cloud.firestore {
         // Chat da entrega (entregador ↔ cliente), sem trocar telefone.
         // Ler: quem tem o link do pedido (o mesmo critério do acompanhamento: ID longo e aleatório).
         // Enviar: só enquanto o pedido está "em rota". O entregador só fala no pedido que é dele.
+        // O CLIENTE (sem login) não grava direto: manda pelo servidor (/api/chat-cliente), que limita a quantidade.
         // Ninguém edita nem apaga mensagem (só o dono apaga).
         match /chat_entrega/{msgId} {
           function pedidoPai() {
@@ -143,10 +149,9 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['de', 'texto', 'criadoEm'])
             && textoAte(request.resource.data.texto, 300)
             && request.resource.data.criadoEm == request.time
-            && (request.resource.data.de == 'cliente'
-                || (request.resource.data.de == 'motoboy'
-                    && logado()
-                    && pedidoPai().get('motoboyId', null) == request.auth.uid));
+            && request.resource.data.de == 'motoboy'
+            && logado()
+            && pedidoPai().get('motoboyId', null) == request.auth.uid;
           allow update: if false;
           allow delete: if ehDono(lojaId);
         }

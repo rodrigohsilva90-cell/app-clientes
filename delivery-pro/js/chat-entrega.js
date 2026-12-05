@@ -2,6 +2,7 @@
 // Mensagens em lojas/{lojaId}/pedidos/{pedidoId}/chat_entrega. Ninguém vê o telefone de ninguém.
 // Depois de entregue, o chat fecha: dá para ler, mas não para enviar.
 import { db, esc, showToast } from './config.js';
+import { AppState } from './router.js';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const RAPIDAS = {
@@ -90,12 +91,18 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
     if (!aberto) { showToast('O chat foi encerrado: o pedido já foi entregue.'); return; }
     enviando = true;
     try {
-      await addDoc(collection(db, 'lojas', lojaId, 'pedidos', pedidoId, 'chat_entrega'), { de: lado, texto, criadoEm: serverTimestamp() });
+      if (lado === 'cliente') {
+        // Cliente não tem login: a mensagem passa pelo servidor, que limita a quantidade (proteção contra robôs)
+        const r = await fetch('/api/chat-cliente', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: AppState.slug, pedidoId, texto }) });
+        if (!r.ok) { const d = await r.json().catch(() => ({})); const e = new Error(d.erro || 'Não foi possível enviar.'); e.mensagem = d.erro; throw e; }
+      } else {
+        await addDoc(collection(db, 'lojas', lojaId, 'pedidos', pedidoId, 'chat_entrega'), { de: lado, texto, criadoEm: serverTimestamp() });
+      }
       const campo = painel && painel.querySelector('.ce-campo');
       if (campo) campo.value = '';
     } catch (err) {
       console.error(err);
-      showToast(err && err.code === 'permission-denied' ? 'O chat está fechado para este pedido.' : 'Não foi possível enviar. Confira a internet.');
+      showToast(err && err.mensagem ? err.mensagem : err && err.code === 'permission-denied' ? 'O chat está fechado para este pedido.' : 'Não foi possível enviar. Confira a internet.');
     } finally {
       enviando = false;
     }
