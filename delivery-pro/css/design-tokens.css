@@ -33,6 +33,13 @@
   --dp-raio-sm: 8px;
   --dp-sombra: 0 1px 2px rgba(15, 23, 42, .06), 0 4px 12px rgba(15, 23, 42, .06);
   --dp-transicao: .18s ease;
+
+  /* Variáveis semânticas (use estas em telas novas) */
+  --bg-page: var(--dp-bg);
+  --bg-card: var(--dp-surface);
+  --bg-input: #ffffff;
+  --text-primary: var(--dp-text);
+  --text-secondary: var(--dp-text-muted);
 }
 [data-densidade="compacta"] { --dp-fs: 14px; --dp-toque: 40px; }
 [data-densidade="ampla"] { --dp-fs: 18px; --dp-toque: 52px; }
@@ -41,8 +48,9 @@
 [data-densidade="ampla"] .btn-primary, [data-densidade="ampla"] .btn-outline-sm { min-height: var(--dp-toque); }
 
 /* Modo escuro: data-theme="dark" (a classe antiga .tema-escuro continua valendo) */
-:root[data-theme="dark"], :root.tema-escuro {
+:root[data-theme="dark"], :root.tema-escuro, :root.mb-noite {
   --dp-bg: #0f172a;
+  --bg-input: #0f172a;
   --dp-surface: #1e293b;
   --dp-surface-2: #273449;
   --dp-text: #e2e8f0;
@@ -131,6 +139,16 @@ body, .dp-money, input[inputmode="decimal"], input[inputmode="numeric"] { font-v
 .dp-seguro { border: 1px solid var(--dp-ok); background: var(--dp-ok-bg); color: var(--dp-text); border-radius: var(--dp-raio-sm); padding: 10px 12px; margin: 10px 0; font-size: 13px; line-height: 1.45; }
 .dp-seguro > strong { color: var(--dp-ok); display: block; margin-bottom: 2px; }
 .dp-seguro p { margin: 0; }
+
+/* Campos de formulário: fundo e texto sempre explícitos (nunca branco com letra clara).
+   :where() tem especificidade zero, então qualquer regra própria da tela continua valendo. */
+:where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), select, textarea) {
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+}
+:where(input, select, textarea)::placeholder { color: var(--text-secondary); opacity: 1; }
+/* Valores em dinheiro: números alinhados */
+.mb-ganhos strong, .mf-resumo strong, .pa-numeros strong, .dp-dinheiro, [data-dinheiro] { font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
   .dp-skeleton, .toast, .dp-gaveta { animation: none; }

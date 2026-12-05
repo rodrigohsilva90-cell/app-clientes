@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 471674eb55d8c91f62f52f19b50f92abdc8d005d531718af4c4b192f27a589eb).
+worker.js = cópia EXATA do que está no ar (sha256 951f77d3585c5abfbb903e3ad58b12ab736ee60a0823e700634aac8cecefbb45).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -155,3 +155,11 @@ Antigolpe:
 - Balcão: print/foto de comprovante não vale; Pix combinado só conta quando aparecer no extrato.
 - Trocar ou desligar a conta Mercado Pago (Pix automático) pede a senha do dono de novo; o servidor recusa (428)
   se o login com senha tiver mais de 5 minutos (auth_time do token).
+
+Contraste global (sw v89):
+- design-tokens.css: variáveis semânticas --bg-page, --bg-card, --bg-input, --text-primary, --text-secondary;
+  modo noite do motoboy (mb-noite) usa as mesmas cores escuras dos componentes; todo input/select/textarea
+  tem fundo e texto explícitos (regra :where, não atrapalha regras próprias das telas); dinheiro com tabular-nums.
+- Acerto do motoboy: cards "Entregas a acertar" / "Já recebido no mês" em #1E293B, borda #334155, texto #F8FAFC, valor #34D399.
+- Verde/âmbar de sucesso/alerta mais escuros no claro (#15803d / #b45309) e claros no modo noite.
+- Botão WhatsApp em verde mais escuro (#0e7a6d) e corrigido no recibo do PDV (texto estava escuro sobre verde).
