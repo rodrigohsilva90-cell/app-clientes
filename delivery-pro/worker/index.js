@@ -1817,6 +1817,22 @@ function snapshotLimpo(d, nivel = 0) {
 const CAMPOS_GERENCIAIS = ['financeiro', 'saldoLiquidoCentavos', 'lucratividade'];
 const semGerencial = (o) => { const c = { ...(o || {}) }; CAMPOS_GERENCIAIS.forEach(k => delete c[k]); return c; };
 
+// Diferença entre o que o fechamento anterior deixou na gaveta e o que a abertura informou
+function passagemDoSnapshot(s) {
+  const d = s && s.divergenciaPassagem;
+  if (d && typeof d === 'object') {
+    const e = Number(d.esperadoCentavos) || 0, i = Number(d.informadoCentavos) || 0;
+    return e === i ? null : { esperadoCentavos: e, informadoCentavos: i };
+  }
+  // Fechamentos antigos: só tinham a frase nas ocorrências
+  const reais = (t) => Math.round(Number(String(t).replace(/\./g, '').replace(',', '.')) * 100);
+  for (const o of Array.isArray(s && s.ocorrencias) ? s.ocorrencias : []) {
+    const m = /passagem de turno: anterior deixou R\$\s*([\d.]+,\d{2}), abertura informou R\$\s*([\d.]+,\d{2})/.exec(String(o));
+    if (m) { const e = reais(m[1]), i = reais(m[2]); if (Number.isFinite(e) && Number.isFinite(i) && e !== i) return { esperadoCentavos: e, informadoCentavos: i }; }
+  }
+  return null;
+}
+
 async function gravarLogPdv(fs, lojaId, l) {
   const agora = l.criadoEmMs && Math.abs(Date.now() - l.criadoEmMs) < 30 * 86400000 ? new Date(l.criadoEmMs) : new Date();
   const acao = ACOES_LOG.has(l.acao) ? l.acao : 'PIN';
@@ -2089,7 +2105,8 @@ async function pdvApi(request, env) {
       const agora = Date.now();
       const desde = Math.max(agora - 62 * 86400000, Math.round(Number(corpo.desdeMs)) || 0);
       const antes = Math.min(desde, Math.max(agora - 124 * 86400000, Math.round(Number(corpo.antesMs)) || desde));
-      const [lista, loja] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base)]);
+      const [lista, loja, abertos] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
+        fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => [])]);
       const validos = lista.filter(s => s.status !== 'reaberto');
       const atual = validos.filter(s => Number(s.fechadoEmMs) >= desde);
       // "Hoje" pode comparar com a média dos mesmos dias da semana anteriores (até 4 semanas)
@@ -2132,8 +2149,19 @@ async function pdvApi(request, env) {
         if (n(s.diferencaCentavos)) motivos.push({ tipo: 'quebra', valorCentavos: n(s.diferencaCentavos) });
         if (n(s.consumoInternoCentavos) > 0 && n(s.consumoInternoCentavos) > (limite || 2 * mediaConsumo) && (limite || atual.length > 1)) motivos.push({ tipo: 'consumo', valorCentavos: n(s.consumoInternoCentavos) });
         if (s.acertosPendentes) motivos.push({ tipo: 'acerto' });
+        const pass = passagemDoSnapshot(s);
+        if (pass) motivos.push({ tipo: 'passagem', ...pass });
+        const longe = (Array.isArray(s.baixasLonge) ? s.baixasLonge : []).filter(x => x && typeof x === 'object');
+        if (longe.length) motivos.push({ tipo: 'longe', qtd: longe.length, itens: longe.slice(0, 5).map(x => ({ numero: textoLimpo(x.numero, 12), motoboy: textoLimpo(x.motoboy, 40), metros: Number.isFinite(Number(x.metros)) && x.metros !== null ? Math.round(Number(x.metros)) : null, motivo: textoLimpo(x.motivo, 140) })) });
         if (motivos.length) alertas.push({ id: s.id, snapshotId: s.snapshotId || s.id, terminalId: s.terminalId || null, fechadoEmMs: n(s.fechadoEmMs), motivos });
         if (alertas.length >= 15) break;
+      }
+      // Caixas ainda abertos: a diferença na abertura já aparece (o dono não precisa esperar o fechamento)
+      for (const t of (abertos || []).filter(t => t.divergenciaPassagem && typeof t.divergenciaPassagem === 'object').slice(0, 10)) {
+        const e = n(t.divergenciaPassagem.esperadoCentavos), i = n(t.divergenciaPassagem.informadoCentavos);
+        if (e === i) continue;
+        const abertoMs = t.abertoEm instanceof Date ? t.abertoEm.getTime() : (Date.parse(t.abertoEm) || null);
+        alertas.unshift({ id: null, aberto: true, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null, abertoEmMs: abertoMs, operador: textoLimpo(t.operadorNome, 40) || null, motivos: [{ tipo: 'passagem', esperadoCentavos: e, informadoCentavos: i }] });
       }
       const turnos = [...atual].sort((x, y) => n(y.fechadoEmMs) - n(x.fechadoEmMs)).slice(0, 80).map(s => ({
         id: s.id, snapshotId: s.snapshotId || s.id, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null, versao: n(s.versao) || 1,

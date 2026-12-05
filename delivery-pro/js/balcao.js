@@ -2,7 +2,7 @@ import { db, auth, formatarCentavos, showToast, esc, lerRapido, saudacao } from 
 import { AppState } from './router.js';
 import { abrirGestaoCardapio } from './gestao-cardapio.js';
 import { abrirConfigEntrega } from './config-entrega.js';
-import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento } from './turno.js';
+import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento, baixaLonge } from './turno.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { iniciarKds } from './kds.js';
 import { abrirPdv } from './pdv.js';
@@ -79,6 +79,8 @@ export async function iniciarBalcao(opcoes = {}) {
 
   root.innerHTML = `
     ${ehDono ? '<div id="dp-onboarding" class="card"></div>' : ''}
+    <!-- Dono/gerente: divergências (passagem de caixa, entrega concluída longe do endereço) com o caminho para ver -->
+    <div id="dp-avisos-dono" class="dp-avisos-dono hidden" role="alert"></div>
     <div class="card painel-topo">
       <div>
         ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
@@ -226,6 +228,8 @@ export async function iniciarBalcao(opcoes = {}) {
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };
   if (veIndicadores) {
+    abrirIndicadoresDoAviso = () => { telaCheiaNaProxima(); abrirTelaIndicadores(); };
+    escutarDivergencias();
     document.querySelector('#bc-nav [data-nav="indicadores"]').onclick = abrirMenuRelatorios;
     document.getElementById('btn-relatorios').onclick = abrirMenuRelatorios;
     document.getElementById('btn-central-caixa').onclick = abrirCentral;
@@ -408,6 +412,7 @@ function escutarPedidosEmTempoReal() {
     const ms = (p) => (p.entregueEm?.toMillis ? p.entregueEm.toMillis() : 0);
     concluidosHoje = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.status === 'concluido' || p.status === 'ocorrencia').sort((a, b) => ms(b) - ms(a));
     renderizarConcluidos();
+    desenharAvisosDono();
     adotarPedidosNoTurno();
   }, (err) => console.error('concluídos', err));
 
@@ -485,6 +490,65 @@ function renderizarColunas() {
   }
 }
 
+// ===== Avisos de divergência para o dono/gerente (aparecem na hora, com o caminho para ver depois) =====
+let abrirIndicadoresDoAviso = null;
+let turnosRecentes = [];
+const avisosJaMostrados = new Set();
+const inicioAvisos = Date.now();
+const chaveVistos = () => `dp-avisos-vistos-${AppState.lojaId}`;
+function avisosVistos() { try { return new Set(JSON.parse(localStorage.getItem(chaveVistos()) || '[]')); } catch (_) { return new Set(); } }
+function marcarVistos(ids) {
+  try { const s = avisosVistos(); ids.forEach(i => s.add(i)); localStorage.setItem(chaveVistos(), JSON.stringify([...s].slice(-300))); } catch (_) { /* navegador sem armazenamento */ }
+}
+function escutarDivergencias() {
+  const desde = new Date(Date.now() - 2 * 86400000);
+  onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('abertoEm', '>=', desde)), (snap) => {
+    turnosRecentes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    desenharAvisosDono();
+  }, (err) => console.error('avisos turnos', err));
+}
+function desenharAvisosDono() {
+  const box = document.getElementById('dp-avisos-dono');
+  if (!box || !abrirIndicadoresDoAviso) return;
+  const vistos = avisosVistos();
+  const itens = [];
+  for (const t of turnosRecentes) {
+    const dv = t.divergenciaPassagem;
+    if (!dv || Number(dv.esperadoCentavos) === Number(dv.informadoCentavos)) continue;
+    const id = `pass-${t.id}`;
+    if (vistos.has(id)) continue;
+    const dif = (Number(dv.informadoCentavos) || 0) - (Number(dv.esperadoCentavos) || 0);
+    const hora = t.abertoEm?.toDate ? t.abertoEm.toDate().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    itens.push({ id, html: `<b>💵 Diferença na passagem de caixa${t.terminalId ? ` (${esc(t.terminalId)})` : ''}</b>
+      <span>O fechamento anterior deixou <b>${formatarCentavos(dv.esperadoCentavos)}</b> na gaveta e ${esc(String(t.operadorNome || 'a abertura').split(/\s+/)[0])} abriu com <b>${formatarCentavos(dv.informadoCentavos)}</b>: ${dif < 0 ? `faltou ${formatarCentavos(-dif)}` : `sobrou ${formatarCentavos(dif)}`}.${hora ? ` (${hora})` : ''}</span>` });
+  }
+  for (const p of concluidosHoje) {
+    const bl = baixaLonge(p);
+    if (!bl) continue;
+    const id = `longe-${p.id}`;
+    if (vistos.has(id)) continue;
+    itens.push({ id, html: `<b>📍 Pedido #${esc(bl.numero)} entregue ${bl.metros != null ? `a ${bl.metros >= 1000 ? `${(bl.metros / 1000).toFixed(1).replace('.', ',')} km` : `${bl.metros} m`}` : 'longe'} do endereço</b>
+      <span>${esc(bl.motoboy.split(/\s+/)[0])} explicou: “${esc(bl.motivo)}”</span>` });
+  }
+  if (!itens.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  // Divergência nova chegando com o painel aberto: avisa uma vez
+  const novos = itens.filter(i => !avisosJaMostrados.has(i.id));
+  if (novos.length && Date.now() - inicioAvisos > 5000) showToast('⚠️ Nova divergência no caixa: veja o aviso no topo do painel.', 6000);
+  itens.forEach(i => avisosJaMostrados.add(i.id));
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <strong>⚠️ ${itens.length === 1 ? 'Divergência para você conferir' : `${itens.length} divergências para você conferir`}</strong>
+    <ul>${itens.slice(0, 6).map(i => `<li>${i.html}</li>`).join('')}</ul>
+    ${itens.length > 6 ? `<small>…e mais ${itens.length - 6}.</small>` : ''}
+    <p class="dp-avisos-caminho">Onde ver depois: <b>📊 Relatórios → Como está a loja → ⚠️ Precisa da sua atenção</b>${concluidosHoje.some(p => baixaLonge(p)) ? '. As entregas longe também aparecem em <b>✅ Feitos</b>, no cartão do pedido' : ''}.</p>
+    <div class="dp-avisos-botoes">
+      <button type="button" class="btn-primary" data-aviso-ver>Ver agora</button>
+      <button type="button" class="btn-outline-sm" data-aviso-ok>Ok, já vi</button>
+    </div>`;
+  box.querySelector('[data-aviso-ver]').onclick = () => abrirIndicadoresDoAviso();
+  box.querySelector('[data-aviso-ok]').onclick = () => { marcarVistos(itens.map(i => i.id)); desenharAvisosDono(); };
+}
+
 function renderizarConcluidos() {
   const col = document.getElementById('col-concluido');
   if (!col) return;
@@ -500,6 +564,7 @@ function renderizarConcluidos() {
           <small>${p.status === 'ocorrencia' ? '⚠ ocorrência' : p.tipoEntrega === 'retirada' ? '🏪 retirou' : `🛵 ${esc(p.motoboyNome || 'entregue')}`}${p.entregueEm?.toDate ? ` · ${p.entregueEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}${p.avaliacaoNota ? ` · ${'★'.repeat(p.avaliacaoNota)}` : ''}</small>
         </div>
         <span>${formatarCentavos(p.totalCentavos)}</span>
+        ${(() => { const bl = baixaLonge(p); return bl ? `<div class="conc-longe"><small><b>📍 Baixa ${bl.metros != null ? `a ${bl.metros >= 1000 ? `${(bl.metros / 1000).toFixed(1).replace('.', ',')} km` : `${bl.metros} m`}` : 'longe'} do endereço</b> · Motoboy: “${esc(bl.motivo)}”</small></div>` : ''; })()}
         ${p.status === 'ocorrencia' ? `
           <div class="conc-ocorrencia">
             ${p.justificativaBaixa ? `<small>Motoboy: "${esc(p.justificativaBaixa)}"</small>` : ''}

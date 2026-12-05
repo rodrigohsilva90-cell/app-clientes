@@ -1802,3 +1802,14 @@ body:has(.in-overlay), body:has(.gc-overlay.dp-tela-cheia) { overflow: hidden; }
   .in-seg { width: 100%; }
   .in-seg button { flex: 1; }
 }
+/* Divergências: detalhes das entregas longe e caixa aberto (v109) */
+.in-longe { display: block; margin-top: 2px; color: #7c2d12; opacity: .9; }
+.in-atencao-aberto { cursor: default; }
+.dp-avisos-dono { margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; background: #fff7ed; border: 1.5px solid #fb923c; color: #7c2d12; display: flex; flex-direction: column; gap: 6px; }
+.dp-avisos-dono > strong { font-size: 15px; }
+.dp-avisos-dono ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.dp-avisos-dono li { background: #fff; border: 1px solid #fed7aa; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.dp-avisos-caminho { margin: 0; font-size: 13px; }
+.dp-avisos-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.dp-avisos-botoes .btn-primary { width: auto; padding: 8px 16px; }
+.conc-longe { grid-column: 1 / -1; margin-top: 4px; padding: 6px 8px; border-radius: 8px; background: #fff7ed; color: #7c2d12; }

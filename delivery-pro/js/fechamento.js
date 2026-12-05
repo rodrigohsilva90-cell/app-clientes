@@ -526,6 +526,8 @@ export function telaRevisao(dados) {
         tentativasContagem: dados.tentativas || 1, cedulas: dados.cedulas || null, checklist: true,
         // Operação (alimenta a aba Indicadores sem reler os pedidos)
         quantidade: r.quantidade, ticketMedioCentavos: r.ticketMedioCentavos, cancelados: r.cancelados, pedidosComOcorrencia: r.ocorrencias,
+        baixasLonge: r.baixasLonge || [],
+        ...(dados.estado && dados.estado.divergenciaPassagem ? { divergenciaPassagem: { esperadoCentavos: Number(dados.estado.divergenciaPassagem.esperadoCentavos) || 0, informadoCentavos: Number(dados.estado.divergenciaPassagem.informadoCentavos) || 0 } } : {}),
         entregas: r.entregas, retiradas: r.retiradas, pedidosSite: r.porCanal.vitrine, pedidosBalcao: r.porCanal.balcao,
         tempoMedioEntregaMin: r.tempoMedioEntregaMin || null, entregasComTempo: r.entregasComTempo || 0, topProdutos: r.topProdutos || [],
         pedidosTransferidos: dados.pedidosTransferidos || [], pendenciasTroco: dados.pendenciasTroco || [],

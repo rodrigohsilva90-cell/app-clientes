@@ -4,6 +4,7 @@
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { calcularRepasse } from './frete.js';
+import { calcularDistanciaMetros } from './geo.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { guardaPendencias, contagemCega, telaRevisao, corrigirPagamento, pedirPinServidor } from './fechamento.js';
 import {
@@ -148,6 +149,16 @@ const FORMAS_CARTAO = new Set(['cartao', 'cartao_entrega', 'debito', 'credito'])
 // Pago online (Pix automático / cartão no app): cai direto na conta, não tem filipeta para conferir
 const pagoOnline = (p) => p.pagamentoStatus === 'aprovado' && (p.formaPagamento === 'pix' || FORMAS_CARTAO.has(p.formaPagamento));
 
+// Entrega concluída longe do endereço (motoboy justificou a baixa fora da cerca): { pedidoId, numero, motoboy, metros, motivo, emMs } ou null
+export function baixaLonge(p) {
+  if (!p || p.status !== 'concluido' || p.tipoEntrega === 'retirada' || !p.justificativaBaixa) return null;
+  const d = p.destinoCoords, b = p.coordsBaixa;
+  const ok = (c) => c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng));
+  const metros = ok(d) && ok(b) ? calcularDistanciaMetros(Number(b.lat), Number(b.lng), Number(d.lat), Number(d.lng)) : null;
+  const emMs = p.entregueEm?.toMillis ? p.entregueEm.toMillis() : (Date.parse(p.entregueEm) || null);
+  return { pedidoId: p.id || null, numero: String(p.numeroPedido || String(p.id || '').slice(0, 6)), motoboy: String(p.motoboyNome || 'Motoboy').slice(0, 40), metros, motivo: String(p.justificativaBaixa).slice(0, 140), emMs };
+}
+
 function calcularResumo(pedidos, estado) {
   const r = {
     quantidade: 0, totalCentavos: 0, freteCentavos: 0,
@@ -200,6 +211,7 @@ function calcularResumo(pedidos, estado) {
       produtos.set(nome, x);
     }
   }
+  r.baixasLonge = pedidos.map(baixaLonge).filter(Boolean).slice(0, 30).map(({ pedidoId, ...x }) => x);
   r.tempoMedioEntregaMin = tempoQtd ? Math.round(tempoSoma / tempoQtd) : null;
   r.entregasComTempo = tempoQtd;
   r.topProdutos = [...produtos.values()].sort((a, b) => b.qtd - a.qtd).slice(0, 15);

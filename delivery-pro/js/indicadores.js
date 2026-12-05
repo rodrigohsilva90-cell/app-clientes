@@ -141,15 +141,25 @@ export function abrirIndicadores(opcoes = {}) {
     const MOTIVO = {
       quebra: (m) => m.valorCentavos < 0 ? `💸 Faltou ${reais(Math.abs(m.valorCentavos))} na gaveta` : `💰 Sobrou ${reais(m.valorCentavos)} na gaveta`,
       consumo: (m) => `🍔 Consumo interno alto (${reais(m.valorCentavos)})`,
-      acerto: () => '🛵 Motoboy ficou sem acerto'
+      acerto: () => '🛵 Motoboy ficou sem acerto',
+      passagem: (m) => {
+        const dif = n(m.informadoCentavos) - n(m.esperadoCentavos);
+        return `💵 Passagem de caixa: deixaram ${reais(m.esperadoCentavos)}, abriu com ${reais(m.informadoCentavos)} (${dif < 0 ? `faltou ${reais(-dif)}` : `sobrou ${reais(dif)}`})`;
+      },
+      longe: (m) => `📍 ${n(m.qtd)} entrega${n(m.qtd) === 1 ? '' : 's'} concluída${n(m.qtd) === 1 ? '' : 's'} longe do endereço`
     };
+    const detalhesLonge = (x) => x.motivos.filter(m => m.tipo === 'longe').flatMap(m => m.itens || []).map(it =>
+      `<small class="in-longe">#${esc(it.numero)} · ${esc(String(it.motoboy || '').split(/\s+/)[0])}${it.metros != null ? ` · a ${n(it.metros) >= 1000 ? `${(n(it.metros) / 1000).toFixed(1).replace('.', ',')} km` : `${n(it.metros)} m`}` : ''} · “${esc(it.motivo)}”</small>`).join('');
     const extraCancel = n(a.cancelados) ? `<div class="in-atencao-item in-atencao-info"><span><b>✖ ${n(a.cancelados)} pedido${n(a.cancelados) === 1 ? '' : 's'} cancelado${n(a.cancelados) === 1 ? '' : 's'} ${esc(quandoTxt)}</b><small>Confira os motivos no Relatório de vendas ou na Auditoria do caixa.</small></span></div>` : '';
     if ((d.alertas || []).length || extraCancel) {
       $('[data-atencao]').innerHTML = `
         <div class="in-atencao" role="alert">
           <strong>⚠️ Precisa da sua atenção</strong>
-          ${(d.alertas || []).map(x => `<button type="button" class="in-atencao-item" data-snap="${esc(x.id)}">
-            <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b><small>${esc(x.terminalId || 'Caixa')} · fechado ${quando(x.fechadoEmMs)}</small></span><em>Ver ›</em></button>`).join('')}
+          ${(d.alertas || []).map(x => x.aberto
+            ? `<div class="in-atencao-item in-atencao-aberto">
+            <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b><small>${esc(x.terminalId || 'Caixa')} · caixa aberto agora${x.operador ? ` por ${esc(String(x.operador).split(/\s+/)[0])}` : ''}${x.abertoEmMs ? ` · abriu ${quando(x.abertoEmMs)}` : ''}</small></span></div>`
+            : `<button type="button" class="in-atencao-item" data-snap="${esc(x.id)}">
+            <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b>${detalhesLonge(x)}<small>${esc(x.terminalId || 'Caixa')} · fechado ${quando(x.fechadoEmMs)}</small></span><em>Ver ›</em></button>`).join('')}
           ${extraCancel}
         </div>`;
     }
@@ -274,6 +284,7 @@ export async function abrirFechamentoSelado(id) {
           ${s.tempoMedioEntregaMin ? `<span class="fc-pilula">Entrega média ${s.tempoMedioEntregaMin} min</span>` : ''}
         </div>
         ${(s.ocorrencias || []).length ? `<ul class="fc-lista fc-ocorr">${s.ocorrencias.map(o => `<li>📝 ${esc(o)}</li>`).join('')}</ul>` : ''}
+        ${(s.baixasLonge || []).length ? `<ul class="fc-lista fc-ocorr">${s.baixasLonge.map(b => `<li>📍 Pedido #${esc(b.numero)} entregue${b.metros != null ? ` a ${Number(b.metros) || 0} m` : ''} do endereço · ${esc(String(b.motoboy || '').split(/\s+/)[0])}: “${esc(b.motivo)}”</li>`).join('')}</ul>` : ''}
         ${s.motivoReabertura ? `<p class="gc-dica">Motivo da reabertura: ${esc(s.motivoReabertura)}</p>` : ''}
       </section>
       <button type="button" class="btn-outline-sm" data-fechar style="width:100%;">Fechar</button>
