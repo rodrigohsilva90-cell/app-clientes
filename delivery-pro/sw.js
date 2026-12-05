@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-pro-v104';
+const CACHE_NAME = 'delivery-pro-v105';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -146,4 +146,31 @@ self.addEventListener('fetch', (event) => {
 
   // Resto (ícones, manifest...): internet primeiro, cópia se estiver sem sinal
   event.respondWith(fetch(req).then((r) => (mesmoSite ? guardar(req, r) : r)).catch(() => caches.match(req)));
+});
+
+// Notificações no celular (Web Push): etapas do pedido, "cheguei" e mensagens do entregador.
+// Mostra o aviso e, ao tocar, abre (ou traz para frente) a página do pedido.
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (_) { d = { title: 'Seu pedido', body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(d.title || 'Seu pedido', {
+    body: d.body || '',
+    icon: d.icon || '/icone.svg',
+    badge: d.icon || '/icone.svg',
+    tag: d.tag || 'pedido',
+    renotify: true,
+    data: { url: d.url || '/' }
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const alvo = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const abertas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of abertas) {
+      if (c.url === alvo && 'focus' in c) return c.focus();
+    }
+    return self.clients.openWindow(alvo);
+  })());
 });

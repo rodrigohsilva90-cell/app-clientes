@@ -122,6 +122,9 @@ export default {
       if (url.pathname === '/api/chat-cliente' && request.method === 'POST') {
         return chatClienteEnviar(request, env);
       }
+      if (url.pathname === '/api/chat-motoboy' && request.method === 'POST') {
+        return chatMotoboyEnviar(request, env);
+      }
       if (url.pathname === '/api/cheguei' && request.method === 'POST') {
         return clienteChegou(request, env);
       }
@@ -2489,6 +2492,54 @@ async function chatClienteEnviar(request, env) {
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('chatCliente', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível enviar agora.' }, 500);
+  }
+}
+
+// Chat da entrega: mensagem do MOTOBOY (com login). Grava no chat e manda notificação ao celular do cliente
+// (se ele ativou as notificações), para ele ver mesmo com a página do pedido fechada. Sem WhatsApp.
+async function chatMotoboyEnviar(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const pedidoId = String(corpo.pedidoId || '');
+    if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId) || !/^[A-Za-z0-9_-]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const texto = String(corpo.texto || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 300);
+    if (!texto) throw new ErroPedido('Escreva a mensagem.');
+    const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    let usuario;
+    try { usuario = await verificarTokenFirebase(token, conta.project_id); }
+    catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
+    if (!dentroDoLimite(`chatmb:${usuario.sub}`, 40)) throw new ErroPedido('Muitas mensagens seguidas. Aguarde alguns minutos.', 429);
+    const fs = await firestore(env);
+    const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+    const [entregador, p] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(caminho)]);
+    if (!entregador || !p || p.motoboyId !== usuario.sub) throw new ErroPedido('Sem permissão para este pedido.', 403);
+    if (p.status !== 'entrega') throw new ErroPedido('O chat está fechado para este pedido.', 409);
+    const agora = Date.now();
+    await fs.criarSeNaoExiste(`${caminho}/chat_entrega/mb-${agora}-${crypto.randomUUID().slice(0, 8)}`, { de: 'motoboy', texto }, ['criadoEm']);
+
+    // Notificação no celular do cliente (no máximo 1 a cada 3 s; a nova substitui a anterior na tela)
+    let push = false;
+    const ultimo = Date.parse(p.chatPushEm) || 0;
+    if (env.VAPID_PRIVATE_JWK && agora - ultimo >= 3000) {
+      try {
+        const [ins, loja] = await Promise.all([fs.ler(`lojas/${lojaId}/pushPedidos/${pedidoId}`), fs.ler(`lojas/${lojaId}`)]);
+        if (ins) {
+          await fs.atualizar(caminho, { chatPushEm: new Date(agora) });
+          const slug = /^[a-z0-9-]{2,40}$/.test(ins.slug || '') ? ins.slug : '';
+          const st = await enviarPush(env, ins, { title: `💬 Entregador${loja && loja.nome ? ' · ' + String(loja.nome).slice(0, 40) : ''}`, body: texto.slice(0, 140), url: `/${slug}/pedido/${pedidoId}`, tag: `pedido-${pedidoId}-chat`, icon: `/${slug}/icone.svg` }, new URL(request.url).origin);
+          push = st >= 200 && st < 300;
+        }
+      } catch (e) { console.error('chat push', e && e.message); }
+    }
+    return jsonResponse({ ok: true, push });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('chatMotoboy', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível enviar agora.' }, 500);
   }
 }

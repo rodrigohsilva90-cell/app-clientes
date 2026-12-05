@@ -5,7 +5,7 @@ import { calcularRepasse } from './frete.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
-import { criarChatEntrega, mascararTelefone, primeiroNome } from './chat-entrega.js';
+import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, runTransaction, updateDoc, serverTimestamp, Timestamp
@@ -87,7 +87,7 @@ export function iniciarMotoboy() {
     <!-- Quatro abas grandes: o que pegar / a rota que está fazendo / ganhos de hoje / acerto com a loja -->
     <nav class="mb-abas mb-abas-4" id="mb-abas">
       <button type="button" class="ativa" data-aba="fila">📦 Assumir entrega <b id="mb-cont-fila">0</b></button>
-      <button type="button" data-aba="rota">🛵 Minha rota <b id="mb-cont-rota">0</b></button>
+      <button type="button" data-aba="rota">🛵 Minha rota <b id="mb-cont-rota">0</b><i class="mb-aba-chat hidden" id="mb-chat-aba" aria-label="Mensagens novas do cliente">0</i></button>
       <button type="button" data-aba="hoje">💰 Hoje</button>
       <button type="button" data-aba="acerto">🧾 Acerto</button>
     </nav>
@@ -133,6 +133,17 @@ export function iniciarMotoboy() {
     }
   })();
   document.querySelectorAll('#mb-abas [data-aba]').forEach(b => { b.onclick = () => mostrarAbaMotoboy(b.dataset.aba); });
+  // Bolinha vermelha na aba "Minha rota" quando o cliente escreve (some quando ele abre o chat)
+  const pintarChatAba = (total) => {
+    const el = document.getElementById('mb-chat-aba');
+    if (!el) return;
+    el.textContent = total > 9 ? '9+' : String(total);
+    el.classList.toggle('hidden', !total);
+    window.__dpTitulo = window.__dpTitulo || document.title.replace(/^\(\d+\+?\) 💬 /, '');
+    document.title = total ? `(${total > 9 ? '9+' : total}) 💬 ${window.__dpTitulo}` : window.__dpTitulo;
+  };
+  if (!window.__dpChatAba) { window.__dpChatAba = true; document.addEventListener('dp:chat-nao-lidas', (e) => pintarChatAba(e.detail.total)); }
+  pintarChatAba(totalNaoLidas());
   avisarBaixasGuardadas();
   setInterval(sincronizarFilaOffline, 30000); // o "online" do celular nem sempre avisa quando o sinal volta
 
@@ -617,7 +628,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
     ${minhasEntregas.length > 1 ? `
       <div class="card mb-bag mb-detalhe">
         <strong>🎒 Sua bag: ${minhasEntregas.length} entregas</strong>
-        ${minhasEntregas.map((p, i) => `<div class="mb-bag-linha"><span>${i + 1}ª · #${esc(p.numeroPedido || p.id.slice(0, 4))} ${esc(String(p.clienteNome || '').split(/\s+/)[0])}${p.criadoEm && p.criadoEm.toMillis && Date.now() - p.criadoEm.toMillis() >= SLA_URGENTE_MS ? ` <span class="mb-cobrar">⏰ ${Math.round((Date.now() - p.criadoEm.toMillis()) / 60000)} min</span>` : ''}</span>${linhaCobranca(p)}</div>`).join('')}
+        ${minhasEntregas.map((p, i) => `<div class="mb-bag-linha"><span>${i + 1}ª · #${esc(p.numeroPedido || p.id.slice(0, 4))} ${esc(String(p.clienteNome || '').split(/\s+/)[0])}${p.criadoEm && p.criadoEm.toMillis && Date.now() - p.criadoEm.toMillis() >= SLA_URGENTE_MS ? ` <span class="mb-cobrar">⏰ ${Math.round((Date.now() - p.criadoEm.toMillis()) / 60000)} min</span>` : ''}</span><span class="mb-bag-dir">${linhaCobranca(p)}<button type="button" class="mb-bag-chat" data-chat="${esc(p.id)}" aria-label="Chat com o cliente do pedido ${esc(p.numeroPedido || '')}">💬<b class="mb-chat-badge hidden" data-chat-badge="${esc(p.id)}">0</b></button></span></div>`).join('')}
         <div class="mb-bag-total"><span>Total a cobrar na rua</span><strong>${formatarCentavos(totalCobrar)}</strong></div>
         ${trocoBag ? `<div class="mb-bag-total"><span>Troco para levar</span><strong>${formatarCentavos(trocoBag)}</strong></div>` : ''}
         ${rotaCompletaUrl ? `<a class="btn-primary" style="text-decoration:none; text-align:center; display:block; margin-top:8px;" href="${rotaCompletaUrl}" target="_blank" rel="noopener">🧭 Abrir rota completa no Google Maps (${comPino.length} paradas)</a>` : ''}
@@ -705,7 +716,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   box.querySelectorAll('[data-chat]').forEach(b => { b.onclick = () => chats.get(b.dataset.chat)?.abrir(); });
   const btnChegada = document.getElementById('btn-avisar-chegada');
   if (btnChegada) btnChegada.onclick = () => avisarChegadaViaLoja(pedido, btnChegada);
-  chats.get(pedido.id)?.atualizarBadges();
+  minhasEntregas.forEach(p => chats.get(p.id)?.atualizarBadges());
   const ids = minhasEntregas.map(p => p.id);
   const trocar = (i, j) => { const n = [...ids]; [n[i], n[j]] = [n[j], n[i]]; mudarOrdem(n, motoboyUid); };
   box.querySelectorAll('[data-subir]').forEach(b => { b.onclick = () => { const i = ids.indexOf(b.dataset.subir); if (i > 0) trocar(i, i - 1); }; });

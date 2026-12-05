@@ -1,7 +1,7 @@
 // Chat da entrega (entregador ↔ cliente), em tempo real, só enquanto o pedido está "em rota".
 // Mensagens em lojas/{lojaId}/pedidos/{pedidoId}/chat_entrega. Ninguém vê o telefone de ninguém.
 // Depois de entregue, o chat fecha: dá para ler, mas não para enviar.
-import { db, esc, showToast } from './config.js';
+import { auth, db, esc, showToast } from './config.js';
 import { AppState } from './router.js';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -10,6 +10,19 @@ const RAPIDAS = {
   cliente: ['🏃 Já estou descendo', '🏢 Pode deixar na portaria', '🔔 Toque o interfone, por favor', '⏳ Aguarde 2 minutos, por favor', '📍 Vou te esperar no portão']
 };
 const MAX = 300;
+
+// Total de mensagens não lidas de todos os chats abertos neste aparelho: vira a bolinha vermelha
+// da aba (evento dp:chat-nao-lidas) e o número no ícone do app instalado (como no WhatsApp).
+const naoLidasPorPedido = new Map();
+function avisarTotalNaoLidas() {
+  const total = [...naoLidasPorPedido.values()].reduce((a, n) => a + n, 0);
+  document.dispatchEvent(new CustomEvent('dp:chat-nao-lidas', { detail: { total } }));
+  try {
+    if (total && navigator.setAppBadge) navigator.setAppBadge(total).catch(() => {});
+    else if (!total && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch (_) {}
+}
+export const totalNaoLidas = () => [...naoLidasPorPedido.values()].reduce((a, n) => a + n, 0);
 
 const tempoDe = (m) => (m.criadoEm?.toMillis ? m.criadoEm.toMillis() : Date.now());
 const horaDe = (m) => new Date(tempoDe(m)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -47,6 +60,7 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
 
   const atualizarBadges = () => {
     const n = painel ? 0 : naoLidas();
+    if ((naoLidasPorPedido.get(pedidoId) || 0) !== n) { naoLidasPorPedido.set(pedidoId, n); avisarTotalNaoLidas(); }
     document.querySelectorAll(`[data-chat-badge="${CSS.escape(pedidoId)}"]`).forEach(b => {
       b.textContent = n > 9 ? '9+' : String(n);
       b.classList.toggle('hidden', !n);
@@ -96,7 +110,16 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
         const r = await fetch('/api/chat-cliente', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: AppState.slug, pedidoId, texto }) });
         if (!r.ok) { const d = await r.json().catch(() => ({})); const e = new Error(d.erro || 'Não foi possível enviar.'); e.mensagem = d.erro; throw e; }
       } else {
-        await addDoc(collection(db, 'lojas', lojaId, 'pedidos', pedidoId, 'chat_entrega'), { de: lado, texto, criadoEm: serverTimestamp() });
+        // Motoboy: passa pelo servidor, que grava e manda a notificação ao celular do cliente
+        let gravou = false;
+        try {
+          const u = auth.currentUser;
+          const r = await fetch('/api/chat-motoboy', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId, pedidoId, texto }) });
+          if (r.ok) gravou = true;
+          else if (r.status !== 404 && r.status !== 405 && r.status < 500) { const d = await r.json().catch(() => ({})); const e = new Error(d.erro || 'Não foi possível enviar.'); e.mensagem = d.erro; throw e; }
+        } catch (e) { if (e && e.mensagem) throw e; }
+        // Sem servidor (fora do ar/sem sinal): grava direto, como antes (sai sem a notificação)
+        if (!gravou) await addDoc(collection(db, 'lojas', lojaId, 'pedidos', pedidoId, 'chat_entrega'), { de: lado, texto, criadoEm: serverTimestamp() });
       }
       const campo = painel && painel.querySelector('.ce-campo');
       if (campo) campo.value = '';
@@ -188,6 +211,6 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
     atualizarBadges,
     // Pedido saiu de "em rota" (entregue, cancelado...): fecha o envio
     definirAberto(v) { aberto = !!v; desenharMensagens(); },
-    encerrar() { try { parar(); } catch (_) {} if (inline) { painel = null; inline = false; } else fecharPainel(); }
+    encerrar() { try { parar(); } catch (_) {} if (naoLidasPorPedido.delete(pedidoId)) avisarTotalNaoLidas(); if (inline) { painel = null; inline = false; } else fecharPainel(); }
   };
 }

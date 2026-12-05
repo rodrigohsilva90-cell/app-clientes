@@ -1654,3 +1654,12 @@ body.ce-aberto { overflow: hidden; }
 }
 form.fc-modal > label:not(.gc-check) { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-weight: 600; font-size: 14px; }
 form.fc-modal > label:not(.gc-check) select, form.fc-modal > label:not(.gc-check) input { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; background: var(--surface); color: inherit; }
+
+/* Chat do motoboy: bolinha vermelha na aba "Minha rota" e botão de chat em cada entrega da bag */
+.mb-abas button { position: relative; }
+.mb-aba-chat { position: absolute; top: -7px; right: -5px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 99px; background: #DC2626; color: #fff; font-style: normal; font-size: 13px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--bg); animation: mb-pulso-chat 1.6s ease-in-out infinite; }
+.mb-aba-chat.hidden { display: none; }
+@keyframes mb-pulso-chat { 50% { transform: scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .mb-aba-chat { animation: none; } }
+.mb-bag-dir { display: inline-flex; align-items: center; gap: 8px; }
+.mb-bag-chat { position: relative; min-width: 40px; min-height: 36px; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; font-size: 18px; cursor: pointer; }
