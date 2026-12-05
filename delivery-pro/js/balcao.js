@@ -202,7 +202,17 @@ export async function iniciarBalcao(opcoes = {}) {
     const fechar = () => overlay.remove();
     overlay.querySelector('[data-fechar]').onclick = fechar;
     overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
-    overlay.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { fechar(); itens[b.dataset.i].abrir(); });
+    overlay.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { fechar(); telaCheiaNaProxima(); itens[b.dataset.i].abrir(); });
+  };
+  // O relatório aberto pelo menu ocupa a tela toda (marca a próxima janela que aparecer)
+  const telaCheiaNaProxima = () => {
+    const obs = new MutationObserver((muds) => {
+      for (const m of muds) for (const no of m.addedNodes) {
+        if (no.classList && no.classList.contains('gc-overlay')) { no.classList.add('dp-tela-cheia'); obs.disconnect(); return; }
+      }
+    });
+    obs.observe(document.body, { childList: true });
+    setTimeout(() => obs.disconnect(), 5000);
   };
   const abrirCentral = async () => {
     try {

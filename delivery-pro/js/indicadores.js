@@ -15,7 +15,10 @@ function periodo(id) {
   const hoje = inicioHoje();
   if (id === '7d') { const desde = hoje - 6 * DIA; return { desde, antes: desde - 7 * DIA, nome: 'últimos 7 dias', comparar: 'os 7 dias anteriores' }; }
   if (id === '30d') { const desde = hoje - 29 * DIA; return { desde, antes: desde - 30 * DIA, nome: 'últimos 30 dias', comparar: 'os 30 dias anteriores' }; }
-  return { desde: hoje, antes: hoje - DIA, nome: 'hoje', comparar: 'ontem' };
+  // Hoje compara com a média dos mesmos dias da semana anteriores (ex.: sexta x sextas passadas)
+  const dia = ['domingos', 'segundas', 'terças', 'quartas', 'quintas', 'sextas', 'sábados'][new Date(hoje).getDay()];
+  const masc = /^(domingos|sábados)$/.test(dia);
+  return { desde: hoje, antes: hoje - 28 * DIA, nome: 'hoje', comparar: `a média ${masc ? 'dos últimos' : 'das últimas'} ${dia}`, semana: true, dia, masc };
 }
 
 // opcoes: { dono, atalhos: [{ icone, nome, abrir }], abrirConfigCaixa(foco) }
@@ -65,13 +68,14 @@ export function abrirIndicadores(opcoes = {}) {
     $('[data-resumo]').innerHTML = '<div class="in-carregando">Carregando os números...</div>';
     ['[data-atencao]', '[data-kpis]', '[data-top]', '[data-turnos-bloco]'].forEach(q => { $(q).innerHTML = ''; });
     let d;
-    try { d = await apiCaixa({ acao: 'indicadores', desdeMs: p.desde, antesMs: p.antes }); }
+    try { d = await apiCaixa({ acao: 'indicadores', desdeMs: p.desde, antesMs: p.antes, ...(p.semana ? { comparar: 'semana' } : {}) }); }
     catch (err) { $('[data-resumo]').innerHTML = `<div class="in-vazio-grande"><span>📡</span><strong>Não deu para carregar agora</strong><p>${esc(err.message)}</p></div>`; return; }
     if (perAtual !== id || !overlay.isConnected) return;
     desenhar(d, p, id);
   }
 
-  function desenhar(d, p, id) {
+  function desenhar(d, pBase, id) {
+    let p = pBase;
     const a = d.atual || {}, b = d.anterior || {};
     const n = (v) => Number(v) || 0;
     const turnos = n(a.turnos);
@@ -81,6 +85,14 @@ export function abrirIndicadores(opcoes = {}) {
     const quandoTxt = id === 'hoje' ? 'hoje' : `nos ${p.nome}`;
     const engrenagem = (foco, rotulo) => (dono && opcoes.abrirConfigCaixa ? `<button type="button" class="in-ajuste" data-cfg="${foco}" title="Ajustar em Configurações">⚙️ ${rotulo}</button>` : '');
     const chip = (tipo, txt) => `<span class="in-chip in-chip-${tipo}">${txt}</span>`;
+    // Como entrou o dinheiro: ajuda a conferir a gaveta (dinheiro) e o extrato (Pix/cartão)
+    const mixPagamentos = (pg) => {
+      if (!pg) return '';
+      const itens = [['💠 Pix', n(pg.pix)], ['💳 Cartão', n(pg.cartao)], ['💵 Dinheiro', n(pg.dinheiro)], ...(n(pg.outros) ? [['Outros', n(pg.outros)]] : [])];
+      const total = itens.reduce((s, x) => s + x[1], 0);
+      if (!total) return '';
+      return `<div class="in-pagamentos">${itens.map(([nome, v]) => `<span><small>${nome}</small><b>${reais(v)}</b>${v ? `<em>${Math.round((v / total) * 100)}%</em>` : ''}</span>`).join('')}</div>`;
+    };
 
     // Nenhum caixa fechado no período: explica o que fazer, sem números vazios
     if (!turnos) {
@@ -95,7 +107,13 @@ export function abrirIndicadores(opcoes = {}) {
     }
 
     // 1. Resumo grande: quanto vendeu, quantos pedidos e a comparação com o período anterior
-    const confiavel = turnos >= 3;
+    let confiavel = turnos >= 3;
+    if (p.semana) {
+      const sem = n(b.semanas);
+      if (sem) confiavel = true; // dia inteiro x mesmo dia da semana: vale mesmo com 1 caixa
+      p = { ...p, comparar: sem === 1 ? (p.masc ? `o ${p.dia.replace(/s$/, '')} passado` : `a ${p.dia.replace(/s$/, '')} passada`) : `a média ${p.masc ? 'dos últimos' : 'das últimas'} ${sem} ${p.dia}` };
+      if (!sem) b.faturamento = 0;
+    }
     let comparacao = '';
     if (confiavel && n(b.faturamento)) {
       const pc = Math.round(((n(a.faturamento) - n(b.faturamento)) / n(b.faturamento)) * 100);
@@ -112,8 +130,9 @@ export function abrirIndicadores(opcoes = {}) {
         ${comparacao}
         ${totalEntRet ? `<div class="in-split" aria-label="${n(a.entregas)} entregas e ${n(a.retiradas)} retiradas"><i style="width:${pctEnt}%"></i></div>
         <div class="in-split-legenda"><span>🛵 ${n(a.entregas)} entrega${n(a.entregas) === 1 ? '' : 's'}</span><span>🏪 ${n(a.retiradas)} retirada${n(a.retiradas) === 1 ? '' : 's'}</span></div>` : ''}
+        ${mixPagamentos(a.pagamentos)}
       </div>
-      ${confiavel ? '' : `<p class="in-nota">ℹ️ Só ${turnos} caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'} até agora. A comparação com ${esc(p.comparar)} aparece a partir de 3.</p>`}`;
+      ${confiavel ? '' : `<p class="in-nota">ℹ️ Só ${turnos} caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'} até agora. ${p.semana ? `A comparação com os ${esc(p.dia)} anteriores aparece quando houver histórico.` : 'A comparação aparece a partir de 3.'}</p>`}`;
 
     // 2. Faixa de atenção: só aparece se houver algo fora do normal
     const MOTIVO = {
@@ -121,12 +140,14 @@ export function abrirIndicadores(opcoes = {}) {
       consumo: (m) => `🍔 Consumo interno alto (${reais(m.valorCentavos)})`,
       acerto: () => '🛵 Motoboy ficou sem acerto'
     };
-    if ((d.alertas || []).length) {
+    const extraCancel = n(a.cancelados) ? `<div class="in-atencao-item in-atencao-info"><span><b>✖ ${n(a.cancelados)} pedido${n(a.cancelados) === 1 ? '' : 's'} cancelado${n(a.cancelados) === 1 ? '' : 's'} ${esc(quandoTxt)}</b><small>Confira os motivos no Relatório de vendas ou na Auditoria do caixa.</small></span></div>` : '';
+    if ((d.alertas || []).length || extraCancel) {
       $('[data-atencao]').innerHTML = `
         <div class="in-atencao" role="alert">
           <strong>⚠️ Precisa da sua atenção</strong>
-          ${d.alertas.map(x => `<button type="button" class="in-atencao-item" data-snap="${esc(x.id)}">
+          ${(d.alertas || []).map(x => `<button type="button" class="in-atencao-item" data-snap="${esc(x.id)}">
             <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b><small>${esc(x.terminalId || 'Caixa')} · fechado ${quando(x.fechadoEmMs)}</small></span><em>Ver ›</em></button>`).join('')}
+          ${extraCancel}
         </div>`;
     }
 
@@ -142,12 +163,15 @@ export function abrirIndicadores(opcoes = {}) {
       </div>`;
     if (dono) {
       const saldo = n(a.saldo);
-      cards.push(card('💰', saldo >= 0 ? 'verde' : 'vermelho', 'LUCRO ESTIMADO', reais(saldo),
-        saldo >= 0 ? chip('ok', 'Sobrou dinheiro') : chip('ruim', 'Ficou negativo'),
-        `Vendas menos motoboys, despesas e taxas de ${String(taxaPct).replace('.', ',')}%. Ainda sem o custo dos produtos.${n(a.saldoTurnos) < turnos ? ` Calculado em ${n(a.saldoTurnos)} de ${turnos} caixas.` : ''}`,
+      // Não é lucro: ainda falta descontar o custo dos produtos (não tirar esse valor como se fosse lucro)
+      cards.push(card('📒', saldo >= 0 ? 'azul' : 'vermelho', 'SALDO OPERACIONAL', reais(saldo),
+        saldo < 0 ? chip('ruim', 'Ficou negativo') : '',
+        `Vendas menos motoboys, despesas e taxas. Ainda sem o custo dos produtos, então não é o lucro.${n(a.saldoTurnos) < turnos ? ` Calculado em ${n(a.saldoTurnos)} de ${turnos} caixas.` : ''}`,
         engrenagem('taxa', `Taxas ${String(taxaPct).replace('.', ',')}%`)));
     }
-    cards.push(card('🎟️', 'azul', 'VALOR MÉDIO POR PEDIDO', reais(a.ticket), '',
+    const varTicket = confiavel && n(b.ticket) && n(b.faturamento) ? Math.round(((n(a.ticket) - n(b.ticket)) / n(b.ticket)) * 100) : null;
+    cards.push(card('🎟️', 'azul', 'VALOR MÉDIO POR PEDIDO', reais(a.ticket),
+      varTicket === null || varTicket === 0 ? '' : chip(varTicket > 0 ? 'ok' : 'alerta', `${varTicket > 0 ? '▲ +' : '▼ '}${varTicket}% vs. ${esc(p.comparar)}`),
       'Quanto cada cliente gasta, em média, em um pedido.'));
     const tempo = a.tempoMedioMin;
     if (tempo != null) {
@@ -162,22 +186,28 @@ export function abrirIndicadores(opcoes = {}) {
     }
     const bateu = turnos - n(a.quebras);
     cards.push(card('🧮', n(a.quebras) ? 'vermelho' : 'verde', 'DINHEIRO DA GAVETA', `${bateu} de ${turnos}`,
-      n(a.quebras) ? chip('ruim', n(a.diferenca) < 0 ? `Faltou ${reais(Math.abs(n(a.diferenca)))} no total` : `Diferença de ${reais(n(a.diferenca))}`) : chip('ok', '✔ Tudo bateu'),
+      n(a.quebras) ? chip('ruim', n(a.diferenca) < 0 ? `Faltou ${reais(Math.abs(n(a.diferenca)))} no total` : `Diferença de ${reais(n(a.diferenca))}`) : chip('ok', '✔ Caixa batido'),
       'Caixas em que o dinheiro contado bateu com o que o sistema esperava.'));
     $('[data-kpis]').innerHTML = cards.join('');
 
     // 4. Mais vendidos
-    const top = a.topProdutos || [];
-    const maxQ = top.length ? n(top[0].qtd) || 1 : 1;
     const MEDALHA = ['🥇', '🥈', '🥉'];
-    if (top.length) {
+    const temValor = (a.topProdutos || []).some(x => n(x.valorCentavos));
+    const desenharTop = (modo) => {
+      const porValor = modo === 'valor' && temValor;
+      const top = [...(a.topProdutos || [])].sort((x, y) => porValor ? n(y.valorCentavos) - n(x.valorCentavos) : n(y.qtd) - n(x.qtd)).slice(0, 8);
+      const chave = (x) => (porValor ? n(x.valorCentavos) : n(x.qtd));
+      const max = top.length ? chave(top[0]) || 1 : 1;
       $('[data-top]').innerHTML = `
-        <h4 class="in-titulo">🏆 Mais vendidos ${esc(quandoTxt)}</h4>
+        <div class="in-titulo-linha"><h4 class="in-titulo">🏆 Mais vendidos ${esc(quandoTxt)}</h4>
+          ${temValor ? `<div class="in-seg in-seg-p" role="tablist"><button type="button" class="${porValor ? 'ativo' : ''}" data-top="valor">Por valor (R$)</button><button type="button" class="${porValor ? '' : 'ativo'}" data-top="qtd">Por quantidade</button></div>` : ''}</div>
         <ol class="in-ranking">${top.map((x, i) => `
           <li><span class="in-pos">${MEDALHA[i] || `${i + 1}º`}</span>
-            <span class="in-rk-nome">${esc(x.nome)}<span class="in-rk-barra"><i style="width:${Math.max(4, Math.round((n(x.qtd) / maxQ) * 100))}%"></i></span></span>
-            <b>${n(x.qtd)}<small> vendido${n(x.qtd) === 1 ? '' : 's'}</small></b></li>`).join('')}</ol>`;
-    }
+            <span class="in-rk-nome">${esc(x.nome)}<span class="in-rk-barra"><i style="width:${Math.max(4, Math.round((chave(x) / max) * 100))}%"></i></span></span>
+            ${porValor ? `<b>${reais(x.valorCentavos)}<small>${n(x.qtd)} un.</small></b>` : `<b>${n(x.qtd)} un.<small>${n(x.valorCentavos) ? reais(x.valorCentavos) : 'vendido' + (n(x.qtd) === 1 ? '' : 's')}</small></b>`}</li>`).join('')}</ol>`;
+      overlay.querySelectorAll('[data-top]').forEach(bt => bt.onclick = () => desenharTop(bt.dataset.top));
+    };
+    if ((a.topProdutos || []).length) desenharTop('valor');
 
     // 5. Caixas fechados do período (toque para ver o fechamento completo)
     const lista = d.turnos || [];

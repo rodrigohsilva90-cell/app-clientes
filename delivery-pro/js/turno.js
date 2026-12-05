@@ -191,7 +191,7 @@ function calcularResumo(pedidos, estado) {
     // Tempo de entrega: do pedido (ou do pagamento do Pix) até a entrega
     const ini = p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : null;
     const fimEnt = p.entregueEm?.toMillis ? p.entregueEm.toMillis() : null;
-    if (p.tipoEntrega !== 'retirada' && p.status === 'concluido' && ini && fimEnt && fimEnt > ini && fimEnt - ini < 6 * 3600000) { tempoSoma += (fimEnt - ini) / 60000; tempoQtd++; }
+    if (p.tipoEntrega !== 'retirada' && p.status === 'concluido' && ini && fimEnt && fimEnt > ini && fimEnt - ini <= 3 * 3600000) { tempoSoma += (fimEnt - ini) / 60000; tempoQtd++; }
     for (const i of p.itens || []) {
       const nome = String(i.nome || 'Item').slice(0, 60);
       const q = Number(i.quantidade) || 1;

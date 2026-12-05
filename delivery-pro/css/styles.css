@@ -1719,3 +1719,19 @@ form.fc-modal > label:not(.gc-check) select, form.fc-modal > label:not(.gc-check
 .mb-bag-dir { display: inline-flex; align-items: center; gap: 8px; }
 .mb-bag-chat { position: relative; min-width: 40px; min-height: 36px; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; font-size: 18px; cursor: pointer; }
 .in-hero + .in-nota { margin-top: 8px; }
+.in-pagamentos { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; margin-top: 8px; }
+.in-pagamentos span { background: rgba(255,255,255,.14); border-radius: 10px; padding: 6px 10px; display: flex; flex-direction: column; line-height: 1.25; }
+.in-pagamentos small { font-size: 12px; opacity: .85; }
+.in-pagamentos b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.in-pagamentos em { font-style: normal; font-size: 12px; opacity: .85; }
+.in-atencao-info { cursor: default; }
+.in-titulo-linha { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.in-titulo-linha .in-titulo { margin: 0; }
+.in-seg-p button { font-size: 13px; padding: 6px 12px; min-height: 34px; }
+/* Relatórios em tela cheia (Indicadores e os relatórios abertos pelo botão 📊 Relatórios) */
+.in-overlay, .gc-overlay.dp-tela-cheia { padding: 0; align-items: stretch; justify-content: stretch; overflow-y: auto; }
+.in-overlay > .in-janela, .gc-overlay.dp-tela-cheia > .card { max-width: none !important; width: 100% !important; min-height: 100%; max-height: none !important; margin: 0 !important; border-radius: 0; box-sizing: border-box; padding-left: max(16px, calc((100% - 1100px) / 2)) !important; padding-right: max(16px, calc((100% - 1100px) / 2)) !important; }
+.in-grade { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.in-card .in-chip { white-space: normal; }
+.in-pagamentos b { white-space: nowrap; }
+@media (max-width: 480px) { .in-pagamentos { gap: 4px; } .in-pagamentos span { padding: 6px 8px; } .in-pagamentos b { font-size: 13.5px; } }

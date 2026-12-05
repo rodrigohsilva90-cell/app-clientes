@@ -2092,12 +2092,20 @@ async function pdvApi(request, env) {
       const [lista, loja] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base)]);
       const validos = lista.filter(s => s.status !== 'reaberto');
       const atual = validos.filter(s => Number(s.fechadoEmMs) >= desde);
-      const anterior = validos.filter(s => Number(s.fechadoEmMs) < desde);
+      // "Hoje" pode comparar com a média dos mesmos dias da semana anteriores (até 4 semanas)
+      const porSemana = corpo.comparar === 'semana';
+      const janelasSemana = porSemana ? [1, 2, 3, 4].map(k => [desde - k * 7 * 86400000, desde - k * 7 * 86400000 + 86400000]) : [];
+      const anterior = porSemana
+        ? validos.filter(s => janelasSemana.some(([i, f]) => Number(s.fechadoEmMs) >= i && Number(s.fechadoEmMs) < f))
+        : validos.filter(s => Number(s.fechadoEmMs) < desde);
+      const semanas = porSemana ? janelasSemana.filter(([i, f]) => anterior.some(s => Number(s.fechadoEmMs) >= i && Number(s.fechadoEmMs) < f)).length : 0;
       const n = (v) => Number(v) || 0;
       const somar = (l) => {
-        const a = { turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0 };
+        const a = { pagamentos: { pix: 0, cartao: 0, dinheiro: 0, outros: 0 }, turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0 };
         const prod = new Map();
         for (const s of l) {
+          const cn = s.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
+          a.pagamentos.pix += n(on.pix) + n(pr.pix); a.pagamentos.cartao += n(on.cartao) + n(pr.cartao); a.pagamentos.dinheiro += n(pr.dinheiro); a.pagamentos.outros += n(pr.outros);
           a.faturamento += n(s.faturamentoCentavos); a.pedidos += n(s.quantidade); a.cancelados += n(s.cancelados);
           a.entregas += n(s.entregas); a.retiradas += n(s.retiradas); a.consumo += n(s.consumoInternoCentavos); a.retirada += n(s.retiradaCentavos);
           if (n(s.diferencaCentavos)) { a.quebras++; a.diferenca += n(s.diferencaCentavos); }
@@ -2110,7 +2118,7 @@ async function pdvApi(request, env) {
         }
         a.ticket = a.pedidos ? Math.round(a.faturamento / a.pedidos) : 0;
         a.tempoMedioMin = a.tempoQtd ? Math.round(a.tempoSoma / a.tempoQtd) : null;
-        a.topProdutos = [...prod.values()].sort((x, y) => y.qtd - x.qtd).slice(0, 8);
+        a.topProdutos = [...prod.values()].sort((x, y) => y.qtd - x.qtd).slice(0, 12);
         delete a.tempoSoma;
         if (soOperacional) { delete a.saldo; delete a.saldoTurnos; delete a.taxas; }
         return a;
@@ -2131,7 +2139,8 @@ async function pdvApi(request, env) {
         id: s.id, snapshotId: s.snapshotId || s.id, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null, versao: n(s.versao) || 1,
         fechadoEmMs: n(s.fechadoEmMs), abertoEmMs: n(s.abertoEmMs) || null, faturamentoCentavos: n(s.faturamentoCentavos), diferencaCentavos: n(s.diferencaCentavos),
         retiradaCentavos: n(s.retiradaCentavos), quantidade: n(s.quantidade), fechou: s.fechou || s.fechadoPorNome || null }));
-      return jsonResponse({ atual: ra, anterior: { turnos: rb.turnos, faturamento: rb.faturamento, pedidos: rb.pedidos, ticket: rb.ticket, ...(soOperacional ? {} : { saldo: rb.saldo, saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional });
+      const media = (v) => (semanas ? Math.round(v / semanas) : v);
+      return jsonResponse({ atual: ra, anterior: { turnos: rb.turnos, faturamento: media(rb.faturamento), pedidos: media(rb.pedidos), ticket: rb.ticket, semanas, ...(soOperacional ? {} : { saldo: media(rb.saldo), saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional });
     }
 
     // ---------- Transferência de dinheiro (troco) entre caixas: sai de um, entra no outro no mesmo envio ----------
