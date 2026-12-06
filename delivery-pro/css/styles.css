@@ -956,7 +956,7 @@ body.pagina-site .app-container { max-width: none; padding: 0; }
 .st-nav { display: flex; gap: 16px; align-items: center; font-size: 15px; }
 .st-nav a { color: var(--text); text-decoration: none; font-weight: 600; }
 .st-btn-link { background: none; border: 2px solid var(--primary); color: var(--primary); border-radius: 99px; padding: 6px 14px; font-weight: 700; cursor: pointer; }
-@media (max-width: 640px) { .st-nav a { display: none; } }
+@media (max-width: 640px) { .st-nav a:not(.st-nav-sim) { display: none; } .st-nav { gap: 12px; } }
 .st-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--primary); color: var(--primary-text); border: 0; border-radius: 99px; padding: 14px 24px; font-size: 17px; font-weight: 800; cursor: pointer; text-decoration: none; box-shadow: 0 6px 18px rgba(234, 29, 44, .25); }
 .st-btn:hover { background: var(--primary-dark); }
 .st-btn-sec { background: var(--surface); color: var(--text); border: 2px solid var(--border); box-shadow: none; }

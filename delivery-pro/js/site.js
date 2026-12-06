@@ -59,7 +59,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       <header class="st-topo">
         <span class="st-marca">🛵 Delivery Pro</span>
         <nav class="st-nav">
-          <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a href="#duvidas">Dúvidas</a>
+          <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a class="st-nav-sim" href="/demo" target="_blank" rel="noopener">🛵 Simular</a><a href="#duvidas">Dúvidas</a>
           <button class="st-btn-link" type="button" data-entrar>Entrar</button>
         </nav>
       </header>
