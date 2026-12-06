@@ -29,7 +29,24 @@ export function categoriaDoRamo(ramo) {
 
 const km = (n) => `${String(n).replace('.', ',')} km`;
 
-export function cardLojaHtml(l, { link = true } = {}) {
+// Marca o termo buscado no texto (ignora acentos e maiúsculas). Devolve HTML já escapado.
+export function marcarTermo(texto, termo) {
+  const t = String(texto ?? '');
+  const alvo = String(termo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  if (alvo.length < 2) return esc(t);
+  let norm = '';
+  const origem = []; // para cada letra "normalizada", a posição no texto original
+  for (let i = 0; i < t.length; i++) {
+    const n = t[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    for (let k = 0; k < n.length; k++) { norm += n[k]; origem.push(i); }
+  }
+  const pos = norm.indexOf(alvo);
+  if (pos < 0) return esc(t);
+  const ini = origem[pos], fim = origem[pos + alvo.length - 1] + 1;
+  return `${esc(t.slice(0, ini))}<mark class="gd-marca-busca">${esc(t.slice(ini, fim))}</mark>${esc(t.slice(fim))}`;
+}
+
+export function cardLojaHtml(l, { link = true, termo = '' } = {}) {
   const [, emoji] = categoria(l.categoria);
   const cor = /^#[0-9a-f]{6}$/i.test(l.cor || '') ? l.cor : '#ea1d2c';
   const logo = l.logoUrl
@@ -47,16 +64,19 @@ export function cardLojaHtml(l, { link = true } = {}) {
   else if (l.entrega === 'ok') entrega = l.freteCentavos ? `🛵 ${formatarCentavos(l.freteCentavos)}` : '<span class="gd-gratis">🛵 Entrega grátis</span>';
   const linha2 = [entrega, l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(' · ');
   const tag = link ? 'a' : 'div';
+  // Frase para leitor de tela (lê tudo de uma vez, na ordem certa)
+  const falado = [l.nome, l.aberta ? 'aberta' : String(l.situacao || 'fechada').replace(/^Fechado/, 'fechada'), l.nota ? `nota ${String(l.nota).replace('.', ',')}` : '',
+    l.tempoEstimado || '', entrega.replace(/<[^>]+>/g, '').replace(/^\S+\s/, ''), l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(', ');
   const avisos = l.real ? [
     '<span class="gd-tag-real">Sua loja · real</span>',
     l.noGuia ? '<span class="gd-tag-alerta">Guia desligado: ligue em Configurações</span>' : '',
     l.inativa ? '<span class="gd-tag-alerta">Assinatura vencida: não apareceria</span>' : '',
     l.freteExemplo && l.entrega === 'ok' ? '<span class="gd-tag-cinza">taxa de exemplo</span>' : ''
   ].filter(Boolean).join(' ') : '';
-  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}${l.real ? ' gd-real' : ''}"${link ? ` href="/${esc(l.slug)}?origem=guia"` : ''}${l.real ? ' data-real' : ''}>
+  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}${l.real ? ' gd-real' : ''}"${link ? ` href="/${esc(l.slug)}?origem=guia"` : ''}${l.real ? ' data-real' : ''}${link ? ` aria-label="${esc(falado)}"` : ''}>
     ${logo}
     <span class="gd-loja-txt">
-      <strong>${esc(l.nome)}</strong>
+      <strong>${marcarTermo(l.nome, termo)}</strong>
       ${l.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(String(l.situacao || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora'))}</span>`}
       ${linha1 ? `<span class="gd-info">${linha1}</span>` : ''}
       ${linha2 ? `<span class="gd-info">${linha2}</span>` : ''}

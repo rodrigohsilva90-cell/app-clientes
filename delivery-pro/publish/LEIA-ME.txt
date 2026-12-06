@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 32a906b9b37f18a97e03dda148f785666b4012ddc4c3bc9ddda9b4dc39a919ea).
+worker.js = cópia EXATA do que está no ar (sha256 410985ebce664a9376b307e51f9bada14d359fe61f6c423dfe5f6f87d5591763).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -463,3 +463,13 @@ Privacidade do entregador + chat da entrega (sw v91):
 - Gaveta do produto: botão 📤 Compartilhar gera /{slug}?item=ID (link limpo, sem sacola nem dados do cliente).
 - Pedido recente agora guarda slug e nome da loja; o Guia (/lojas) mostra "📦 Pedido #N · Loja — Acompanhar" por 24h
   (lê meus_pedidos_* do aparelho; some quando entregue; não aparece na simulação).
+
+== Guia mais prático: endereço vai para a loja, filtros, favoritas, destaque da busca, carregando, acessibilidade (sw v132) ==
+- Endereço do Guia → loja (só quando veio pelo Guia nesta aba, localDoGuia em vitrine.js): o simulador de frete já mostra a
+  estimativa; no checkout o CEP preenche rua/bairro e o mapa abre perto. O cliente AINDA põe o número e confirma o pino.
+- Guia mostra os endereços salvos nas compras (enderecos_v1: Casa/Trabalho/Outro com ponto no mapa) para escolher com 1 toque.
+- Filtros: Só abertas, Entrega grátis, Entregam em mim (este só com endereço). Ficam guardados no Voltar.
+- Favoritas ❤️ (dp_guia_favoritas, só no aparelho; na simulação só na memória): seção no topo, sem repetir abaixo.
+- Termo buscado marcado (marcarTermo, ignora acentos). Esqueleto cinza no carregamento. Limite de 15 s (12 s no CEP) com "Tentar de novo".
+- Acessibilidade: aria-label nos cartões, aria-pressed nos botões de filtro, aviso falado de resultados, foco visível, janela de endereço com Esc.
+- Servidor não mudou.

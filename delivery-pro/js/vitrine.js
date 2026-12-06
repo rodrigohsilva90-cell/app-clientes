@@ -759,9 +759,35 @@ async function consultarFidelidade(whatsapp) {
 }
 
 // Modo visitante: estimar a entrega só com o CEP, antes de preencher nome ou WhatsApp
+// Endereço escolhido no Guia de Lojas (só quando o cliente veio pelo Guia nesta aba).
+// Serve de ponto de partida: o cliente ainda confere o número e confirma o pino no mapa.
+function localDoGuia() {
+  try {
+    if (sessionStorage.getItem(chaveOrigem()) !== 'guia') return null;
+    const l = JSON.parse(localStorage.getItem('dp_guia_local') || 'null');
+    if (!l || l.exemplo || !coordsValidas({ lat: Number(l.lat), lng: Number(l.lng) })) return null;
+    const cep = String(l.cep || '').replace(/\D/g, '');
+    return { lat: Number(l.lat), lng: Number(l.lng), rotulo: String(l.rotulo || 'endereço do Guia').slice(0, 60), cep: cep.length === 8 ? cep : '' };
+  } catch (_) { return null; }
+}
+
 function ligarSimuladorFrete(loja) {
   const form = document.getElementById('vt-simular-form');
   if (!form) return;
+  // Veio do Guia com endereço: a estimativa já aparece, sem digitar nada
+  const guia = localDoGuia();
+  if (guia) {
+    const campoG = document.getElementById('vt-simular-cep');
+    const resG = document.getElementById('vt-simular-res');
+    if (guia.cep) campoG.value = `${guia.cep.slice(0, 5)}-${guia.cep.slice(5)}`;
+    const f = calcularFrete(loja, { lat: guia.lat, lng: guia.lng });
+    const onde = `No endereço do Guia (${esc(guia.rotulo)})`;
+    let t = '';
+    if (f.fora) t = `📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`;
+    else if (f.bloqueado) t = `📍 ${onde}: a loja não entrega nessa região ${f.area.sempre ? 'no momento' : `das ${esc(f.area.inicio)} às ${esc(f.area.fim)}`}. Você pode retirar na loja.`;
+    else if (!f.precisaLocal && !f.foraBairro && Number.isFinite(Number(f.freteCentavos)) && !(loja.frete && loja.frete.modo === 'bairro')) t = `📍 ${onde}: entrega por volta de <strong>${formatarCentavos(f.freteCentavos)}</strong>${f.distanciaKm != null ? ` (${f.distanciaKm} km)` : ''}. O valor exato sai quando você marcar sua casa no mapa.`;
+    if (t) { resG.classList.remove('hidden'); resG.innerHTML = t; }
+  }
   const campo = document.getElementById('vt-simular-cep');
   const res = document.getElementById('vt-simular-res');
   campo.addEventListener('input', () => { const n = soDigitos(campo.value).slice(0, 8); campo.value = n.length > 5 ? `${n.slice(0, 5)}-${n.slice(5)}` : n; });
@@ -1256,6 +1282,14 @@ function abrirModalCheckout() {
     document.getElementById('chk-numero').focus();
     localizarNoMapa();
   });
+  // Veio do Guia com CEP: já preenche rua e bairro (o cliente só põe o número e confere o pino)
+  {
+    const guia = localDoGuia();
+    if (guia && guia.cep && !campoCep.value && !document.getElementById('chk-rua').value) {
+      campoCep.value = guia.cep;
+      campoCep.dispatchEvent(new Event('input'));
+    }
+  }
 
   // Recalcula entrega e total (o Worker refaz a mesma conta ao receber o pedido)
   let freteAtual = { freteCentavos: 0 };
@@ -1407,9 +1441,10 @@ function abrirModalCheckout() {
     const div = document.getElementById('chk-mapa');
     if (!div || typeof L === 'undefined') return;
     if (mapa) { mapa.invalidateSize(); return; }
-    const centro = destino || loja.localizacao || { lat: -23.5505, lng: -46.6333 };
+    const guia = destino ? null : localDoGuia(); // veio do Guia: o mapa já abre perto do endereço escolhido lá
+    const centro = destino || guia || loja.localizacao || { lat: -23.5505, lng: -46.6333 };
     // Zoom sempre pelo centro, para o ponto embaixo do pino não sair do lugar
-    mapa = L.map(div, { touchZoom: 'center', scrollWheelZoom: 'center', doubleClickZoom: 'center' }).setView([centro.lat, centro.lng], destino ? 17 : 14);
+    mapa = L.map(div, { touchZoom: 'center', scrollWheelZoom: 'center', doubleClickZoom: 'center' }).setView([centro.lat, centro.lng], destino ? 17 : guia ? 16 : 14);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
     if (coordsValidas(loja.localizacao)) L.circleMarker([loja.localizacao.lat, loja.localizacao.lng], { radius: 7, color: 'var(--primary)' }).addTo(mapa).bindTooltip('🏪 Loja');
     // Cliente arrastou o mapa: o novo ponto é o que está embaixo do pino
