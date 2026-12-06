@@ -90,7 +90,7 @@ export function abrirIndicadores(opcoes = {}) {
     // Como entrou o dinheiro: ajuda a conferir a gaveta (dinheiro) e o extrato (Pix/cartão)
     const mixPagamentos = (pg) => {
       if (!pg) return '';
-      const itens = [['💠 Pix', n(pg.pix)], ['💳 Cartão', n(pg.cartao)], ['💵 Dinheiro', n(pg.dinheiro)], ...(n(pg.outros) ? [['Outros', n(pg.outros)]] : [])];
+      const itens = [['💠 Pix', n(pg.pix)], ['💳 Cartão', n(pg.cartao)], ['💵 Dinheiro', n(pg.dinheiro)], ...(n(pg.apps) ? [['📱 Apps de entrega', n(pg.apps)]] : []), ...(n(pg.outros) ? [['Outros', n(pg.outros)]] : [])];
       const total = itens.reduce((s, x) => s + x[1], 0);
       if (!total) return '';
       return `<div class="in-pagamentos">${itens.map(([nome, v]) => `<span><small>${nome}</small><b>${reais(v)}</b>${v ? `<em>${Math.round((v / total) * 100)}%</em>` : ''}</span>`).join('')}</div>`;
@@ -271,6 +271,7 @@ export async function abrirFechamentoSelado(id) {
         ${linha('Faturamento', reais(s.faturamentoCentavos), 'fc-total')}
         ${linha('Pix online', reais(c.online && c.online.pix))}${linha('Cartão online', reais(c.online && c.online.cartao))}
         ${linha('Dinheiro', reais(c.presencial && c.presencial.dinheiro))}${linha('Cartão maquininha', reais(c.presencial && c.presencial.cartao))}${linha('Pix balcão', reais(c.presencial && c.presencial.pix))}
+        ${Object.entries(c.apps || {}).map(([app, v]) => linha(`📱 ${esc(app)} (app de entrega)`, reais(v))).join('')}
         ${linha('Consumo interno', reais(s.consumoInternoCentavos), s.consumoInternoCentavos ? 'fc-consumo' : '')}
       </section>
       ${f ? `<section class="fc-card"><h4>Apuração (dono)</h4>

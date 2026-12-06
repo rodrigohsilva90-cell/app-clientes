@@ -2167,11 +2167,12 @@ async function pdvApi(request, env) {
       const semanas = porSemana ? janelasSemana.filter(([i, f]) => anterior.some(s => Number(s.fechadoEmMs) >= i && Number(s.fechadoEmMs) < f)).length : 0;
       const n = (v) => Number(v) || 0;
       const somar = (l) => {
-        const a = { pagamentos: { pix: 0, cartao: 0, dinheiro: 0, outros: 0 }, turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0 };
+        const a = { pagamentos: { pix: 0, cartao: 0, dinheiro: 0, outros: 0, apps: 0 }, turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0 };
         const prod = new Map();
         for (const s of l) {
           const cn = s.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
           a.pagamentos.pix += n(on.pix) + n(pr.pix); a.pagamentos.cartao += n(on.cartao) + n(pr.cartao); a.pagamentos.dinheiro += n(pr.dinheiro); a.pagamentos.outros += n(pr.outros);
+          if (cn.apps && typeof cn.apps === 'object') for (const v of Object.values(cn.apps)) a.pagamentos.apps += n(v); // 📱 iFood, 99Food...
           a.faturamento += n(s.faturamentoCentavos); a.pedidos += n(s.quantidade); a.cancelados += n(s.cancelados);
           a.entregas += n(s.entregas); a.retiradas += n(s.retiradas); a.consumo += n(s.consumoInternoCentavos); a.retirada += n(s.retiradaCentavos);
           if (n(s.diferencaCentavos)) { a.quebras++; a.diferenca += n(s.diferencaCentavos); }

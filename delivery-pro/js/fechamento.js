@@ -334,6 +334,9 @@ export function telaRevisao(dados) {
                 <div class="fc-linha"><span>Pix balcão / chave</span><b>${reais(c.presencial.pix)}</b></div>
                 ${c.presencial.outros ? `<div class="fc-linha"><span>Vale-troca / outros</span><b>${reais(c.presencial.outros)}</b></div>` : ''}
               </div>
+              ${Object.keys(c.apps || {}).length ? `<div class="fc-canal"><strong>📱 Apps de entrega</strong> <small>(já pago no app · o app repassa depois · não entra na gaveta)</small>
+                ${Object.entries(c.apps).map(([app, v]) => `<div class="fc-linha"><span>${esc(app)}</span><b>${reais(v)}</b></div>`).join('')}
+              </div>` : ''}
             </div>
             ${dados.corrigirPagamento ? '<button type="button" class="btn-outline-sm no-print" data-corrigir style="margin-top:8px;">✏️ Corrigir forma de pagamento de um pedido</button>' : ''}
           </section>
@@ -403,7 +406,7 @@ export function telaRevisao(dados) {
         + `Contado: ${reais(contado)} · Fundo mantido: ${reais(Math.min(fundoManter, contado))}\n`
         + `Faturamento: ${reais(r.totalCentavos)}\n`
         + (lucro ? `Saldo líquido: ${reais(lucro.saldo)}\n` : '')
-        + `\nOnline: Pix ${reais(c.online.pix)} · Cartão ${reais(c.online.cartao)}\nPresencial: Dinheiro ${reais(c.presencial.dinheiro)} · Cartão ${reais(c.presencial.cartao)} · Pix ${reais(c.presencial.pix)}\n`
+        + `\nOnline: Pix ${reais(c.online.pix)} · Cartão ${reais(c.online.cartao)}\nPresencial: Dinheiro ${reais(c.presencial.dinheiro)} · Cartão ${reais(c.presencial.cartao)} · Pix ${reais(c.presencial.pix)}\n` + (Object.keys(c.apps || {}).length ? `Apps de entrega: ${Object.entries(c.apps).map(([app, v]) => `${app} ${reais(v)}`).join(' · ')}\n` : '')
         + (a.length ? `\n*Alertas:*\n${a.map(x => `• ${x}`).join('\n')}` : '\nSem alertas.');
     };
     function atualizarWhats() { $('[data-whats]').href = `https://wa.me/?text=${encodeURIComponent(textoWhats())}`; }
@@ -482,6 +485,7 @@ export function telaRevisao(dados) {
         ${l('Pix online', reais(c.online.pix))}${l('Cartão online', reais(c.online.cartao))}
         ${l('Dinheiro', reais(c.presencial.dinheiro))}${l('Cartão maquininha', reais(c.presencial.cartao))}${l('Pix balcão', reais(c.presencial.pix))}
         ${c.presencial.outros ? l('Outros', reais(c.presencial.outros)) : ''}
+        ${Object.entries(c.apps || {}).map(([app, v]) => l(`📱 ${esc(app)}`, reais(v))).join('')}
         ${l('Pedidos', r.quantidade)}${l('Cancelados', r.cancelados)}${r.consumoInternoCentavos ? l('Consumo interno', reais(r.consumoInternoCentavos)) : ''}
         ${just && just.value.trim() ? `<div class="pr-sep"></div>Justificativa: ${esc(just.value.trim())}` : ''}
         ${dados.ocorrencias.length ? `<div class="pr-sep"></div>${dados.ocorrencias.map(o => esc(o)).join('<br/>')}` : ''}

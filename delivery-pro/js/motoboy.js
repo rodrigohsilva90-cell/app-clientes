@@ -633,7 +633,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   const aCobrar = minhasEntregas.filter(p => !pago(p) && p.formaPagamento !== 'pix');
   const totalCobrar = aCobrar.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   const trocoBag = minhasEntregas.reduce((a, p) => a + (p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0), 0);
-  const linhaCobranca = (p) => pago(p) ? '<span class="mb-pago">✅ Já pago</span>'
+  const linhaCobranca = (p) => pago(p) ? `<span class="mb-pago">✅ Já pago${p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}: não cobrar` : ''}</span>`
     : p.formaPagamento === 'pix' ? '<span class="mb-cobrar">Pix: confirme com a loja</span>'
     : `<span class="mb-cobrar">💵 Cobrar ${formatarCentavos(p.totalCentavos)} · ${esc(FORMA[p.formaPagamento] || p.formaPagamento || '')}</span>`;
   const ep = pedido.enderecoPartes || null;
@@ -994,7 +994,7 @@ function renderizarPlanoRota(box, motoboyUid) {
   const lista = minhasEntregas;
   const km = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m)} m`);
   const min = (sg) => `${Math.max(1, Math.round(sg / 60))} min`;
-  const cobrar = (p) => pago(p) ? '<span class="mb-pago">✅ Já pago</span>'
+  const cobrar = (p) => pago(p) ? `<span class="mb-pago">✅ Já pago${p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}: não cobrar` : ''}</span>`
     : p.formaPagamento === 'pix' ? '<span class="mb-cobrar">Pix: confirme com a loja</span>'
     : `<span class="mb-cobrar">💵 Cobrar ${formatarCentavos(p.totalCentavos)} · ${esc(FORMA[p.formaPagamento] || p.formaPagamento || '')}</span>`;
   const troco = lista.reduce((a, p) => a + (p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0), 0);

@@ -199,6 +199,7 @@ function fechamentoGeral(box) {
       [...st.docs, ...sa.docs].forEach(d => turnos.set(d.id, { id: d.id, ...d.data() }));
       // Bloco A: uma linha por caixa/turno (só o que foi pago no caixa: sem os pedidos pagos online)
       const presencial = pedidos.filter(p => p.pagamentoStatus !== 'aprovado');
+      const doApp = (p) => p.pagamentoStatus === 'aprovado' && p.formaPagamento === 'app'; // 📱 iFood, 99Food...: o app repassa depois
       const grupos = new Map();
       presencial.forEach(p => { const k = p.turnoId || '_sem'; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); });
       for (const id of turnos.keys()) if (!grupos.has(id)) grupos.set(id, []);
@@ -220,7 +221,10 @@ function fechamentoGeral(box) {
         };
       }).sort((a, b) => String(a.caixa).localeCompare(String(b.caixa), 'pt-BR', { numeric: true }));
       // Bloco B: pago online direto na conta da loja
-      const online = pedidos.filter(p => p.pagamentoStatus === 'aprovado');
+      const online = pedidos.filter(p => p.pagamentoStatus === 'aprovado' && !doApp(p));
+      const apps = new Map();
+      pedidos.filter(doApp).forEach(p => { const n = (p.plataforma && p.plataforma.nome) || 'App de entrega'; const x = apps.get(n) || { qtd: 0, valor: 0 }; x.qtd++; x.valor += Number(p.totalCentavos) || 0; apps.set(n, x); });
+      const totalApps = [...apps.values()].reduce((a, x) => a + x.valor, 0);
       const totalOnline = online.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
       // Bloco C: motoboys
       const motos = mot && Array.isArray(mot.entregadores) ? mot.entregadores : null;
@@ -228,7 +232,7 @@ function fechamentoGeral(box) {
       // O fundo de troco NÃO entra (ele passa de um turno para o outro no mesmo caixa).
       const consumo = pedidos.reduce((a, p) => a + partesDoPagamento(p).filter(x => x.forma === 'consumo').reduce((b, x) => b + x.valorCentavos, 0), 0);
       const faturamentoDia = pedidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - consumo;
-      const presencialDia = faturamentoDia - totalOnline;
+      const presencialDia = faturamentoDia - totalOnline - totalApps;
       const saidasDia = linhasA.reduce((a, l) => a + l.sangrias, 0);
       const retiradasDia = linhasA.reduce((a, l) => a + (l.retirada || 0), 0);
       const fechadosSemSelo = linhasA.filter(l => l.status === 'fechado' && l.retirada === null).length;
@@ -237,7 +241,7 @@ function fechamentoGeral(box) {
       const dif = (v) => (v === null ? '<small>aberto</small>' : v === 0 ? '✅ 0,00' : v > 0 ? `<span class="pa-verde">sobra ${reais(v)}</span>` : `<span style="color:#dc2626;">falta ${reais(-v)}</span>`);
       alvo.innerHTML = `
         <h4 class="gc-subtitulo">📊 Consolidado do dia</h4>
-        <div class="pa-numeros"><div><small>Faturamento</small><strong>${reais(faturamentoDia)}</strong></div><div><small>Online (automático)</small><strong>${reais(totalOnline)}</strong></div><div><small>Presencial</small><strong>${reais(presencialDia)}</strong></div>
+        <div class="pa-numeros"><div><small>Faturamento</small><strong>${reais(faturamentoDia)}</strong></div><div><small>Online (automático)</small><strong>${reais(totalOnline)}</strong></div>${totalApps ? `<div><small>📱 Apps de entrega</small><strong>${reais(totalApps)}</strong></div>` : ''}<div><small>Presencial</small><strong>${reais(presencialDia)}</strong></div>
           <div><small>Sangrias e despesas</small><strong>${reais(saidasDia)}</strong></div><div><small>Retirado das gavetas</small><strong>${reais(retiradasDia)}</strong></div><div><small>Consumo interno</small><strong>${reais(consumo)}</strong></div></div>
         <p class="gc-dica">O fundo de troco não é somado (ele fica na gaveta e passa para o próximo turno).${fechadosSemSelo ? ` ${fechadosSemSelo} caixa(s) fechado(s) no modelo antigo não têm o valor retirado.` : ''}</p>
         <h4 class="gc-subtitulo">A) Caixas da loja</h4>
@@ -247,6 +251,8 @@ function fechamentoGeral(box) {
         </table></div>` : '<p class="gc-dica">Nenhum caixa neste dia.</p>'}
         <h4 class="gc-subtitulo">B) Pago online no app</h4>
         <div class="pa-numeros"><div><small>Pedidos</small><strong>${online.length}</strong></div><div><small>Caiu na conta da loja</small><strong>${reais(totalOnline)}</strong></div></div>
+        ${apps.size ? `<h4 class="gc-subtitulo">📱 Pago nos apps de entrega <small>(o app repassa depois; não entra nas gavetas)</small></h4>
+        <div class="pa-numeros">${[...apps.entries()].map(([n, x]) => `<div><small>${esc(n)} · ${x.qtd} pedido(s)</small><strong>${reais(x.valor)}</strong></div>`).join('')}</div>` : ''}
         <h4 class="gc-subtitulo">C) Motoboys</h4>
         ${motos === null ? `<p class="gc-dica">${ehHoje ? 'Não foi possível carregar os motoboys agora.' : 'Os motoboys aparecem só no dia de hoje. Para dias antigos, veja 💰 Motoboys → Histórico.'}</p>`
           : motos.length ? `<div class="pa-tabela"><table><thead><tr><th>Motoboy</th><th>Entregas</th><th>Já pago hoje</th><th>A pagar</th></tr></thead>

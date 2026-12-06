@@ -11,7 +11,7 @@ import {
   doc, setDoc, updateDoc, getDoc, collection, query, where, getDocs, onSnapshot, serverTimestamp, arrayUnion, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
-const NOMES_PAGAMENTO = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', consumo: 'Consumo interno', vale: 'Vale-troca', balcao: 'Balcão (antigo)' };
+const NOMES_PAGAMENTO = { app: 'App de entrega', dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', consumo: 'Consumo interno', vale: 'Vale-troca', balcao: 'Balcão (antigo)' };
 // Quanto entrou em cada forma: venda com pagamento misto (PDV) se divide; as outras usam a forma única do pedido
 export function partesDoPagamento(p) {
   if (Array.isArray(p.pagamentos) && p.pagamentos.length) return p.pagamentos.map(x => ({ forma: x.forma, valorCentavos: Number(x.valorCentavos) || 0 }));
@@ -165,7 +165,7 @@ function calcularResumo(pedidos, estado) {
   const r = {
     quantidade: 0, totalCentavos: 0, freteCentavos: 0,
     porPagamento: {}, porCanal: { vitrine: 0, balcao: 0 },
-    canais: { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 } },
+    canais: { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 }, apps: {} },
     cancelados: 0, ocorrencias: 0, emAberto: 0, retiradas: 0, entregas: 0, estornosDinheiroCentavos: 0, estornosCentavos: 0
   };
   let tempoSoma = 0, tempoQtd = 0;
@@ -188,6 +188,13 @@ function calcularResumo(pedidos, estado) {
     r.freteCentavos += Number(p.freteCentavos) || 0;
     const online = pagoOnline(p);
     for (const parte of partesDoPagamento(p)) {
+      // 📱 Pago no app de entrega (iFood, 99Food...): o app repassa depois; não é gaveta, Pix nem maquininha da loja
+      if (parte.forma === 'app') {
+        const app = String((p.plataforma && p.plataforma.nome) || 'App de entrega').slice(0, 30);
+        r.canais.apps[app] = (r.canais.apps[app] || 0) + parte.valorCentavos;
+        r.porPagamento[`📱 ${app}`] = (r.porPagamento[`📱 ${app}`] || 0) + parte.valorCentavos;
+        continue;
+      }
       const forma = NOMES_PAGAMENTO[parte.forma] || parte.forma || 'Outro';
       r.porPagamento[forma] = (r.porPagamento[forma] || 0) + parte.valorCentavos;
       if (parte.forma === 'consumo') { r.consumoInternoCentavos = (r.consumoInternoCentavos || 0) + parte.valorCentavos; continue; }

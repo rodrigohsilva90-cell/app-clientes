@@ -6,7 +6,7 @@ import { partesDoPagamento } from './turno.js';
 import { collection, query, where, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const DIA = 24 * 60 * 60 * 1000;
-const PAGAMENTOS = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', consumo: 'Consumo interno', vale: 'Vale-troca', balcao: 'Balcão' };
+const PAGAMENTOS = { app: 'App de entrega', dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', consumo: 'Consumo interno', vale: 'Vale-troca', balcao: 'Balcão' };
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 const inicioDoDia = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
@@ -117,7 +117,7 @@ function baixarCsv(pedidos, nomeArquivo) {
     linhas.push([
       d ? d.toLocaleDateString('pt-BR') : '', d ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '',
       p.numeroPedido || '', p.clienteNome || '', p.clienteWhatsapp || '', p.tipoEntrega || '', p.canal || '',
-      PAGAMENTOS[p.formaPagamento] || p.formaPagamento || '', p.status || '',
+      p.plataforma && p.plataforma.nome ? `App: ${p.plataforma.nome}${p.plataforma.pedido ? ` #${p.plataforma.pedido}` : ''}` : PAGAMENTOS[p.formaPagamento] || p.formaPagamento || '', p.status || '',
       (p.itens || []).map(i => `${i.quantidade || 1}x ${i.nome}`).join(' | '),
       ((Number(p.freteCentavos) || 0) / 100).toFixed(2).replace('.', ','),
       ((Number(p.totalCentavos) || 0) / 100).toFixed(2).replace('.', ',')

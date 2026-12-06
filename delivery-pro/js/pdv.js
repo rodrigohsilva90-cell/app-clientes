@@ -26,7 +26,10 @@ const FORMAS = [
   { id: 'credito', nome: 'Crédito', tecla: '4', icone: '💳' },
   { id: 'consumo', nome: 'Consumo interno', tecla: '5', icone: '🍽️' }
 ];
-const NOME_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', cartao_entrega: 'Cartão', misto: 'Misto', consumo: 'Consumo interno', vale: 'Vale-troca' };
+// 📱 Apps de entrega (iFood, 99Food...): o cliente já pagou no app; a loja só faz a entrega
+const PLATAFORMAS = [['ifood', 'iFood'], ['99food', '99Food'], ['rappi', 'Rappi'], ['keeta', 'Keeta'], ['aiqfome', 'Aiqfome'], ['anotaai', 'Anota AI'], ['outro', 'Outro app']];
+const nomeApp = (p) => (p && p.plataforma && p.plataforma.nome) || 'app de entrega';
+const NOME_FORMA = { app: 'App de entrega', dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', cartao_entrega: 'Cartão', misto: 'Misto', consumo: 'Consumo interno', vale: 'Vale-troca' };
 const INATIVIDADE_MS = 3 * 60 * 1000;
 const KIOSK = 'pdv_kiosk_lock';
 const ESTOQUE_BAIXO = 5;
@@ -99,7 +102,7 @@ async function carregarFila() {
     filaSemIdb = true; filaMem = lerFilaLS();
   }
 }
-const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), ...freteVazio(), forma: 'dinheiro', trocoPara: '', obs: '', cpf: '', descontoCentavos: 0, acrescimoCentavos: 0 });
+const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), ...freteVazio(), forma: 'dinheiro', plataforma: 'ifood', plataformaOutro: '', pedidoApp: '', trocoPara: '', obs: '', cpf: '', descontoCentavos: 0, acrescimoCentavos: 0 });
 const paraCentavos = (t) => {
   let s = String(t ?? '').replace(/R\$|\s/g, '');
   if (!s) return 0;
@@ -541,10 +544,12 @@ function renderCategorias() {
   raiz.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { catAtiva = b.dataset.cat; destaque = 0; renderCategorias(); renderGrade(); focarBusca(); });
 }
 
+// Busca sem ligar para acento: "pao" acha "Pão"
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function filtrados() {
-  const t = ($('#pdv-busca').value || '').trim().toLowerCase().replace(/^\d{1,3}\s*[*x]\s*/, '');
+  const t = semAcento(($('#pdv-busca').value || '').trim()).replace(/^\d{1,3}\s*[*x]\s*/, '');
   return produtos.filter(p => (catAtiva === 'todos' || p.categoriaId === catAtiva)
-    && (!t || `${p.nome} ${p.subcategoriaNome || ''} ${p.codigo || ''} ${p.codigoBarras || ''}`.toLowerCase().includes(t)));
+    && (!t || semAcento(`${p.nome} ${p.subcategoriaNome || ''} ${p.codigo || ''} ${p.codigoBarras || ''}`).includes(t)));
 }
 
 // Quanto ainda dá para vender (Infinity = sem controle de estoque)
@@ -742,8 +747,16 @@ function renderFormCliente() {
         ${htmlFreteEntrega(venda)}
         <label>Taxa de entrega (R$)<input data-c="frete" inputmode="decimal" value="${(frete() / 100).toFixed(2).replace('.', ',')}" /></label>` : ''}
       <div class="pdv-linha2">
-        <label>Pagamento<select data-c="forma">${['dinheiro', 'pix', 'cartao'].map(f => `<option value="${f}" ${venda.forma === f ? 'selected' : ''}>${NOME_FORMA[f]}</option>`).join('')}</select></label>
+        <label>Pagamento<select data-c="forma">${['dinheiro', 'pix', 'cartao', 'app'].map(f => `<option value="${f}" ${venda.forma === f ? 'selected' : ''}>${f === 'app' ? '📱 Pago no app (iFood, 99Food...)' : NOME_FORMA[f]}</option>`).join('')}</select></label>
         <label${venda.forma === 'dinheiro' ? '' : ' class="hidden"'} data-troco>Troco para (R$)<input data-c="trocoPara" inputmode="decimal" value="${esc(venda.trocoPara)}" placeholder="Ex.: 100" /></label>
+      </div>
+      <div class="pdv-app${venda.forma === 'app' ? '' : ' hidden'}" data-app>
+        <div class="pdv-linha2">
+          <label>Qual app?<select data-c="plataforma">${PLATAFORMAS.map(([id, nome]) => `<option value="${id}" ${venda.plataforma === id ? 'selected' : ''}>${nome}</option>`).join('')}</select></label>
+          <label>Nº do pedido no app<input data-c="pedidoApp" maxlength="30" value="${esc(venda.pedidoApp)}" placeholder="Ex.: 4821" autocomplete="off" /></label>
+        </div>
+        <label${venda.plataforma === 'outro' ? '' : ' class="hidden"'} data-app-outro>Nome do app<input data-c="plataformaOutro" maxlength="30" value="${esc(venda.plataformaOutro)}" placeholder="Ex.: Delivery Much" /></label>
+        <p class="gc-dica">✅ O cliente já pagou no app: o motoboy <strong>não cobra nada</strong> e o valor não entra na gaveta. O telefone pode ficar em branco.</p>
       </div>
       <label>Observação<input data-c="obs" value="${esc(venda.obs)}" maxlength="200" placeholder="Ex.: sem cebola, portão azul" /></label>
       ${lojaPedeCpf(AppState.lojaDados) ? `<label>CPF/CNPJ na nota (opcional)<input data-c="cpf" inputmode="numeric" maxlength="18" autocomplete="off" value="${esc(mascaraDigitando(venda.cpf || ''))}" placeholder="Em branco = sem CPF" /></label>` : ''}
@@ -756,7 +769,8 @@ function renderFormCliente() {
       venda[c] = el.value;
       if (c === 'endereco' && enderecoMudou(venda)) { const i = box.querySelector('[data-fr-info]'); if (i) i.textContent = 'endereço mudou: calcule de novo'; }
       salvarRascunho();
-      if (c === 'forma') box.querySelector('[data-troco]').classList.toggle('hidden', el.value !== 'dinheiro');
+      if (c === 'forma') { box.querySelector('[data-troco]').classList.toggle('hidden', el.value !== 'dinheiro'); box.querySelector('[data-app]').classList.toggle('hidden', el.value !== 'app'); }
+      if (c === 'plataforma') box.querySelector('[data-app-outro]').classList.toggle('hidden', el.value !== 'outro');
       if (c === 'tel') sugerirCliente();
     };
   });
@@ -869,6 +883,7 @@ async function lancarTelefone() {
   if (!nome) return showToast('Informe o nome do cliente.');
   if (tel && tel.length < 10) return showToast('Telefone com DDD, por favor.');
   if (venda.tipo === 'entrega' && String(venda.endereco || '').trim().length < 5) return showToast('Informe o endereço de entrega.');
+  if (venda.forma === 'app' && venda.plataforma === 'outro' && String(venda.plataformaOutro || '').trim().length < 2) return showToast('Escreva o nome do app de entrega.');
   const troco = venda.forma === 'dinheiro' ? paraCentavos(venda.trocoPara) || 0 : 0;
   if (troco && troco < total()) return showToast(`O troco precisa ser para mais que ${reais(total())}.`);
   if (venda.forma === 'dinheiro' && terminal && !terminal.possuiGavetaDinheiro && venda.tipo === 'retirada') return showToast('Este caixa não tem gaveta de dinheiro: escolha Pix ou cartão, ou cobre a retirada no caixa com gaveta.', 6000);
@@ -905,6 +920,12 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
     freteCentavos: frete(),
     totalCentavos: total(),
     formaPagamento: pagamentos ? (formas.length === 1 ? formas[0] : 'misto') : venda.forma,
+    // 📱 Pago no app de entrega: já está pago (motoboy não cobra) e não é dinheiro/Pix/cartão da loja
+    ...(telefone && !pagamentos && venda.forma === 'app' ? (() => {
+      const id = PLATAFORMAS.some(([x]) => x === venda.plataforma) ? venda.plataforma : 'outro';
+      const nome = id === 'outro' ? (String(venda.plataformaOutro || '').trim().slice(0, 30) || 'Outro app') : PLATAFORMAS.find(([x]) => x === id)[1];
+      return { pagamentoStatus: 'aprovado', plataforma: { id, nome, pedido: String(venda.pedidoApp || '').trim().slice(0, 30) || null } };
+    })() : {}),
     ...(pagamentos ? { pagamentos } : {}),
     trocoParaCentavos,
     observacao: String(venda.obs || '').trim().slice(0, 200) || null,
@@ -1169,6 +1190,7 @@ function htmlRecibo(r) {
     ${r.clienteNome && r.clienteNome !== 'Cliente balcão' ? `Cliente: ${esc(r.clienteNome)}<br/>` : ''}
     ${r.tipoEntrega === 'entrega' ? `Entrega: ${esc(r.enderecoTexto)}<br/>` : ''}
     ${r.observacao ? `Obs: ${esc(r.observacao)}<br/>` : ''}
+    ${r.plataforma ? `<strong>📱 PAGO NO ${esc(nomeApp(r).toUpperCase())}${r.plataforma.pedido ? ` · pedido ${esc(r.plataforma.pedido)}` : ''}: NÃO COBRAR</strong><br/>` : ''}
     ${r.fiscal ? `CPF/CNPJ consumidor: ${esc(r.documentoNota ? formatarDocumento(r.documentoNota) : r.fiscal.documentoMascarado || '')}<br/>` : ''}
     <div class="s"></div>
     ${(r.itens || []).map(i => `${linha(`${esc(i.quantidade)}x ${esc(i.nome)}${i.atacado ? ' (atacado)' : ''}`, reais(i.unitarioCentavos * i.quantidade))}${i.detalhes && i.detalhes.length ? `<small>  ${esc(i.detalhes.join(' | '))}</small><br/>` : ''}`).join('')}
@@ -1269,13 +1291,13 @@ function abrirDelivery() {
       </div>
       ${naLoja.map(p => `<div class="pdv-del-linha pdv-del-${etapaEntrega(p)}">
         <span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${reais(p.totalCentavos)}
-          <small>${esc((p.enderecoPartes && p.enderecoPartes.bairro) || '')}${p.canal === 'balcao' ? ' · balcão/telefone' : ' · site'} · ${p.pagamentoStatus === 'aprovado' ? '✅ pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.reservadoPor ? ' · 📌 reservado' : ''}</small></span>
+          <small>${esc((p.enderecoPartes && p.enderecoPartes.bairro) || '')}${p.canal === 'balcao' ? ' · balcão/telefone' : ' · site'} · ${p.plataforma ? `📱 pago no ${esc(nomeApp(p))}` : p.pagamentoStatus === 'aprovado' ? '✅ pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.reservadoPor ? ' · 📌 reservado' : ''}</small></span>
         ${botaoEtapa(p)}
       </div>`).join('') || '<p class="gc-dica">Nenhum pedido de entrega na loja agora.</p>'}
       <h4>🏪 Retiradas para cobrar (${ret.length})</h4>
       ${ret.map(p => `<div class="pdv-del-linha">
         <span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${reais(p.totalCentavos)}
-          <small>${p.pagamentoStatus === 'aprovado' ? '✅ já pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.status === 'novo' ? ' · aguardando aceite' : p.pronto ? ' · pronto' : ' · em preparo'}${p.clienteChegouEm ? ' · 🙋 chegou' : ''}</small></span>
+          <small>${p.plataforma ? `📱 já pago no ${esc(nomeApp(p))}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : p.pagamentoStatus === 'aprovado' ? '✅ já pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.status === 'novo' ? ' · aguardando aceite' : p.pronto ? ' · pronto' : ' · em preparo'}${p.clienteChegouEm ? ' · 🙋 chegou' : ''}</small></span>
         <button type="button" class="btn-primary" data-cobrar="${esc(p.id)}">${p.pagamentoStatus === 'aprovado' ? '✅ Entregar' : '💰 Cobrar'}</button>
       </div>`).join('') || '<p class="gc-dica">Nenhuma retirada esperando.</p>'}
       <h4>🛵 Entregas na rua (${rua.length})</h4>
@@ -1346,7 +1368,7 @@ async function cobrarRetirada(p, modalDelivery) {
     const pag = await pedirPagamento(Number(p.totalCentavos) || 0);
     if (!pag) return;
     pagamentos = pag.linhas;
-  } else if (!confirm(`Entregar o pedido #${p.numeroPedido || ''} (já pago online)?`)) return;
+  } else if (!confirm(`Entregar o pedido #${p.numeroPedido || ''} (${p.plataforma ? `já pago no ${nomeApp(p)}` : 'já pago online'})?`)) return;
   const formas = pagamentos ? [...new Set(pagamentos.map(x => x.forma))] : [];
   try {
     await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
@@ -2146,8 +2168,8 @@ function abrirEntradaEstoque() {
     f.qtd.focus();
   };
   f.busca.oninput = () => {
-    const t = f.busca.value.trim().toLowerCase();
-    const lista = t.length < 2 ? [] : produtos.filter(p => `${p.nome} ${p.codigo || ''} ${p.codigoBarras || ''}`.toLowerCase().includes(t)).slice(0, 6);
+    const t = semAcento(f.busca.value.trim());
+    const lista = t.length < 2 ? [] : produtos.filter(p => semAcento(`${p.nome} ${p.codigo || ''} ${p.codigoBarras || ''}`).includes(t)).slice(0, 6);
     achados.innerHTML = lista.map(p => `<button type="button" class="pdv-opcao" data-ep="${esc(p.id)}">${esc(p.nome)}</button>`).join('');
     achados.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => escolher(produtos.find(p => p.id === b.dataset.ep)));
   };

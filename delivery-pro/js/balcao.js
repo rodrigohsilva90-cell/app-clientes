@@ -714,7 +714,7 @@ function criarCardPedidoBalcao(p) {
     </div>
     <div class="pc-linha pc-resumo">
       <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}${p.fiscal ? ' · <span title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}${p.observacao ? ' · <span title="O cliente deixou uma observação">📝 Obs.</span>' : ''}${p.origem === 'guia' ? ' · <span title="O cliente achou a loja pelo Guia de Lojas">🗺️ Guia</span>' : ''}</span>
-      <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? '<strong class="pago-ok">✅ PAGO</strong>' : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
+      <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? `<strong class="pago-ok">✅ PAGO${p.plataforma && p.plataforma.nome ? ` NO ${esc(String(p.plataforma.nome).toUpperCase())}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : ''}</strong>` : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
     </div>
     ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? `<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.${pixLoja() ? ' <button type="button" class="btn-outline-sm" data-pix-qr>💠 QR Pix</button>' : ''}</div>` : ''}
     ${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? `<div class="pc-troco">💵 Troco: ${formatarCentavos(p.trocoParaCentavos - p.totalCentavos)}</div>` : ''}
@@ -1193,7 +1193,7 @@ function linkProntoWhats(p) {
 // Texto pronto para mandar no WhatsApp de um motoboy avulso (cooperativa, app de entregas, conhecido)
 async function copiarResumoAvulso(p) {
   const ep = p.enderecoPartes || {};
-  const cobrar = p.pagamentoStatus === 'aprovado' ? 'JÁ PAGO (não cobrar)'
+  const cobrar = p.pagamentoStatus === 'aprovado' ? (p.plataforma && p.plataforma.nome ? `JÁ PAGO NO ${String(p.plataforma.nome).toUpperCase()}${p.plataforma.pedido ? ` (pedido ${p.plataforma.pedido})` : ''} (não cobrar)` : 'JÁ PAGO (não cobrar)')
     : p.formaPagamento === 'dinheiro' ? `Cobrar ${formatarCentavos(p.totalCentavos)} em DINHEIRO${p.trocoParaCentavos > p.totalCentavos ? ` (troco para ${formatarCentavos(p.trocoParaCentavos)}: levar ${formatarCentavos(p.trocoParaCentavos - p.totalCentavos)})` : ''}`
     : p.formaPagamento === 'pix' ? `Pix: confirmar com a loja (${formatarCentavos(p.totalCentavos)})`
     : `Cobrar ${formatarCentavos(p.totalCentavos)} na MAQUININHA`;

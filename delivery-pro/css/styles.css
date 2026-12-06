@@ -2010,3 +2010,7 @@ mark.gd-marca-busca { background: #fde68a; color: inherit; border-radius: 3px; p
 .gc-erro-campo, .gc-erro-campo:focus, .gc-erro-campo:focus-visible { outline: 2px solid #dc2626 !important; outline-offset: 1px; border: 2px solid #dc2626 !important; background: #fef2f2 !important; color: #111 !important; box-shadow: 0 0 0 3px rgba(220, 38, 38, .18) !important; }
 .gc-erro-msg { display: block; margin: 6px 0 4px; padding: 8px 10px; border: 2px solid #dc2626; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px; font-weight: 600; }
 .gc-item-erro { outline: 2px solid #dc2626; outline-offset: -2px; border-radius: 8px; background: #fef2f2 !important; }
+
+/* 📱 Pago no app de entrega (PDV → Telefone / Entrega) */
+.pdv-app { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed #16a34a; border-radius: 8px; background: #f0fdf4; }
+.pdv-app .gc-dica { margin: 0; color: #166534; }
