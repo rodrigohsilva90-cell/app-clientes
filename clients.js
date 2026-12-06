@@ -3386,6 +3386,10 @@ window.startRenewalWithExternalPanel = function(months) {
   const client = currentRenewClientObj;
   if (!client) return;
 
+  const owed = parseFloat(client.owedAmount) || 0;
+  if (owed > 0) {
+    return alert(`${client.name} está com ${safeFormatCurrency(owed, false)} a receber de uma renovação anterior.\n\nQuando receber, toque em "✓ Marcar pago" no card do cliente. Depois disso a renovação fica liberada.`);
+  }
   if (client.hasPending) {
     return alert("Cliente com pendência financeira. Resolva a pendência antes de renovar.");
   }
@@ -3511,7 +3515,8 @@ window.finalizeRenewalAndNotify = async function() {
         // Crédito de desconto usado nesta renovação sai do saldo do cliente
         if (cur.isTrial === true) { payload.isTrial = false; payload.trialConvertedAt = safeGetTodayLocal(); }
         if (benefit.discount > 0) payload.pendingDiscount = Math.max(0, (parseFloat(cur.pendingDiscount) || 0) - benefit.discount);
-        if (!paid) payload.owedAmount = (parseFloat(cur.owedAmount) || 0) + amount;
+        // Renovou sem "Já pagou": fica com pendência financeira ativa até tocar em "✓ Marcar pago"
+        if (!paid) { payload.owedAmount = (parseFloat(cur.owedAmount) || 0) + amount; payload.hasPending = true; payload.pendingFromRenewal = true; }
         tx.update(ref, payload);
       });
     } catch (e) {
@@ -3596,7 +3601,10 @@ window.undoLastRenewal = async function(id, skipConfirm) {
     };
     if (lr.prevTrial) payload.isTrial = true;
     if (lr.discount > 0) payload.pendingDiscount = (parseFloat(cur.pendingDiscount) || 0) + lr.discount;
-    if (lr.owed > 0) payload.owedAmount = Math.max(0, (parseFloat(cur.owedAmount) || 0) - lr.owed);
+    if (lr.owed > 0) {
+      payload.owedAmount = Math.max(0, (parseFloat(cur.owedAmount) || 0) - lr.owed);
+      if (payload.owedAmount <= 0 && cur.pendingFromRenewal) { payload.hasPending = false; payload.pendingFromRenewal = FV.delete(); }
+    }
     if (lr.redeemed > 0) payload.referralsRedeemed = Math.max(0, (parseInt(cur.referralsRedeemed || 0, 10) || 0) - lr.redeemed); // mês grátis desfeito devolve as indicações
     tx.update(ref, payload);
   });
@@ -3729,6 +3737,7 @@ window.markOwedPaid = async function(id) {
       const cur = snap.data() || {};
       const hist = (Array.isArray(cur.paymentHistory) ? cur.paymentHistory : []).map(h => h && h.paid === false ? { ...h, paid: true, paidDate: safeGetTodayLocal() } : h);
       const payload = { paymentHistory: hist, owedAmount: 0 };
+      if (cur.pendingFromRenewal) { payload.hasPending = false; payload.pendingFromRenewal = firebase.firestore.FieldValue.delete(); }
       if (cur.lastRenewal && cur.lastRenewal.owed) payload.lastRenewal = { ...cur.lastRenewal, owed: 0, entry: { ...cur.lastRenewal.entry, paid: true, paidDate: safeGetTodayLocal() } };
       tx.update(ref, payload);
     });
