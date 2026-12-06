@@ -1,0 +1,154 @@
+// "Como usar": guia do sistema dentro do próprio painel (funciona sem internet, não depende de link compartilhado)
+const SECOES = [
+  { id: 'inicio', icone: '🚀', titulo: 'Primeiros passos', html: `
+    <p>No primeiro acesso, o painel mostra o quadro <b>Primeiros passos da loja</b> com 4 tarefas. Com elas feitas, a loja já pode vender.</p>
+    <ol>
+      <li><b>Logo e cor</b>: coloque o logo, a foto de capa, as cores e o WhatsApp da loja.</li>
+      <li><b>Produtos</b>: cadastre o cardápio com fotos e preços. Para ganhar tempo, use <b>Configurações → Importar cardápio</b> (modelo pronto do seu ramo ou planilha).</li>
+      <li><b>Taxa de frete</b>: informe o endereço da loja e como cobrar a entrega (por distância ou por bairro).</li>
+      <li><b>Abrir caixa CX1</b>: abra o primeiro caixa, informando quanto dinheiro tem na gaveta para troco.</li>
+    </ol>
+    <p>Depois, ajuste em <b>Configurações</b>:</p>
+    <ul>
+      <li><b>Horários</b>: fora do horário, o site avisa que a loja está fechada.</li>
+      <li><b>Chave Pix da loja</b>: o sistema gera o QR Code do Pix já com o valor, no caixa, no balcão e no app do motoboy.</li>
+      <li><b>Equipe e entregadores</b>: convide funcionários e motoboys.</li>
+    </ul>
+    <p>O link da sua loja fica no topo de <b>Configurações</b>, com <b>Copiar link</b> e <b>Ver como o cliente vê</b>. É esse link que você divulga no WhatsApp, Instagram e Google.</p>` },
+  { id: 'cliente', icone: '🛍️', titulo: 'Como o cliente compra', html: `
+    <p>O cliente pede pelo link da loja, no celular ou no computador, sem baixar aplicativo.</p>
+    <ol>
+      <li><b>Escolhe os produtos</b> na vitrine, com fotos, ofertas e estoque atualizado.</li>
+      <li><b>Informa entrega ou retirada.</b> Na entrega, o frete é calculado pelo endereço antes de fechar.</li>
+      <li><b>Escolhe como pagar:</b> Pix (QR Code com o valor exato), cartão pelo app (com o Pix automático do Mercado Pago ligado), cartão na entrega ou dinheiro com troco.</li>
+      <li><b>Acompanha o pedido</b>: vê cada etapa, o motoboy no mapa e conversa com a loja e com o entregador pelo chat.</li>
+      <li><b>Avalia o pedido</b> depois da entrega (o dono vê em <b>Relatórios → Avaliações</b>).</li>
+    </ol>
+    <p>Outros jeitos de vender:</p>
+    <ul>
+      <li><b>QR Code para mesa</b>: cartaz para imprimir; o cliente pede da mesa pelo celular.</li>
+      <li><b>Pedido Balcão / Telefone</b>: o funcionário lança o pedido de quem ligou ou está no balcão.</li>
+      <li><b>Cartão fidelidade</b>: a cada X pedidos, o cliente ganha desconto automático.</li>
+    </ul>
+    <p>Proteção contra golpe: o site lembra o cliente de pagar só o valor exato e só pelos canais da loja, e trocar a conta Pix exige a senha do dono de novo.</p>` },
+  { id: 'pedidos', icone: '📋', titulo: 'Painel de pedidos', html: `
+    <p>Os pedidos andam por quatro colunas (no celular, viram abas com contador):</p>
+    <table><thead><tr><th>Coluna</th><th>O que significa</th><th>O que fazer</th></tr></thead><tbody>
+      <tr><td>Novos</td><td>Pedido acabou de chegar</td><td>Aceitar e mandar para o preparo</td></tr>
+      <tr><td>Preparo / Separação</td><td>Cozinha ou estoque montando</td><td>Marcar como pronto</td></tr>
+      <tr><td>Rota</td><td>Saiu com o motoboy (ou aguarda retirada)</td><td>Acompanhar; o motoboy dá a baixa</td></tr>
+      <tr><td>Feitos</td><td>Entregues e ocorrências do dia</td><td>Conferir os avisos</td></tr>
+    </tbody></table>
+    <ul>
+      <li><b>Ativar campainha</b>: toca um som a cada pedido novo.</li>
+      <li><b>Pausar pedidos</b>: para de receber pedidos pelo site por um tempo.</li>
+      <li><b>Entrega + Retirada / Só retirada / Entrega própria</b>: como a loja está atendendo agora.</li>
+      <li><b>Cozinha</b>: tela só com os pedidos a preparar, em letras grandes, para tablet ou TV.</li>
+      <li><b>Estoque</b>: ajuste rápido de quantidade.</li>
+      <li><b>Motoboys</b>: mapa com os motoboys na rua e as entregas do dia.</li>
+    </ul>
+    <p>A tela de pedidos pode ficar aberta em vários aparelhos ao mesmo tempo; todos veem os mesmos pedidos na hora.</p>` },
+  { id: 'caixa', icone: '💰', titulo: 'Caixa e PDV', html: `
+    <p><b>Abrir o caixa:</b> toque em <b>Abrir caixa</b> e informe o dinheiro de troco na gaveta. O sistema sugere o valor que o último fechamento deixou; se for diferente, o dono recebe um aviso.</p>
+    <p><b>PDV (caixa do balcão):</b> busca por nome ou código de barras, pagamento misto, recibo e atalhos (F2 busca, F4 pagamento, F10 conclui a venda).</p>
+    <p><b>Vários caixas:</b> cada aparelho que abre o PDV vira um caixa (CX1, CX2...), com operador, dinheiro e fechamento próprios.</p>
+    <ul>
+      <li>A mesma pessoa não abre dois caixas ao mesmo tempo.</li>
+      <li>Ninguém assume um caixa aberto por outra pessoa sem que ela feche antes.</li>
+      <li>Pedidos do site entram no caixa principal (CX1).</li>
+      <li>Caixas novos nascem sem gaveta de dinheiro; para aceitar dinheiro, ligue em <b>Configurações → Configurar caixas</b>.</li>
+    </ul>
+    <p><b>Durante o turno</b>, em <b>Central do caixa → Despesa, sangria ou suprimento</b>:</p>
+    <table><thead><tr><th>Lançamento</th><th>Quando usar</th></tr></thead><tbody>
+      <tr><td>Despesa</td><td>Pago com dinheiro da gaveta (gás, gelo, embalagem)</td></tr>
+      <tr><td>Sangria</td><td>Dinheiro tirado para guardar (cofre, banco)</td></tr>
+      <tr><td>Suprimento</td><td>Dinheiro colocado na gaveta (reforço de troco)</td></tr>
+      <tr><td>Troco ao motoboy</td><td>Dinheiro que o motoboy leva para dar troco</td></tr>
+    </tbody></table>
+    <p><b>Fechar o caixa</b> (<b>Central do caixa → Fechar o caixa agora</b>):</p>
+    <ol>
+      <li>O sistema avisa pendências (pedidos em andamento, motoboy sem acerto).</li>
+      <li>Contagem cega: conta o dinheiro sem ver quanto deveria ter.</li>
+      <li>Na conferência, se um pedido foi marcado com a forma errada, use <b>Corrigir forma de pagamento de um pedido</b>.</li>
+      <li>Informa quanto fica na gaveta e quanto foi retirado.</li>
+      <li>O fechamento é selado: não muda mais, só pode ser reaberto.</li>
+    </ol>
+    <p><b>Corrigir uma diferença:</b></p>
+    <ul>
+      <li><b>Abertura digitada errado</b> (tinha R$ 50, digitou R$ 40): com o caixa aberto, lance um <b>Suprimento</b> da diferença com o motivo. Digitou a mais: lance uma <b>Sangria</b>.</li>
+      <li><b>Caixa já fechado:</b> <b>Central do caixa → Histórico e consolidado do dia → Reabrir</b> (PIN do dono e motivo), corrija e toque em <b>Fechar de novo</b>. Fica a versão 2; a versão 1 continua no histórico.</li>
+      <li><b>Não achou a causa:</b> deixe a diferença e escreva a justificativa. Não lance nada só para zerar.</li>
+    </ul>` },
+  { id: 'motoboy', icone: '🛵', titulo: 'Motoboys e entregas', html: `
+    <p>O motoboy usa o app do entregador no celular, pelo link da loja terminado em <b>/motoboy</b>, com a conta cadastrada em <b>Equipe e entregadores</b>.</p>
+    <table><thead><tr><th>Aba</th><th>Para que serve</th></tr></thead><tbody>
+      <tr><td>Assumir entrega</td><td>Pedidos prontos esperando motoboy</td></tr>
+      <tr><td>Minha rota</td><td>Entregas dele, em ordem, com mapa, chat e baixa</td></tr>
+      <tr><td>Hoje</td><td>Quanto ele ganhou no dia</td></tr>
+      <tr><td>Acerto</td><td>O que ele deve à loja e o que a loja deve a ele</td></tr>
+    </tbody></table>
+    <ol>
+      <li>O motoboy assume o pedido e sai; o cliente passa a vê-lo no mapa.</li>
+      <li>Ao chegar, pode pedir para a loja avisar o cliente pelo WhatsApp.</li>
+      <li>A baixa exige estar a até 100 m do endereço (150 m em condomínio ou zona rural). Mais longe, o app pede justificativa, que o dono vê no aviso do painel, em <b>Feitos</b> e nos relatórios.</li>
+      <li>Sem sinal, a baixa fica guardada no celular e é enviada quando o sinal voltar.</li>
+    </ol>
+    <p><b>Chat:</b> cliente e motoboy conversam sem trocar telefone; mensagem nova aparece com contador vermelho em <b>Minha rota</b>.</p>
+    <p><b>Acerto:</b> em <b>Configurações → Repasse dos motoboys</b> o dono define diária, valor por entrega, chuva e meta. O acerto é feito no caixa, com PIN e recibo em duas vias.</p>` },
+  { id: 'equipe', icone: '👥', titulo: 'Equipe e acessos', html: `
+    <table><thead><tr><th>Acesso</th><th>O que vê e faz</th></tr></thead><tbody>
+      <tr><td>Dono</td><td>Tudo, inclusive valores financeiros, configurações e equipe</td></tr>
+      <tr><td>Gerente</td><td>Pedidos, caixa e relatórios da operação; recebe os avisos de divergência</td></tr>
+      <tr><td>Balcão</td><td>Pedidos, PDV e o próprio caixa</td></tr>
+      <tr><td>Cozinha</td><td>Só a tela da cozinha</td></tr>
+      <tr><td>Entregador</td><td>Só o app do motoboy</td></tr>
+    </tbody></table>
+    <p><b>PIN do dono:</b> senha curta para cancelar venda, tirar item, reabrir caixa ou corrigir pagamento. Tudo fica em <b>Central do caixa → Auditoria</b>.</p>` },
+  { id: 'relatorios', icone: '📊', titulo: 'Relatórios e avisos', html: `
+    <p>Tudo no botão <b>Relatórios</b>:</p>
+    <ul>
+      <li><b>Como está a loja</b>: vendas, pedidos, pagamentos, valor médio, tempo de entrega, mais vendidos e caixas fechados (hoje, 7 ou 30 dias).</li>
+      <li><b>Relatório de vendas</b>, <b>Clientes</b>, <b>Avaliações</b> e <b>Carrinhos abandonados</b>.</li>
+    </ul>
+    <p>O quadro <b>Precisa da sua atenção</b> junta o que saiu do normal: falta ou sobra na gaveta, diferença na passagem de caixa, motoboy sem acerto, entrega concluída longe do endereço, consumo interno alto e cancelamentos.</p>
+    <p>Quando há divergência, dono e gerente veem um <b>aviso no topo do painel</b>. <b>Ver agora</b> abre o relatório; <b>Ok, já vi</b> esconde o aviso naquele aparelho.</p>` },
+  { id: 'rotina', icone: '🗓️', titulo: 'Rotina de um dia', html: `
+    <ol>
+      <li>Abrir o painel e tocar em <b>Ativar campainha</b>.</li>
+      <li>Abrir o caixa, conferindo o troco deixado pelo fechamento anterior.</li>
+      <li>Abrir a tela da cozinha no tablet ou TV, se usar.</li>
+      <li>Receber os pedidos: aceitar, preparar, marcar como pronto.</li>
+      <li>Despachar: o motoboy assume no app, entrega e dá a baixa.</li>
+      <li>Vender no balcão pelo PDV e lançar despesas, sangrias e trocos na hora.</li>
+      <li>Ficar de olho nos avisos do topo do painel.</li>
+      <li>Fazer o acerto dos motoboys.</li>
+      <li>Fechar o caixa: contar, conferir, corrigir e selar.</li>
+      <li>Conferir o dia em <b>Relatórios → Como está a loja</b>.</li>
+    </ol>
+    <p>Uma vez por semana, baixe o backup em <b>Configurações → Baixar backup da loja</b>.</p>` }
+];
+
+export function abrirAjuda(secaoInicial) {
+  const overlay = document.createElement('div');
+  overlay.className = 'gc-overlay dp-tela-cheia aj-overlay';
+  overlay.innerHTML = `
+    <div class="card aj-janela" role="dialog" aria-label="Como usar o sistema">
+      <div class="aj-cabeca">
+        <div><h3>📘 Como usar</h3><small>Toque num assunto para abrir</small></div>
+        <button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕ Fechar</button>
+      </div>
+      <div class="aj-indice">${SECOES.map(s => `<button type="button" data-ir="${s.id}">${s.icone} ${s.titulo}</button>`).join('')}</div>
+      ${SECOES.map(s => `<details class="aj-secao" id="aj-${s.id}"${s.id === secaoInicial ? ' open' : ''}><summary>${s.icone} ${s.titulo}</summary><div class="aj-corpo">${s.html}</div></details>`).join('')}
+    </div>`;
+  document.body.appendChild(overlay);
+  const fechar = () => { overlay.remove(); document.removeEventListener('keydown', tecla); };
+  const tecla = (e) => { if (e.key === 'Escape') fechar(); };
+  document.addEventListener('keydown', tecla);
+  overlay.querySelector('[data-fechar]').onclick = fechar;
+  overlay.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => {
+    const d = overlay.querySelector(`#aj-${b.dataset.ir}`);
+    d.open = true;
+    d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  if (secaoInicial) setTimeout(() => overlay.querySelector(`#aj-${secaoInicial}`)?.scrollIntoView({ block: 'start' }), 50);
+}

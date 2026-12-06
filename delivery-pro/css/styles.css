@@ -1813,3 +1813,22 @@ body:has(.in-overlay), body:has(.gc-overlay.dp-tela-cheia) { overflow: hidden; }
 .dp-avisos-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
 .dp-avisos-botoes .btn-primary { width: auto; padding: 8px 16px; }
 .conc-longe { grid-column: 1 / -1; margin-top: 4px; padding: 6px 8px; border-radius: 8px; background: #fff7ed; color: #7c2d12; }
+/* Como usar (guia dentro do painel) */
+.aj-janela { display: flex; flex-direction: column; gap: 8px; padding-top: 0 !important; background: var(--bg, #f1f5f9); box-shadow: none; border: 0; }
+.aj-cabeca { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0 8px; background: var(--bg, #f1f5f9); border-bottom: 1px solid var(--border); }
+.aj-cabeca h3 { font-size: 18px; margin: 0; }
+.aj-cabeca small { color: var(--text-muted); }
+.aj-indice { display: flex; flex-wrap: wrap; gap: 6px; }
+.aj-indice button { border: 1px solid var(--border); background: var(--surface, #fff); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13.5px; cursor: pointer; }
+.aj-secao { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 12px; scroll-margin-top: 70px; }
+.aj-secao > summary { cursor: pointer; padding: 12px 14px; font-weight: 700; font-size: 15.5px; list-style: none; }
+.aj-secao > summary::-webkit-details-marker { display: none; }
+.aj-secao > summary::after { content: '\25BE'; float: right; transition: transform .2s; }
+.aj-secao[open] > summary::after { transform: rotate(180deg); }
+.aj-corpo { padding: 0 14px 12px; font-size: 14px; line-height: 1.5; }
+.aj-corpo p { margin: 6px 0; }
+.aj-corpo ol, .aj-corpo ul { margin: 6px 0; padding-left: 20px; }
+.aj-corpo li { margin: 3px 0; }
+.aj-corpo table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.aj-corpo th, .aj-corpo td { border: 1px solid var(--border); padding: 5px 7px; text-align: left; vertical-align: top; }
+.aj-corpo th { background: var(--bg, #f1f5f9); }

@@ -104,6 +104,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
         ${veIndicadores ? '<button id="btn-relatorios" class="btn-outline-sm">📊 Relatórios</button>' : ''}
         ${ehDono ? '<button id="btn-config" class="btn-outline-sm btn-config-loja">⚙ Configurações</button>' : '<button id="btn-carrinhos" class="btn-outline-sm">🛒 Carrinhos abandonados</button>'}
+        <button id="btn-ajuda" class="btn-outline-sm">📘 Como usar</button>
       </div>
     </div>
 
@@ -261,6 +262,7 @@ export async function iniciarBalcao(opcoes = {}) {
   document.getElementById('btn-troco-motoboy').onclick = () => abrirTrocoMotoboy({ turnoId: estadoCaixa && estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null, terminalId: (estadoCaixa && estadoCaixa.terminalId) || null });
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;
+  document.getElementById('btn-ajuda').onclick = () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.'));
 
   document.getElementById('btn-pausa').onclick = () => pausarPedidos(!estadoCaixa.pausada);
   document.addEventListener('loja-atualizada', atualizarStatusLoja);
