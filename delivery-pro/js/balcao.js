@@ -27,7 +27,7 @@ import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
 import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
 import { montarOnboarding } from './onboarding.js';
-import { collection, query, where, onSnapshot, doc, getDoc, getDocs, updateDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, onSnapshot, doc, getDoc, getDocFromServer, getDocs, updateDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let audioCtx = null;
 let wakeLock = null;
@@ -268,8 +268,21 @@ export async function iniciarBalcao(opcoes = {}) {
   document.addEventListener('loja-atualizada', atualizarStatusLoja);
 
   // Caixa por turno
+  // Caixa (balcão/gerente) que acabou de entrar com a senha: se o caixa estiver fechado, abre sozinho
+  let loginRecente = false;
+  try { loginRecente = papel === 'balcao' && sessionStorage.getItem('dp_login_recente') === '1'; sessionStorage.removeItem('dp_login_recente'); } catch (_) {}
   escutarEstadoCaixa((estado) => {
     estadoCaixa = estado;
+    if (loginRecente && !estado.erro) {
+      loginRecente = false;
+      if (!estado.caixaAberto) {
+        // Confere no servidor (a cópia do aparelho pode estar velha) antes de abrir
+        getDocFromServer(doc(db, 'lojas', AppState.lojaId, 'publico', 'estado'))
+          .then((s) => { if (!(s.exists() && s.data().caixaAberto)) return abrirCaixa({ automatico: true }); })
+          .then((abriu) => { if (abriu && !campainhaAtiva) ativarSomEWakeLock(); })
+          .catch((err) => console.error('abrir caixa automático', err));
+      }
+    }
     atualizarStatusLoja();
     adotarPedidosNoTurno();
     const status = document.getElementById('status-caixa');

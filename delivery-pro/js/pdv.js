@@ -197,7 +197,6 @@ export function abrirPdv(opcoes) {
   desligar.push(escutarEstadoCaixa((e) => { estadoLoja = e; atualizarEstado(); }));
   desligar.push(() => { if (pararTurnoTerminal) pararTurnoTerminal(); pararTurnoTerminal = null; });
   iniciarTerminal();
-  ligarQuiosque();
   ligarInatividade();
   window.__pdvPodeAtualizar = () => !venda.itens.length;
   desligar.push(() => { delete window.__pdvPodeAtualizar; });
@@ -388,8 +387,7 @@ function enviarTrocoMotoboy() {
 // Sair do Modo Caixa: funcionário precisa do PIN do supervisor; o dono só confirma
 async function sair() {
   if (venda.itens.length && !(await descartarVenda('Sair do caixa? A venda em andamento será descartada.'))) return;
-  if (ehDono()) { if (!confirm('Sair do Modo Caixa?')) return; }
-  else if (!(await pedirSupervisor('sair do Modo Caixa'))) return;
+  if (quiosqueAtivo() && !ehDono() && !(await pedirSupervisor('sair do Modo Caixa'))) return;
   desligarQuiosque();
   fecharPdv();
 }

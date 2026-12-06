@@ -151,13 +151,9 @@ async function resolverRota() {
   const slug = pathParts[0].toLowerCase();
   let subRota = pathParts[1] || 'vitrine';
   if (subRota === 'kds') subRota = 'cozinha'; // /loja/kds = mesma tela da cozinha
-  // Modo Caixa (quiosque): com a trava ligada neste aparelho, qualquer tela da loja volta para o PDV
-  try {
-    if (localStorage.getItem('pdv_kiosk_lock') === slug && subRota !== 'pdv') {
-      subRota = 'pdv';
-      history.replaceState(null, '', `/${slug}/pdv`);
-    }
-  } catch (_) {}
+  // Modo Caixa não prende mais o aparelho no PDV: o caixa entra direto na tela de pedidos.
+  // Limpa a trava antiga de aparelhos que ficaram presos nela.
+  try { localStorage.removeItem('pdv_kiosk_lock'); } catch (_) {}
   AppState.slug = slug;
   // Começa a baixar o código da tela já, junto com os dados da loja (não um depois do outro)
   (['painel', 'cozinha', 'pdv'].includes(subRota) ? telas.balcao() : subRota === 'motoboy' ? telas.motoboy() : subRota === 'pedido' ? telas.acompanhar() : telas.vitrine()).catch(() => {});
@@ -375,6 +371,7 @@ function abrirModalLogin() {
     btn.textContent = 'Entrando...';
     try {
       const cred = await signInWithEmailAndPassword(auth, e.target.email.value.trim(), e.target.senha.value);
+      try { sessionStorage.setItem('dp_login_recente', '1'); } catch (_) {} // abre o caixa sozinho no painel
       // Na página inicial, o dono vai direto para o painel da loja dele
       if (window.location.pathname === '/') {
         try {

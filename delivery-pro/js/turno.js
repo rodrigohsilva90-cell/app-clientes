@@ -48,9 +48,11 @@ export function escutarEstadoCaixa(callback) {
 }
 
 // fundoTrocoCentavos/terminalId vêm do PDV quando abre sem internet (o valor já foi perguntado lá)
-export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null } = {}) {
+export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null, automatico = false } = {}) {
   // Passagem de bastão: sugere o fundo que ficou na gaveta no último fechamento
   const bastao = await lerBastao(['painel', terminalId || 'CX1']);
+  // Abertura automática (logo depois do login do caixa): usa o que ficou na gaveta, sem perguntar
+  if (fundoTrocoCentavos === null && automatico) fundoTrocoCentavos = bastao != null ? bastao : (Number(AppState.lojaDados && AppState.lojaDados.fundoTrocoPadraoCentavos) || 0);
   if (fundoTrocoCentavos === null) {
     const padrao = Number(AppState.lojaDados && AppState.lojaDados.fundoTrocoPadraoCentavos) || 0;
     const sugestao = ((bastao != null ? bastao : padrao) / 100).toFixed(2).replace('.', ',');
@@ -77,7 +79,7 @@ export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null 
     ]);
     // Sem internet o Firestore guarda no aparelho e sobe depois: não fica esperando a resposta
     if (navigator.onLine) await gravando; else gravando.catch(err => console.error('abrir caixa offline', err));
-    showToast('Caixa aberto! Bom turno.');
+    showToast(automatico ? `Caixa aberto automaticamente com ${formatarCentavos(fundoTrocoCentavos)} de troco. Se na gaveta tiver outro valor, lance um suprimento ou uma sangria.` : 'Caixa aberto! Bom turno.', automatico ? 8000 : undefined);
     if (bastao != null && bastao !== fundoTrocoCentavos) registrarPassagem(turno.id, bastao, fundoTrocoCentavos);
     return true;
   } catch (err) {

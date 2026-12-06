@@ -1920,7 +1920,7 @@ async function pdvApi(request, env) {
         const id = `CX${n}`;
         if (existentes.some(t => t.id === id)) continue;
         const primeiro = !existentes.length;
-        const dados = { lojaId, nome: primeiro ? 'Caixa 01 - Balcão' : `Caixa ${String(n).padStart(2, '0')}`, possuiGavetaDinheiro: primeiro, principal: primeiro,
+        const dados = { lojaId, nome: primeiro ? 'Caixa 01 - Balcão' : `Caixa ${String(n).padStart(2, '0')}`, possuiGavetaDinheiro: true, principal: primeiro,
           modoImpressao: 'navegador_58mm', ultimoRecibo: 0, criadoEm: new Date(), criadoPor: uid, ultimoAcessoEm: new Date() };
         if (await fs.criarSeNaoExiste(`${base}/terminais/${id}`, dados)) {
           return jsonResponse({ terminal: terminalPublico({ id, ...dados }), novo: true, temPin: Boolean(await fs.ler(`${base}/segredos/pinDono`)) });

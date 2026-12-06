@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 fbc768e76b83fe54f599d0c8fa7f50f74a318f26cdefe2808ef20fb1a042023e).
+worker.js = cópia EXATA do que está no ar (sha256 6aa917839a59fcc98a1dc9bc6ccf4a7d1af2ba6b70aaf65775f3bbd5ebaccb36).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -334,3 +334,10 @@ Privacidade do entregador + chat da entrega (sw v91):
   sistema em seções que abrem e fecham (primeiros passos, cliente, pedidos, caixa/PDV, motoboys, equipe,
   relatórios, rotina do dia). Texto igual ao documento "Guia do Delivery Pro para novos clientes".
 - js/ajuda.js entrou no build (publish/build.mjs) e no cache do sw.js.
+
+== Caixa entra direto nos pedidos (sw v111) ==
+- O Modo Caixa não prende mais o aparelho no PDV: quem entra com login de balcão cai na tela de pedidos.
+  A trava antiga (pdv_kiosk_lock) é apagada sozinha ao abrir o app. Sair do PDV sem venda em andamento não pede PIN.
+- Caixa (balcão/gerente) que acabou de entrar com a senha: se o caixa estiver fechado, abre sozinho com o valor
+  que ficou na gaveta no último fechamento (ou o fundo de troco padrão). Aviso na tela: se for outro valor, lance suprimento/sangria.
+- Todo caixa novo já nasce aceitando todas as formas de pagamento, inclusive dinheiro (possuiGavetaDinheiro: true).
