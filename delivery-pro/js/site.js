@@ -18,7 +18,7 @@ const RECURSOS = [
   ['📦', 'Estoque e varejo', 'Estoque por tamanho e cor, várias fotos e lupa. Serve para roupas, calçados, adega e mercadinho.', 'azul'],
   ['⭐', 'Clientes e fidelidade', 'Ficha de cada cliente, cartão fidelidade automático e avaliação em 1 toque depois da entrega.', 'laranja'],
   ['📊', 'Relatórios', 'Faturamento, mais vendidos, horário de pico e planilha do mês para o contador.', 'roxo'],
-  ['🧾', 'CPF na nota e NFC-e', 'O cliente informa CPF ou CNPJ no cardápio ou no caixa, e o sistema confere o número. Com a loja preparada, emite a NFC-e que vale na Nota Fiscal Paulista.', 'verde', true],
+  ['🧾', 'CPF na nota', 'O cliente informa CPF ou CNPJ no cardápio ou no caixa, o sistema confere o número e ele sai no pedido e no comprovante. Em breve: emissão da NFC-e (Nota Fiscal Paulista) direto pelo sistema.', 'verde', true],
   ['👥', 'Cada um no seu acesso', 'Dono, balcão, cozinha e motoboy entram com login próprio e só veem o que é da função deles.', 'vermelho'],
   ['📶', 'Funciona sem internet', 'Caiu a internet? O caixa continua vendendo e tudo sobe sozinho quando a conexão voltar.', 'azul']
 ];
@@ -48,7 +48,7 @@ const FAQ = [
   ['Meus motoboys precisam baixar algo?', 'Não. Eles entram pelo link que o app gera no cadastro da equipe, com e-mail e senha.'],
   ['Posso usar com motoboy de aplicativo ou avulso?', 'Pode. Dá para entregar com a sua equipe pelo app, ou mandar o resumo e o mapa para um motoboy avulso pelo WhatsApp.'],
   ['Quantas pessoas posso cadastrar?', `No Essencial: ${LIMITES_PLANO.essencial.equipe} funcionário, ${LIMITES_PLANO.essencial.motoboys} motoboys e ${LIMITES_PLANO.essencial.caixas} caixa. No Pro: ${LIMITES_PLANO.pro.equipe} funcionários, ${LIMITES_PLANO.pro.motoboys} motoboys e ${LIMITES_PLANO.pro.caixas} caixas. O dono não conta. Precisa de mais? Fale com a gente que liberamos um limite maior para a sua loja.`],
-  ['Dá para colocar CPF na nota e emitir Nota Fiscal Paulista?', 'Dá, no plano Pro. Você liga a pergunta "CPF ou CNPJ na nota?" e ela aparece no cardápio online e no caixa. O número sai no comprovante e no pedido. Para o próprio sistema emitir a NFC-e, a loja precisa ter Inscrição Estadual, certificado digital e o código CSC da Secretaria da Fazenda, e o seu contador ajuda com isso. O comprovante do sistema sozinho não é nota fiscal.'],
+  ['Dá para colocar CPF na nota e emitir Nota Fiscal Paulista?', 'O CPF na nota já dá, no plano Pro: você liga a pergunta "CPF ou CNPJ na nota?" e ela aparece no cardápio online e no caixa. O número sai no comprovante e no pedido, para você emitir a nota no sistema fiscal que já usa. A emissão da NFC-e direto pelo Delivery Pro chega em breve. Para usar, a loja vai precisar de Inscrição Estadual, certificado digital e o código CSC da Secretaria da Fazenda (o seu contador ajuda). O comprovante do sistema sozinho não é nota fiscal.'],
   ['Posso mudar de plano depois?', 'Pode, quando quiser. Ao mudar, os dias que você já pagou não se perdem: eles são somados ao novo período.'],
   ['E se eu não gostar?', 'Você testa grátis por 7 dias, sem cartão. Se não fizer sentido, é só não assinar.']
 ];
@@ -263,7 +263,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o Delivery Pro.')}` : '';
   const planos = [
     { nome: 'Essencial', subtitulo: 'Para começar ou operação enxuta', preco: cfg.precoEssencialCentavos, limites: LIMITES_PLANO.essencial, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'App do motoboy e cliente vendo a moto no mapa', 'Estoque, fidelidade e avaliações'] },
-    { nome: 'Pro', subtitulo: 'Para crescer com equipe e entregas', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro, itens: ['Tudo do Essencial', 'Relatórios e indicadores da loja', 'Auditoria do caixa e fechamento geral', 'Acerto e repasse dos motoboys', 'CPF na nota e NFC-e (Nota Fiscal Paulista)'] }
+    { nome: 'Pro', subtitulo: 'Para crescer com equipe e entregas', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro, itens: ['Tudo do Essencial', 'Relatórios e indicadores da loja', 'Auditoria do caixa e fechamento geral', 'Acerto e repasse dos motoboys', 'CPF na nota (emissão de NFC-e em breve)'] }
   ];
   const elPlanos = $('st-planos');
   if (elPlanos) elPlanos.innerHTML = planos.map(p => `

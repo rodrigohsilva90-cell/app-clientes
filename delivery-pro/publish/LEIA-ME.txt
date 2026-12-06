@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 4a3a3eb2792134ddceb0dd9c4d0d88bd9e863b7b9a25abf72375815527717063).
+worker.js = cópia EXATA do que está no ar (sha256 e158013f7d697d505d9d800f67aaf9b0d0d178744dca3e153754bc749e451291).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -404,3 +404,7 @@ Privacidade do entregador + chat da entrega (sw v91):
 == Site de vendas: nota fiscal nos recursos e nas dúvidas (sw v120) ==
 - Cartão "CPF na nota e NFC-e" em Recursos, com selo "Plano Pro" (5º item opcional do RECURSOS = true mostra o selo).
 - Pergunta nova nas Dúvidas: "Dá para colocar CPF na nota e emitir Nota Fiscal Paulista?".
+
+== Site de vendas: NFC-e marcada como "em breve" (sw v121) ==
+- Cartão vira "CPF na nota" e diz "Em breve: emissão da NFC-e". Plano Pro: "CPF na nota (emissão de NFC-e em breve)". Dúvida ajustada.
+- Motivo: ainda não há serviço de notas ligado (PROVEDORES_NFCE vazio). Quando ligar um, tirar o "em breve".
