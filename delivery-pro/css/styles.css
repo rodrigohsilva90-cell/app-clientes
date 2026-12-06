@@ -380,6 +380,7 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .rota-item div { display: flex; flex-direction: column; min-width: 0; }
 .rota-item small { color: var(--text-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acomp-antes { margin-top: 6px; font-size: 14px; background: #fff7ed; color: #9a3412; border-radius: 8px; padding: 6px 10px; }
+.vt-repetir-aviso { display: block; color: #b45309; margin-top: 4px; }
 .vt-repetir { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; border: 2px solid var(--primary); }
 .vt-repetir div { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .vt-repetir small { color: var(--text-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1970,3 +1971,7 @@ body.gd-pagina .app-container { max-width: none; padding: 0; }
 /* Produto vindo do Guia de Lojas: destaque por alguns segundos */
 .vt-produto.vt-destaque { outline: 3px solid var(--primary); outline-offset: 2px; box-shadow: 0 0 0 6px rgba(234,29,44,.15); transition: outline-color .3s, box-shadow .3s; }
 @media (prefers-reduced-motion: reduce) { .vt-produto.vt-destaque { transition: none; } }
+
+/* Guia: atalho para pedido em andamento (últimas 24h, neste aparelho) */
+.gd-pedido { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 0 0; padding: 12px 14px; border: 2px solid var(--primary); border-radius: 14px; background: var(--surface, #fff); color: inherit; text-decoration: none; font-size: 14px; }
+.gd-pedido > b { color: var(--primary); white-space: nowrap; }

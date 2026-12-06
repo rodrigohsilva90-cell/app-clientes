@@ -11,6 +11,23 @@ function gravarEstado(e) { try { sessionStorage.setItem(CHAVE_ESTADO, JSON.strin
 const textoFechada = (s) => String(s || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora');
 const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
+// Pedidos feitos neste aparelho nas últimas 24h (qualquer loja), ainda não entregues: atalho "Acompanhar"
+// (a vitrine guarda em meus_pedidos_<lojaId>; só aparecem os que têm o endereço da loja)
+function pedidosEmAndamento() {
+  const lista = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('meus_pedidos_')) continue;
+      const itens = JSON.parse(localStorage.getItem(k) || '[]');
+      (Array.isArray(itens) ? itens : []).forEach(p => {
+        if (p && p.id && p.slug && !p.avaliar && Date.now() - Number(p.em) < 24 * 60 * 60 * 1000 && /^[a-z0-9-]{1,60}$/.test(p.slug)) lista.push(p);
+      });
+    }
+  } catch (_) {}
+  return lista.sort((a, b) => b.em - a.em).slice(0, 3);
+}
+
 function lerLocal() {
   try { const l = JSON.parse(localStorage.getItem(CHAVE_LOCAL) || 'null'); return l && Number.isFinite(l.lat) && Number.isFinite(l.lng) ? l : null; } catch (_) { return null; }
 }
@@ -116,6 +133,8 @@ export async function renderizarGuia(root) {
       </header>
       <div class="gd-corpo">
         <div class="gd-aviso hidden" data-aviso></div>
+        ${simulacao ? '' : pedidosEmAndamento().map(p => `<a class="gd-pedido" href="/${esc(p.slug)}/pedido/${encodeURIComponent(p.id)}">
+          <span>📦 Pedido <b>#${esc(String(p.numero || '').replace(/[^0-9]/g, ''))}</b>${p.loja ? ` · ${esc(p.loja)}` : ''}</span><b>Acompanhar →</b></a>`).join('')}
         <div class="gd-chips" data-chips></div>
         <main data-lista><p class="gd-vazio">Carregando lojas...</p></main>
       </div>

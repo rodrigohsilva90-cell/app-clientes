@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 f14be74dfeef8cf0ce1fd586c336b190969a8a2086f6734245f988aebebfbbb5).
+worker.js = cópia EXATA do que está no ar (sha256 32a906b9b37f18a97e03dda148f785666b4012ddc4c3bc9ddda9b4dc39a919ea).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -455,3 +455,11 @@ Privacidade do entregador + chat da entrega (sw v91):
   Preço/opções/estoque sempre da loja; se o produto não existir mais, só abre o cardápio.
 - /api/guia manda o id de cada produto. Guia guarda busca, categoria e rolagem no sessionStorage (dp_guia_estado).
 - origem=guia fica no sessionStorage da aba (origem_<lojaId>) e vai no pedido (campo origem). Balcão mostra "🗺️ Guia".
+
+== Sacola conferida, "Pedir de novo" com aviso, compartilhar produto, atalho de pedido no Guia (sw v131) ==
+- Ao abrir a loja com sacola guardada: remonta cada item com o cardápio de hoje (remontarItens). Item apagado/esgotado sai,
+  preço diferente é atualizado, e o cliente vê um aviso. O servidor continua recalculando o preço no pedido.
+- "Pedir de novo": mostra quais itens saíram ou mudaram de preço antes de repetir (o último pedido agora guarda nome e preço).
+- Gaveta do produto: botão 📤 Compartilhar gera /{slug}?item=ID (link limpo, sem sacola nem dados do cliente).
+- Pedido recente agora guarda slug e nome da loja; o Guia (/lojas) mostra "📦 Pedido #N · Loja — Acompanhar" por 24h
+  (lê meus_pedidos_* do aparelho; some quando entregue; não aparece na simulação).

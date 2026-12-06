@@ -209,6 +209,7 @@ export async function iniciarVitrine() {
   ouvirSaidaDaPagina();
   ligarSimuladorFrete(loja);
   mostrarPedirDeNovo(dadosCardapio);
+  conferirCarrinhoSalvo(dadosCardapio);
 
   // Avaliação de 1 toque dos pedidos já entregues
   root.querySelectorAll('[data-avaliar]').forEach(box => {
@@ -417,7 +418,10 @@ function abrirModalProduto(prod) {
     <div class="vt-gaveta-alca" aria-hidden="true"></div>
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <h3>${esc(prod.nome)}</h3>
-      <button class="btn-outline-sm" id="fechar-modal-prod" aria-label="Fechar">✕</button>
+      <span style="display:flex; gap:6px; flex:0 0 auto;">
+        <button class="btn-outline-sm" id="compartilhar-prod" type="button" aria-label="Compartilhar este produto" title="Compartilhar">📤</button>
+        <button class="btn-outline-sm" id="fechar-modal-prod" aria-label="Fechar">✕</button>
+      </span>
     </div>
     ${(() => {
       const fotos = (Array.isArray(prod.fotos) && prod.fotos.length ? prod.fotos : [prod.imagemUrl]).filter(u => typeof u === 'string' && /^https:\/\//i.test(u)).slice(0, 5);
@@ -526,6 +530,8 @@ function abrirModalProduto(prod) {
     };
   });
 
+  document.getElementById('compartilhar-prod').onclick = () => compartilharProduto(prod);
+
   document.getElementById('confirmar-item-modal').onclick = () => {
     const resultado = montarItem(prod, selecoesAtuais, AppState.lojaDados);
     if (resultado.erro) {
@@ -535,6 +541,17 @@ function abrirModalProduto(prod) {
     adicionarAoCarrinho(resultado.item);
     modal.classList.add('hidden');
   };
+}
+
+// Link público e limpo do produto (sem sacola nem dados do cliente): quem abrir cai na loja com o produto em destaque
+async function compartilharProduto(prod) {
+  const url = `${location.origin}/${AppState.slug}?item=${encodeURIComponent(prod.id)}`;
+  const titulo = `${prod.nome} · ${AppState.lojaDados.nome || ''}`.trim();
+  if (navigator.share) {
+    try { await navigator.share({ title: titulo, text: titulo, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); showToast('🔗 Link do produto copiado! É só colar no WhatsApp.'); }
+  catch (_) { window.prompt('Copie o link do produto:', url); }
 }
 
 // ---- Lupa: foto em tela cheia com zoom (toque/clique aproxima no ponto; arrastar move; ‹ › troca de foto) ----
@@ -583,42 +600,67 @@ function abrirLupa(fotos, inicio, nome) {
 // ---- Recompra rápida: "Pedir de novo" o último pedido feito neste aparelho ----
 const CHAVE_ULTIMO = (lojaId) => `ultimo_pedido_${lojaId}`;
 function guardarUltimoPedido(itens) {
-  try { localStorage.setItem(CHAVE_ULTIMO(AppState.lojaId), JSON.stringify({ em: Date.now(), itens: itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} })) })); } catch (_) {}
+  try { localStorage.setItem(CHAVE_ULTIMO(AppState.lojaId), JSON.stringify({ em: Date.now(), itens: itens.map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, selecoes: i.selecoes || {} })) })); } catch (_) {}
 }
-// Remonta os itens com o cardápio e os preços de HOJE (produto apagado/esgotado fica de fora)
-function remontarUltimoPedido(dados) {
-  let salvo = null;
-  try { salvo = JSON.parse(localStorage.getItem(CHAVE_ULTIMO(AppState.lojaId)) || 'null'); } catch (_) {}
-  if (!salvo || !Array.isArray(salvo.itens)) return [];
+// Remonta itens (produtoId + escolhas) com o cardápio e os preços de HOJE.
+// Produto apagado/esgotado ou opção que não existe mais fica de fora (conta em "fora").
+// "mudou" = itens cujo preço é diferente do que estava guardado.
+function remontarItens(lista, dados) {
   const produtos = (dados.produtos || []).filter(p => !p.excluido && !esgotadoAgora(p, AppState.lojaDados));
-  const itens = [];
-  for (const it of salvo.itens) {
+  const itens = [], fora = [], mudou = [];
+  for (const it of (Array.isArray(lista) ? lista : [])) {
+    if (!it || typeof it !== 'object') continue;
     const prod = produtos.find(p => p.id === it.produtoId);
-    if (!prod) continue;
+    if (!prod) { fora.push(it.nome || 'item'); continue; }
     const selecoes = {};
     let valido = true;
     Object.entries(it.selecoes || {}).forEach(([gi, idxs]) => {
       const grupo = (prod.grupos || [])[Number(gi)];
-      const opcoes = (idxs || []).map(n => grupo && grupo.opcoes && grupo.opcoes[n]);
+      const opcoes = (Array.isArray(idxs) ? idxs : []).map(n => grupo && grupo.opcoes && grupo.opcoes[n]);
       if (!grupo || opcoes.some(o => !o)) valido = false;
       else selecoes[gi] = opcoes;
     });
-    if (!valido) continue;
-    const r = montarItem(prod, selecoes, AppState.lojaDados);
-    if (r.erro) continue;
-    itens.push({ ...r.item, quantidade: Math.min(50, Math.max(1, Number(it.quantidade) || 1)) });
+    const r = valido ? montarItem(prod, selecoes, AppState.lojaDados) : { erro: true };
+    if (r.erro) { fora.push(it.nome || prod.nome); continue; }
+    const novo = { ...r.item, quantidade: Math.min(50, Math.max(1, Number(it.quantidade) || 1)) };
+    if (it.unitarioCentavos != null && Number(it.unitarioCentavos) !== novo.unitarioCentavos) mudou.push(novo.nome);
+    itens.push(novo);
   }
-  return itens;
+  return { itens, fora, mudou };
+}
+function remontarUltimoPedido(dados) {
+  let salvo = null;
+  try { salvo = JSON.parse(localStorage.getItem(CHAVE_ULTIMO(AppState.lojaId)) || 'null'); } catch (_) {}
+  if (!salvo || !Array.isArray(salvo.itens)) return { itens: [], fora: [], mudou: [] };
+  return remontarItens(salvo.itens, dados);
+}
+const listaNomes = (n) => n.length === 1 ? `"${n[0]}"` : `${n.length} itens`;
+// Carrinho guardado de outra visita: confere preço e disponibilidade de HOJE e avisa o que mudou
+function conferirCarrinhoSalvo(dados) {
+  if (!carrinho.length) return;
+  const { itens, fora, mudou } = remontarItens(carrinho, dados);
+  if (!fora.length && !mudou.length) return;
+  carrinho = itens;
+  try { localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho)); } catch (_) {}
+  atualizarBarraCarrinho();
+  const avisos = [];
+  if (fora.length) avisos.push(`${listaNomes(fora)} ${fora.length === 1 ? 'não está mais disponível e saiu' : 'não estão mais disponíveis e saíram'} da sacola`);
+  if (mudou.length) avisos.push(`o preço de ${listaNomes(mudou)} mudou (a sacola já mostra o valor de hoje)`);
+  showToast(`🛍️ Sua sacola foi atualizada: ${avisos.join('; ')}.`, 7000);
 }
 function mostrarPedirDeNovo(dados) {
   const box = document.getElementById('vt-repetir');
   if (!box) return;
-  const itens = remontarUltimoPedido(dados);
+  const { itens, fora, mudou } = remontarUltimoPedido(dados);
   if (!itens.length) { box.innerHTML = ''; return; }
+  const avisos = [
+    fora.length ? `⚠️ ${listaNomes(fora)} ${fora.length === 1 ? 'não está mais disponível' : 'não estão mais disponíveis'}` : '',
+    mudou.length ? `⚠️ o preço de ${listaNomes(mudou)} mudou` : ''
+  ].filter(Boolean);
   const total = itens.reduce((a, i) => a + i.unitarioCentavos * i.quantidade, 0);
   box.innerHTML = `
     <div class="card vt-repetir">
-      <div><strong>🔁 Pedir de novo?</strong><small>${esc(itens.map(i => `${i.quantidade}x ${i.nome}`).join(' · '))}</small></div>
+      <div><strong>🔁 Pedir de novo?</strong><small>${esc(itens.map(i => `${i.quantidade}x ${i.nome}`).join(' · '))}</small>${avisos.length ? `<small class="vt-repetir-aviso">${esc(avisos.join(' · '))}. Confira a sacola antes de enviar.</small>` : ''}</div>
       <button class="btn-primary" type="button" id="btn-repetir" style="width:auto;">${formatarCentavos(total)} · Repetir</button>
     </div>`;
   document.getElementById('btn-repetir').onclick = () => {
@@ -629,6 +671,7 @@ function mostrarPedirDeNovo(dados) {
     carrinho = itens.map(i => ({ ...i }));
     localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho));
     atualizarBarraCarrinho();
+    if (avisos.length) showToast(`${avisos.join(' · ')}. Confira a sacola antes de enviar.`, 6000);
     abrirModalCheckout();
   };
 }
@@ -1539,7 +1582,7 @@ function abrirModalCheckout() {
       localStorage.removeItem(`carrinho_${AppState.lojaId}`);
       checkoutToken = novoCheckoutToken();
       cpfNotaDigitado = '';
-      salvarPedidoLocal(AppState.lojaId, { id: resultado.id, numero: resultado.numeroPedido });
+      salvarPedidoLocal(AppState.lojaId, { id: resultado.id, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });
       showToast(resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : 'Pedido enviado com sucesso!', 5000);
       // Vai direto para a tela de acompanhamento (o link fica salvo no aparelho)
       window.location.href = `/${AppState.slug}/pedido/${resultado.id}`;
