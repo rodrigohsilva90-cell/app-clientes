@@ -296,6 +296,7 @@ window.archiveStaleClient = async function(id) {
 };
 
 window.updateDailyActions = function() {
+  try { updateOwedReminder(); } catch (e) { console.warn(e); }
   const box = document.getElementById('dailyActionsSection');
   const list = document.getElementById('dailyActionsList');
   const badge = document.getElementById('dailyTotalBadge');
@@ -2116,7 +2117,7 @@ ${window.isAiMasterNow() ? '<button type="button" class="btn-act btn-ai-msg" sty
           </div>
 
           ${(!client.isTrial && referralFirstDiscount > 0 && (client.referredBy || client.referredById) && !client.firstDiscountGiven && !(Array.isArray(client.paymentHistory) && client.paymentHistory.length)) ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.74rem; margin-bottom:8px; padding:6px 8px; border:1px solid #a78bfa; border-radius:6px;"><span>🎁 <strong>Indicado por ${safeEsc(client.referredBy || 'amigo')}</strong> — ainda sem desconto de boas-vindas</span><button type="button" class="btn-first-discount" style="background:#7c3aed; color:#fff; border:none; padding:3px 9px; border-radius:4px; font-weight:700; font-size:0.7rem; cursor:pointer;">Dar ${safeFormatCurrency(referralFirstDiscount, false)}</button></div>` : ''}
-          ${(parseFloat(client.owedAmount) > 0) ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.74rem; margin-bottom:8px; padding:6px 8px; border:1px solid #f59e0b; border-radius:6px;"><span>💳 <strong>A receber:</strong> ${safeFormatCurrency(parseFloat(client.owedAmount), priv)}</span><button type="button" class="btn-mark-paid" style="background:#16a34a; color:#fff; border:none; padding:3px 9px; border-radius:4px; font-weight:700; font-size:0.7rem; cursor:pointer;">✓ Marcar pago</button></div>` : ''}
+          ${(parseFloat(client.owedAmount) > 0) ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.74rem; margin-bottom:8px; padding:6px 8px; border:1px solid #f59e0b; border-radius:6px;"><span>💳 <strong>A receber:</strong> ${safeFormatCurrency(parseFloat(client.owedAmount), priv)}${client.owedPromiseDate ? ` <span style="color:${client.owedPromiseDate < safeGetTodayLocal() ? '#dc2626' : '#92400e'};">• ${client.owedPromiseDate < safeGetTodayLocal() ? 'atrasado, era' : 'vai pagar'} ${formatDateYY(client.owedPromiseDate)}</span>` : ''}</span><button type="button" class="btn-mark-paid" style="background:#16a34a; color:#fff; border:none; padding:3px 9px; border-radius:4px; font-weight:700; font-size:0.7rem; cursor:pointer;">✓ Marcar pago</button></div>` : ''}
           ${portalAccessLine(client) ? `<div style="font-size:0.72rem; margin-bottom:8px;">${portalAccessLine(client)}</div>` : ''}
           <div style="display: flex; gap: 6px; flex-wrap: wrap;">
             <button type="button" class="btn-act-sub btn-toggle-block" title="${client.isBlocked ? 'Desbloquear acesso' : 'Bloquear acesso'}" style="flex: 1 1 100%; padding: 6px; font-size: 0.72rem; border: 1px solid ${client.isBlocked ? '#fde68a' : 'var(--border)'}; background: ${client.isBlocked ? '#fffbeb' : 'var(--surface)'}; color: ${client.isBlocked ? '#92400e' : 'var(--text-muted)'}; border-radius: 4px; cursor: pointer;">${client.isBlocked ? '🔓 Desbloquear acesso' : '🔒 Bloquear acesso'}</button>
@@ -3436,10 +3437,71 @@ window.startRenewalWithExternalPanel = function(months) {
     if (amtInp) amtInp.value = String(Number(b.total.toFixed(2)));
     const paidChk = document.getElementById('renewPaidCheck');
     if (paidChk) paidChk.checked = true;
+    toggleRenewPromise();
   }
 
   document.getElementById('renewStepSelectPeriod').style.display = 'none';
   document.getElementById('renewStepConfirmExecution').style.display = 'block';
+};
+
+// "Já pagou" desmarcado: pergunta quando o cliente vai pagar (padrão: amanhã)
+function addDaysLocal(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + n);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+window.toggleRenewPromise = function() {
+  const chk = document.getElementById('renewPaidCheck');
+  const row = document.getElementById('renewPromiseRow');
+  const inp = document.getElementById('renewPromiseDate');
+  if (!chk || !row) return;
+  row.style.display = chk.checked ? 'none' : 'flex';
+  if (inp && !chk.checked) { inp.min = safeGetTodayLocal(); if (!inp.value || inp.value < inp.min) inp.value = addDaysLocal(safeGetTodayLocal(), 1); }
+};
+
+// ---------- Ficaram de pagar: lembrete no dia combinado ----------
+// Quem renovou "a receber" e o dia combinado já chegou (sem data = conta desde já)
+window.getOwedDueClients = function() {
+  const today = safeGetTodayLocal();
+  return clients.filter(c => !c.isArchived && !c.isDeleted && (parseFloat(c.owedAmount) || 0) > 0 && (!c.owedPromiseDate || c.owedPromiseDate <= today));
+};
+function owedReminderText(c) {
+  const first = String(c.name || '').trim().split(/\s+/)[0] || 'tudo bem';
+  const pix = (typeof myPixKey !== 'undefined' && myPixKey) ? `\n\n🔑 *Pix:* ${myPixKey}` : '';
+  const quando = c.owedPromiseDate ? ` (combinado para ${formatDateYY(c.owedPromiseDate)})` : '';
+  return `Olá, ${first}! Tudo bem? 😊\n\nPassando para lembrar do pagamento da sua renovação: *${safeFormatCurrency(parseFloat(c.owedAmount) || 0, false)}*${quando}.${pix}\n\nSe já pagou, é só me mandar o comprovante por aqui. Obrigado! 🙏`;
+}
+window.sendOwedReminder = async function(c) {
+  if (!c || !c.phone) return alert('Este cliente está sem telefone.');
+  openWhatsAppDirect(c.phone, owedReminderText(c));
+  try { await (typeof db !== 'undefined' ? db : firebase.firestore()).collection('clients').doc(c.id).update({ owedRemindedAt: safeGetTodayLocal() }); } catch (e) { console.warn(e); }
+};
+window.startOwedQueue = function() {
+  const today = safeGetTodayLocal();
+  startDailyQueueBilling({
+    list: getOwedDueClients(),
+    isDone: c => c.owedRemindedAt === today,
+    send: sendOwedReminder,
+    verb: 'Lembrar',
+    doneTitle: 'Lembretes enviados',
+    sub: c => `A receber ${safeFormatCurrency(parseFloat(c.owedAmount) || 0, false)}${c.owedPromiseDate ? ' • combinado ' + formatDateYY(c.owedPromiseDate) : ''}`,
+    emptyMsg: 'Ninguém ficou de pagar até hoje. 🎉'
+  });
+};
+window.updateOwedReminder = function() {
+  const box = document.getElementById('owedReminderBox');
+  if (!box) return;
+  const due = getOwedDueClients();
+  if (!due.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const total = due.reduce((s, c) => s + (parseFloat(c.owedAmount) || 0), 0);
+  const today = safeGetTodayLocal();
+  const falta = due.filter(c => c.owedRemindedAt !== today).length;
+  box.style.display = 'block';
+  box.innerHTML = `<div style="border:1px solid #f59e0b; background:#fffbeb; color:#92400e; border-radius:10px; padding:9px 10px;">
+    <div style="font-size:0.8rem; font-weight:800;">💳 ${due.length} ${due.length === 1 ? 'cliente ficou' : 'clientes ficaram'} de pagar até hoje — ${safeFormatCurrency(total, false)}</div>
+    <div style="font-size:0.72rem; margin:2px 0 7px;">${falta ? `${falta} ainda sem lembrete hoje.` : 'Todos já foram lembrados hoje.'} Quando receber, toque em "✓ Marcar pago" no card.</div>
+    <button type="button" onclick="startOwedQueue()" style="width:100%; padding:8px; border:none; border-radius:8px; background:#d97706; color:#fff; font-weight:800; font-size:0.78rem; cursor:pointer;">📲 Lembrar em sequência</button>
+  </div>`;
 };
 
 window.finalizeRenewalAndNotify = async function() {
@@ -3474,6 +3536,8 @@ window.finalizeRenewalAndNotify = async function() {
     const amount = (isFinite(typed) && typed >= 0) ? typed : benefit.total;
     const paidChk = document.getElementById('renewPaidCheck');
     const paid = paidChk ? paidChk.checked : true;
+    const promiseRaw = (document.getElementById('renewPromiseDate') || {}).value || '';
+    const promiseDate = !paid && /^\d{4}-\d{2}-\d{2}$/.test(promiseRaw) ? promiseRaw : '';
 
     const historyEntry = {
       date: safeGetTodayLocal(),
@@ -3516,7 +3580,10 @@ window.finalizeRenewalAndNotify = async function() {
         if (cur.isTrial === true) { payload.isTrial = false; payload.trialConvertedAt = safeGetTodayLocal(); }
         if (benefit.discount > 0) payload.pendingDiscount = Math.max(0, (parseFloat(cur.pendingDiscount) || 0) - benefit.discount);
         // Renovou sem "Já pagou": fica com pendência financeira ativa até tocar em "✓ Marcar pago"
-        if (!paid) { payload.owedAmount = (parseFloat(cur.owedAmount) || 0) + amount; payload.hasPending = true; payload.pendingFromRenewal = true; }
+        if (!paid) {
+          payload.owedAmount = (parseFloat(cur.owedAmount) || 0) + amount; payload.hasPending = true; payload.pendingFromRenewal = true;
+          payload.owedPromiseDate = promiseDate || addDaysLocal(safeGetTodayLocal(), 1); // dia combinado para o lembrete
+        }
         tx.update(ref, payload);
       });
     } catch (e) {
@@ -3550,7 +3617,7 @@ window.finalizeRenewalAndNotify = async function() {
       `Olá, *${client.name}*! Seu acesso (*${client.username}*) foi renovado por ${months} mês(es).\n\n` +
       `📅 *Novo vencimento:* ${formatDateYY(nextDueDate)}\n` +
       benefitLine +
-      `💵 *Valor:* ${safeFormatCurrency(amount, false)}${paid ? '' : ' (a combinar)'}\n\n` +
+      `💵 *Valor:* ${safeFormatCurrency(amount, false)}${paid ? '' : (promiseDate ? ` (pagamento combinado para ${formatDateYY(promiseDate)})` : ' (a combinar)')}\n\n` +
       portalLinkBlock(portalLink) +
       `Obrigado pela confiança! 🙏`;
 
@@ -3604,6 +3671,7 @@ window.undoLastRenewal = async function(id, skipConfirm) {
     if (lr.owed > 0) {
       payload.owedAmount = Math.max(0, (parseFloat(cur.owedAmount) || 0) - lr.owed);
       if (payload.owedAmount <= 0 && cur.pendingFromRenewal) { payload.hasPending = false; payload.pendingFromRenewal = FV.delete(); }
+      if (payload.owedAmount <= 0) { payload.owedPromiseDate = FV.delete(); payload.owedRemindedAt = FV.delete(); }
     }
     if (lr.redeemed > 0) payload.referralsRedeemed = Math.max(0, (parseInt(cur.referralsRedeemed || 0, 10) || 0) - lr.redeemed); // mês grátis desfeito devolve as indicações
     tx.update(ref, payload);
@@ -3738,6 +3806,8 @@ window.markOwedPaid = async function(id) {
       const hist = (Array.isArray(cur.paymentHistory) ? cur.paymentHistory : []).map(h => h && h.paid === false ? { ...h, paid: true, paidDate: safeGetTodayLocal() } : h);
       const payload = { paymentHistory: hist, owedAmount: 0 };
       if (cur.pendingFromRenewal) { payload.hasPending = false; payload.pendingFromRenewal = firebase.firestore.FieldValue.delete(); }
+      payload.owedPromiseDate = firebase.firestore.FieldValue.delete();
+      payload.owedRemindedAt = firebase.firestore.FieldValue.delete();
       if (cur.lastRenewal && cur.lastRenewal.owed) payload.lastRenewal = { ...cur.lastRenewal, owed: 0, entry: { ...cur.lastRenewal.entry, paid: true, paidDate: safeGetTodayLocal() } };
       tx.update(ref, payload);
     });

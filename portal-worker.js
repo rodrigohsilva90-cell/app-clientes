@@ -659,9 +659,11 @@ function pesquisaPendente(c, hoje) {
 }
 
 function resumoDoDono(clientes, hoje) {
-  let atraso = 0, venceHoje = 0, breve = 0, antigos = 0, pendentes = 0, pesquisas = 0;
+  let atraso = 0, venceHoje = 0, breve = 0, antigos = 0, pendentes = 0, pesquisas = 0, receber = 0;
   for (const c of clientes) {
     if (pesquisaPendente(c, hoje)) pesquisas++;
+    // Ficou de pagar (renovação "a receber") e o dia combinado chegou; ainda não lembrado hoje
+    if (c.isArchived !== true && c.isDeleted !== true && Number(c.owedAmount) > 0 && (!c.owedPromiseDate || String(c.owedPromiseDate) <= hoje) && c.owedRemindedAt !== hoje) receber++;
     if (c.isArchived === true || c.isTrial === true || c.isDeleted === true || !c.dueDate) continue;
     const d = diffDaysFrom(hoje, c.dueDate);
     if (d < -7) antigos++;
@@ -676,7 +678,7 @@ function resumoDoDono(clientes, hoje) {
   if (atraso) partes.push(`${atraso} em atraso`);
   if (breve) partes.push(`${breve} vence${breve > 1 ? 'm' : ''} em até 2 dias`);
   if (antigos) partes.push(`${antigos} atrasado${antigos > 1 ? 's' : ''} há mais de 7 dias`);
-  return { total: atraso + venceHoje + breve, partes, pendentes, pesquisas };
+  return { total: atraso + venceHoje + breve, partes, pendentes, pesquisas, receber };
 }
 
 async function resumoDiario(env) {
@@ -692,19 +694,20 @@ async function resumoDiario(env) {
     try {
       const clientes = await runQuery(env, {
         from: [{ collectionId: 'clients' }],
-        select: { fields: ['dueDate', 'isArchived', 'isTrial', 'isDeleted', 'lastChargedAt', 'phone', 'supportHistory', 'supportOpenAt', 'lastSurveyFor'].map((f) => ({ fieldPath: f })) },
+        select: { fields: ['dueDate', 'isArchived', 'isTrial', 'isDeleted', 'lastChargedAt', 'phone', 'supportHistory', 'supportOpenAt', 'lastSurveyFor', 'owedAmount', 'owedPromiseDate', 'owedRemindedAt'].map((f) => ({ fieldPath: f })) },
         where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: s.id } } },
       });
       const r = resumoDoDono(clientes, hoje);
-      if (!r.partes.length && !r.pesquisas) continue; // nada pendente: não incomoda
+      if (!r.partes.length && !r.pesquisas && !r.receber) continue; // nada pendente: não incomoda
       const pesq = r.pesquisas ? `${r.pesquisas} pesquisa${r.pesquisas > 1 ? 's' : ''} pós-suporte` : '';
+      const rec = r.receber ? `${r.receber} ficaram de pagar hoje`.replace(/^1 ficaram/, '1 ficou') : '';
       await pushToOwner(env, s.id, s, {
         // Com cobrança pendente, o toque abre o app direto na fila "Cobrar em sequência"
-        title: r.pendentes ? `💬 ${r.pendentes} cobrança${r.pendentes > 1 ? 's' : ''} para enviar hoje` : (r.pesquisas ? `⭐ ${pesq} para enviar` : (r.total ? `📋 ${r.total} cobrança${r.total > 1 ? 's' : ''} para hoje` : '📋 Resumo do dia')),
+        title: r.pendentes ? `💬 ${r.pendentes} cobrança${r.pendentes > 1 ? 's' : ''} para enviar hoje` : r.receber ? `💳 ${rec}` : (r.pesquisas ? `⭐ ${pesq} para enviar` : (r.total ? `📋 ${r.total} cobrança${r.total > 1 ? 's' : ''} para hoje` : '📋 Resumo do dia')),
         // Cobrança tem prioridade no toque; a pesquisa fica no menu ⭐ do app
-        body: [r.partes.join(' · '), pesq].filter(Boolean).join(' · ') + (r.pendentes ? ' — toque para abrir a fila de cobrança' : (r.pesquisas ? ' — toque para enviar' : '')),
+        body: [r.partes.join(' · '), rec, pesq].filter(Boolean).join(' · ') + (r.pendentes ? ' — toque para abrir a fila de cobrança' : r.receber ? ' — toque para lembrar' : (r.pesquisas ? ' — toque para enviar' : '')),
         tag: 'resumo-diario',
-        url: r.pendentes ? './?acao=cobrar' : (r.pesquisas ? './?acao=pesquisa' : './'),
+        url: r.pendentes ? './?acao=cobrar' : r.receber ? './?acao=receber' : (r.pesquisas ? './?acao=pesquisa' : './'),
       });
     } catch (e) { console.warn('resumo', s.id, e && e.message); }
   }
@@ -1072,7 +1075,7 @@ export default {
     const url = new URL(request.url);
     // Diagnóstico: só diz se as chaves existem (nunca mostra o valor)
     if (request.method === 'GET' && url.searchParams.get('diagnostico') === '1') {
-      return json(env, { ok: true, versao: 'guiada-3-blindagem', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
+      return json(env, { ok: true, versao: 'guiada-4-receber', gemini: Boolean(env.GEMINI_API_KEY), push: Boolean(env.VAPID_PRIVATE_JWK), firebase: Boolean(env.FIREBASE_SERVICE_ACCOUNT) });
     }
     // Exportação para backup no GitHub: devolve (uma vez) o texto que o administrador gravou no KV.
     // Exige a chave de uso único 'export-chave' (some em 10 min); tudo é apagado depois da leitura.
