@@ -257,9 +257,10 @@ export async function buscarRotaVarias(paradas) {
 // Linha azul do caminho que FALTA até o cliente. Busca a rota de novo a cada ~1 min (ou se a
 // moto sair do caminho). A moto é "encaixada" na linha: a posição do GPS (que oscila uns metros)
 // vira o ponto mais perto da rua, e a moto anda pelas curvas até lá.
-export function criarLinhaRota(map) {
+// cor: cor da linha (o mapa do dono usa a cor de cada motoboy). Padrão: azul.
+export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
   const contorno = L.polyline([], { color: '#ffffff', weight: 9, opacity: 0.9, interactive: false }).addTo(map);
-  const linha = L.polyline([], { color: '#2563eb', weight: 5, opacity: 0.95, interactive: false }).addTo(map);
+  const linha = L.polyline([], { color: cor, weight: 5, opacity: 0.95, interactive: false }).addTo(map);
   let pontos = null;
   let buscadaEm = 0;
   let destinoUsado = null;

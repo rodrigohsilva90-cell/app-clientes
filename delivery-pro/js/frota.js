@@ -4,7 +4,7 @@
 import { db, esc, formatarCentavos } from './config.js';
 import { AppState } from './router.js';
 import { coordsValidas } from './frete.js';
-import { criarMarcadorMoto, calcularDistanciaMetros } from './geo.js';
+import { criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias } from './geo.js';
 import { collection, query, where, onSnapshot, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const CORES = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#4b5563', '#65a30d', '#c2410c'];
@@ -98,29 +98,47 @@ export async function abrirMapaFrota({ concluidosHoje = () => [] } = {}) {
     if (mapa) {
       camadas.forEach((c, uid) => {
         if (porMotoboy.has(uid)) return;
-        c.moto && c.moto.marker.remove(); c.linha && c.linha.remove(); c.paradas.forEach(x => x.remove());
+        c.moto && c.moto.marker.remove(); c.linha && c.linha.remove(); c.rua && c.rua.remover(); c.paradas.forEach(x => x.remove());
         camadas.delete(uid);
       });
       porMotoboy.forEach((lista, uid) => {
         const cor = corDe(uid);
         let c = camadas.get(uid);
-        if (!c) { c = { moto: null, linha: null, paradas: [] }; camadas.set(uid, c); }
+        if (!c) { c = { moto: null, linha: null, rua: null, paradas: [], chaveParadas: '', posUsada: null }; camadas.set(uid, c); }
         const pos = ultimaPos.get(uid);
+        const comDestino = lista.filter(p => coordsValidas(p.destinoCoords));
+        const proxima = comDestino[0] && comDestino[0].destinoCoords;
         if (pos) {
-          if (!c.moto) {
+          const novo = !c.moto;
+          if (novo) {
             c.moto = criarMarcadorMoto(mapa, pos);
             c.moto.marker.bindTooltip(esc(nomeDe(uid, lista[0])), { permanent: true, direction: 'top', offset: [0, -16], className: 'frota-rotulo' });
             const circulo = c.moto.marker.getElement() && c.moto.marker.getElement().querySelector('.moto-icone');
             if (circulo) { circulo.style.borderColor = cor; circulo.style.boxShadow = `0 0 0 3px ${cor}55`; }
-          } else c.moto.moverSuavemente(pos, 1500);
+          }
+          // Igual ao app do motoboy: linha pelas ruas até o próximo cliente e a moto andando por cima dela, fazendo as curvas
+          const mudou = !c.posUsada || c.posUsada.lat !== pos.lat || c.posUsada.lng !== pos.lng || !c.rua;
+          if (proxima && mudou) {
+            if (!c.rua) c.rua = criarLinhaRota(mapa, { cor });
+            c.posUsada = { lat: pos.lat, lng: pos.lng };
+            c.rua.acompanhar(pos, proxima, c.moto, novo ? 300 : 1500).catch(() => { c.moto.moverSuavemente(pos, 1500); });
+          } else if (!proxima && !novo) c.moto.moverSuavemente(pos, 1500);
         }
         c.paradas.forEach(x => x.remove());
         c.paradas = lista.filter(p => coordsValidas(p.destinoCoords)).map((p, i) => L.circleMarker([p.destinoCoords.lat, p.destinoCoords.lng], { radius: 9, color: cor, fillColor: '#fff', fillOpacity: 1, weight: 3 })
           .addTo(mapa).bindTooltip(`${i + 1}`, { permanent: true, direction: 'center', className: 'frota-num' })
           .bindPopup(`<strong>#${esc(p.numeroPedido || '')}</strong> · ${esc(String(p.clienteNome || '').split(/\s+/)[0])}<br/>${esc(p.enderecoPartes && p.enderecoPartes.bairro ? p.enderecoPartes.bairro : p.enderecoTexto || '')}`));
-        const pontos = [pos, ...lista.map(p => p.destinoCoords)].filter(coordsValidas).map(p => [p.lat, p.lng]);
-        if (c.linha) c.linha.setLatLngs(pontos);
-        else c.linha = L.polyline(pontos, { color: cor, weight: 4, opacity: 0.45, dashArray: '8 8', interactive: false }).addTo(mapa);
+        // Depois do próximo cliente: tracejado entre as outras paradas da bag, também pelas ruas
+        // (busca o caminho só quando as paradas mudam; enquanto isso, ou sem internet, fica em linha reta)
+        const paradas = comDestino.map(p => p.destinoCoords);
+        const semRua = (pos && !proxima ? [pos, ...paradas] : paradas).map(p => [p.lat, p.lng]);
+        const chave = paradas.map(p => `${p.lat},${p.lng}`).join(';');
+        if (!c.linha) c.linha = L.polyline([], { color: cor, weight: 4, opacity: 0.45, dashArray: '8 8', interactive: false }).addTo(mapa);
+        if (chave !== c.chaveParadas) {
+          c.chaveParadas = chave;
+          c.linha.setLatLngs(semRua);
+          if (paradas.length >= 2) buscarRotaVarias(paradas).then(r => { if (r && c.chaveParadas === chave) c.linha.setLatLngs(r.pontos.map(p => [p.lat, p.lng])); }).catch(() => {});
+        } else if (!proxima) c.linha.setLatLngs(semRua);
       });
       if (primeiraVez && porMotoboy.size) { primeiraVez = false; centralizar(); }
     }
