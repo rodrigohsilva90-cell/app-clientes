@@ -167,6 +167,9 @@ export default {
       if (url.pathname === '/api/saas' && request.method === 'GET') {
         return jsonResponse(await configSaasPublica(env));
       }
+      if (url.pathname === '/api/guia') {
+        return guiaDeLojas(request, env, url);
+      }
       return jsonResponse({ error: 'Rota de API não encontrada' }, 404);
     }
 
@@ -3081,6 +3084,8 @@ async function avaliarPedido(request, env) {
       if (metros > LIMITE_PINO_M) dados.alertaPinoMetros = metros;
     }
     await fs.atualizar(caminho, dados);
+    // Média de estrelas da loja (aparece no Guia de Lojas quando tiver 3 ou mais avaliações)
+    try { await fs.incrementar(`lojas/${slugDoc.lojaId}`, { avaliacoesSoma: nota, avaliacoesQtd: 1 }); } catch (e) { console.error('avaliacoesLoja', e && e.message); }
     return jsonResponse({ ok: true });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
@@ -3726,7 +3731,7 @@ function deCampos(campos) {
 // token; aqui conferimos a assinatura do token (Web Crypto) e criamos
 // loja + link + equipe + perfil numa gravação única.
 // =====================================================================
-const SLUGS_RESERVADOS = new Set(['api', 'master', 'admin', 'painel', 'motoboy', 'pedido', 'js', 'css', 'sw', 'www', 'app', 'login', 'entrar', 'cadastro', 'suporte', 'ajuda', 'termos', 'privacidade', 'manifest', 'fotos', 'publico', 'demo']);
+const SLUGS_RESERVADOS = new Set(['api', 'master', 'admin', 'painel', 'motoboy', 'pedido', 'js', 'css', 'sw', 'www', 'app', 'login', 'entrar', 'cadastro', 'suporte', 'ajuda', 'termos', 'privacidade', 'manifest', 'fotos', 'publico', 'demo', 'lojas']);
 
 async function criarLoja(request, env) {
   try {
@@ -4273,13 +4278,121 @@ async function configSaasPublica(env) {
         comissaoMarketplacePct: Number(c.comissaoMarketplacePct) || 20,
         responsavelNome: c.responsavelNome || null,
         responsavelDoc: c.responsavelDoc || null,
-        emailContato: c.emailContato || null
+        emailContato: c.emailContato || null,
+        guiaLancado: c.guiaLancado === true
       };
       dados.pagamentoOnline = Boolean(mp && mp.token && env.MP_CHAVE);
     }
   } catch (err) { console.error('configSaas', err && err.message); }
   configSaasCache = { dados, expira: Date.now() + 300000 };
   return dados;
+}
+
+// =====================================================================
+// GUIA DE LOJAS (/lojas): vitrine com todas as lojas que quiserem aparecer, de qualquer plano, sem comissão.
+// A loja liga em Configurações (loja.guia = { aparecer, categoria, produtosNaBusca }).
+// Só aparece para os clientes depois que o Master liga a chave "guiaLancado" (config/saas).
+// Antes disso só o Master vê a lista (para conferir). Coordenadas da loja nunca saem daqui.
+// =====================================================================
+const GUIA_CATEGORIAS = ['restaurante', 'lanches', 'pizzaria', 'japonesa', 'marmita', 'acai', 'doces', 'padaria', 'mercado', 'adega', 'farmacia', 'pet', 'roupas', 'outros'];
+let guiaCache = { lista: null, expira: 0 };
+async function guiaListaBase(fs) {
+  if (guiaCache.lista && guiaCache.expira > Date.now()) return guiaCache.lista;
+  const lojas = (await fs.listar('lojas')).filter(l => l.guia && l.guia.aparecer === true && l.slug && l.demo !== true && statusAssinatura(l).ativa);
+  const https = (u) => (typeof u === 'string' && /^https:\/\/\S+$/i.test(u) ? u : null);
+  const lista = (await Promise.all(lojas.slice(0, 300).map(async (l) => {
+    const slug = String(l.slug).toLowerCase();
+    const [s, estado, cardapio] = await Promise.all([
+      fs.ler(`slugs/${slug}`),
+      fs.ler(`lojas/${l.id}/publico/estado`),
+      l.guia.produtosNaBusca === true ? fs.ler(`lojas/${l.id}/publico/cardapio_completo`) : null
+    ]);
+    if (!s || !s.ativo || String(s.lojaId) !== String(l.id)) return null;
+    const produtos = ((cardapio && cardapio.produtos) || [])
+      .filter(p => p && !p.excluido && p.nome && Number(p.precoCentavos) > 0)
+      .slice(0, 400)
+      .map(p => ({ n: String(p.nome).slice(0, 80), p: Number(p.precoCentavos) || 0, f: https(p.imagemUrl) }));
+    return { loja: l, estado, slug, produtos };
+  }))).filter(Boolean);
+  guiaCache = { lista, expira: Date.now() + 120000 };
+  return lista;
+}
+
+async function guiaDeLojas(request, env, url) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível no momento.', 503);
+    const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+
+    // Lojista liga/desliga a loja no guia (só o dono)
+    if (request.method === 'POST') {
+      let corpo;
+      try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+      if (corpo.acao !== 'config') throw new ErroPedido('Ação inválida.');
+      const lojaId = String(corpo.lojaId || '');
+      const { fs } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+      const categoria = GUIA_CATEGORIAS.includes(corpo.categoria) ? corpo.categoria : 'outros';
+      const guia = { aparecer: corpo.aparecer === true, categoria, produtosNaBusca: corpo.produtosNaBusca !== false, atualizadoEm: new Date() };
+      await fs.atualizar(`lojas/${lojaId}`, { guia });
+      guiaCache = { lista: null, expira: 0 };
+      return jsonResponse({ ok: true, guia: { aparecer: guia.aparecer, categoria, produtosNaBusca: guia.produtosNaBusca } });
+    }
+    if (request.method !== 'GET') throw new ErroPedido('Rota de API não encontrada', 404);
+
+    const cfg = await configSaasPublica(env);
+    let liberado = cfg.guiaLancado === true;
+    if (!liberado && token) {
+      try {
+        const u = await verificarTokenFirebase(token, conta.project_id);
+        const masters = String(env.MASTER_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
+        liberado = masters.includes(u.sub);
+      } catch (_) {}
+    }
+    if (!liberado) return jsonResponse({ lancado: false, lojas: [] });
+
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`guia:${ip}`, 120)) throw new ErroPedido('Muitas consultas. Aguarde alguns minutos.', 429);
+    const lat = Number(url.searchParams.get('lat')), lng = Number(url.searchParams.get('lng'));
+    const destino = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng) ? { lat, lng } : null;
+    const fs = await firestore(env);
+    const base = await guiaListaBase(fs);
+    const agora = new Date();
+    const lojas = base.map(({ loja: l, estado, slug, produtos }) => {
+      const sit = situacaoLoja(l, estado, agora);
+      const qtd = Number(l.avaliacoesQtd) || 0;
+      const item = {
+        slug,
+        nome: String(l.nome || slug).slice(0, 60),
+        descricao: l.descricao ? String(l.descricao).slice(0, 120) : null,
+        categoria: GUIA_CATEGORIAS.includes(l.guia.categoria) ? l.guia.categoria : 'outros',
+        cor: /^#[0-9a-f]{6}$/i.test(l.corPrimaria || '') ? l.corPrimaria : '#ea1d2c',
+        logoUrl: typeof l.logoUrl === 'string' && /^https:\/\/\S+$/i.test(l.logoUrl) ? l.logoUrl : null,
+        tempoEstimado: l.tempoEstimado ? String(l.tempoEstimado).slice(0, 20) : null,
+        aberta: sit.aberta === true,
+        situacao: sit.texto,
+        nota: qtd >= 3 ? Math.round((Number(l.avaliacoesSoma) || 0) / qtd * 10) / 10 : null,
+        avaliacoes: qtd >= 3 ? qtd : 0,
+        soRetirada: modoOperacaoAtual(l) === 'retirada',
+        produtos
+      };
+      if (destino) {
+        const f = calcularFrete(l, destino, agora, 0);
+        if (f.configurado && !f.precisaLocal) {
+          item.distanciaKm = f.distanciaKm ?? null;
+          item.entrega = f.fora ? 'fora' : f.bloqueado ? 'bloqueado' : 'ok';
+          if (!f.fora && !f.bloqueado) item.freteCentavos = Number(f.freteCentavos) || 0;
+        } else if (coordsValidas(l.localizacao)) {
+          item.distanciaKm = Math.round(distanciaRetaKm(l.localizacao, destino) * FATOR_RUAS * 10) / 10;
+        }
+      }
+      return item;
+    });
+    return jsonResponse({ lancado: cfg.guiaLancado === true, categorias: GUIA_CATEGORIAS, lojas });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('guiaDeLojas', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível carregar agora.' }, 500);
+  }
 }
 
 // =====================================================================
@@ -4585,8 +4698,17 @@ async function painelMaster(request, env) {
       return jsonResponse({ config: (await fs.ler('config/saas')) || {} });
     }
 
+    // Guia de Lojas: liga/desliga para todos os clientes (chave de lançamento)
+    if (corpo.acao === 'guiaLancar') {
+      await fs.incrementar('config/saas', {}, { guiaLancado: corpo.lancado === true });
+      configSaasCache = { dados: null, expira: 0 };
+      guiaCache = { lista: null, expira: 0 };
+      return jsonResponse({ ok: true, lancado: corpo.lancado === true });
+    }
+
     if (corpo.acao === 'salvarConfig') {
       const c = corpo.config || {};
+      const atualCfg = (await fs.ler('config/saas')) || {};
       const inteiro = (v) => (Number.isInteger(v) && v >= 0 && v < 100000000 ? v : 0);
       await fs.gravarJuntos([{ caminho: 'config/saas', dados: {
         whatsappSuporte: String(c.whatsappSuporte || '').replace(/\D/g, '').slice(0, 13) || null,
@@ -4595,7 +4717,8 @@ async function painelMaster(request, env) {
         comissaoMarketplacePct: Math.min(50, Math.max(0, Number(c.comissaoMarketplacePct) || 0)),
         responsavelNome: String(c.responsavelNome || '').trim().slice(0, 100) || null,
         responsavelDoc: String(c.responsavelDoc || '').replace(/[^0-9./-]/g, '').slice(0, 20) || null,
-        emailContato: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.emailContato || '').trim()) ? String(c.emailContato).trim().slice(0, 100) : null
+        emailContato: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.emailContato || '').trim()) ? String(c.emailContato).trim().slice(0, 100) : null,
+        guiaLancado: atualCfg.guiaLancado === true
       } }]);
       configSaasCache = { dados: null, expira: 0 };
       return jsonResponse({ ok: true });

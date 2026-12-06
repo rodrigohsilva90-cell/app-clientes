@@ -259,6 +259,9 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   // Planos e WhatsApp do Master
   let cfg = {};
   try { const r = await fetch('/api/saas'); if (r.ok) cfg = await r.json(); } catch (_) {}
+  // Guia de Lojas lançado pelo Master: link no topo do site
+  const nav = root.querySelector('.st-nav');
+  if (cfg.guiaLancado === true && nav && !nav.querySelector('[data-guia]')) nav.insertAdjacentHTML('afterbegin', '<a href="/lojas" data-guia>🗺️ Lojas</a>');
   const zap = String(cfg.whatsappSuporte || '').replace(/\D/g, '');
   const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o Delivery Pro.')}` : '';
   const planos = [

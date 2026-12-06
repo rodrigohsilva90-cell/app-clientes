@@ -1890,3 +1890,43 @@ body:has(.in-overlay), body:has(.gc-overlay.dp-tela-cheia) { overflow: hidden; }
 .pdv-cpf { display: block; margin: 8px 0; font-weight: 600; }
 .pdv-cpf input { width: 100%; margin-top: 4px; }
 .cfg-segredos { margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; }
+
+/* ===== Guia de Lojas (/lojas) ===== */
+.gd { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
+.gd-topo { background: var(--primary); color: #fff; padding: 14px 16px 16px; border-radius: 0 0 18px 18px; }
+.gd-marca { font-weight: 900; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
+.gd-lojista { font-weight: 600; font-size: 12px; background: rgba(255,255,255,.18); color: #fff; padding: 5px 11px; border-radius: 99px; text-decoration: none; }
+.gd-end { display: block; background: none; border: 0; color: #fff; text-align: left; padding: 0; margin-top: 10px; font-size: 13px; opacity: .95; cursor: pointer; font-family: inherit; }
+.gd-end b { font-size: 15px; }
+.gd-busca { margin-top: 12px; background: #fff; border-radius: 12px; padding: 4px 12px; display: flex; gap: 8px; align-items: center; color: #6b7280; }
+.gd-busca input { border: 0; outline: 0; flex: 1; font-size: 16px; padding: 8px 0; background: transparent; color: #111827; min-width: 0; }
+.gd-aviso { background: #fef3c7; color: #92400e; font-size: 13px; font-weight: 700; margin: 12px 16px 0; padding: 10px 12px; border-radius: 10px; }
+.gd-chips { display: flex; gap: 8px; padding: 14px 16px 4px; overflow-x: auto; scrollbar-width: none; }
+.gd-chip { background: var(--surface); border: 1px solid var(--border); border-radius: 99px; padding: 8px 12px; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; color: inherit; font-family: inherit; }
+.gd-chip.on { background: #111827; color: #fff; border-color: #111827; }
+.gd-sec { font-size: 15px; font-weight: 800; margin: 16px 16px 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.gd-sec small { font-size: 12px; opacity: .65; font-weight: 600; }
+.gd-loja { display: flex; gap: 12px; background: var(--surface); margin: 0 16px 10px; padding: 12px; border-radius: 14px; border: 1px solid var(--border); align-items: center; text-decoration: none; color: inherit; }
+.gd-previa .gd-loja { margin: 0; }
+.gd-logo { width: 56px; height: 56px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 28px; flex-shrink: 0; object-fit: cover; background: #f3f4f6; }
+.gd-loja-txt { display: flex; flex-direction: column; min-width: 0; }
+.gd-loja-txt strong { font-size: 15px; font-weight: 800; }
+.gd-info { font-size: 12.5px; opacity: .8; margin-top: 3px; }
+.gd-aberta { color: #15803d; font-weight: 800; }
+.gd-fechada { color: #9ca3af; font-weight: 800; }
+.gd-gratis { color: #15803d; font-weight: 700; }
+.gd-off { opacity: .6; }
+.gd-prod { display: flex; gap: 10px; background: var(--surface); margin: 0 16px 8px; padding: 10px; border-radius: 12px; border: 1px solid var(--border); align-items: center; text-decoration: none; color: inherit; }
+.gd-prod-ft { width: 52px; height: 52px; border-radius: 10px; background: #f3f4f6; display: flex; align-items: center; justify-content: center; font-size: 26px; flex-shrink: 0; object-fit: cover; }
+.gd-prod-txt { display: flex; flex-direction: column; min-width: 0; }
+.gd-prod-txt b { font-size: 14px; }
+.gd-prod-txt small { font-size: 12px; opacity: .7; }
+.gd-prod-pr { margin-left: auto; font-weight: 800; font-size: 14px; white-space: nowrap; }
+.gd-vazio, .gd-dica { text-align: center; opacity: .75; font-size: 14px; margin: 24px 16px; }
+.gd-dica { font-size: 13px; margin: 12px 16px 0; text-align: left; }
+.gd-embreve { text-align: center; padding: 40px 24px; }
+.gd-embreve h2 { margin: 8px 0; }
+.gd-embreve p { opacity: .8; margin-bottom: 20px; }
+.gd-embreve-tag { background: #eff6ff; color: #1e40af; font-size: 13px; padding: 10px 12px; border-radius: 10px; margin: 8px 0; }
+.gd-previa { background: var(--bg); border-radius: 12px; padding: 10px; margin-top: 10px; }
+.gd-previa > small { display: block; font-size: 11px; font-weight: 800; color: #6b7280; letter-spacing: .4px; margin-bottom: 6px; }

@@ -1100,7 +1100,8 @@ const menuConfig = () => [
     { icone: '🔳', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },
     { icone: '💠', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
     { icone: '💳', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() },
-    { icone: '🎁', nome: 'Cartão fidelidade', dica: 'A cada X pedidos o cliente ganha desconto', abrir: () => abrirConfigFidelidade() }
+    { icone: '🎁', nome: 'Cartão fidelidade', dica: 'A cada X pedidos o cliente ganha desconto', abrir: () => abrirConfigFidelidade() },
+    { icone: '🗺️', nome: 'Guia de Lojas', dica: 'Aparecer na página com as lojas da região (sem comissão)', abrir: () => import('./config-guia.js').then(m => m.abrirConfigGuia()) }
   ] },
   { titulo: '💰 Caixa', itens: [
     { icone: '💰', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },

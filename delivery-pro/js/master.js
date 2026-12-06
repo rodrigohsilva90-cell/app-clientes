@@ -248,6 +248,8 @@ async function abrirConfig() {
       </div>
       <button class="btn-primary" type="submit" style="margin-top:12px;">💾 Salvar</button>
 
+      <h4 class="gc-subtitulo">🗺️ Guia de Lojas (delivery-pro/lojas)</h4>
+      <div id="ms-guia"></div>
       <h4 class="gc-subtitulo">💳 Receber mensalidades por Pix (Mercado Pago)</h4>
       <div id="ms-mp"><p class="gc-dica">Carregando...</p></div>
       <h4 class="gc-subtitulo">📷 Fotos dos modelos (Unsplash)</h4>
@@ -257,6 +259,7 @@ async function abrirConfig() {
     </form>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  desenharGuia(overlay.querySelector('#ms-guia'), cfg.guiaLancado === true);
   desenharMercadoPago(overlay.querySelector('#ms-mp'));
   desenharCobrancas(overlay.querySelector('#ms-cobrancas'));
   desenharFotosModelos(overlay.querySelector('#ms-fotos'));
@@ -276,6 +279,26 @@ async function abrirConfig() {
     if (dados.precoEssencialCentavos === null || dados.precoProCentavos === null) return showToast('Preço inválido.');
     try { await api({ acao: 'salvarConfig', config: dados }); showToast('Configurações salvas!'); overlay.remove(); }
     catch (err) { showToast(err.message); }
+  };
+}
+
+// Guia de Lojas: o Master confere a página /lojas e lança para todo mundo quando quiser
+function desenharGuia(box, lancado) {
+  box.innerHTML = `
+    <p class="gc-dica">${lancado
+      ? '✅ <b>No ar para todos.</b> Clientes já veem a página de lojas e o link aparece no site.'
+      : '🔒 <b>Escondido.</b> Só você (Master) vê a página. As lojas já podem ligar "Aparecer no Guia" nas configurações delas.'}</p>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a class="btn-outline-sm" href="/lojas" target="_blank" rel="noopener">👀 Ver a página</a>
+      <button class="btn-outline-sm" type="button" data-guia>${lancado ? '⏸ Esconder de novo' : '🚀 Lançar para todos'}</button>
+    </div>`;
+  box.querySelector('[data-guia]').onclick = async () => {
+    if (!confirm(lancado ? 'Esconder o Guia de Lojas dos clientes?' : 'Lançar o Guia de Lojas? Todos os clientes vão poder ver a página e o link aparece no site.')) return;
+    try {
+      const r = await api({ acao: 'guiaLancar', lancado: !lancado });
+      showToast(r.lancado ? '🚀 Guia de Lojas lançado!' : 'Guia escondido.');
+      desenharGuia(box, r.lancado === true);
+    } catch (err) { showToast(err.message); }
   };
 }
 

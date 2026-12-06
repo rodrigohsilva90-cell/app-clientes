@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 6b46e5d4f944bb3afc302464402c92cb18c105656610c9ff261445cf80694732).
+worker.js = cópia EXATA do que está no ar (sha256 e0882a8a8277e25e6da75126691145674be8a2ebc7633eb372278849e6b9d428).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -423,3 +423,13 @@ Privacidade do entregador + chat da entrega (sw v91):
 == Acerto de quem é da equipe e fez entrega (sw v124) ==
 - Tela de acerto: além dos motoboys cadastrados, lista balcão/gerente/cozinha que fizeram entrega pelo app do entregador e têm algo para acertar (nome com "(equipe)"). O dono fica de fora.
 - Prévia e confirmação do acerto pegam nome/chave Pix na ficha da equipe. App do entregador: encerrar turno e chave Pix funcionam para quem é da equipe (chave fica na ficha da equipe).
+
+== Guia de Lojas — pronto, ainda ESCONDIDO (sw v125) ==
+- Página /lojas: todas as lojas que quiserem aparecer (qualquer plano, sem comissão). Endereço por GPS ou CEP,
+  busca por loja ou produto, categorias, aberta/fechada, estrelas (3+ avaliações), taxa e distância. Toque → /{slug}.
+- Loja liga em Configurações → 🗺️ Guia de Lojas (só o dono): aparecer, categoria, produtos na busca. Grava loja.guia
+  pelo servidor (POST /api/guia acao=config). Coordenadas, Pix e WhatsApp da loja não saem na lista.
+- Lançamento: Master → ⚙ Configurações → "🚀 Lançar para todos" (config/saas.guiaLancado). Antes disso GET /api/guia
+  só devolve lojas para o Master; os outros veem "Em breve". Depois de lançar, o link "🗺️ Lojas" aparece no site.
+- salvarConfig do Master agora preserva guiaLancado. Avaliação soma avaliacoesSoma/avaliacoesQtd na loja.
+- 'lojas' virou endereço reservado (não pode ser slug de loja).

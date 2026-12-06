@@ -130,6 +130,12 @@ async function resolverRota() {
     return renderizarDocumento(root, pathParts[0]);
   }
 
+  // Guia de Lojas (todas as lojas que quiseram aparecer)
+  if (pathParts.length === 1 && pathParts[0] === 'lojas') {
+    const { renderizarGuia } = await import('./guia.js');
+    return renderizarGuia(root);
+  }
+
   // Simulador de rota (só Master)
   if (pathParts.length === 1 && pathParts[0] === 'demo') {
     const { iniciarDemo } = await import('./demo.js');
@@ -308,7 +314,7 @@ function configurarAlternadorPerfil(selectEl, profile) {
   if (papeis.includes('balcao') && !papeis.includes('cozinha')) papeis.push('cozinha');
   if (papeis.includes('balcao') && !papeis.includes('motoboy')) papeis.push('motoboy');
   const partes = window.location.pathname.split('/').filter(Boolean);
-  const slugLoja = AppState.slug || (partes[0] && !['master', 'demo', 'termos', 'privacidade'].includes(partes[0]) ? partes[0].toLowerCase() : null);
+  const slugLoja = AppState.slug || (partes[0] && !['master', 'demo', 'termos', 'privacidade', 'lojas'].includes(partes[0]) ? partes[0].toLowerCase() : null);
   if (!slugLoja) return; // fora de uma loja não há para onde trocar
   if (!papeis.includes(AppState.modoAtual) && NOMES_MODO[AppState.modoAtual]) papeis.push(AppState.modoAtual);
   if (papeis.length <= 1) return;
