@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 a0446ea3b812dcc70306af6ddfbaf6f331c9857afc0b20ba49e907b3125db352).
+worker.js = cópia EXATA do que está no ar (sha256 c6b3f2e08abbfe3f2176d24bcc9d9d464c588c49b20ad574b4a622222cd60025).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -483,3 +483,14 @@ Privacidade do entregador + chat da entrega (sw v91):
   continuam só para quem ligou "produtos na busca". Dados da oferta não saem na resposta.
 - Cartão (cardLojaHtml): linha própria abaixo de "Aberta · nota · tempo"; leitor de tela lê os selos. Prévia nas Configurações
   do Guia mostra os selos de entrega grátis e fidelidade. Simulação tem selos de exemplo.
+
+== Testes automáticos do Guia salvos no repositório (sw v134) ==
+- Rodar tudo:  bash delivery-pro/testes/rodar-testes-guia.sh   (sem internet, sem Firebase, não publica nada)
+  · testes/guia-servidor.mjs  → 26 testes do /api/guia (quem aparece, taxa, aberta/fechada, selos, erro 500, segurança)
+  · testes/guia-tela.js       → 62 testes no navegador (regras, endereço GPS/CEP, lista, estados, busca, selos, categorias,
+    filtros, favoritas, Voltar, clique na loja/produto, simulação, chegada na loja com o endereço do Guia)
+- Regra da ordem saiu de guia.js para guia-dados.js (ordenarLojas, ordenarProdutos, normalizar, entregaLonge), sem mudar o
+  comportamento: aberta SEMPRE antes de fechada. Os testes conferem exatamente essa regra.
+- publish/gerar-simulacao.py gera simulacao-guia-de-lojas.html (arquivo offline) a partir do código real.
+- A pasta testes/ não vai para o site (build.mjs tem a lista exata dos arquivos publicados).
+- Teste automático no GitHub (CI) ficou para depois, a pedido do dono.

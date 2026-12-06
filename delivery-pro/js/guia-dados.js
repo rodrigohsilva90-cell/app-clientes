@@ -27,6 +27,22 @@ export function categoriaDoRamo(ramo) {
   return achou ? achou[1] : 'outros';
 }
 
+// ---- Regras da lista (usadas pela página /lojas e pelos testes em testes/guia-tela.js) ----
+// Texto para comparar na busca: sem acento, minúsculo, sem espaço nas pontas
+export const normalizar = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+// Loja aberta que não entrega no endereço (dá para retirar)
+export const entregaLonge = (l) => l.entrega === 'fora' || l.entrega === 'bloqueado';
+// Ordem das lojas: ABERTAS SEMPRE ANTES DAS FECHADAS (regra do dono). Dentro de cada grupo: as que entregam no endereço
+// antes, depois a distância, depois o nome. Na simulação, a loja real vem primeiro dentro do seu grupo.
+export function ordenarLojas(lista) {
+  const peso = (l) => (l.aberta ? 0 : 10) + (entregaLonge(l) ? 2 : 0) + (l.real ? -1 : 0);
+  return lista.sort((a, b) => peso(a) - peso(b) || (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999) || String(a.nome).localeCompare(String(b.nome)));
+}
+// Produtos achados na busca: de loja aberta primeiro, depois o mais barato
+export function ordenarProdutos(produtos) {
+  return produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
+}
+
 const km = (n) => `${String(n).replace('.', ',')} km`;
 
 // Marca o termo buscado no texto (ignora acentos e maiúsculas). Devolve HTML já escapado.

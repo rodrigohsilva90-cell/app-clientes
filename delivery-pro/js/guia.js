@@ -2,14 +2,13 @@
 // Tocou na loja ou no produto → abre o cardápio que a loja já tem (/{slug}).
 // Enquanto o Master não lança, só ele vê a lista; os outros veem "em breve".
 import { auth, esc, formatarCentavos, showToast } from './config.js';
-import { CATEGORIAS, categoria, cardLojaHtml, categoriaDoRamo, marcarTermo } from './guia-dados.js';
+import { CATEGORIAS, categoria, cardLojaHtml, categoriaDoRamo, marcarTermo, normalizar as normal, entregaLonge as longe, ordenarLojas, ordenarProdutos } from './guia-dados.js';
 
 const CHAVE_LOCAL = 'dp_guia_local';
 const CHAVE_ESTADO = 'dp_guia_estado'; // busca, categoria e rolagem (só nesta aba), para o Voltar não perder nada
 function lerEstado() { try { return JSON.parse(sessionStorage.getItem(CHAVE_ESTADO) || '{}') || {}; } catch (_) { return {}; } }
 function gravarEstado(e) { try { sessionStorage.setItem(CHAVE_ESTADO, JSON.stringify(e)); } catch (_) {} }
 const textoFechada = (s) => String(s || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora');
-const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 // Pedidos feitos neste aparelho nas últimas 24h (qualquer loja), ainda não entregues: atalho "Acompanhar"
 // (a vitrine guarda em meus_pedidos_<lojaId>; só aparecem os que têm o endereço da loja)
@@ -222,21 +221,17 @@ export async function renderizarGuia(root) {
       && (!filtros.abertas || l.aberta)
       && (!filtros.gratis || (l.entrega === 'ok' && !l.soRetirada && !Number(l.freteCentavos)))
       && (!filtros.entregam || (l.entrega === 'ok' && !l.soRetirada)));
-    // Abertas sempre antes das fechadas; dentro de cada grupo: entregam no endereço antes, depois a distância.
-    // (Na simulação, a loja real vem primeiro dentro do seu grupo.)
-    const longe = (l) => l.entrega === 'fora' || l.entrega === 'bloqueado';
-    const ordem = (l) => (l.aberta ? 0 : 10) + (longe(l) ? 2 : 0) + (l.real ? -1 : 0);
-    lista.sort((a, b) => ordem(a) - ordem(b) || (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999) || a.nome.localeCompare(b.nome));
+    ordenarLojas(lista); // abertas sempre antes das fechadas (regra em guia-dados.js)
 
     let html = '';
     if (termo.length >= 2) {
       const lojasAchadas = lista.filter(l => normal(l.nome).includes(termo) || normal(categoria(l.categoria)[2]).includes(termo) || normal(l.descricao).includes(termo));
       const produtos = [];
       for (const l of lista) {
-        if (l.entrega === 'fora' || l.entrega === 'bloqueado') continue;
+        if (longe(l)) continue;
         for (const p of l.produtos || []) if (normal(p.n).includes(termo)) produtos.push({ ...p, loja: l });
       }
-      produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
+      ordenarProdutos(produtos);
       if (produtos.length) {
         html += `<h3 class="gd-sec">Produtos <small>${produtos.length > 40 ? 'os 40 primeiros' : `${produtos.length}`}</small></h3>`;
         html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}?${p.id ? `item=${encodeURIComponent(p.id)}&` : ''}origem=guia"${p.loja.real ? ' data-real' : ''}>

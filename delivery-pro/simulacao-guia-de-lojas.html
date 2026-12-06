@@ -2196,6 +2196,22 @@ function categoriaDoRamo(ramo) {
   return achou ? achou[1] : 'outros';
 }
 
+// ---- Regras da lista (usadas pela página /lojas e pelos testes em testes/guia-tela.js) ----
+// Texto para comparar na busca: sem acento, minúsculo, sem espaço nas pontas
+const normalizar = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+// Loja aberta que não entrega no endereço (dá para retirar)
+const entregaLonge = (l) => l.entrega === 'fora' || l.entrega === 'bloqueado';
+// Ordem das lojas: ABERTAS SEMPRE ANTES DAS FECHADAS (regra do dono). Dentro de cada grupo: as que entregam no endereço
+// antes, depois a distância, depois o nome. Na simulação, a loja real vem primeiro dentro do seu grupo.
+function ordenarLojas(lista) {
+  const peso = (l) => (l.aberta ? 0 : 10) + (entregaLonge(l) ? 2 : 0) + (l.real ? -1 : 0);
+  return lista.sort((a, b) => peso(a) - peso(b) || (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999) || String(a.nome).localeCompare(String(b.nome)));
+}
+// Produtos achados na busca: de loja aberta primeiro, depois o mais barato
+function ordenarProdutos(produtos) {
+  return produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
+}
+
 const km = (n) => `${String(n).replace('.', ',')} km`;
 
 // Marca o termo buscado no texto (ignora acentos e maiúsculas). Devolve HTML já escapado.
@@ -2259,6 +2275,8 @@ function cardLojaHtml(l, { link = true, termo = '' } = {}) {
   </${tag}>`;
 }
 
+const normal = normalizar, longe = entregaLonge; // nomes usados em guia.js (import ... as ...)
+
 // Página /lojas: Guia com todas as lojas que quiseram aparecer (qualquer plano, sem comissão).
 // Tocou na loja ou no produto → abre o cardápio que a loja já tem (/{slug}).
 // Enquanto o Master não lança, só ele vê a lista; os outros veem "em breve".
@@ -2268,7 +2286,6 @@ const CHAVE_ESTADO = 'dp_guia_estado'; // busca, categoria e rolagem (só nesta 
 function lerEstado() { try { return JSON.parse(sessionStorage.getItem(CHAVE_ESTADO) || '{}') || {}; } catch (_) { return {}; } }
 function gravarEstado(e) { try { sessionStorage.setItem(CHAVE_ESTADO, JSON.stringify(e)); } catch (_) {} }
 const textoFechada = (s) => String(s || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora');
-const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 // Pedidos feitos neste aparelho nas últimas 24h (qualquer loja), ainda não entregues: atalho "Acompanhar"
 // (a vitrine guarda em meus_pedidos_<lojaId>; só aparecem os que têm o endereço da loja)
@@ -2481,21 +2498,17 @@ async function renderizarGuia(root) {
       && (!filtros.abertas || l.aberta)
       && (!filtros.gratis || (l.entrega === 'ok' && !l.soRetirada && !Number(l.freteCentavos)))
       && (!filtros.entregam || (l.entrega === 'ok' && !l.soRetirada)));
-    // Abertas sempre antes das fechadas; dentro de cada grupo: entregam no endereço antes, depois a distância.
-    // (Na simulação, a loja real vem primeiro dentro do seu grupo.)
-    const longe = (l) => l.entrega === 'fora' || l.entrega === 'bloqueado';
-    const ordem = (l) => (l.aberta ? 0 : 10) + (longe(l) ? 2 : 0) + (l.real ? -1 : 0);
-    lista.sort((a, b) => ordem(a) - ordem(b) || (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999) || a.nome.localeCompare(b.nome));
+    ordenarLojas(lista); // abertas sempre antes das fechadas (regra em guia-dados.js)
 
     let html = '';
     if (termo.length >= 2) {
       const lojasAchadas = lista.filter(l => normal(l.nome).includes(termo) || normal(categoria(l.categoria)[2]).includes(termo) || normal(l.descricao).includes(termo));
       const produtos = [];
       for (const l of lista) {
-        if (l.entrega === 'fora' || l.entrega === 'bloqueado') continue;
+        if (longe(l)) continue;
         for (const p of l.produtos || []) if (normal(p.n).includes(termo)) produtos.push({ ...p, loja: l });
       }
-      produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
+      ordenarProdutos(produtos);
       if (produtos.length) {
         html += `<h3 class="gd-sec">Produtos <small>${produtos.length > 40 ? 'os 40 primeiros' : `${produtos.length}`}</small></h3>`;
         html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}?${p.id ? `item=${encodeURIComponent(p.id)}&` : ''}origem=guia"${p.loja.real ? ' data-real' : ''}>
