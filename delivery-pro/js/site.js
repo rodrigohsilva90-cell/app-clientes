@@ -59,7 +59,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       <header class="st-topo">
         <span class="st-marca">🛵 Delivery Pro</span>
         <nav class="st-nav">
-          <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a class="st-nav-sim" href="/demo" target="_blank" rel="noopener">🛵 Simular</a><a href="#duvidas">Dúvidas</a>
+          <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a class="st-nav-sim" href="/demo" data-simular>🛵 Simular</a><a href="#duvidas">Dúvidas</a>
           <button class="st-btn-link" type="button" data-entrar>Entrar</button>
         </nav>
       </header>
@@ -191,7 +191,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
         <h2>🎬 Veja funcionando agora</h2>
         <p class="st-sub">Simule uma entrega de verdade, com a moto andando pelas ruas reais até onde você está, ou vários motoboys entregando ao mesmo tempo. Não precisa cadastro.</p>
         <div class="st-sim-botoes">
-          <a class="st-btn" href="/demo" target="_blank" rel="noopener">🛵 Abrir o simulador de rotas</a>
+          <a class="st-btn" href="/demo" data-simular>🛵 Abrir o simulador de rotas</a>
         </div>
         <p class="st-limites-nota">É só demonstração: nenhum pedido de verdade é criado.</p>
       </section>
@@ -232,6 +232,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
 
   root.querySelectorAll('[data-cadastro]').forEach(b => { b.onclick = abrirCadastro; });
   root.querySelectorAll('[data-entrar]').forEach(b => { b.onclick = abrirLogin; });
+  root.querySelectorAll('[data-simular]').forEach(a => { a.onclick = (e) => { e.preventDefault(); abrirSimulador(); }; });
 
   // Calculadora de economia
   const $ = (id) => root.querySelector('#' + id);
@@ -284,4 +285,37 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   if (linkZap && root.querySelector('.st') && !root.querySelector('.st-zap-flutuante')) {
     root.querySelector('.st').insertAdjacentHTML('beforeend', `<a class="st-zap-flutuante" href="${esc(linkZap)}" target="_blank" rel="noopener" aria-label="Falar no WhatsApp">💬<span>Dúvidas? Fale com a gente</span></a>`);
   }
+}
+
+// Simulador de rotas em meia tela (painel por cima do site), para o visitante não sair da página de vendas
+function abrirSimulador() {
+  let painel = document.getElementById('st-sim-painel');
+  if (painel) { painel.classList.add('aberto'); return; }
+  painel = document.createElement('div');
+  painel.id = 'st-sim-painel';
+  painel.className = 'st-sim-painel';
+  painel.setAttribute('role', 'dialog');
+  painel.setAttribute('aria-label', 'Simulador de entregas');
+  painel.innerHTML = `
+    <div class="st-sim-barra">
+      <strong>🛵 Simulador de entregas</strong>
+      <button type="button" class="st-sim-fechar" aria-label="Fechar o simulador">✕</button>
+    </div>
+    <iframe src="/demo?embed=1" title="Simulador de entregas" allow="geolocation"></iframe>`;
+  document.body.appendChild(painel);
+  const fechar = () => {
+    painel.remove(); // tira o iframe: a simulação para e não fica rodando escondida
+    window.removeEventListener('message', aoReceber);
+    document.removeEventListener('keydown', aoTeclar);
+  };
+  const aoReceber = (e) => {
+    if (e.origin !== window.location.origin || !e.data || e.data.dp !== 'ver-planos') return;
+    fechar();
+    document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
+  };
+  const aoTeclar = (e) => { if (e.key === 'Escape') fechar(); };
+  painel.querySelector('.st-sim-fechar').onclick = fechar;
+  window.addEventListener('message', aoReceber);
+  document.addEventListener('keydown', aoTeclar);
+  requestAnimationFrame(() => painel.classList.add('aberto'));
 }

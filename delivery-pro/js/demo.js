@@ -112,9 +112,19 @@ export async function iniciarDemo(root) {
     ${publico ? `<div class="card demo-cta">
       <strong>Gostou? Isso já vem pronto no Delivery Pro.</strong>
       <p class="gc-dica">Cardápio online sem comissão, app do motoboy e cliente vendo a moto no mapa, em todos os planos.</p>
-      <a class="btn-primary" href="/#planos" style="text-decoration:none; text-align:center; display:block;">🚀 Ver planos e testar grátis</a>
+      <a class="btn-primary" href="/#planos" target="_top" data-ver-planos style="text-decoration:none; text-align:center; display:block;">🚀 Ver planos e testar grátis</a>
     </div>` : ''}`;
 
+  // Aberto dentro do painel do site de vendas (?embed=1): "Ver planos" fecha o painel em vez de recarregar o site
+  const embutido = new URLSearchParams(window.location.search).has('embed') && window.parent !== window;
+  if (embutido) {
+    document.documentElement.classList.add('demo-embutido');
+    root.querySelectorAll('[data-ver-planos]').forEach(a => a.addEventListener('click', (e) => {
+      e.preventDefault();
+      try { window.parent.postMessage({ dp: 'ver-planos' }, window.location.origin); } catch (_) {}
+    }));
+  }
+  root.querySelectorAll('a[href^="/?ref"]').forEach(a => { a.target = '_top'; });
   const btn = root.querySelector('#demo-iniciar');
   let rodando = false;
   root.querySelector('#frota-iniciar').onclick = async (e) => {
@@ -146,12 +156,13 @@ export async function iniciarDemo(root) {
     status.style.display = '';
     const etapa = (id) => { status.innerHTML = `<h2>Pedido #${Math.floor(100 + Math.random() * 900)} · ${esc(nomeLoja)}</h2><p style="color:var(--text-muted); font-size:14px; margin:4px 0 14px;">Esta tela atualiza sozinha. Pode deixar aberta.</p>${desenharEtapas(id)}`; };
 
-    etapa('novo'); await espera(2500);
-    etapa('preparo'); await espera(3500);
+    etapa('novo'); await espera(1200);
+    etapa('preparo'); await espera(1500);
 
     const rota = await rotaPelasRuas(origem, destino);
     const totalMetros = comprimentoCaminho(rota);
-    const PASSOS = 45; // ~45 s de viagem: a cada segundo a moto anda 1/45 do caminho, POR CIMA da linha azul
+    const PASSOS = 30; // ~15 s de viagem: a cada meio segundo a moto anda 1/30 do caminho, POR CIMA da linha azul
+    const PASSO_MS = 500;
     etapa('entrega');
     mapaCard.style.display = '';
     const divMapa = root.querySelector('#demo-mapa');
@@ -172,16 +183,16 @@ export async function iniciarDemo(root) {
       const trecho = trechoPorDistancia(rota, (totalMetros * (k - 1)) / PASSOS, (totalMetros * k) / PASSOS);
       const chegada = trecho[trecho.length - 1];
       if (calcularDistanciaMetros(chegada.lat, chegada.lng, destino.lat, destino.lng) <= 50) break; // a 50 m o mapa some, igual ao app real
-      moto.moverPeloCaminho(trecho.slice(1), 1000); // segue as curvas da rua
+      moto.moverPeloCaminho(trecho.slice(1), PASSO_MS); // segue as curvas da rua
       linha.atualizar(chegada, destino);
       const minutos = Math.max(1, Math.round(((PASSOS - k) / PASSOS) * (totalMetros / 1000) * 3));
       eta.textContent = `· chega em ~${minutos} min`;
       if (k % 5 === 0) mapa.panTo([chegada.lat, chegada.lng]);
-      await espera(1000);
+      await espera(PASSO_MS);
     }
     mapaCard.style.display = 'none';
     chegando.classList.remove('hidden');
-    await espera(4000);
+    await espera(2500);
     chegando.classList.add('hidden');
     etapa('concluido');
     final.classList.remove('hidden');
@@ -202,7 +213,8 @@ export async function iniciarDemo(root) {
 // ===================== Frota: vários motoboys entregando ao mesmo tempo =====================
 const NOMES_FROTA = ['João', 'Maria', 'Pedro', 'Ana', 'Lucas', 'Bia', 'Rafa', 'Duda'];
 const CORES_FROTA = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#4b5563'];
-const METROS_POR_SEGUNDO = 90; // velocidade acelerada da demonstração (~10x a moto real)
+const PASSO_FROTA_MS = 500;
+const METROS_POR_PASSO = 150; // 300 m por segundo: bem acelerado (~30x a moto real), para a demonstração não demorar
 const km = (m) => `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
 async function simularFrota(root, loja, nomeLoja, qtd, entregasCada, botao) {
@@ -244,7 +256,7 @@ async function simularFrota(root, loja, nomeLoja, qtd, entregasCada, botao) {
   botao.textContent = '🔁 Simulação em andamento...';
 
   const inicio = Date.now();
-  const relogio = () => { const d = new Date(Date.now() + (Date.now() - inicio) * 9); return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+  const relogio = () => { const d = new Date(Date.now() + (Date.now() - inicio) * 27); return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
   const total = qtd * entregasCada;
   const desenhar = () => {
     const feitas = motos.reduce((a, m) => a + m.entregues, 0);
@@ -264,7 +276,7 @@ async function simularFrota(root, loja, nomeLoja, qtd, entregasCada, botao) {
 
   // Cada motoboy sai alguns segundos depois do outro (como a cozinha liberando os pedidos)
   await Promise.all(motos.map(async (m, i) => {
-    await espera(i * 3000);
+    await espera(i * 1500);
     m.naRua = true;
     const moto = criarMarcadorMoto(mapa, lojaPos);
     moto.marker.bindTooltip(esc(m.nome), { permanent: true, direction: 'top', offset: [0, -16], className: 'frota-rotulo' });
@@ -275,17 +287,17 @@ async function simularFrota(root, loja, nomeLoja, qtd, entregasCada, botao) {
       const voltando = k === m.paradas.length;
       const rota = m.pernas[k];
       const metros = comprimentoCaminho(rota);
-      const passos = Math.max(3, Math.round(metros / METROS_POR_SEGUNDO));
+      const passos = Math.max(3, Math.round(metros / METROS_POR_PASSO));
       for (let t = 1; t <= passos; t++) {
         const trecho = trechoPorDistancia(rota, (metros * (t - 1)) / passos, (metros * t) / passos);
-        moto.moverPeloCaminho(trecho.slice(1), 1000);
+        moto.moverPeloCaminho(trecho.slice(1), PASSO_FROTA_MS);
         const falta = metros - (metros * t) / passos;
         m.status = voltando ? `↩ Voltando para a loja · ${km(falta)}` : `➡ Indo para a ${k + 1}ª entrega · faltam ${km(falta)}`;
-        await espera(1000);
+        await espera(PASSO_FROTA_MS);
       }
       if (!voltando) {
         m.status = `📦 Entregando a ${k + 1}ª encomenda...`;
-        await espera(2500);
+        await espera(1200);
         m.entregues++;
         m.pinos[k].setStyle({ fillColor: m.cor });
         m.pinos[k].setTooltipContent('✔');
