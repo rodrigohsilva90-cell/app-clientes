@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 af7276be1339236a885cb7c9596d00f25dfba1a8aa96f5dc07471c8d4e3cd98a).
+worker.js = cópia EXATA do que está no ar (sha256 9a222957c0f8d0558482bde69752de1904cdcd4d950a3af805181a04ae25fec5).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -437,3 +437,5 @@ Privacidade do entregador + chat da entrega (sw v91):
 == Guia de Lojas: simulação e tela de computador (sw v126) ==
 - /lojas?simulacao mostra 12 lojas de exemplo (nada é real; tocar só mostra um aviso). Botão "🧪 Simulação" no Master.
 - No computador a página ocupa a tela inteira: busca ao lado do endereço e lojas em colunas. No celular, uma coluna.
+
+== Simulação do guia com 36 lojas, várias do mesmo ramo (sw v127) ==

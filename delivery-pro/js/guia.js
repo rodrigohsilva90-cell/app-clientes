@@ -51,7 +51,31 @@ const SIMULADAS = [
   ['Doce Encanto', 'doces', '#db2777', '35–50 min', true, 4.9, 700, 2.8, [P('Bolo de pote', 1200), P('Brigadeiro gourmet (6)', 1800)]],
   ['Adega Gelada', 'adega', '#4f46e5', '20–35 min', false, 4.6, 600, 3.1, [P('Cerveja lata (12)', 4990), P('Gelo 5kg', 1200)]],
   ['Pet Amigo', 'pet', '#0891b2', '40–60 min', true, null, 900, 4.2, [P('Ração cães 10kg', 11990), P('Areia para gatos 4kg', 2290)]],
-  ['Restaurante Sabor Caseiro', 'restaurante', '#ea580c', '35–50 min', true, 4.7, null, 9.6, [P('Prato feito', 2490), P('Parmegiana de frango', 3490)]]
+  ['Restaurante Sabor Caseiro', 'restaurante', '#ea580c', '35–50 min', true, 4.7, null, 9.6, [P('Prato feito', 2490), P('Parmegiana de frango', 3490)]],
+  ['Pizzaria Napolitana', 'pizzaria', '#b91c1c', '35–50 min', true, 4.9, 600, 2.4, [P('Pizza Margherita', 5490), P('Pizza Calabresa Especial', 5690), P('Pizza Quatro Queijos', 5990)]],
+  ['Pizza na Brasa', 'pizzaria', '#9a3412', '40–55 min', true, 4.5, 0, 1.9, [P('Pizza Frango com Catupiry', 4890), P('Pizza Calabresa com Cebola', 4590), P('Esfiha de carne', 590)]],
+  ['Pizzaria do Zé', 'pizzaria', '#e11d48', '30–40 min', false, 4.2, 400, 1.1, [P('Pizza Mussarela Média', 3490), P('Pizza Chocolate', 3990)]],
+  ['Burger House', 'lanches', '#ca8a04', '25–35 min', true, 4.8, 500, 1.6, [P('Smash Burger Duplo', 2990), P('Cheddar Bacon', 3290), P('Milkshake', 1890)]],
+  ['Cachorrão do Tio', 'lanches', '#dc2626', '15–25 min', true, 4.4, 300, 0.7, [P('Cachorro-quente completo', 1500), P('Cachorro-quente duplo', 1900)]],
+  ['Espetinho & Cia', 'lanches', '#78350f', '30–45 min', true, null, 500, 2.6, [P('Espetinho de carne', 900), P('Espetinho de calabresa', 800)]],
+  ['Temaki Express', 'japonesa', '#0f172a', '30–45 min', true, 4.6, 700, 2.1, [P('Temaki salmão completo', 3190), P('Combinado 15 peças', 4990), P('Yakisoba', 3490)]],
+  ['Drogaria Popular', 'farmacia', '#15803d', '25–35 min', true, 4.7, 400, 1.8, [P('Dipirona gotas 20ml', 790), P('Vitamina C 1g', 2490), P('Álcool em gel 500ml', 1290)]],
+  ['Farmácia 24 Horas', 'farmacia', '#2563eb', '20–30 min', true, 4.5, 500, 2.5, [P('Paracetamol 750mg', 1190), P('Soro fisiológico 500ml', 890)]],
+  ['Açaí Mania', 'acai', '#6d28d9', '20–30 min', true, 4.8, 0, 1.4, [P('Açaí 300ml', 1490), P('Açaí na tigela 500ml', 2190), P('Sorvete 2 bolas', 1290)]],
+  ['Sorveteria Gelato', 'acai', '#0ea5e9', '25–35 min', false, 4.6, 500, 2.2, [P('Pote de sorvete 1,5L', 3290), P('Picolé de frutas', 690)]],
+  ['Marmitex Express', 'marmita', '#c2410c', '25–35 min', true, 4.3, 300, 1.3, [P('Marmita média carne', 1900), P('Marmita fitness', 2400)]],
+  ['Padaria Trigo de Ouro', 'padaria', '#92400e', '20–30 min', true, 4.6, 400, 1.6, [P('Pão de queijo (10)', 1500), P('Sonho de creme', 650), P('Café com leite', 700)]],
+  ['Supermercado Econômico', 'mercado', '#059669', '40–60 min', true, 4.1, 0, 2.9, [P('Feijão carioca 1kg', 899), P('Óleo de soja 900ml', 799), P('Açúcar 5kg', 2290)]],
+  ['Hortifruti Verde Vida', 'mercado', '#65a30d', '30–45 min', true, 4.7, 500, 2.0, [P('Banana prata (kg)', 690), P('Tomate (kg)', 899), P('Cesta de frutas', 4990)]],
+  ['Confeitaria Delícia', 'doces', '#be185d', '40–60 min', true, 4.8, 800, 3.2, [P('Torta de morango', 7990), P('Bolo de chocolate', 5490)]],
+  ['Adega 24h', 'adega', '#312e81', '20–30 min', true, 4.4, 500, 1.4, [P('Cerveja long neck (6)', 3290), P('Refrigerante 2L', 1100), P('Gelo 5kg', 1100)]],
+  ['Distribuidora Bebida Boa', 'adega', '#1e40af', '30–45 min', true, 4.2, 700, 3.8, [P('Água mineral 20L', 1800), P('Energético 473ml', 1290)]],
+  ['Mundo Pet', 'pet', '#0d9488', '35–50 min', true, 4.6, 600, 2.7, [P('Ração gatos 3kg', 5490), P('Petisco para cães', 1590)]],
+  ['Churrascaria Fogo Bom', 'restaurante', '#991b1b', '40–60 min', true, 4.8, 900, 3.5, [P('Picanha na chapa', 6990), P('Marmita de churrasco', 3290)]],
+  ['Cantina Italiana', 'restaurante', '#047857', '45–60 min', true, 4.9, 1000, 4.1, [P('Lasanha à bolonhesa', 4290), P('Espaguete ao sugo', 3290)]],
+  ['Loja Estilo', 'roupas', '#7e22ce', '1–2 horas', true, 4.5, 800, 3.0, [P('Camiseta básica', 4990), P('Calça jeans', 12990), P('Tênis casual', 19990)]],
+  ['Calçados Passo Certo', 'roupas', '#a21caf', '1–2 horas', true, null, 1000, 4.4, [P('Chinelo', 3990), P('Tênis esportivo', 24990)]],
+  ['Bazar do Centro', 'outros', '#475569', '40–60 min', true, 4.3, 600, 1.0, [P('Pilhas AA (4)', 1590), P('Carregador de celular', 3990)]]
 ];
 function lojasSimuladas() {
   return SIMULADAS.map(([nome, cat, cor, tempo, aberta, nota, frete, km, produtos], i) => ({
