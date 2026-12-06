@@ -47,12 +47,19 @@ export function cardLojaHtml(l, { link = true } = {}) {
   else if (l.entrega === 'ok') entrega = l.freteCentavos ? `🛵 ${formatarCentavos(l.freteCentavos)}` : '<span class="gd-gratis">🛵 Entrega grátis</span>';
   const linha2 = [entrega, l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(' · ');
   const tag = link ? 'a' : 'div';
-  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}"${link ? ` href="/${esc(l.slug)}"` : ''}>
+  const avisos = l.real ? [
+    '<span class="gd-tag-real">Sua loja · real</span>',
+    l.noGuia ? '<span class="gd-tag-alerta">Guia desligado: ligue em Configurações</span>' : '',
+    l.inativa ? '<span class="gd-tag-alerta">Assinatura vencida: não apareceria</span>' : '',
+    l.freteExemplo && l.entrega === 'ok' ? '<span class="gd-tag-cinza">taxa de exemplo</span>' : ''
+  ].filter(Boolean).join(' ') : '';
+  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}${l.real ? ' gd-real' : ''}"${link ? ` href="/${esc(l.slug)}"` : ''}${l.real ? ' data-real' : ''}>
     ${logo}
     <span class="gd-loja-txt">
       <strong>${esc(l.nome)}</strong>
       <span class="gd-info">${linha1}</span>
       ${linha2 ? `<span class="gd-info">${linha2}</span>` : ''}
+      ${avisos ? `<span class="gd-tags">${avisos}</span>` : ''}
     </span>
   </${tag}>`;
 }

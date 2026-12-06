@@ -2,7 +2,7 @@
 // Tocou na loja ou no produto → abre o cardápio que a loja já tem (/{slug}).
 // Enquanto o Master não lança, só ele vê a lista; os outros veem "em breve".
 import { auth, esc, formatarCentavos, showToast } from './config.js';
-import { CATEGORIAS, categoria, cardLojaHtml } from './guia-dados.js';
+import { CATEGORIAS, categoria, cardLojaHtml, categoriaDoRamo } from './guia-dados.js';
 
 const CHAVE_LOCAL = 'dp_guia_local';
 const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -12,8 +12,11 @@ function lerLocal() {
 }
 function gravarLocal(l) { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(l)); } catch (_) {} }
 
-async function buscarLista(local) {
-  const q = local ? `?lat=${local.lat.toFixed(5)}&lng=${local.lng.toFixed(5)}` : '';
+async function buscarLista(local, todas = false) {
+  const p = new URLSearchParams();
+  if (local && !local.exemplo) { p.set('lat', local.lat.toFixed(5)); p.set('lng', local.lng.toFixed(5)); }
+  if (todas) p.set('todas', '1');
+  const q = p.toString() ? `?${p}` : '';
   const headers = {};
   if (auth.currentUser) { try { headers.Authorization = `Bearer ${await auth.currentUser.getIdToken()}`; } catch (_) {} }
   const r = await fetch(`/api/guia${q}`, { headers });
@@ -130,7 +133,7 @@ export async function renderizarGuia(root) {
 
     const termo = normal(busca);
     let lista = lojas.filter(l => filtroCat === 'todos' || l.categoria === filtroCat);
-    const ordem = (l) => (l.entrega === 'fora' || l.entrega === 'bloqueado' ? 2 : 0) + (l.aberta ? 0 : 1);
+    const ordem = (l) => (l.real ? -10 : 0) + (l.entrega === 'fora' || l.entrega === 'bloqueado' ? 2 : 0) + (l.aberta ? 0 : 1);
     lista.sort((a, b) => ordem(a) - ordem(b) || (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999) || a.nome.localeCompare(b.nome));
 
     let html = '';
@@ -144,7 +147,7 @@ export async function renderizarGuia(root) {
       produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
       if (produtos.length) {
         html += `<h3 class="gd-sec">Produtos <small>${produtos.length > 40 ? 'os 40 primeiros' : `${produtos.length}`}</small></h3>`;
-        html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}">
+        html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}"${p.loja.real ? ' data-real' : ''}>
           ${p.f ? `<img class="gd-prod-ft" src="${esc(p.f)}" alt="" loading="lazy" />` : `<span class="gd-prod-ft">${categoria(p.loja.categoria)[1]}</span>`}
           <span class="gd-prod-txt"><b>${esc(p.n)}</b><small>${esc(p.loja.nome)}${p.loja.aberta ? '' : ' · fechada'}</small></span>
           <span class="gd-prod-pr">${formatarCentavos(p.p)}</span></a>`).join('') + '</div>';
@@ -166,11 +169,18 @@ export async function renderizarGuia(root) {
     elLista.innerHTML = '<p class="gd-vazio">Carregando lojas...</p>';
     try {
       if (simulacao) {
-        dados = { lancado: true, lojas: lojasSimuladas() };
+        if (!local) { local = { lat: 0, lng: 0, rotulo: 'Rua das Flores, 120 · Centro', exemplo: true }; mostrarEndereco(); }
+        // Master logado: as lojas de verdade entram na simulação (marcadas como "real")
+        let reais = [];
+        if (auth.currentUser) {
+          try { reais = ((await buscarLista(local, true)).lojas || []).map(l => ({ ...l, categoria: l.categoria || categoriaDoRamo(l.ramo) })); } catch (_) {}
+        }
+        dados = { lancado: true, lojas: [...reais, ...lojasSimuladas()] };
         const aviso = $('[data-aviso]');
-        aviso.textContent = '🧪 Simulação: estas lojas são de exemplo, só para ver como o guia fica. Nenhuma é real.';
+        aviso.textContent = reais.length
+          ? `🧪 Simulação: ${reais.length === 1 ? 'sua loja real aparece' : `suas ${reais.length} lojas reais aparecem`} primeiro, com os dados de verdade e a etiqueta "Sua loja · real" (tocando, abre a vitrine dela). As outras são de exemplo.${local.exemplo ? ' A taxa das lojas reais é de exemplo, a ~1 km da loja: escolha um endereço no topo para ver a taxa certa.' : ''}`
+          : `🧪 Simulação: estas lojas são de exemplo, só para ver como o guia fica.${auth.currentUser ? '' : ' Entre como Master para ver as suas lojas reais aqui também.'}`;
         aviso.classList.remove('hidden');
-        if (!local) { local = { lat: 0, lng: 0, rotulo: 'Rua das Flores, 120 · Centro' }; mostrarEndereco(); }
         desenhar();
         return;
       }
@@ -195,7 +205,7 @@ export async function renderizarGuia(root) {
   // Na simulação as lojas não existem: o toque só explica o que aconteceria
   if (simulacao) root.addEventListener('click', (e) => {
     const a = e.target.closest('.gd-loja, .gd-prod');
-    if (!a) return;
+    if (!a || a.dataset.real !== undefined) return; // loja real: abre a vitrine de verdade
     e.preventDefault();
     const nome = a.querySelector('strong, small')?.textContent || 'a loja';
     showToast(`Na versão real, abre o cardápio de ${nome.split(' · ')[0]} para o cliente pedir.`, 4000);

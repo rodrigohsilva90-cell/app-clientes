@@ -4296,16 +4296,19 @@ async function configSaasPublica(env) {
 // =====================================================================
 const GUIA_CATEGORIAS = ['restaurante', 'lanches', 'pizzaria', 'japonesa', 'marmita', 'acai', 'doces', 'padaria', 'mercado', 'adega', 'farmacia', 'pet', 'roupas', 'outros'];
 let guiaCache = { lista: null, expira: 0 };
-async function guiaListaBase(fs) {
-  if (guiaCache.lista && guiaCache.expira > Date.now()) return guiaCache.lista;
-  const lojas = (await fs.listar('lojas')).filter(l => l.guia && l.guia.aparecer === true && l.slug && l.demo !== true && statusAssinatura(l).ativa);
+let guiaCacheTodas = { lista: null, expira: 0 };
+// todas = simulação do Master: todas as lojas criadas, mesmo as que não ligaram o guia (só o Master recebe)
+async function guiaListaBase(fs, todas = false) {
+  const cache = todas ? guiaCacheTodas : guiaCache;
+  if (cache.lista && cache.expira > Date.now()) return cache.lista;
+  const lojas = (await fs.listar('lojas')).filter(l => l.slug && (todas || (l.guia && l.guia.aparecer === true && l.demo !== true && statusAssinatura(l).ativa)));
   const https = (u) => (typeof u === 'string' && /^https:\/\/\S+$/i.test(u) ? u : null);
   const lista = (await Promise.all(lojas.slice(0, 300).map(async (l) => {
     const slug = String(l.slug).toLowerCase();
     const [s, estado, cardapio] = await Promise.all([
       fs.ler(`slugs/${slug}`),
       fs.ler(`lojas/${l.id}/publico/estado`),
-      l.guia.produtosNaBusca === true ? fs.ler(`lojas/${l.id}/publico/cardapio_completo`) : null
+      todas || (l.guia && l.guia.produtosNaBusca === true) ? fs.ler(`lojas/${l.id}/publico/cardapio_completo`) : null
     ]);
     if (!s || !s.ativo || String(s.lojaId) !== String(l.id)) return null;
     const produtos = ((cardapio && cardapio.produtos) || [])
@@ -4314,7 +4317,8 @@ async function guiaListaBase(fs) {
       .map(p => ({ n: String(p.nome).slice(0, 80), p: Number(p.precoCentavos) || 0, f: https(p.imagemUrl) }));
     return { loja: l, estado, slug, produtos };
   }))).filter(Boolean);
-  guiaCache = { lista, expira: Date.now() + 120000 };
+  if (todas) guiaCacheTodas = { lista, expira: Date.now() + 60000 };
+  else guiaCache = { lista, expira: Date.now() + 120000 };
   return lista;
 }
 
@@ -4335,19 +4339,23 @@ async function guiaDeLojas(request, env, url) {
       const guia = { aparecer: corpo.aparecer === true, categoria, produtosNaBusca: corpo.produtosNaBusca !== false, atualizadoEm: new Date() };
       await fs.atualizar(`lojas/${lojaId}`, { guia });
       guiaCache = { lista: null, expira: 0 };
+      guiaCacheTodas = { lista: null, expira: 0 };
       return jsonResponse({ ok: true, guia: { aparecer: guia.aparecer, categoria, produtosNaBusca: guia.produtosNaBusca } });
     }
     if (request.method !== 'GET') throw new ErroPedido('Rota de API não encontrada', 404);
 
     const cfg = await configSaasPublica(env);
-    let liberado = cfg.guiaLancado === true;
-    if (!liberado && token) {
+    let ehMaster = false;
+    if (token) {
       try {
         const u = await verificarTokenFirebase(token, conta.project_id);
         const masters = String(env.MASTER_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
-        liberado = masters.includes(u.sub);
+        ehMaster = masters.includes(u.sub);
       } catch (_) {}
     }
+    const todas = url.searchParams.get('todas') === '1';
+    if (todas && !ehMaster) return jsonResponse({ lancado: cfg.guiaLancado === true, lojas: [] });
+    const liberado = cfg.guiaLancado === true || ehMaster;
     if (!liberado) return jsonResponse({ lancado: false, lojas: [] });
 
     const ip = request.headers.get('CF-Connecting-IP') || 'local';
@@ -4355,7 +4363,7 @@ async function guiaDeLojas(request, env, url) {
     const lat = Number(url.searchParams.get('lat')), lng = Number(url.searchParams.get('lng'));
     const destino = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng) ? { lat, lng } : null;
     const fs = await firestore(env);
-    const base = await guiaListaBase(fs);
+    const base = await guiaListaBase(fs, todas);
     const agora = new Date();
     const lojas = base.map(({ loja: l, estado, slug, produtos }) => {
       const sit = situacaoLoja(l, estado, agora);
@@ -4364,7 +4372,7 @@ async function guiaDeLojas(request, env, url) {
         slug,
         nome: String(l.nome || slug).slice(0, 60),
         descricao: l.descricao ? String(l.descricao).slice(0, 120) : null,
-        categoria: GUIA_CATEGORIAS.includes(l.guia.categoria) ? l.guia.categoria : 'outros',
+        categoria: l.guia && GUIA_CATEGORIAS.includes(l.guia.categoria) ? l.guia.categoria : (todas ? null : 'outros'),
         cor: /^#[0-9a-f]{6}$/i.test(l.corPrimaria || '') ? l.corPrimaria : '#ea1d2c',
         logoUrl: typeof l.logoUrl === 'string' && /^https:\/\/\S+$/i.test(l.logoUrl) ? l.logoUrl : null,
         tempoEstimado: l.tempoEstimado ? String(l.tempoEstimado).slice(0, 20) : null,
@@ -4375,7 +4383,14 @@ async function guiaDeLojas(request, env, url) {
         soRetirada: modoOperacaoAtual(l) === 'retirada',
         produtos
       };
-      if (destino) {
+      if (todas) {
+        Object.assign(item, { real: true, ramo: l.ramo ? String(l.ramo).slice(0, 40) : null, noGuia: !(l.guia && l.guia.aparecer === true), inativa: !statusAssinatura(l).ativa, demo: l.demo === true });
+      }
+      // Simulação sem endereço: taxa de exemplo como se o cliente estivesse a ~1 km da loja
+      const alvo = destino || (todas && coordsValidas(l.localizacao) ? { lat: l.localizacao.lat + 0.009, lng: l.localizacao.lng } : null);
+      if (todas && !destino && alvo) item.freteExemplo = true;
+      if (alvo) {
+        const destino = alvo;
         const f = calcularFrete(l, destino, agora, 0);
         if (f.configurado && !f.precisaLocal) {
           item.distanciaKm = f.distanciaKm ?? null;
