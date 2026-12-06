@@ -5,7 +5,6 @@ import { calcularRepasse } from './frete.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
-import { temPro } from './plano.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
@@ -57,7 +56,23 @@ const gravarJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v));
 const pago = (p) => p.pagamentoStatus === 'aprovado';
 const FORMA = { dinheiro: 'Dinheiro', cartao_entrega: 'Cartão (maquininha)', cartao: 'Cartão (maquininha)', pix: 'Pix' };
 
-export function iniciarMotoboy() {
+// Motoboy que passou do limite do plano da loja: tela de aviso (o resto do app nem começa)
+export async function iniciarMotoboy() {
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const s = await lerRapido(doc(db, 'lojas', AppState.lojaId, 'entregadores', user.uid));
+      if (s.exists() && s.data().foraDoLimite === true) {
+        document.getElementById('app-root').innerHTML = `<div class="card so-equipe"><h2>🔒 App do entregador</h2><p>A <strong>${esc(AppState.lojaDados.nome)}</strong> chegou ao limite de motoboys do plano, e esta conta ficou fora. Peça ao dono da loja para mudar para o plano Pro ou remover outro motoboy.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a></div></div>`;
+        return;
+      }
+    } catch (_) { /* sem internet: segue (o servidor confere de novo) */ }
+  }
+  iniciarTelaMotoboy();
+}
+
+function iniciarTelaMotoboy() {
   const root = document.getElementById('app-root');
   const user = auth.currentUser;
   aplicarContrasteRua();
@@ -68,12 +83,6 @@ export function iniciarMotoboy() {
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><button class="btn-primary" type="button" data-entrar style="width:auto;">Entrar</button>
       <a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a></div></div>`;
     root.querySelector('[data-entrar]').onclick = () => document.getElementById('btn-auth-action')?.click();
-    return;
-  }
-  // App do motoboy é do plano Pro
-  if (!temPro(AppState.lojaDados)) {
-    root.innerHTML = `<div class="card so-equipe"><h2>🔒 App do entregador</h2><p>A <strong>${esc(AppState.lojaDados.nome)}</strong> está no plano Essencial, que não tem o app do motoboy. Peça ao dono da loja para mudar para o plano Pro.</p>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a></div></div>`;
     return;
   }
 

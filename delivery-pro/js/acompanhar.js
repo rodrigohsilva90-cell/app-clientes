@@ -4,7 +4,6 @@ import { db, formatarCentavos, esc, showToast } from './config.js';
 import { AppState } from './router.js';
 import { criarMapaRastreamento, criarMarcadorMoto, criarLinhaRota } from './geo.js';
 import { cartaoNotificacao } from './push-cliente.js';
-import { temPro } from './plano.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { avisoCompraSegura } from './ui.js';
 import { criarChatEntrega } from './chat-entrega.js';
@@ -127,7 +126,7 @@ export function iniciarAcompanhamento(pedidoId) {
       if (p.status === 'concluido') { renderFidelidade(p); confirmarPinoPeloGps(p); }
       const boxPush = document.getElementById('acomp-push');
       if (FINAIS.includes(p.status)) boxPush?.classList.add('hidden');
-      else if (boxPush && !boxPush.dataset.feito && temPro(AppState.lojaDados)) { boxPush.dataset.feito = '1'; cartaoNotificacao(boxPush, p.id); }
+      else if (boxPush && !boxPush.dataset.feito) { boxPush.dataset.feito = '1'; cartaoNotificacao(boxPush, p.id); }
       if (FINAIS.includes(p.status)) {
         if (p.status === 'concluido' && !p.avaliado) marcarParaAvaliar(AppState.lojaId, p.id);
         else removerPedidoLocal(AppState.lojaId, p.id);

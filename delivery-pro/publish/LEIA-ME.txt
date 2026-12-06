@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 7a66b7f2a3f1789aecf1f29c0db0802e18ae85280a879e44c929db3a17213e9b).
+worker.js = cópia EXATA do que está no ar (sha256 065cf515557b072d88a4dbb034a89cb011045f436ef4af1ed6737d7474955889).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -357,3 +357,14 @@ Privacidade do entregador + chat da entrega (sw v91):
 - No plano Essencial (sem relatórios), "Ver agora" no aviso de divergências abre uma janela com todas elas e o que fazer
   em cada uma (faltou → suprimento; sobrou → sangria; entrega longe → conferir com motoboy/cliente). No Pro continua indo
   para Relatórios → Como está a loja.
+
+== Limites por plano (sw v114) — substitui parte do bloqueio da v112 ==
+- Essencial: 1 funcionário (sem contar o dono), 2 motoboys, 1 caixa. Pro (e teste/sem plano): 10, 15, 8.
+  O Master muda só para uma loja em "⚙ Limites" (loja.limites; vazio = padrão do plano). Regra em js/plano.js e no Worker.
+- Liberados no Essencial (dentro do limite): equipe, app do motoboy, mapa dos motoboys, avisos no celular do cliente.
+  Continuam só no Pro: relatórios/indicadores, auditoria, acerto e repasse dos motoboys.
+- aplicarLimites (Worker) marca foraDoLimite nos que passaram (os mais antigos ficam, por criadoEm). Roda ao mudar plano,
+  limites, pagamento confirmado, desbloqueio e ao adicionar/remover pessoa. Conta fora do limite: tela de aviso no app
+  e o servidor recusa (usuarioDaEquipe e rotas do entregador).
+- Caixas: só os de número mais baixo até o limite; aparelho em caixa fora do limite usa o principal.
+- Tela Equipe mostra "Funcionários X de Y · Motoboys X de Y".

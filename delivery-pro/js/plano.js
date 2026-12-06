@@ -12,10 +12,18 @@ const emMs = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
-// Recursos do Pro (motoboys, equipe, vários caixas, auditoria, relatórios): Essencial não tem.
-// Teste grátis e lojas antigas sem plano ficam com tudo liberado. A MESMA regra existe no Worker.
+// Recursos só do Pro (relatórios, auditoria, acerto e repasse dos motoboys): Essencial não tem.
+// Teste grátis e lojas antigas sem plano ficam com o Pro. A MESMA regra existe no Worker.
 export function temPro(loja) {
   return !(loja && loja.plano === 'essencial');
+}
+// Quantos funcionários (além do dono), motoboys e caixas cada plano tem. O Master pode mudar por loja (loja.limites).
+export const LIMITES_PLANO = { essencial: { equipe: 1, motoboys: 2, caixas: 1 }, pro: { equipe: 10, motoboys: 15, caixas: 8 } };
+export function limitesLoja(loja) {
+  const base = { ...LIMITES_PLANO[temPro(loja) ? 'pro' : 'essencial'] };
+  const extra = (loja && loja.limites) || {};
+  for (const k of Object.keys(base)) { const n = Number(extra[k]); if (Number.isInteger(n) && n >= 0 && n <= 99) base[k] = n; }
+  return base;
 }
 
 export function statusAssinatura(loja, agora = Date.now()) {

@@ -8,6 +8,7 @@ import { iniciarKds } from './kds.js';
 import { abrirPdv } from './pdv.js';
 import { abrirEquipe } from './equipe.js';
 import { situacaoLoja } from './horario.js';
+import { limitesLoja } from './plano.js';
 import { abrirConfigHorarios } from './config-horarios.js';
 import { abrirConfigAparencia } from './config-aparencia.js';
 import { statusAssinatura } from './plano.js';
@@ -51,6 +52,7 @@ export async function iniciarBalcao(opcoes = {}) {
   papel = null;
   let meuNome = '';
   let souGerente = false;
+  let foraDoLimite = false;
   let erroLeitura = false;
   // Só quem entrou com uma conta da equipe vê o painel (quem digita /painel no endereço cai no login)
   if (!auth.currentUser) return telaSoEquipe(root, 'login', opcoes.cozinha);
@@ -66,14 +68,15 @@ export async function iniciarBalcao(opcoes = {}) {
       AppState.papelLoja = papel;
       meuNome = snap.exists() ? (snap.data().nome || '') : '';
       souGerente = snap.exists() && (snap.data().papel || 'balcao') === 'balcao' && snap.data().gerente === true;
+      foraDoLimite = snap.exists() && snap.data().foraDoLimite === true && papel !== 'dono';
       AppState.gerenteLoja = souGerente;
     } catch (_) { papel = null; erroLeitura = true; }
   }
   if (!papel) return telaSoEquipe(root, erroLeitura ? 'erro' : 'fora', opcoes.cozinha);
   const assinatura = statusAssinatura(AppState.lojaDados);
   if (!assinatura.ativa) return telaBloqueio(assinatura, papel === 'dono');
-  // Plano Essencial: só o dono entra (logins de funcionários são do Pro)
-  if (papel !== 'dono' && !lojaTemPro()) return telaSoEquipe(root, 'plano', opcoes.cozinha);
+  // Conta que passou do limite de funcionários do plano
+  if (foraDoLimite) return telaSoEquipe(root, 'plano', opcoes.cozinha);
   // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
   if (papel === 'cozinha' || opcoes.cozinha) return iniciarKds(meuNome, { voltar: papel !== 'cozinha' });
   const ehDono = papel === 'dono';
@@ -100,7 +103,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-pausa" class="btn-outline-sm">⏸ Pausar pedidos</button>
         <button id="btn-pedido-manual" class="btn-pdv-abrir">🧾 Pedido Balcão / Telefone</button>
         <button id="btn-estoque" class="btn-outline-sm">📦 Estoque</button>
-        <button id="btn-frota" class="btn-outline-sm">${cadeadoPro('🗺️ Motoboys')}</button>
+        <button id="btn-frota" class="btn-outline-sm">🗺️ Motoboys</button>
         <a id="btn-cozinha" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/cozinha" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}</a>
         <button id="btn-despesa" class="btn-outline-sm" hidden>💸 Despesa / Sangria</button>
         <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
@@ -252,7 +255,6 @@ export async function iniciarBalcao(opcoes = {}) {
   if (opcoes.pdv) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => history.replaceState(null, '', `/${AppState.slug}/painel`) });
   document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
   document.getElementById('btn-frota').onclick = async () => {
-    if (!exigirPro('O mapa dos motoboys')) return;
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }
     catch (err) { console.error(err); showToast('Não foi possível abrir o mapa agora.'); }
   };
@@ -1076,11 +1078,11 @@ const menuConfig = () => [
   ] },
   { titulo: '💰 Caixa', itens: [
     { icone: '💰', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },
-    { icone: '⚙', nome: lojaTemPro() ? 'Configurar caixas (CX1–CX8)' : 'Configurar o caixa', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
+    { icone: '⚙', nome: limitesLoja(AppState.lojaDados).caixas > 1 ? `Configurar caixas (até ${limitesLoja(AppState.lojaDados).caixas})` : 'Configurar o caixa', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
     { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() }
   ] },
   { titulo: '👥 Equipe', itens: [
-    { icone: '👥', nome: cadeadoPro('Equipe e entregadores'), dica: 'Balcão, gerente, cozinha e motoboys', abrir: () => exigirPro('Equipe e entregadores') && abrirEquipe() },
+    { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha e motoboys', abrir: () => abrirEquipe() },
     { icone: '🛵', nome: cadeadoPro('Repasse dos motoboys'), dica: 'Diária, valor por entrega, chuva e meta', abrir: () => exigirPro('O repasse dos motoboys') && abrirConfigRepasse() }
   ] },
   { titulo: '🔒 Segurança', itens: [
@@ -1393,7 +1395,7 @@ function telaSoEquipe(root, motivo, cozinha) {
   const msg = motivo === 'login'
     ? `Esta é a área da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Entre com o e-mail e a senha que o dono cadastrou para você.`
     : motivo === 'plano'
-      ? `A <strong>${esc(AppState.lojaDados.nome)}</strong> está no plano Essencial, que não tem logins para funcionários. Peça ao dono para mudar para o plano Pro, ou use o login do dono neste aparelho.`
+      ? `A <strong>${esc(AppState.lojaDados.nome)}</strong> chegou ao limite de funcionários do plano, e esta conta ficou fora. Peça ao dono para mudar para o plano Pro ou remover outra pessoa da equipe.`
     : motivo === 'erro'
       ? 'Não foi possível conferir o seu acesso agora (internet?). Tente de novo em instantes.'
       : `A conta <strong>${esc((auth.currentUser && auth.currentUser.email) || '')}</strong> não faz parte da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Peça ao dono para te cadastrar em ⚙ Configurações → Equipe, ou entre com outra conta.`;

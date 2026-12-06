@@ -2,6 +2,7 @@
 // Quem cria os logins é o Worker (/api/equipe), depois de conferir que o pedido vem do dono.
 import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { limitesLoja, temPro } from './plano.js';
 import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FUNCOES = {
@@ -71,19 +72,29 @@ export function abrirEquipe() {
         ...eq.docs.map(d => ({ uid: d.id, tipo: 'equipe', papel: d.data().papel || 'balcao', ...d.data() })),
         ...ent.docs.map(d => ({ uid: d.id, tipo: 'entregadores', papel: 'entregador', ...d.data() }))
       ];
-      lista.innerHTML = pessoas.length ? pessoas.map(p => {
+      // Uso do plano: funcionários (sem o dono) e motoboys
+      const lim = limitesLoja(AppState.lojaDados);
+      const nEq = pessoas.filter(p => p.tipo === 'equipe' && p.papel !== 'dono').length;
+      const nMoto = pessoas.filter(p => p.tipo === 'entregadores').length;
+      const cheio = (n, max) => (n >= max ? ' <b class="eq-cheio">(limite)</b>' : '');
+      const resumo = `<div class="eq-plano">
+          <span>👥 Funcionários: <strong>${nEq} de ${lim.equipe}</strong>${cheio(nEq, lim.equipe)}</span>
+          <span>🛵 Motoboys: <strong>${nMoto} de ${lim.motoboys}</strong>${cheio(nMoto, lim.motoboys)}</span>
+          <small>Plano ${temPro(AppState.lojaDados) ? 'Pro' : 'Essencial'}. O dono não conta no limite.${!temPro(AppState.lojaDados) ? ' Para cadastrar mais pessoas, mude para o plano Pro.' : ''}</small>
+        </div>`;
+      lista.innerHTML = resumo + (pessoas.length ? pessoas.map(p => {
         const f = FUNCOES[p.papel] || FUNCOES.balcao;
         const souEu = p.uid === auth.currentUser?.uid;
         return `
           <div class="eq-pessoa">
             <div>
-              <strong>${f.icone} ${esc(p.nome || 'Sem nome')}</strong>${souEu ? ' <small>(você)</small>' : ''}
+              <strong>${f.icone} ${esc(p.nome || 'Sem nome')}</strong>${souEu ? ' <small>(você)</small>' : ''}${p.foraDoLimite ? ' <small class="eq-fora">🔒 fora do limite do plano (não consegue entrar)</small>' : ''}
               <div class="gc-dica" style="margin:2px 0 0;">${esc(f.nome)}${p.papel === 'balcao' && p.gerente ? ' · 📈 Gerente' : ''}${p.email ? ` · ${esc(p.email)}` : ''}</div>
               ${p.tipo === 'equipe' && p.papel === 'balcao' ? `<label class="gc-check" style="margin-top:4px; font-size:13px;"><input type="checkbox" data-gerente="${esc(p.uid)}" ${p.gerente ? 'checked' : ''} /> Gerente (vê os Indicadores da operação, sem saldo e lucro)</label>` : ''}
             </div>
             ${souEu || p.papel === 'dono' ? '' : `<button class="btn-outline-sm gc-perigo" data-remover="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">Remover</button>`}
           </div>`;
-      }).join('') : '<p class="gc-dica">Ninguém cadastrado ainda.</p>';
+      }).join('') : '<p class="gc-dica">Ninguém cadastrado ainda.</p>');
 
       lista.querySelectorAll('[data-gerente]').forEach(chk => {
         chk.onchange = async () => {

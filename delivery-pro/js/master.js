@@ -1,7 +1,7 @@
 // Painel Master do SaaS (/master): lojas, planos, testes, alerta de loja parada, parceiros e configuração.
 // Tudo passa pelo Worker (/api/master), que confere se o login é de um Master.
 import { auth, db, formatarCentavos, showToast, esc } from './config.js';
-import { statusAssinatura } from './plano.js';
+import { statusAssinatura, limitesLoja } from './plano.js';
 import { RAMOS, cardapioDoRamo, buscasDosModelos, BUSCA_FOTO, BUSCA_RAMO } from './importar-cardapio.js';
 import { doc, setDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -119,6 +119,7 @@ function render() {
   root.querySelectorAll('[data-transferir]').forEach(b => b.onclick = () => abrirTransferir(lojas.find(l => l.id === b.dataset.transferir)));
   root.querySelectorAll('[data-excluir]').forEach(b => b.onclick = () => abrirExcluir(lojas.find(l => l.id === b.dataset.excluir)));
   root.querySelectorAll('[data-fotos]').forEach(b => b.onclick = () => colocarFotos(lojas.find(l => l.id === b.dataset.fotos), b));
+  root.querySelectorAll('[data-limites]').forEach(b => b.onclick = () => mudarLimites(b.dataset.limites));
   root.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => executar(b.dataset.loja, b.dataset.acao, b.dataset.dias, b.dataset.manter === '1'));
   root.querySelectorAll('[data-desbloquear]').forEach(b => b.onclick = () => desbloquear(b.dataset.desbloquear));
 }
@@ -145,6 +146,7 @@ function cartao({ l, ass, st, parada, vencendo }) {
         <span>💰 ${st ? formatarCentavos(st.total7dCentavos) : '…'}</span>
         <span>🕒 Último pedido: <strong>${ultimo}</strong></span>
         <span>📅 Vence: ${ass.fim ? new Date(ass.fim).toLocaleDateString('pt-BR') : '—'}</span>
+        ${(() => { const lm = limitesLoja({ plano: l.plano, limites: l.limitesExtra }); return `<span title="Limites: funcionários, motoboys e caixas">👥 ${lm.equipe} · 🛵 ${lm.motoboys} · 💰 ${lm.caixas}${l.limitesExtra ? ' <b>(personalizado)</b>' : ''}</span>`; })()}
       </div>
       ${parada ? '<div class="pedido-aviso">⚠ Loja pagante parada há 5 dias ou mais — ligue para o dono antes que ele cancele.</div>' : ''}
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
@@ -157,6 +159,7 @@ function cartao({ l, ass, st, parada, vencendo }) {
         <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="pro" data-dias="30">Pro 30 dias</button>
         ${['essencial', 'pro'].includes(l.plano) && l.pagoAte ? `<button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="${l.plano === 'pro' ? 'essencial' : 'pro'}" data-dias="0" data-manter="1">↔ Mudar para ${l.plano === 'pro' ? 'Essencial' : 'Pro'} (mesmo vencimento)</button>` : ''}
         ${ass.plano !== 'bloqueada' ? `<button class="btn-outline-sm gc-perigo" data-loja="${esc(l.id)}" data-acao="bloqueada">Bloquear</button>` : `<button class="btn-primary ms-desbloquear" data-desbloquear="${esc(l.id)}">🔓 Desbloquear</button>`}
+        <button class="btn-outline-sm" data-limites="${esc(l.id)}">⚙ Limites</button>
         <button class="btn-outline-sm gc-perigo" data-excluir="${esc(l.id)}">🗑 Excluir loja</button>
       </div>
     </div>`;
@@ -165,15 +168,40 @@ function cartao({ l, ass, st, parada, vencendo }) {
 async function executar(lojaId, plano, dias, manterData = false) {
   const loja = lojas.find(l => l.id === lojaId);
   const nomeP = plano === 'pro' ? 'Pro' : 'Essencial';
-  const msg = manterData ? `Mudar "${loja.nome}" para o plano ${nomeP}, mantendo o mesmo vencimento?${plano === 'essencial' ? '\n\nNo Essencial a loja perde: app do motoboy, equipe (logins de funcionários), vários caixas, auditoria, acerto dos motoboys e relatórios.' : ''}`
+  const msg = manterData ? `Mudar "${loja.nome}" para o plano ${nomeP}, mantendo o mesmo vencimento?${plano === 'essencial' ? '\n\nNo Essencial a loja fica com 1 funcionário, 2 motoboys e 1 caixa, e perde relatórios, auditoria e acerto/repasse dos motoboys. Quem passar do limite fica sem acesso (os mais antigos continuam).' : ''}`
     : plano === 'bloqueada' ? `Bloquear "${loja.nome}"? O cardápio e o painel ficam pausados.`
     : plano === 'teste' ? `Dar mais ${dias} dias de teste para "${loja.nome}"?`
-    : `Ativar o plano ${nomeP} por ${dias} dias para "${loja.nome}"? (use depois de receber o pagamento)${plano === 'essencial' ? '\n\nNo Essencial a loja não tem: app do motoboy, equipe (logins de funcionários), vários caixas, auditoria, acerto dos motoboys e relatórios.' : ''}`;
+    : `Ativar o plano ${nomeP} por ${dias} dias para "${loja.nome}"? (use depois de receber o pagamento)${plano === 'essencial' ? '\n\nNo Essencial a loja fica com 1 funcionário, 2 motoboys e 1 caixa, e não tem relatórios, auditoria e acerto/repasse dos motoboys.' : ''}`;
   if (!confirm(msg)) return;
   try {
     const r = await api({ acao: 'plano', lojaId, plano, dias: Number(dias) || 0, manterData });
     Object.assign(loja, r.loja);
     showToast('Atualizado!');
+    render();
+  } catch (err) { showToast(err.message); }
+}
+
+// Limites só desta loja (funcionários, motoboys, caixas). Em branco = padrão do plano.
+async function mudarLimites(lojaId) {
+  const loja = lojas.find(l => l.id === lojaId);
+  if (!loja) return;
+  const padrao = limitesLoja({ plano: loja.plano });
+  const atual = loja.limitesExtra || {};
+  const nomes = { equipe: 'funcionários (sem contar o dono)', motoboys: 'motoboys', caixas: 'caixas' };
+  const novos = {};
+  for (const k of ['equipe', 'motoboys', 'caixas']) {
+    const v = prompt(`"${loja.nome}" — quantos ${nomes[k]}?\n\nPadrão do plano: ${padrao[k]}. Deixe em branco para usar o padrão.`, atual[k] != null ? String(atual[k]) : '');
+    if (v === null) return;
+    if (v.trim() !== '') {
+      const n = Number(v.trim());
+      if (!Number.isInteger(n) || n < 0 || n > 99) { showToast('Use números de 0 a 99.'); return; }
+      novos[k] = n;
+    }
+  }
+  try {
+    const r = await api({ acao: 'limites', lojaId, limites: novos });
+    loja.limitesExtra = r.limitesExtra;
+    showToast(`Limites salvos: 👥 ${r.limites.equipe} · 🛵 ${r.limites.motoboys} · 💰 ${r.limites.caixas}. Em uso: ${r.uso.equipe} funcionário(s) e ${r.uso.motoboys} motoboy(s).`, 7000);
     render();
   } catch (err) { showToast(err.message); }
 }

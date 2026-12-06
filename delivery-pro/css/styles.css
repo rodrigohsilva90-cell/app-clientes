@@ -1837,3 +1837,8 @@ body:has(.in-overlay), body:has(.gc-overlay.dp-tela-cheia) { overflow: hidden; }
 .dp-detalhe-item { border: 1px solid var(--border, #e5e7eb); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
 .dp-detalhe-txt { display: flex; flex-direction: column; gap: 4px; }
 .dp-detalhe-item .gc-dica { margin: 8px 0 0; }
+
+/* Equipe: uso do plano */
+.eq-plano { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: var(--bg-muted, #f3f4f6); font-size: 14px; }
+.eq-plano small { flex-basis: 100%; color: var(--text-muted); }
+.eq-cheio, .eq-fora { color: var(--danger); }

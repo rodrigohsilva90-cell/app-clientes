@@ -780,6 +780,7 @@ async function aplicarPagamentoSaas(env, fs, mpId, tokenSaas) {
       const agora = Date.now();
       const base = Math.max(agora, (loja && ['essencial', 'pro'].includes(loja.plano) && emMs(loja.pagoAte)) || 0);
       await fs.atualizar(`lojas/${cob.lojaId}`, { plano: cob.plano, pagoAte: new Date(base + DIAS_POR_PAGAMENTO * DIA_MS) });
+      try { await aplicarLimites(fs, cob.lojaId, { ...(loja || {}), plano: cob.plano }); } catch (err) { console.error('limites', err && err.message); }
       cacheLojas.clear();
     }
     await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'aprovado', pagoEm: new Date() });
@@ -880,6 +881,7 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const eu = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
+  if (eu.foraDoLimite === true && papel !== 'dono') throw new ErroPedido(MSG_LIMITE, 403);
   return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0 };
 }
 
@@ -951,6 +953,7 @@ async function carimbarPedido(request, env) {
     if (!lido) throw new ErroPedido('Pedido não encontrado.', 404);
     const p = lido.dados;
     if (!eu && !(entregador && p.motoboyId === usuario.sub)) throw new ErroPedido('Sem permissão nesta loja.', 403);
+    if (!eu && entregador.foraDoLimite === true) throw new ErroPedido(MSG_LIMITE, 403);
     if (p.status !== 'concluido') return jsonResponse({ ok: true, contado: false });
     if (p.contabilizadoEm) return jsonResponse({ ok: true, contado: false, jaContado: true });
     // Repasse do motoboy desta corrida (regra da loja), gravado no pedido na conclusão
@@ -1178,6 +1181,7 @@ async function reservaMotoboy(request, env) {
     const fs = await firestore(env);
     const entregador = await fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`);
     if (!entregador) throw new ErroPedido('Sua conta não é de entregador desta loja.', 403);
+    if (entregador.foraDoLimite === true) throw new ErroPedido(MSG_LIMITE, 403);
     const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       const lido = await fs.lerComVersao(caminho);
@@ -1222,6 +1226,7 @@ async function turnoMotoboy(request, env) {
     const fs = await firestore(env);
     const [entregador, loja] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(`lojas/${lojaId}`)]);
     if (!entregador) throw new ErroPedido('Sua conta não é de entregador desta loja.', 403);
+    if (entregador.foraDoLimite === true) throw new ErroPedido(MSG_LIMITE, 403);
     // Motoboy aponta que o valor/bairro de uma corrida está errado: fica "em disputa" e o balcão vê o alerta antes de pagar
     if (corpo.acao === 'divergencia') {
       const pedidoId = String(corpo.pedidoId || '');
@@ -1902,15 +1907,22 @@ async function pdvApi(request, env) {
     const base = `lojas/${lojaId}`;
     const quem = { operadorId: uid, operadorNome: nome, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId };
     const acao = corpo.acao;
-    // Plano Essencial: só o dono usa o caixa, com 1 caixa só e sem auditoria
+    // Plano: quantos caixas a loja pode usar; auditoria só no Pro
     const lojaPlano = await fs.ler(base);
-    const essencial = !temPro(lojaPlano);
-    if (essencial && papel !== 'dono') throw new ErroPedido('No plano Essencial só o dono usa o caixa. ' + MSG_PRO, 403);
-    if (essencial && acao === 'logs') throw new ErroPedido(MSG_PRO, 403);
+    const limCaixas = limitesLoja(lojaPlano).caixas || 1;
+    if (!temPro(lojaPlano) && acao === 'logs') throw new ErroPedido(MSG_PRO, 403);
 
     // ---------- Terminal: na primeira vez cria o Caixa 01 (com gaveta). Cada aparelho guarda o seu ID. ----------
     if (acao === 'terminal') {
       const pedido = String(corpo.terminalId || '');
+      // Caixas liberados pelo plano: os de número mais baixo. Aparelho num caixa fora do limite vai para o principal.
+      const todos = (await fs.listar(`${base}/terminais`)).sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)));
+      const liberados = todos.slice(0, limCaixas);
+      const principalLiberado = () => liberados.find(x => x.principal) || liberados[0];
+      if (TERMINAL_OK.test(pedido) && todos.some(x => x.id === pedido) && !liberados.some(x => x.id === pedido)) {
+        const t = principalLiberado();
+        return jsonResponse({ terminal: terminalPublico(t), limiteCaixas: limCaixas, temPin: Boolean(await fs.ler(`${base}/segredos/pinDono`)) });
+      }
       if (TERMINAL_OK.test(pedido)) {
         const t = await fs.ler(`${base}/terminais/${pedido}`);
         if (t) {
@@ -1920,10 +1932,9 @@ async function pdvApi(request, env) {
       }
       // Novo aparelho: o dono escolhe; o funcionário recebe o próximo número livre
       const existentes = await fs.listar(`${base}/terminais`);
-      // Essencial tem 1 caixa: todo aparelho usa o caixa principal
-      if (essencial && existentes.length) {
-        const t = existentes.find(x => x.principal) || existentes.sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)))[0];
-        return jsonResponse({ terminal: terminalPublico(t), temPin: Boolean(await fs.ler(`${base}/segredos/pinDono`)) });
+      // Limite de caixas do plano já usado: este aparelho usa o caixa principal
+      if (existentes.length >= limCaixas && liberados.length) {
+        return jsonResponse({ terminal: terminalPublico(principalLiberado()), limiteCaixas: limCaixas, temPin: Boolean(await fs.ler(`${base}/segredos/pinDono`)) });
       }
       if (existentes.length >= 20) throw new ErroPedido('Limite de 20 caixas por loja.');
       for (let n = 1; n <= 20; n++) {
@@ -3836,8 +3847,12 @@ async function gerenciarEquipe(request, env) {
       const perfil = await fs.ler(`usuarios/${uid}`);
       if (perfil && perfil.lojaId === lojaId) caminhos.push(`usuarios/${uid}`);
       await fs.apagar(caminhos);
+      try { await aplicarLimites(fs, lojaId, loja); } catch (err) { console.error('limites', err && err.message); }
       return jsonResponse({ ok: true });
     }
+
+    // Uso do plano (tela Equipe do dono)
+    if (corpo.acao === 'limites') return jsonResponse(await aplicarLimites(fs, lojaId, loja));
 
     // Gerente: conta do balcão que também vê os Indicadores (só os operacionais, sem o financeiro líquido)
     if (corpo.acao === 'gerente') {
@@ -3851,7 +3866,6 @@ async function gerenciarEquipe(request, env) {
     }
 
     if (corpo.acao !== 'adicionar') throw new ErroPedido('Ação inválida.');
-    if (!temPro(loja)) throw new ErroPedido('Logins para a equipe e entregadores são do plano Pro. Fale com o suporte para mudar de plano.', 403);
     const papel = ['balcao', 'cozinha', 'entregador'].includes(corpo.papel) ? corpo.papel : null;
     const nome = String(corpo.nome || '').trim().slice(0, 60);
     const email = String(corpo.email || '').trim().toLowerCase();
@@ -3860,6 +3874,16 @@ async function gerenciarEquipe(request, env) {
     if (nome.length < 2) throw new ErroPedido('Informe o nome.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) throw new ErroPedido('E-mail inválido.');
     if (senha.length < 6 || senha.length > 100) throw new ErroPedido('A senha inicial precisa ter pelo menos 6 caracteres.');
+    // Limite do plano: funcionários (sem contar o dono) e motoboys
+    {
+      const lim = limitesLoja(loja);
+      const ehMoto = papel === 'entregador';
+      const atuais = ehMoto ? await fs.listar(`lojas/${lojaId}/entregadores`) : (await fs.listar(`lojas/${lojaId}/equipe`)).filter(p => p.papel !== 'dono');
+      const max = ehMoto ? lim.motoboys : lim.equipe;
+      if (!atuais.some(p => String(p.email || '').toLowerCase() === email) && atuais.length >= max) {
+        throw new ErroPedido(`O plano da loja permite ${max} ${ehMoto ? (max === 1 ? 'motoboy' : 'motoboys') : (max === 1 ? 'funcionário' : 'funcionários')} e já ${atuais.length === 1 ? 'tem 1 cadastrado' : `tem ${atuais.length} cadastrados`}. Remova alguém ou mude para o plano Pro.`, 403);
+      }
+    }
 
     let uid = await fs.criarLogin(email, senha, nome);
     const contaExistente = !uid;
@@ -3869,11 +3893,11 @@ async function gerenciarEquipe(request, env) {
 
     const itens = [];
     if (papel === 'entregador') {
-      itens.push({ caminho: `lojas/${lojaId}/entregadores/${uid}`, dados: { nome, email } });
+      itens.push({ caminho: `lojas/${lojaId}/entregadores/${uid}`, dados: { nome, email, criadoEm: new Date(), foraDoLimite: false } });
     } else {
       const atual = await fs.ler(`lojas/${lojaId}/equipe/${uid}`);
       if (atual && atual.papel === 'dono') throw new ErroPedido('Essa pessoa já é dona desta loja.');
-      itens.push({ caminho: `lojas/${lojaId}/equipe/${uid}`, dados: { papel, nome, email } });
+      itens.push({ caminho: `lojas/${lojaId}/equipe/${uid}`, dados: { papel, nome, email, ...(atual ? {} : { criadoEm: new Date() }), foraDoLimite: false } });
     }
     // Perfil para o login levar direto à tela certa (não sobrescreve quem já é dono de outra loja)
     const perfil = await fs.ler(`usuarios/${uid}`);
@@ -3888,6 +3912,7 @@ async function gerenciarEquipe(request, env) {
       });
     }
     await fs.gravarJuntos(itens);
+    try { await aplicarLimites(fs, lojaId, loja); } catch (err) { console.error('limites', err && err.message); }
     return jsonResponse({ ok: true, uid, contaExistente }, 201);
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
@@ -3999,9 +4024,35 @@ const emMs = (v) => {
   const n = Date.parse(v);
   return Number.isFinite(n) ? n : null;
 };
-// Recursos do Pro (motoboys, equipe, vários caixas, auditoria, relatórios). Mesma regra de js/plano.js.
+// Recursos só do Pro (relatórios, auditoria, acerto e repasse) e limites por plano. Mesma regra de js/plano.js.
 function temPro(loja) { return !(loja && loja.plano === 'essencial'); }
 const MSG_PRO = 'Este recurso é do plano Pro. Fale com o suporte para mudar de plano.';
+const LIMITES_PLANO = { essencial: { equipe: 1, motoboys: 2, caixas: 1 }, pro: { equipe: 10, motoboys: 15, caixas: 8 } };
+function limitesLoja(loja) {
+  const base = { ...LIMITES_PLANO[temPro(loja) ? 'pro' : 'essencial'] };
+  const extra = (loja && loja.limites) || {};
+  for (const k of Object.keys(base)) { const n = Number(extra[k]); if (Number.isInteger(n) && n >= 0 && n <= 99) base[k] = n; }
+  return base;
+}
+const MSG_LIMITE = 'Esta conta passou do limite do plano da loja. Peça ao dono para mudar de plano ou liberar o seu acesso.';
+// Marca quem passou do limite (os mais antigos continuam). Roda quando o plano, o limite ou a equipe mudam.
+async function aplicarLimites(fs, lojaId, loja) {
+  if (!loja) loja = await fs.ler(`lojas/${lojaId}`);
+  const lim = limitesLoja(loja);
+  const [eq, ent] = await Promise.all([fs.listar(`lojas/${lojaId}/equipe`), fs.listar(`lojas/${lojaId}/entregadores`)]);
+  const ordem = (a, b) => ((emMs(a.criadoEm) || 0) - (emMs(b.criadoEm) || 0)) || String(a.id).localeCompare(String(b.id));
+  const marcar = async (lista, limite, tipo) => {
+    const ord = lista.slice().sort(ordem);
+    for (let i = 0; i < ord.length; i++) {
+      const fora = i >= limite;
+      if (Boolean(ord[i].foraDoLimite) !== fora) await fs.atualizar(`lojas/${lojaId}/${tipo}/${ord[i].id}`, { foraDoLimite: fora });
+    }
+    return ord.length;
+  };
+  const equipe = await marcar(eq.filter(p => p.papel !== 'dono'), lim.equipe, 'equipe');
+  const motoboys = await marcar(ent, lim.motoboys, 'entregadores');
+  return { limites: lim, uso: { equipe, motoboys } };
+}
 function statusAssinatura(loja, agora = Date.now()) {
   const plano = loja && loja.plano;
   if (!plano) return { ativa: true, plano: 'livre' };
@@ -4069,7 +4120,7 @@ async function painelMaster(request, env) {
       const lojas = (await fs.listar('lojas')).map(l => ({
         id: l.id, nome: l.nome || l.id, slug: l.slug || null, plano: l.plano || null, demo: l.demo === true, ramo: l.ramo || null,
         trialAte: l.trialAte || null, pagoAte: l.pagoAte || null, criadoEm: l.criadoEm || null,
-        whatsapp: l.whatsapp || null, origemParceiro: l.origemParceiro || null
+        whatsapp: l.whatsapp || null, origemParceiro: l.origemParceiro || null, limitesExtra: l.limites || null
       }));
       // Lojas antigas sem "slug" gravado: busca no índice de endereços
       if (lojas.some(l => !l.slug)) {
@@ -4119,7 +4170,28 @@ async function painelMaster(request, env) {
       }
       await fs.atualizar(`lojas/${lojaId}`, dados);
       cacheLojas.clear();
+      try { await aplicarLimites(fs, lojaId, { ...loja, ...dados }); } catch (err) { console.error('limites', err && err.message); }
       return jsonResponse({ ok: true, loja: { plano, trialAte: dados.trialAte ? dados.trialAte.toISOString() : loja.trialAte || null, pagoAte: dados.pagoAte ? dados.pagoAte.toISOString() : loja.pagoAte || null } });
+    }
+
+    // Limites da loja (funcionários, motoboys, caixas). Campo vazio = o padrão do plano.
+    if (corpo.acao === 'limites') {
+      const lojaId = String(corpo.lojaId || '');
+      if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
+      const loja = await fs.ler(`lojas/${lojaId}`);
+      if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+      const limites = {};
+      for (const k of ['equipe', 'motoboys', 'caixas']) {
+        const v = corpo.limites && corpo.limites[k];
+        if (v === null || v === undefined || v === '') continue;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 0 || n > 99) throw new ErroPedido('Use números de 0 a 99.');
+        limites[k] = n;
+      }
+      await fs.atualizar(`lojas/${lojaId}`, { limites: Object.keys(limites).length ? limites : null });
+      cacheLojas.clear();
+      const r = await aplicarLimites(fs, lojaId, { ...loja, limites });
+      return jsonResponse({ ok: true, limitesExtra: Object.keys(limites).length ? limites : null, ...r });
     }
 
     // Desbloquear: a loja volta para o plano que tinha antes do bloqueio (com as mesmas datas de vencimento)
@@ -4134,6 +4206,7 @@ async function painelMaster(request, env) {
       if (!anterior && !loja.planoAntesDoBloqueio) anterior = loja.pagoAte ? 'essencial' : loja.trialAte ? 'teste' : null;
       await fs.atualizar(`lojas/${lojaId}`, { plano: anterior, planoAntesDoBloqueio: null, bloqueadaEm: null });
       cacheLojas.clear();
+      try { await aplicarLimites(fs, lojaId, { ...loja, plano: anterior }); } catch (err) { console.error('limites', err && err.message); }
       return jsonResponse({ ok: true, loja: { plano: anterior, trialAte: loja.trialAte || null, pagoAte: loja.pagoAte || null } });
     }
 
