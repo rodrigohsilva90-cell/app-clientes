@@ -202,11 +202,12 @@
       return;
     }
     if (acaoPendente === 'pesquisa') { if (typeof window.openSurveys === 'function') window.openSurveys(); return; }
+    if (acaoPendente === 'receber') { if (typeof window.startOwedQueue === 'function') window.startOwedQueue(); return; }
     if (typeof window.startDailyQueueBilling === 'function') window.startDailyQueueBilling();
   }
   try {
     var qs = new URLSearchParams(location.search);
-    if (qs.get('acao') === 'cobrar' || qs.get('acao') === 'pesquisa') {
+    if (qs.get('acao') === 'cobrar' || qs.get('acao') === 'pesquisa' || qs.get('acao') === 'receber') {
       var acaoUrl = qs.get('acao');
       qs.delete('acao');
       history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs.toString() : '') + location.hash);
@@ -216,7 +217,7 @@
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', function (ev) {
       var d = ev.data || {};
-      var m = d.tipo === 'notificacao' && /[?&]acao=(cobrar|pesquisa)\b/.exec(String(d.url || ''));
+      var m = d.tipo === 'notificacao' && /[?&]acao=(cobrar|pesquisa|receber)\b/.exec(String(d.url || ''));
       if (m) pedirFila(m[1]);
     });
   }

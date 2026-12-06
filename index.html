@@ -105,8 +105,11 @@
             <input type="number" inputmode="decimal" step="0.01" min="0" id="renewAmountInput" style="width:100%; padding:7px; margin-top:3px;">
           </label>
           <label style="display:flex; gap:5px; align-items:center; font-size:0.74rem; font-weight:700; padding-bottom:8px;">
-            <input type="checkbox" id="renewPaidCheck" checked> Já pagou
+            <input type="checkbox" id="renewPaidCheck" checked onchange="toggleRenewPromise()"> Já pagou
           </label>
+        </div>
+        <div id="renewPromiseRow" style="display:none; gap:8px; align-items:center; margin:-4px 0 10px; padding:7px 8px; border:1px solid #f59e0b; border-radius:6px; font-size:0.74rem; font-weight:700;">
+          📅 Vai pagar em <input type="date" id="renewPromiseDate" style="flex:1; padding:5px;">
         </div>
         <p style="font-size: 0.74rem; color: var(--text-main); margin-bottom: 12px;">
           Após concluir a renovação no painel externo, clique abaixo para gravar a nova data no sistema e enviar o comprovante:
@@ -507,6 +510,7 @@
     <!-- ABA 1: CARTEIRA -->
     <div id="tabContentClients" class="tab-page-content">
       <!-- AÇÕES DO DIA (ATÉ 7 DIAS DE ATRASO) -->
+      <div id="owedReminderBox" style="display:none; margin-bottom:10px;"></div>
       <section id="dailyActionsSection" class="daily-actions-box" style="display: none; margin-bottom: 10px;">
         <div class="daily-actions-header" style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;" onclick="toggleDailyActionsVisibility()">
           <div style="display: flex; align-items: center; gap: 6px;">
