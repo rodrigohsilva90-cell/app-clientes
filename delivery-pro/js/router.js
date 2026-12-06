@@ -17,6 +17,8 @@ const iniciarAcompanhamento = async (...a) => (await telas.acompanhar()).iniciar
 const abrirCadastroLoja = async (...a) => (await telas.cadastro()).abrirCadastroLoja(...a);
 const iniciarMaster = async (...a) => (await telas.master()).iniciarMaster(...a);
 import { aplicarTema } from './tema.js';
+import { ligarOlhoSenha } from './ui.js';
+try { ligarOlhoSenha(); } catch (e) { console.warn('olho senha', e); }
 
 // 1. Registro do Service Worker com atualização segura
 // A versão nova fica esperando. Só troca quando: (a) o app acabou de abrir (nada em andamento) ou

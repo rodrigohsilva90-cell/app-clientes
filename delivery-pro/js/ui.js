@@ -34,3 +34,40 @@ export function avisoCompraSegura(forma, valor = '', lojaNome = 'a loja') {
   if (!textos[forma]) return '';
   return `<div class="dp-seguro" role="note"><strong>🛡️ Compra segura</strong><p>${textos[forma]}</p></div>`;
 }
+
+// 👁 Olhinho para mostrar/esconder senha: liga sozinho em todo campo de senha que aparecer na tela
+// (cadastro, login, senha do Pix, chaves). PIN de 4 números (caixa/supervisor) fica sem: ninguém revela o PIN
+// do supervisor na tela do caixa. Campo com data-sem-olho também fica sem o botão.
+export function ligarOlhoSenha(raiz = document) {
+  const pôr = (inp) => {
+    if (inp.dataset.olho || inp.hasAttribute('data-sem-olho') || inp.classList.contains('pin-campo') || (inp.maxLength > 0 && inp.maxLength <= 4) || !inp.parentNode) return;
+    inp.dataset.olho = '1';
+    const caixa = document.createElement('span');
+    caixa.className = 'dp-senha';
+    inp.parentNode.insertBefore(caixa, inp);
+    caixa.appendChild(inp);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dp-senha-olho';
+    b.textContent = '👁';
+    b.setAttribute('aria-label', 'Mostrar senha');
+    b.title = 'Mostrar senha';
+    b.onclick = () => {
+      const mostrar = inp.type === 'password';
+      inp.type = mostrar ? 'text' : 'password';
+      b.textContent = mostrar ? '🙈' : '👁';
+      b.setAttribute('aria-label', mostrar ? 'Esconder senha' : 'Mostrar senha');
+      b.title = b.getAttribute('aria-label');
+      b.setAttribute('aria-pressed', String(mostrar));
+      inp.focus();
+    };
+    caixa.appendChild(b);
+  };
+  const varrer = (no) => {
+    if (no.nodeType !== 1) return;
+    if (no.matches('input[type="password"]')) pôr(no);
+    no.querySelectorAll && no.querySelectorAll('input[type="password"]').forEach(pôr);
+  };
+  varrer(raiz.body || raiz);
+  new MutationObserver((ms) => ms.forEach(m => m.addedNodes.forEach(varrer))).observe(raiz.body || raiz, { childList: true, subtree: true });
+}

@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 c6b3f2e08abbfe3f2176d24bcc9d9d464c588c49b20ad574b4a622222cd60025).
+worker.js = cópia EXATA do que está no ar (sha256 fbab761afc802679dbd03cf3c2a11350d2f59eae113310ad7fc25f3a982a2f6e).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -494,3 +494,11 @@ Privacidade do entregador + chat da entrega (sw v91):
 - publish/gerar-simulacao.py gera simulacao-guia-de-lojas.html (arquivo offline) a partir do código real.
 - A pasta testes/ não vai para o site (build.mjs tem a lista exata dos arquivos publicados).
 - Teste automático no GitHub (CI) ficou para depois, a pedido do dono.
+
+== Olhinho da senha + erro em vermelho no cadastro de produto (sw v135) ==
+- 👁 Todo campo de senha (cadastro da loja, login, senha do Pix, chaves da nota fiscal) ganha um olhinho
+  para mostrar/esconder (js/ui.js ligarOlhoSenha, ligado no router.js). PIN de 4 números do caixa/supervisor
+  fica SEM olhinho de propósito (ninguém revela o PIN do supervisor na tela do caixa).
+- ⚠️ Produtos e preços: ao tocar em Salvar com algo errado, o app abre o produto, abre a seção certa,
+  pinta o campo de vermelho, escreve o que arrumar logo abaixo, rola até ele e põe o cursor lá; o produto
+  fica marcado de vermelho na lista. O vermelho some assim que a pessoa mexe no campo.

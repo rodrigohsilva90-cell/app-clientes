@@ -692,52 +692,91 @@ export async function abrirGestaoCardapio() {
   };
 
   // ---------- Conferência e gravação ----------
+  // ⚠️ Onde está o erro: guarda o campo para pintar de vermelho depois de abrir o produto
+  let alvoErro = null;
   function validar() {
-    if (!rascunho.categorias.length) return 'Crie pelo menos uma categoria.';
+    alvoErro = null;
+    if (!rascunho.categorias.length) { alvoErro = { sel: '#gc-nova-cat-nome', lista: true }; return 'Crie pelo menos uma categoria.'; }
     for (const p of rascunho.produtos) {
       const nome = (p.nome || '').trim();
-      const abrir = () => { selecionadoId = p.id; renderLista(); renderEditor(); };
-      if (!nome) { abrir(); return 'Há um produto sem nome.'; }
-      if (!rascunho.categorias.some(c => c.id === p.categoriaId)) { abrir(); return `"${nome}" está sem categoria.`; }
-      if (p.precoCentavos === null) { abrir(); return `Preço inválido em "${nome}". Use o formato 25,90.`; }
-      if (!p.grupos?.length && !(p.precoCentavos > 0)) { abrir(); return `"${nome}" está com preço zero. Informe o preço ou adicione opções.`; }
+      const abrir = (sel) => { selecionadoId = p.id; renderLista(); renderEditor(); alvoErro = { sel, id: p.id }; };
+      const gs = p.grupos || [];
+      const campoOp = (g, oi, c = 'nome') => `[data-g="${gs.indexOf(g)}"][data-o="${Math.max(0, oi)}"][data-ocampo="${c}"]`;
+      const botaoAdd = (g) => `[data-acao="add-opcao"][data-g="${gs.indexOf(g)}"]`;
+      if (!nome) { abrir('[data-campo="nome"]'); return 'Há um produto sem nome.'; }
+      if (!rascunho.categorias.some(c => c.id === p.categoriaId)) { abrir('[data-campo="categoriaId"]'); return `"${nome}" está sem categoria.`; }
+      if (p.precoCentavos === null) { abrir('[data-campo="preco"]'); return `Preço inválido em "${nome}". Use o formato 25,90.`; }
+      if (!gs.length && !(p.precoCentavos > 0)) { abrir('[data-campo="preco"]'); return `"${nome}" está com preço zero. Informe o preço ou adicione opções.`; }
       if (p.oferta && (p.oferta.precoCentavos || (p.oferta.dias || []).length)) {
         const por = p.oferta.precoCentavos;
-        if (por === null) { abrir(); return `Preço da oferta inválido em "${nome}". Use o formato 19,90.`; }
-        if (!por) { abrir(); return `Informe o preço da oferta de "${nome}" (ou desmarque os dias).`; }
-        if (por >= (p.precoCentavos || 0)) { abrir(); return `A oferta de "${nome}" precisa ser mais barata que o preço normal.`; }
-        if (!(p.oferta.dias || []).length) { abrir(); return `Marque em quais dias vale a oferta de "${nome}".`; }
+        if (por === null) { abrir('[data-campo="ofertaPreco"]'); return `Preço da oferta inválido em "${nome}". Use o formato 19,90.`; }
+        if (!por) { abrir('[data-campo="ofertaPreco"]'); return `Informe o preço da oferta de "${nome}" (ou desmarque os dias).`; }
+        if (por >= (p.precoCentavos || 0)) { abrir('[data-campo="ofertaPreco"]'); return `A oferta de "${nome}" precisa ser mais barata que o preço normal.`; }
+        if (!(p.oferta.dias || []).length) { abrir('.gc-dias'); return `Marque em quais dias vale a oferta de "${nome}".`; }
       }
-      const cor = (p.grupos || []).find(g => g.tipo === 'cor');
+      const cor = gs.find(g => g.tipo === 'cor');
       if (cor) {
-        if (cor.opcoes.some(o => !(o.nome || '').trim())) { abrir(); return `"${nome}": dê um nome para cada cor.`; }
+        const i = cor.opcoes.findIndex(o => !(o.nome || '').trim());
+        if (i >= 0) { abrir(campoOp(cor, i)); return `"${nome}": dê um nome para cada cor.`; }
       }
-      for (const gv of [(p.grupos || []).find(g => g.tipo === 'tamanho'), cor].filter(Boolean)) {
+      for (const gv of [gs.find(g => g.tipo === 'tamanho'), cor].filter(Boolean)) {
         const nomes = gv.opcoes.map(o => String(o.nome || '').trim().toLowerCase());
-        if (new Set(nomes).size !== nomes.length) { abrir(); return `"${nome}": há ${gv.tipo === 'cor' ? 'cores' : 'tamanhos'} com o mesmo nome.`; }
-        if (nomes.some(n => n.includes('|'))) { abrir(); return `"${nome}": não use o sinal | nos nomes.`; }
+        const rep = nomes.findIndex((n, i) => nomes.indexOf(n) !== i);
+        if (rep >= 0) { abrir(campoOp(gv, rep)); return `"${nome}": há ${gv.tipo === 'cor' ? 'cores' : 'tamanhos'} com o mesmo nome.`; }
+        const barra = nomes.findIndex(n => n.includes('|'));
+        if (barra >= 0) { abrir(campoOp(gv, barra)); return `"${nome}": não use o sinal | nos nomes.`; }
       }
-      const tam = (p.grupos || []).find(g => g.tipo === 'tamanho');
+      const tam = gs.find(g => g.tipo === 'tamanho');
       if (tam) {
-        if ((tam.opcoes || []).length < 1) { abrir(); return `"${nome}": adicione pelo menos um tamanho.`; }
-        if (tam.opcoes.some(o => !(o.nome || '').trim())) { abrir(); return `"${nome}": dê um nome para cada tamanho (ex.: Inteiro, Fatia).`; }
-        if (tam.opcoes.some(o => !(Number(o.precoCentavos) > 0))) { abrir(); return `"${nome}": informe o preço de cada tamanho.`; }
-        if (p.oferta && p.oferta.precoCentavos) { abrir(); return `"${nome}" tem tamanhos: a oferta do dia não vale para produto com tamanhos. Tire a oferta.`; }
+        if ((tam.opcoes || []).length < 1) { abrir(botaoAdd(tam)); return `"${nome}": adicione pelo menos um tamanho.`; }
+        let i = tam.opcoes.findIndex(o => !(o.nome || '').trim());
+        if (i >= 0) { abrir(campoOp(tam, i)); return `"${nome}": dê um nome para cada tamanho (ex.: Inteiro, Fatia).`; }
+        i = tam.opcoes.findIndex(o => !(Number(o.precoCentavos) > 0));
+        if (i >= 0) { abrir(campoOp(tam, i, 'preco')); return `"${nome}": informe o preço de cada tamanho.`; }
+        if (p.oferta && p.oferta.precoCentavos) { abrir('[data-campo="ofertaPreco"]'); return `"${nome}" tem tamanhos: a oferta do dia não vale para produto com tamanhos. Tire a oferta.`; }
       }
-      for (const g of p.grupos || []) {
+      for (const g of gs) {
         const titulo = (g.titulo || '').trim();
         const opcoes = g.opcoes || [];
-        if (!titulo) { abrir(); return `Um grupo de opções de "${nome}" está sem título.`; }
-        if (!opcoes.length) { abrir(); return `O grupo "${titulo}" de "${nome}" não tem opções.`; }
-        if (opcoes.some(o => !(o.nome || '').trim())) { abrir(); return `Há uma opção sem nome em "${titulo}" (${nome}).`; }
-        if (opcoes.some(o => o.precoCentavos === null)) { abrir(); return `Preço inválido numa opção de "${titulo}" (${nome}).`; }
+        const gi = gs.indexOf(g);
+        if (!titulo) { abrir(`[data-g="${gi}"][data-gcampo="titulo"]`); return `Um grupo de opções de "${nome}" está sem título.`; }
+        if (!opcoes.length) { abrir(botaoAdd(g)); return `O grupo "${titulo}" de "${nome}" não tem opções.`; }
+        let i = opcoes.findIndex(o => !(o.nome || '').trim());
+        if (i >= 0) { abrir(campoOp(g, i)); return `Há uma opção sem nome em "${titulo}" (${nome}).`; }
+        i = opcoes.findIndex(o => o.precoCentavos === null);
+        if (i >= 0) { abrir(campoOp(g, i, 'preco')); return `Preço inválido numa opção de "${titulo}" (${nome}).`; }
         const min = Number(g.minimo) || 0;
         const max = Number(g.maximo) || 0;
-        if (max < 1 || min < 0 || min > max) { abrir(); return `Em "${titulo}" (${nome}), o mínimo deve ser menor ou igual ao máximo, e o máximo pelo menos 1.`; }
-        if (min > opcoes.length) { abrir(); return `Em "${titulo}" (${nome}), o mínimo é maior que o número de opções.`; }
+        if (max < 1 || min < 0 || min > max) { abrir(`[data-g="${gi}"][data-gcampo="${max < 1 ? 'maximo' : 'minimo'}"]`); return `Em "${titulo}" (${nome}), o mínimo deve ser menor ou igual ao máximo, e o máximo pelo menos 1.`; }
+        if (min > opcoes.length) { abrir(`[data-g="${gi}"][data-gcampo="minimo"]`); return `Em "${titulo}" (${nome}), o mínimo é maior que o número de opções.`; }
       }
     }
     return null;
+  }
+
+  // Pinta o campo com problema de vermelho, escreve o que arrumar logo abaixo, rola até ele e põe o cursor lá.
+  // Some sozinho assim que a pessoa mexe no campo.
+  function marcarErro(msg) {
+    overlay.querySelectorAll('.gc-erro-campo').forEach(e => e.classList.remove('gc-erro-campo'));
+    overlay.querySelectorAll('.gc-erro-msg').forEach(e => e.remove());
+    overlay.querySelectorAll('.gc-item-erro').forEach(e => e.classList.remove('gc-item-erro'));
+    if (!alvoErro) return;
+    const onde = alvoErro.lista ? $('#gc-lista') : $('#gc-editor');
+    const campo = onde && onde.querySelector(alvoErro.sel);
+    if (alvoErro.id) { const item = $('#gc-lista').querySelector(`.gc-item[data-id="${CSS.escape(alvoErro.id)}"]`); if (item) item.classList.add('gc-item-erro'); }
+    if (!campo) return;
+    for (let d = campo.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+    campo.classList.add('gc-erro-campo');
+    const aviso = document.createElement('div');
+    aviso.className = 'gc-erro-msg';
+    aviso.setAttribute('role', 'alert');
+    aviso.textContent = `⚠️ ${msg}`;
+    const linha = campo.closest('.gc-opcao') || campo;
+    linha.insertAdjacentElement('afterend', aviso);
+    const limpar = () => { campo.classList.remove('gc-erro-campo'); aviso.remove(); const it = $('#gc-lista').querySelector('.gc-item-erro'); if (it) it.classList.remove('gc-item-erro'); };
+    campo.addEventListener('input', limpar, { once: true });
+    campo.addEventListener('change', limpar, { once: true });
+    setTimeout(() => { try { campo.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { campo.scrollIntoView(); } if (campo.focus && !campo.classList.contains('gc-dias')) campo.focus({ preventScroll: true }); }, 50);
   }
 
   // Limpa o produto antes de gravar (só os campos que a vitrine usa)
@@ -811,7 +850,7 @@ export async function abrirGestaoCardapio() {
 
   $('#gc-salvar').onclick = async () => {
     const erro = validar();
-    if (erro) { showToast(erro, 5000); return; }
+    if (erro) { showToast(erro, 5000); marcarErro(erro); return; }
     const btn = $('#gc-salvar');
     btn.disabled = true;
     btn.textContent = 'Salvando...';
