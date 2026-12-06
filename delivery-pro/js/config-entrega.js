@@ -546,7 +546,8 @@ export function abrirConfigEntrega() {
         motoboyMaxEntregas, motoboyDesvioKm
       });
       AppState.lojaDados = { ...AppState.lojaDados, localizacao: local, frete, taxaEntregaTexto: textoTaxa || null, endereco, enderecoTexto: enderecoTexto || null, mostrarEndereco: $('#ce-mostrar').checked, motoboyMaxEntregas, motoboyDesvioKm };
-      showToast('Configuração de entrega salva!');
+      showToast('✅ Configuração de entrega salva!');
+      $('#ce-fechar').click(); // deu tudo certo: volta para o menu do painel
     } catch (err) {
       console.error(err);
       showToast(err.code === 'permission-denied' ? 'Só o dono da loja pode alterar o frete.' : 'Erro ao salvar. Tente de novo.');

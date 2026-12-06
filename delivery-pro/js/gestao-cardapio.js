@@ -886,16 +886,21 @@ export async function abrirGestaoCardapio() {
         atualizadoEm: serverTimestamp()
       });
       estoqueEditado.clear();
+      let custoFalhou = false;
       if (custosMudou) {
         const ids = new Set(produtosFinais.map(x => x.id));
         await apiCustos({ acao: 'salvarCustos', custos: Object.fromEntries(Object.entries(custos).filter(([k]) => ids.has(k))) })
           .then(() => { custosMudou = false; })
-          .catch(err => showToast('⚠️ Cardápio salvo, mas o custo não: ' + err.message, 6000));
+          .catch(err => { custoFalhou = true; showToast('⚠️ Cardápio salvo, mas o custo não: ' + err.message, 6000); });
       }
       if (novosDoCaixa.length) renderLista();
       alterado = false;
       $('#gc-status').textContent = '✓ Salvo';
-      showToast(textoLoja('Cardápio salvo! Os clientes já veem a versão nova.', AppState.lojaDados));
+      if (custoFalhou) return; // deixa a tela aberta para tentar salvar o custo de novo
+      showToast(textoLoja('✅ Cardápio salvo! Os clientes já veem a versão nova.', AppState.lojaDados));
+      // Deu tudo certo: fecha a tela e volta para o menu do painel (sem precisar tocar em ✕)
+      fechar();
+      return;
     } catch (err) {
       console.error(err);
       showToast(err.code === 'permission-denied' ? 'Sem permissão para alterar o cardápio.' : 'Erro ao salvar. Tente de novo.');

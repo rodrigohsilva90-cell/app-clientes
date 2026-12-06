@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 fbab761afc802679dbd03cf3c2a11350d2f59eae113310ad7fc25f3a982a2f6e).
+worker.js = cópia EXATA do que está no ar (sha256 a4b17b749ddb6ccaee9d75d1265b8cd75fff18bd93e168c9d7cc4de0993e3666).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -502,3 +502,8 @@ Privacidade do entregador + chat da entrega (sw v91):
 - ⚠️ Produtos e preços: ao tocar em Salvar com algo errado, o app abre o produto, abre a seção certa,
   pinta o campo de vermelho, escreve o que arrumar logo abaixo, rola até ele e põe o cursor lá; o produto
   fica marcado de vermelho na lista. O vermelho some assim que a pessoa mexe no campo.
+
+== Salvou com sucesso, volta para o menu (sw v136) ==
+- Produtos e preços e Configuração de entrega agora fecham sozinhos depois de salvar com sucesso
+  (as outras telas de configuração já faziam isso). Se der erro, a tela continua aberta mostrando o problema.
+  Se o cardápio salvar mas o custo não, a tela também fica aberta para tentar de novo.
