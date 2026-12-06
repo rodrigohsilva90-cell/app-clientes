@@ -2568,6 +2568,12 @@ async function chatClienteEnviar(request, env) {
   }
 }
 
+// Quem pode usar o chat e os avisos da entrega: motoboy cadastrado OU alguém da equipe (dono/balcão que pegou a entrega
+// no app do entregador). O pedido ainda precisa estar com essa pessoa (p.motoboyId === uid), conferido em cada rota.
+async function lerEntregadorOuEquipe(fs, lojaId, uid) {
+  return (await fs.ler(`lojas/${lojaId}/entregadores/${uid}`)) || (await fs.ler(`lojas/${lojaId}/equipe/${uid}`));
+}
+
 // Chat da entrega: mensagem do MOTOBOY (com login). Grava no chat e manda notificação ao celular do cliente
 // (se ele ativou as notificações), para ele ver mesmo com a página do pedido fechada. Sem WhatsApp.
 async function chatMotoboyEnviar(request, env) {
@@ -2588,7 +2594,7 @@ async function chatMotoboyEnviar(request, env) {
     if (!dentroDoLimite(`chatmb:${usuario.sub}`, 40)) throw new ErroPedido('Muitas mensagens seguidas. Aguarde alguns minutos.', 429);
     const fs = await firestore(env);
     const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
-    const [entregador, p] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(caminho)]);
+    const [entregador, p] = await Promise.all([lerEntregadorOuEquipe(fs, lojaId, usuario.sub), fs.ler(caminho)]);
     if (!entregador || !p || p.motoboyId !== usuario.sub) throw new ErroPedido('Sem permissão para este pedido.', 403);
     if (p.status !== 'entrega') throw new ErroPedido('O chat está fechado para este pedido.', 409);
     const agora = Date.now();
@@ -2656,7 +2662,7 @@ async function tentativaEntrega(request, env) {
     try { usuario = await verificarTokenFirebase(token, conta.project_id); }
     catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
     const fs = await firestore(env);
-    const [entregador, p] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(`lojas/${lojaId}/pedidos/${pedidoId}`)]);
+    const [entregador, p] = await Promise.all([lerEntregadorOuEquipe(fs, lojaId, usuario.sub), fs.ler(`lojas/${lojaId}/pedidos/${pedidoId}`)]);
     if (!entregador || !p || p.motoboyId !== usuario.sub || p.status !== 'entrega') throw new ErroPedido('Sem permissão para este pedido.', 403);
     const c = corpo.coords && Number.isFinite(Number(corpo.coords.lat)) && Number.isFinite(Number(corpo.coords.lng)) ? { lat: Number(corpo.coords.lat), lng: Number(corpo.coords.lng) } : null;
     await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { tentativaAusente: { em: new Date(), coords: c }, tentativasAusente: (Number(p.tentativasAusente) || 0) + 1 });
@@ -2687,7 +2693,7 @@ async function notificarChegada(request, env) {
     catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
     const fs = await firestore(env);
     const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
-    const [entregador, p] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(caminho)]);
+    const [entregador, p] = await Promise.all([lerEntregadorOuEquipe(fs, lojaId, usuario.sub), fs.ler(caminho)]);
     if (!entregador || !p || p.motoboyId !== usuario.sub || p.status !== 'entrega') throw new ErroPedido('Sem permissão para este pedido.', 403);
     const ultimo = p.avisoChegadaEm ? (new Date(p.avisoChegadaEm).getTime() || 0) : 0;
     if (Date.now() - ultimo < 40000) return jsonResponse({ ok: true, repetido: true });
