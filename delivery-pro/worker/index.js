@@ -4314,7 +4314,7 @@ async function guiaListaBase(fs, todas = false) {
     const produtos = ((cardapio && cardapio.produtos) || [])
       .filter(p => p && !p.excluido && p.nome && Number(p.precoCentavos) > 0)
       .slice(0, 400)
-      .map(p => ({ n: String(p.nome).slice(0, 80), p: Number(p.precoCentavos) || 0, f: https(p.imagemUrl) }));
+      .map(p => ({ id: p.id ? String(p.id).slice(0, 60) : null, n: String(p.nome).slice(0, 80), p: Number(p.precoCentavos) || 0, f: https(p.imagemUrl) }));
     return { loja: l, estado, slug, produtos };
   }))).filter(Boolean);
   if (todas) guiaCacheTodas = { lista, expira: Date.now() + 60000 };

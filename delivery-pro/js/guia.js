@@ -5,6 +5,9 @@ import { auth, esc, formatarCentavos, showToast } from './config.js';
 import { CATEGORIAS, categoria, cardLojaHtml, categoriaDoRamo } from './guia-dados.js';
 
 const CHAVE_LOCAL = 'dp_guia_local';
+const CHAVE_ESTADO = 'dp_guia_estado'; // busca, categoria e rolagem (só nesta aba), para o Voltar não perder nada
+function lerEstado() { try { return JSON.parse(sessionStorage.getItem(CHAVE_ESTADO) || '{}') || {}; } catch (_) { return {}; } }
+function gravarEstado(e) { try { sessionStorage.setItem(CHAVE_ESTADO, JSON.stringify(e)); } catch (_) {} }
 const textoFechada = (s) => String(s || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora');
 const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
@@ -96,7 +99,9 @@ export async function renderizarGuia(root) {
   document.body.classList.add('gd-pagina');
   if (simulacao) document.title = 'Simulação do Guia de Lojas — Delivery Pro';
   let local = lerLocal();
-  let dados = null, filtroCat = 'todos', busca = '';
+  const salvo = lerEstado();
+  let dados = null, filtroCat = salvo.cat || 'todos', busca = salvo.busca || '';
+  const guardar = () => gravarEstado({ busca, cat: filtroCat, y: window.scrollY });
 
   root.innerHTML = `
     <div class="gd">
@@ -130,7 +135,8 @@ export async function renderizarGuia(root) {
     $('[data-chips]').innerHTML = presentes.length > 1
       ? [['todos', '', 'Todos'], ...presentes].map(([id, em, nome]) => `<button type="button" class="gd-chip${filtroCat === id ? ' on' : ''}" data-cat="${id}">${em} ${esc(nome)}</button>`).join('')
       : '';
-    root.querySelectorAll('[data-cat]').forEach(b => { b.onclick = () => { filtroCat = b.dataset.cat; desenhar(); }; });
+    root.querySelectorAll('[data-cat]').forEach(b => { b.onclick = () => { filtroCat = b.dataset.cat; guardar(); desenhar(); }; });
+    if (filtroCat !== 'todos' && !presentes.some(c => c[0] === filtroCat)) filtroCat = 'todos';
 
     const termo = normal(busca);
     let lista = lojas.filter(l => filtroCat === 'todos' || l.categoria === filtroCat);
@@ -151,7 +157,7 @@ export async function renderizarGuia(root) {
       produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
       if (produtos.length) {
         html += `<h3 class="gd-sec">Produtos <small>${produtos.length > 40 ? 'os 40 primeiros' : `${produtos.length}`}</small></h3>`;
-        html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}"${p.loja.real ? ' data-real' : ''}>
+        html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}?${p.id ? `item=${encodeURIComponent(p.id)}&` : ''}origem=guia"${p.loja.real ? ' data-real' : ''}>
           ${p.f ? `<img class="gd-prod-ft" src="${esc(p.f)}" alt="" loading="lazy" />` : `<span class="gd-prod-ft">${categoria(p.loja.categoria)[1]}</span>`}
           <span class="gd-prod-txt"><b>${esc(p.n)}</b><small>${esc(p.loja.nome)}</small>${p.loja.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(textoFechada(p.loja.situacao))}</span>`}</span>
           <span class="gd-prod-pr">${formatarCentavos(p.p)}</span></a>`).join('') + '</div>';
@@ -170,6 +176,7 @@ export async function renderizarGuia(root) {
       if (!local && lista.length) html = '<p class="gd-dica">Escolha seu endereço no topo para ver a taxa de entrega e a distância de cada loja.</p>' + html;
     }
     elLista.innerHTML = html;
+    if (rolarPara) { const y = rolarPara; rolarPara = 0; requestAnimationFrame(() => window.scrollTo(0, y)); }
   }
 
   async function carregar() {
@@ -219,7 +226,11 @@ export async function renderizarGuia(root) {
   });
 
   let espera;
-  $('[data-busca]').oninput = (e) => { clearTimeout(espera); espera = setTimeout(() => { busca = e.target.value; desenhar(); }, 150); };
+  $('[data-busca]').value = busca;
+  $('[data-busca]').oninput = (e) => { clearTimeout(espera); espera = setTimeout(() => { busca = e.target.value; guardar(); desenhar(); }, 150); };
+  // Antes de abrir uma loja, guarda onde o cliente estava (o Voltar devolve a mesma tela)
+  root.addEventListener('click', (e) => { if (e.target.closest('a.gd-loja, a.gd-prod')) guardar(); }, true);
+  let rolarPara = Number(salvo.y) || 0;
 
   $('[data-end]').onclick = () => {
     const overlay = document.createElement('div');

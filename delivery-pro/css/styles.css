@@ -1966,3 +1966,7 @@ body.gd-pagina .app-container { max-width: none; padding: 0; }
 .gd-off .gd-loja-txt strong, .gd-off .gd-prod-txt b, .gd-off .gd-prod-pr { color: #4b5563; }
 .gd-selo-fechada { display: inline-block; background: #e2e5e9; color: #374151; font-size: 12px; font-weight: 800; border-radius: 6px; padding: 1px 7px; margin-top: 2px; }
 .gd-loja-txt .gd-selo-fechada, .gd-prod-txt .gd-selo-fechada { align-self: flex-start; margin-top: 4px; }
+
+/* Produto vindo do Guia de Lojas: destaque por alguns segundos */
+.vt-produto.vt-destaque { outline: 3px solid var(--primary); outline-offset: 2px; box-shadow: 0 0 0 6px rgba(234,29,44,.15); transition: outline-color .3s, box-shadow .3s; }
+@media (prefers-reduced-motion: reduce) { .vt-produto.vt-destaque { transition: none; } }

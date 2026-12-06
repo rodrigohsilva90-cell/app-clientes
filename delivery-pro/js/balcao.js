@@ -713,7 +713,7 @@ function criarCardPedidoBalcao(p) {
       ${p.criadoEm?.toMillis ? `<span class="pedido-idade${(p.status === 'novo' && minutos >= MIN_ALERTA) || (emAberto && minutos >= 35) ? ' alerta' : ''}">⏱ ${minutos} min</span>` : ''}
     </div>
     <div class="pc-linha pc-resumo">
-      <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}${p.fiscal ? ' · <span title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}${p.observacao ? ' · <span title="O cliente deixou uma observação">📝 Obs.</span>' : ''}</span>
+      <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}${p.fiscal ? ' · <span title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}${p.observacao ? ' · <span title="O cliente deixou uma observação">📝 Obs.</span>' : ''}${p.origem === 'guia' ? ' · <span title="O cliente achou a loja pelo Guia de Lojas">🗺️ Guia</span>' : ''}</span>
       <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? '<strong class="pago-ok">✅ PAGO</strong>' : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
     </div>
     ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? `<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.${pixLoja() ? ' <button type="button" class="btn-outline-sm" data-pix-qr>💠 QR Pix</button>' : ''}</div>` : ''}

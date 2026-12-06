@@ -204,6 +204,7 @@ export async function iniciarVitrine() {
   `;
 
   renderizarProdutos(dadosCardapio, modoLayout);
+  destacarItemDaUrl();
   atualizarBarraCarrinho();
   ouvirSaidaDaPagina();
   ligarSimuladorFrete(loja);
@@ -243,6 +244,33 @@ function precoMinimo(prod) {
       : precos[0];
   }
   return total;
+}
+
+// Veio do Guia de Lojas tocando num produto (/{slug}?item=ID): rola até ele e destaca por alguns segundos.
+// Preço, opções e estoque são sempre os da loja. Se o produto não existir mais, só mostra o cardápio.
+// A origem (ex.: "guia") fica guardada nesta aba para marcar o pedido, e a URL volta a ficar limpa.
+function chaveOrigem() { return `origem_${AppState.lojaId}`; }
+function origemDoPedido() {
+  const daUrl = new URLSearchParams(window.location.search).get('origem');
+  if (daUrl) return daUrl;
+  try { return sessionStorage.getItem(chaveOrigem()) || 'direto'; } catch (_) { return 'direto'; }
+}
+function destacarItemDaUrl() {
+  const url = new URL(window.location.href);
+  const item = url.searchParams.get('item');
+  const origem = url.searchParams.get('origem');
+  if (origem) { try { sessionStorage.setItem(chaveOrigem(), origem.replace(/[^a-z0-9_-]/gi, '').slice(0, 30)); } catch (_) {} }
+  if (!item && !origem) return;
+  url.searchParams.delete('item'); url.searchParams.delete('origem');
+  try { history.replaceState(history.state, '', url.pathname + (url.search || '') + url.hash); } catch (_) {}
+  if (!item) return;
+  const card = [...document.querySelectorAll('[data-prod-id]')].find(b => b.dataset.prodId === item);
+  if (!card) return;
+  setTimeout(() => {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('vt-destaque');
+    setTimeout(() => card.classList.remove('vt-destaque'), 3500);
+  }, 250);
 }
 
 function renderizarProdutos(dados, modoLayout) {
@@ -1481,7 +1509,7 @@ function abrirModalCheckout() {
           trocoParaCentavos,
           observacao: document.getElementById('chk-obs').value.trim().slice(0, 200),
           ...(docNota.numero ? { cpfCnpj: docNota.numero } : {}),
-          origem: new URLSearchParams(window.location.search).get('origem') || 'direto',
+          origem: origemDoPedido(),
           itens: carrinho.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }))
         })
       });

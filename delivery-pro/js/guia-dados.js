@@ -53,7 +53,7 @@ export function cardLojaHtml(l, { link = true } = {}) {
     l.inativa ? '<span class="gd-tag-alerta">Assinatura vencida: não apareceria</span>' : '',
     l.freteExemplo && l.entrega === 'ok' ? '<span class="gd-tag-cinza">taxa de exemplo</span>' : ''
   ].filter(Boolean).join(' ') : '';
-  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}${l.real ? ' gd-real' : ''}"${link ? ` href="/${esc(l.slug)}"` : ''}${l.real ? ' data-real' : ''}>
+  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}${l.real ? ' gd-real' : ''}"${link ? ` href="/${esc(l.slug)}?origem=guia"` : ''}${l.real ? ' data-real' : ''}>
     ${logo}
     <span class="gd-loja-txt">
       <strong>${esc(l.nome)}</strong>
