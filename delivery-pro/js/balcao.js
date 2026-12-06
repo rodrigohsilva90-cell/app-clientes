@@ -28,6 +28,7 @@ import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
 import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
 import { montarOnboarding } from './onboarding.js';
+import { lojaEmiteNfce, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
 import { collection, query, where, onSnapshot, doc, getDoc, getDocFromServer, getDocs, updateDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let audioCtx = null;
@@ -712,7 +713,7 @@ function criarCardPedidoBalcao(p) {
       ${p.criadoEm?.toMillis ? `<span class="pedido-idade${(p.status === 'novo' && minutos >= MIN_ALERTA) || (emAberto && minutos >= 35) ? ' alerta' : ''}">⏱ ${minutos} min</span>` : ''}
     </div>
     <div class="pc-linha pc-resumo">
-      <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}</span>
+      <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}${p.fiscal ? ' · <span title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}</span>
       <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? '<strong class="pago-ok">✅ PAGO</strong>' : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
     </div>
     ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? `<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.${pixLoja() ? ' <button type="button" class="btn-outline-sm" data-pix-qr>💠 QR Pix</button>' : ''}</div>` : ''}
@@ -728,6 +729,11 @@ function criarCardPedidoBalcao(p) {
       ${p.tipoEntrega !== 'retirada' ? `<p class="pc-linha" style="color:var(--text-muted);">📍 ${esc(p.enderecoTexto)}</p>` : ''}
       ${p.pinoManual ? '<p class="pc-linha" style="color:#92400e;">📍 Pino ajustado à mão pelo cliente</p>' : ''}
       ${p.observacao ? `<p class="pc-linha">📝 <strong>${esc(p.observacao)}</strong></p>` : ''}
+      ${p.fiscal || lojaEmiteNfce(AppState.lojaDados) ? `<div class="pc-fiscal">
+        ${p.fiscal && p.fiscal.documentoMascarado ? `<span>🧾 CPF/CNPJ na nota: <strong data-doc-nota>${esc(p.fiscal.documentoMascarado)}</strong></span> <button type="button" class="btn-outline-sm" data-ver-doc>👁 Ver completo</button>` : '<span>🧾 Sem CPF/CNPJ na nota</span>'}
+        ${p.fiscal && p.fiscal.statusEmissao ? `<small>Nota: ${esc(TEXTO_STATUS_NOTA[p.fiscal.statusEmissao] || p.fiscal.statusEmissao)}${p.fiscal.numeroNota ? ` nº ${esc(p.fiscal.numeroNota)}` : ''}${p.fiscal.erroEmissao ? ` · ${esc(p.fiscal.erroEmissao)}` : ''}${p.fiscal.urlDanfe ? ` · <a href="${esc(p.fiscal.urlDanfe)}" target="_blank" rel="noopener">abrir a nota</a>` : ''}</small>` : ''}
+        ${lojaEmiteNfce(AppState.lojaDados) && p.status !== 'cancelado' && !(p.fiscal && p.fiscal.statusEmissao === 'autorizada') ? '<button type="button" class="btn-outline-sm" data-nfce>🧾 Emitir NFC-e</button>' : ''}
+      </div>` : ''}
       ${p.descontoFidelidadeCentavos ? `<div class="pedido-premio">🎁 Prêmio fidelidade usado: −${formatarCentavos(p.descontoFidelidadeCentavos)} (já descontado do total)</div>` : ''}
       ${(p.itens || []).length ? `<div class="pc-itens">
         ${p.itens.map(i => `<div>${esc(i.quantidade)}x ${esc(i.nome)} ${i.detalhes?.length ? `(${esc(i.detalhes.join(', '))})` : ''}</div>`).join('')}
@@ -741,6 +747,25 @@ function criarCardPedidoBalcao(p) {
 
   div.querySelector('[data-pix-qr]')?.addEventListener('click', () => abrirPixLoja({ valorCentavos: p.totalCentavos, txid: `PED${p.numeroPedido || ''}`, titulo: `Pix do pedido #${p.numeroPedido || p.id.slice(0, 4)}`, whatsapp: p.clienteWhatsapp }));
   div.querySelector('[data-print]')?.addEventListener('click', () => imprimirComandaTermica(p));
+  div.querySelector('[data-ver-doc]')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      const d = await chamarFiscal(AppState.lojaId, { acao: 'ver', pedidoId: p.id });
+      div.querySelector('[data-doc-nota]').textContent = formatarDocumento(d.documento);
+      b.remove();
+    } catch (err) { showToast(err.message, 6000); b.disabled = false; }
+  });
+  div.querySelector('[data-nfce]')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.textContent = '🧾 Emitindo...';
+    try {
+      const d = await chamarFiscal(AppState.lojaId, { acao: 'emitir', pedidoId: p.id });
+      const f = d.fiscal || {};
+      showToast(f.statusEmissao === 'autorizada' ? `✅ NFC-e autorizada${f.numeroNota ? ` nº ${f.numeroNota}` : ''}.` : `⚠️ Nota ${TEXTO_STATUS_NOTA[f.statusEmissao] || f.statusEmissao}${f.erroEmissao ? `: ${f.erroEmissao}` : ''}`, 7000);
+    } catch (err) { showToast(err.message, 8000); }
+    b.disabled = false; b.textContent = '🧾 Emitir NFC-e';
+  });
   div.querySelector('[data-resumo]')?.addEventListener('click', () => copiarResumoAvulso(p));
   div.querySelector('[data-converter]')?.addEventListener('click', () => converterParaRetirada(p));
   div.querySelector('[data-cancelar-rota]')?.addEventListener('click', () => cancelarEmRota(p));
@@ -875,6 +900,7 @@ function imprimirComandaTermica(p) {
       ${p.freteCentavos ? `Subtotal: ${formatarCentavos(p.subtotalCentavos ?? (p.totalCentavos - p.freteCentavos))}<br/>Entrega: ${formatarCentavos(p.freteCentavos)}<br/>` : ''}
       ${p.tipoEntrega === 'retirada' ? '*** RETIRADA NA LOJA ***<br/>' : ''}
       ${p.observacao ? `<strong>OBS: ${esc(p.observacao)}</strong><br/>` : ''}
+      ${p.fiscal && p.fiscal.documentoMascarado ? `CPF/CNPJ na nota: ${esc(p.fiscal.documentoMascarado)}<br/>` : ''}
       ${p.descontoFidelidadeCentavos ? `Premio fidelidade: -${formatarCentavos(p.descontoFidelidadeCentavos)}<br/>` : ''}
       <strong>TOTAL: ${formatarCentavos(p.totalCentavos)}</strong><br/>
       Pagamento: ${esc((p.formaPagamento || '').toUpperCase())}
@@ -1079,7 +1105,8 @@ const menuConfig = () => [
   { titulo: '💰 Caixa', itens: [
     { icone: '💰', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },
     { icone: '⚙', nome: limitesLoja(AppState.lojaDados).caixas > 1 ? `Configurar caixas (até ${limitesLoja(AppState.lojaDados).caixas})` : 'Configurar o caixa', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
-    { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() }
+    { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() },
+    { icone: '🧾', nome: cadeadoPro('Nota fiscal (CPF e NFC-e)'), dica: 'CPF/CNPJ na nota e emissão da Nota Fiscal Paulista', abrir: () => exigirPro('A nota fiscal') && import('./config-fiscal.js').then(m => m.abrirConfigFiscal()) }
   ] },
   { titulo: '👥 Equipe', itens: [
     { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha e motoboys', abrir: () => abrirEquipe() },

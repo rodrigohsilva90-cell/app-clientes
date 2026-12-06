@@ -6,6 +6,10 @@ import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanha
 import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja } from './frete.js';
 import { situacaoLoja } from './horario.js';
 import { statusAssinatura } from './plano.js';
+import { lojaPedeCpf, lerDocumento, ligarMascaraDocumento, mascaraDigitando } from './fiscal.js';
+
+// CPF/CNPJ na nota: só na memória (não fica salvo no aparelho), para não perder ao redesenhar a sacola
+let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -895,6 +899,10 @@ function abrirModalCheckout() {
 
     <label class="chk-lembrar"><input type="checkbox" id="chk-optin" ${!daLoja && salvo.optInMarketing ? 'checked' : ''} /> <span>Aceito receber promoções desta loja no WhatsApp <small>Opcional. Você pode pedir para parar a qualquer momento.</small></span></label>
 
+    ${lojaPedeCpf(loja) ? `
+    <label style="${rotulo}" for="chk-cpf">CPF ou CNPJ na nota <small style="font-weight:400; color:var(--text-muted);">(opcional, para a Nota Fiscal Paulista)</small></label>
+    <input id="chk-cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Deixe em branco se não quiser" value="${esc(mascaraDigitando(cpfNotaDigitado))}" style="${campo}" />` : ''}
+
     <label style="${rotulo}">Forma de Pagamento</label>
     <select id="chk-pagamento" style="${campo}">
       <option value="pix">${loja.pixOnline ? 'Pix — pague agora pelo QR Code (aprovação automática)' : (loja.pixLoja && loja.pixLoja.ativo && loja.pixLoja.chave && loja.pixLoja.mostrarCliente !== false ? 'Pix — o QR Code com o valor aparece depois do pedido' : 'Pix (a loja combina com você)')}</option>
@@ -939,6 +947,9 @@ function abrirModalCheckout() {
       else abrirModalCheckout();
     };
   });
+
+  const campoCpf = document.getElementById('chk-cpf');
+  if (campoCpf) { ligarMascaraDocumento(campoCpf); campoCpf.addEventListener('input', () => { cpfNotaDigitado = campoCpf.value; }); }
 
   const selPag = document.getElementById('chk-pagamento');
   const desenharSeguro = () => {
@@ -1395,6 +1406,8 @@ function abrirModalCheckout() {
         else if (!pinoConfirmado) falta.push({ id: 'chk-confirmar', rotulo: 'Confirmar o local no mapa', msg: '' });
       }
     }
+    const docNota = document.getElementById('chk-cpf') ? lerDocumento(document.getElementById('chk-cpf').value) : { ok: true, vazio: true };
+    if (!docNota.ok) falta.push({ id: 'chk-cpf', rotulo: 'CPF/CNPJ', msg: docNota.erro + ' Ou deixe em branco.' });
     if (mostrarFaltando(falta)) return;
     const dadosCliente = guardarCampos();
 
@@ -1432,6 +1445,7 @@ function abrirModalCheckout() {
           usarPremio: usarPremio && descontoPremio > 0,
           formaPagamento: pagamento,
           trocoParaCentavos,
+          ...(docNota.numero ? { cpfCnpj: docNota.numero } : {}),
           origem: new URLSearchParams(window.location.search).get('origem') || 'direto',
           itens: carrinho.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }))
         })
@@ -1461,6 +1475,7 @@ function abrirModalCheckout() {
       carrinho = [];
       localStorage.removeItem(`carrinho_${AppState.lojaId}`);
       checkoutToken = novoCheckoutToken();
+      cpfNotaDigitado = '';
       salvarPedidoLocal(AppState.lojaId, { id: resultado.id, numero: resultado.numeroPedido });
       showToast(resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : 'Pedido enviado com sucesso!', 5000);
       // Vai direto para a tela de acompanhamento (o link fica salvo no aparelho)

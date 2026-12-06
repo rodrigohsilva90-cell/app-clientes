@@ -16,6 +16,7 @@ import { abrirAcertos } from './repasse.js';
 import { exigirPro, cadeadoPro } from './assinatura.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
+import { lojaPedeCpf, lojaEmiteNfce, lerDocumento, ligarMascaraDocumento, mascaraDigitando, blocoFiscal, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FORMAS = [
@@ -98,7 +99,7 @@ async function carregarFila() {
     filaSemIdb = true; filaMem = lerFilaLS();
   }
 }
-const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), ...freteVazio(), forma: 'dinheiro', trocoPara: '', obs: '', descontoCentavos: 0, acrescimoCentavos: 0 });
+const novaVenda = (modo = 'balcao') => ({ itens: [], vale: null, modo, tel: '', nome: '', tipo: 'retirada', endereco: '', freteCentavos: freteSugerido(), ...freteVazio(), forma: 'dinheiro', trocoPara: '', obs: '', cpf: '', descontoCentavos: 0, acrescimoCentavos: 0 });
 const paraCentavos = (t) => {
   let s = String(t ?? '').replace(/R\$|\s/g, '');
   if (!s) return 0;
@@ -745,6 +746,7 @@ function renderFormCliente() {
         <label${venda.forma === 'dinheiro' ? '' : ' class="hidden"'} data-troco>Troco para (R$)<input data-c="trocoPara" inputmode="decimal" value="${esc(venda.trocoPara)}" placeholder="Ex.: 100" /></label>
       </div>
       <label>Observação<input data-c="obs" value="${esc(venda.obs)}" maxlength="200" placeholder="Ex.: sem cebola, portão azul" /></label>
+      ${lojaPedeCpf(AppState.lojaDados) ? `<label>CPF/CNPJ na nota (opcional)<input data-c="cpf" inputmode="numeric" maxlength="18" autocomplete="off" value="${esc(mascaraDigitando(venda.cpf || ''))}" placeholder="Em branco = sem CPF" /></label>` : ''}
     </div>`;
   box.querySelectorAll('[data-c]').forEach(el => {
     // Campo de texto: a cada tecla; lista de escolha: ao trocar (assim tocar na sugestão não redesenha a lista no meio do toque)
@@ -758,6 +760,7 @@ function renderFormCliente() {
       if (c === 'tel') sugerirCliente();
     };
   });
+  ligarMascaraDocumento(box.querySelector('[data-c="cpf"]'));
   box.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => { venda.tipo = b.dataset.tipo; renderFormCliente(); renderTotais(); });
   if (venda.tipo === 'entrega') ligarFreteEntrega(box, venda, { aoMudar: () => { renderFormCliente(); renderTotais(); salvarRascunho(); }, subtotalCentavos: () => subtotal() });
   carregarClientes();
@@ -857,7 +860,7 @@ async function finalizar() {
   const iniciais = valeAbatido() ? [{ forma: 'vale', valorCentavos: valeAbatido(), codigo: venda.vale.codigo }] : [];
   const pag = await pedirPagamento(total(), iniciais);
   if (!pag) return;
-  await registrar({ status: 'concluido', pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo });
+  await registrar({ status: 'concluido', pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, docNota: pag.docNota });
 }
 
 async function lancarTelefone() {
@@ -869,11 +872,13 @@ async function lancarTelefone() {
   const troco = venda.forma === 'dinheiro' ? paraCentavos(venda.trocoPara) || 0 : 0;
   if (troco && troco < total()) return showToast(`O troco precisa ser para mais que ${reais(total())}.`);
   if (venda.forma === 'dinheiro' && terminal && !terminal.possuiGavetaDinheiro && venda.tipo === 'retirada') return showToast('Este caixa não tem gaveta de dinheiro: escolha Pix ou cartão, ou cobre a retirada no caixa com gaveta.', 6000);
-  await registrar({ status: 'preparo', trocoParaCentavos: troco });
+  const docNota = lojaPedeCpf(AppState.lojaDados) ? lerDocumento(venda.cpf) : { ok: true, vazio: true };
+  if (!docNota.ok) return showToast(`${docNota.erro} Ou deixe o CPF/CNPJ em branco.`, 6000);
+  await registrar({ status: 'preparo', trocoParaCentavos: troco, docNota });
 }
 
 // Grava a venda (pela fila: funciona igual com ou sem internet)
-async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null }) {
+async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null, docNota = null }) {
   const ref = doc(collection(db, 'lojas', AppState.lojaId, 'pedidos'));
   const telefone = venda.modo === 'telefone';
   const entrega = telefone && venda.tipo === 'entrega';
@@ -903,6 +908,8 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
     ...(pagamentos ? { pagamentos } : {}),
     trocoParaCentavos,
     observacao: String(venda.obs || '').trim().slice(0, 200) || null,
+    // CPF/CNPJ na nota: no pedido só mascarado; o número completo sobe para o servidor pela fila (fiscalDoc)
+    ...(docNota && docNota.numero ? { fiscal: blocoFiscal(docNota) } : {}),
     status,
     origem: telefone ? 'telefone' : 'pdv',
     canal: 'balcao',
@@ -915,12 +922,12 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
   };
   const baixa = itens.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); })
     .map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }));
-  const entrada = { id: ref.id, dados, criadoEmMs: agora, concluido: status === 'concluido', baixa, numero: null, ...(vale ? { vale: { codigo: vale.codigo, valorCentavos: vale.valorCentavos } } : {}) };
+  const entrada = { id: ref.id, dados, criadoEmMs: agora, concluido: status === 'concluido', baixa, numero: null, ...(vale ? { vale: { codigo: vale.codigo, valorCentavos: vale.valorCentavos } } : {}), ...(docNota && docNota.numero ? { fiscalDoc: docNota.numero } : {}) };
   await gravarFila([...lerFila(), entrada]); // só limpa o carrinho depois que a venda está guardada no aparelho
   registrarLog('VENDA', { codigoRecibo, pedidoId: ref.id, totalCentavos: dados.totalCentavos, formas, itens: itens.reduce((a, i) => a + i.quantidade, 0), tipo: telefone ? (entrega ? 'entrega' : 'retirada') : 'balcao', ...(dados.descontoCentavos ? { descontoCentavos: dados.descontoCentavos } : {}) });
   if (consumo) registrarLog('CONSUMO_INTERNO', { codigoRecibo, pedidoId: ref.id, valorCentavos: consumo, itens: itens.map(i => `${i.quantidade}x ${i.nome}`) }, autorizadoConsumo);
   renderRede();
-  const recibo = { ...dados, id: ref.id, criadoEmMs: agora, numeroPedido: null };
+  const recibo = { ...dados, id: ref.id, criadoEmMs: agora, numeroPedido: null, ...(docNota && docNota.numero ? { documentoNota: docNota.numero } : {}) };
   limparRascunho();
   venda = novaVenda(venda.modo);
   renderFormCliente(); renderRecibo(); renderGrade();
@@ -962,6 +969,14 @@ function processarFila() {
           ...(Date.now() - e.criadoEmMs > 60000 ? { pendenteConferenciaOffline: true } : {})
         }), 10000);
         e.gravado = true; salvar(e);
+        if (e.fiscalDoc && !e.fiscalGuardado) {
+          try { await chamarFiscal(AppState.lojaId, { acao: 'guardar', pedidoId: e.id, documento: e.fiscalDoc }); }
+          catch (err) {
+            if (err instanceof TypeError) throw err; // sem internet: tenta depois
+            showToast(`⚠️ Venda ${e.dados.codigoRecibo}: o CPF/CNPJ não foi guardado (${err.message})`, 7000);
+          }
+          e.fiscalGuardado = true; delete e.fiscalDoc; salvar(e);
+        }
         if (e.baixa.length) {
           try { await ctx.apiEstoque({ acao: 'venda', pedidoId: e.id, itens: e.baixa }); }
           catch (err) {
@@ -1007,6 +1022,7 @@ function pedirPagamento(valorTotal, iniciais = []) {
     const m = abrirModal(`
       <h3>💰 Pagamento</h3>
       <div class="pdv-pag-total"><span>Total</span><strong>${reais(valorTotal)}</strong></div>
+      ${lojaPedeCpf(AppState.lojaDados) ? `<label class="pdv-cpf">🧾 CPF/CNPJ na nota? <small>(opcional)</small><input data-cpf inputmode="numeric" maxlength="18" autocomplete="off" placeholder="Em branco = sem CPF" /></label>` : ''}
       <p class="gc-dica">Teclas 1 a 4 escolhem a forma. Enter lança o valor. Dá para misturar (ex.: parte no Pix, parte em dinheiro).</p>
       <div class="pdv-formas">${FORMAS.map(f => `<button type="button" data-forma="${f.id}" ${f.id === 'dinheiro' && !gaveta ? 'disabled title="Este caixa não tem gaveta de dinheiro"' : ''}>[${f.tecla}] ${f.icone} ${f.nome}</button>`).join('')}</div>
       ${gaveta ? '' : '<p class="gc-dica">💡 Este caixa não tem gaveta: dinheiro só no caixa com gaveta.</p>'}
@@ -1062,11 +1078,15 @@ function pedirPagamento(valorTotal, iniciais = []) {
       render();
       return true;
     };
+    const campoCpf = el.querySelector('[data-cpf]');
+    ligarMascaraDocumento(campoCpf);
     const confirmar = () => {
+      const docNota = campoCpf ? lerDocumento(campoCpf.value) : { ok: true, vazio: true };
+      if (!docNota.ok) { showToast(`${docNota.erro} Ou deixe em branco.`, 5000); campoCpf.focus(); return; }
       if (falta() && !lancar()) return;
       if (falta()) return;
       m.fechar(true);
-      resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null });
+      resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null, docNota });
     };
     el.querySelectorAll('[data-forma]').forEach(b => b.onclick = () => escolher(b.dataset.forma, true));
     el.querySelector('[data-add]').onclick = () => { if (lancar() && falta()) escolher(forma); };
@@ -1074,7 +1094,7 @@ function pedirPagamento(valorTotal, iniciais = []) {
     inp.oninput = render;
     m.teclas = (e) => {
       const f = FORMAS.find(x => x.tecla === e.key);
-      if (f && document.activeElement !== inp) { e.preventDefault(); escolher(f.id, true); return; }
+      if (f && document.activeElement !== inp && document.activeElement !== campoCpf) { e.preventDefault(); escolher(f.id, true); return; }
       if (e.key === 'F4' || e.key === 'F10') { e.preventDefault(); confirmar(); }
       else if (e.key === 'Enter') {
         if (document.activeElement && document.activeElement.matches('[data-tirar-pag]')) return;
@@ -1104,11 +1124,15 @@ function telaConcluida(r) {
         ${android ? `<a class="btn-outline-sm" data-externo data-rawbt href="${esc(linkRawbt(r))}">🖨 Impressora Bluetooth (RawBT)</a>` : ''}
         <a class="btn-outline-sm btn-whats" data-externo target="_blank" rel="noopener" href="https://wa.me/${tel.length >= 10 ? '55' + esc(tel.replace(/^55/, '')) : ''}?text=${encodeURIComponent(textoRecibo(r))}">📲 Enviar no WhatsApp</a>
         <button type="button" class="btn-outline-sm" data-copiar>📋 Copiar recibo</button>
+        ${lojaEmiteNfce(AppState.lojaDados) && !r.pendente ? '<button type="button" class="btn-outline-sm" data-nfce>🧾 Emitir NFC-e</button>' : ''}
       </div>
+      <p class="gc-dica" data-nfce-res></p>
       <label class="gc-check"><input type="checkbox" data-sempre ${lerPref('imprimirSempre') ? 'checked' : ''} /> Imprimir sempre ao finalizar</label>
       <button type="button" class="pdv-finalizar" data-nova-venda>NOVA VENDA (Enter)</button>
     </div>`);
   m.el.querySelector('[data-imprimir]').onclick = () => imprimir(r);
+  const btnNfce = m.el.querySelector('[data-nfce]');
+  if (btnNfce) btnNfce.onclick = () => emitirNfce(r.id, btnNfce, m.el.querySelector('[data-nfce-res]'));
   m.el.querySelector('[data-copiar]').onclick = () => copiarTexto(textoRecibo(r)).then(ok => showToast(ok ? '📋 Recibo copiado. Cole no WhatsApp ou onde quiser.' : 'Não foi possível copiar neste aparelho.'));
   m.el.querySelectorAll('[data-externo]').forEach(a => a.addEventListener('click', () => { saidaEsperada = true; }));
   m.el.querySelector('[data-sempre]').onchange = (e) => gravarPref('imprimirSempre', e.target.checked);
@@ -1145,6 +1169,7 @@ function htmlRecibo(r) {
     ${r.clienteNome && r.clienteNome !== 'Cliente balcão' ? `Cliente: ${esc(r.clienteNome)}<br/>` : ''}
     ${r.tipoEntrega === 'entrega' ? `Entrega: ${esc(r.enderecoTexto)}<br/>` : ''}
     ${r.observacao ? `Obs: ${esc(r.observacao)}<br/>` : ''}
+    ${r.fiscal ? `CPF/CNPJ consumidor: ${esc(r.documentoNota ? formatarDocumento(r.documentoNota) : r.fiscal.documentoMascarado || '')}<br/>` : ''}
     <div class="s"></div>
     ${(r.itens || []).map(i => `${linha(`${esc(i.quantidade)}x ${esc(i.nome)}${i.atacado ? ' (atacado)' : ''}`, reais(i.unitarioCentavos * i.quantidade))}${i.detalhes && i.detalhes.length ? `<small>  ${esc(i.detalhes.join(' | '))}</small><br/>` : ''}`).join('')}
     <div class="s"></div>
@@ -1157,7 +1182,7 @@ function htmlRecibo(r) {
     ${(r.pagamentos || []).map(p => `${linha(esc(`${NOME_FORMA[p.forma] || p.forma}${p.codigo ? ` ${p.codigo}` : ''}`), reais(p.recebidoCentavos || p.valorCentavos))}${p.trocoCentavos ? linha('Troco', reais(p.trocoCentavos)) : ''}`).join('')}
     ${!r.pagamentos ? linha('Pagamento', esc(NOME_FORMA[r.formaPagamento] || r.formaPagamento)) + (r.trocoParaCentavos ? linha('Troco p/', reais(r.trocoParaCentavos)) : '') : ''}
     <div class="s"></div>
-    <div class="c"><small>Documento sem valor fiscal.<br/>Obrigado pela preferência!</small></div>
+    <div class="c"><small>Documento sem valor fiscal.${r.fiscal ? '<br/>Comprovante com CPF/CNPJ para emissão fiscal. Não é a Nota Fiscal Paulista.' : ''}<br/>Obrigado pela preferência!</small></div>
   </body></html>`;
 }
 // "TERMINAL: CX1 | OP: Rodrigo" (venda de outro caixa mostra o caixa dela; cobrança de retirada mostra este caixa)
@@ -1196,6 +1221,7 @@ function textoRecibo(r) {
     r.numeroPedido ? `Pedido #${r.numeroPedido}` : codigoProvisorio(r),
     new Date(r.criadoEmMs || Date.now()).toLocaleString('pt-BR'),
     cabecalhoTerminal(r),
+    ...(r.fiscal ? [`CPF/CNPJ: ${r.documentoNota ? formatarDocumento(r.documentoNota) : r.fiscal.documentoMascarado || ''}`] : []),
     s,
     ...(r.itens || []).map(i => col(`${i.quantidade}x ${i.nome}`.slice(0, 40), reais(i.unitarioCentavos * i.quantidade))),
     s,
@@ -1205,7 +1231,8 @@ function textoRecibo(r) {
     col('TOTAL', reais(r.totalCentavos)),
     ...(r.pagamentos || []).flatMap(p => [col(NOME_FORMA[p.forma] || p.forma, reais(p.recebidoCentavos || p.valorCentavos)), ...(p.trocoCentavos ? [col('Troco', reais(p.trocoCentavos))] : [])]),
     s,
-    'Documento sem valor fiscal.'
+    'Documento sem valor fiscal.',
+    ...(r.fiscal ? ['Comprovante com CPF/CNPJ para', 'emissao fiscal. Nao e a NFP.'] : [])
   ].join('\n');
 }
 function linkRawbt(r) {
@@ -2324,4 +2351,20 @@ function travar() {
     await signOut(auth).catch(() => {});
     location.reload();
   };
+}
+
+// Emissão da NFC-e (plano Pro, se o dono ligou e configurou o serviço de notas)
+export async function emitirNfce(pedidoId, botao, saida) {
+  if (botao) { botao.disabled = true; botao.textContent = '🧾 Emitindo...'; }
+  try {
+    const d = await chamarFiscal(AppState.lojaId, { acao: 'emitir', pedidoId });
+    const f = d.fiscal || {};
+    const msg = f.statusEmissao === 'autorizada' ? `✅ NFC-e autorizada${f.numeroNota ? ` nº ${f.numeroNota}` : ''}.` : `⚠️ Nota ${TEXTO_STATUS_NOTA[f.statusEmissao] || f.statusEmissao}${f.erroEmissao ? `: ${f.erroEmissao}` : ''}`;
+    if (saida) saida.innerHTML = `${esc(msg)}${f.urlDanfe ? ` <a href="${esc(f.urlDanfe)}" target="_blank" rel="noopener">Abrir a nota</a>` : ''}`;
+    else showToast(msg, 6000);
+  } catch (err) {
+    if (saida) saida.textContent = `⚠️ ${err.message}`; else showToast(err.message, 7000);
+  } finally {
+    if (botao) { botao.disabled = false; botao.textContent = '🧾 Emitir NFC-e'; }
+  }
 }

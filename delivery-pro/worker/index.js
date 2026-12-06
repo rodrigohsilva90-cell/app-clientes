@@ -113,6 +113,9 @@ export default {
       if (url.pathname === '/api/frete/calcular' && request.method === 'POST') {
         return await freteApi(request, env);
       }
+      if ((url.pathname === '/api/fiscal' || url.pathname === '/api/fiscal/emitir-nfce') && request.method === 'POST') {
+        return fiscalApi(request, env);
+      }
       if (url.pathname === '/api/pdv' && request.method === 'POST') {
         return pdvApi(request, env);
       }
@@ -256,6 +259,8 @@ async function criarPedidoSeguro(request, env) {
     const formaPagamento = String(corpo.formaPagamento || '');
     const trocoParaCentavos = Number(corpo.trocoParaCentavos) || 0;
     const origem = String(corpo.origem || 'direto').replace(/[^a-z0-9_-]/gi, '').slice(0, 30) || 'direto';
+    const docFiscal = lerDocumentoFiscal(corpo.cpfCnpj);
+    if (!docFiscal.ok) throw new ErroPedido(docFiscal.erro);
     if (nome.length < 2 || nome.length > 80) throw new ErroPedido('Informe seu nome.');
     if (whatsapp.length < 10 || whatsapp.length > 13) throw new ErroPedido('Informe um WhatsApp válido com DDD.');
     if (endereco.length < 5 || endereco.length > 250) throw new ErroPedido('Informe o endereço completo.');
@@ -440,12 +445,18 @@ async function criarPedidoSeguro(request, env) {
       status: pixOnline ? 'aguardando_pagamento' : 'novo',
       origem,
       canal: 'vitrine',
+      // CPF/CNPJ na nota (só Pro e se a loja pede): no pedido vai mascarado; o número fica em fiscalPedidos
+      ...(docFiscal.numero && lojaPedeCpfServ(loja) ? { fiscal: blocoFiscalServ(docFiscal) } : {}),
       turnoId: estado && estado.caixaAberto && estado.turnoId ? String(estado.turnoId) : null
     };
 
     // O ID do pedido é o próprio token: clicar duas vezes não cria dois pedidos
     const criado = await fs.criarSeNaoExiste(caminho, pedido, ['criadoEm']);
     if (!criado) await devolverPremio();
+    if (criado && pedido.fiscal) {
+      try { await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/fiscalPedidos/${token}`, dados: { documento: docFiscal.numero, tipo: docFiscal.tipo, por: 'cliente', em: new Date() } }]); }
+      catch (err) { console.error('fiscal pedido', err && err.message); }
+    }
     if (criado && pixOnline) {
       try {
         const pix = await criarCobrancaPix(env, fs, lojaId, token, pedido, loja, new URL(request.url).origin);
@@ -4035,6 +4046,161 @@ function limitesLoja(loja) {
   return base;
 }
 const MSG_LIMITE = 'Esta conta passou do limite do plano da loja. Peça ao dono para mudar de plano ou liberar o seu acesso.';
+
+// =====================================================================
+// NOTA FISCAL (plano Pro): CPF/CNPJ do consumidor e emissão de NFC-e (Nota Fiscal Paulista).
+// Mesma conta de js/fiscal.js — se mudar aqui, mude lá.
+// - Número completo: lojas/{id}/fiscalPedidos/{pedidoId} (sem regra no Firestore = só o servidor lê).
+//   O pedido abre por link de acompanhamento, então nele fica só o número mascarado.
+// - Certificado/CSC/chave do serviço de notas: lojas/{id}/segredos/fiscal, cifrados. O navegador nunca lê de volta.
+// - O comprovante do sistema não é nota. Só a NFC-e autorizada pela SEFAZ-SP vale como Nota Fiscal Paulista.
+// =====================================================================
+const soDigitosFiscal = (v) => String(v ?? '').replace(/\D/g, '');
+function cpfValidoFiscal(c) {
+  c = soDigitosFiscal(c);
+  if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  for (const t of [9, 10]) {
+    let s = 0;
+    for (let i = 0; i < t; i++) s += Number(c[i]) * (t + 1 - i);
+    if (((s * 10) % 11) % 10 !== Number(c[t])) return false;
+  }
+  return true;
+}
+function cnpjValidoFiscal(c) {
+  c = soDigitosFiscal(c);
+  if (c.length !== 14 || /^(\d)\1{13}$/.test(c)) return false;
+  for (const t of [12, 13]) {
+    let s = 0, p = t - 7;
+    for (let i = 0; i < t; i++) { s += Number(c[i]) * p; p = p === 2 ? 9 : p - 1; }
+    const d = s % 11 < 2 ? 0 : 11 - (s % 11);
+    if (d !== Number(c[t])) return false;
+  }
+  return true;
+}
+function lerDocumentoFiscal(v) {
+  const n = soDigitosFiscal(v);
+  if (!n) return { ok: true, vazio: true };
+  if (n.length === 11) return cpfValidoFiscal(n) ? { ok: true, tipo: 'cpf', numero: n } : { ok: false, erro: 'CPF inválido. Confira os números.' };
+  if (n.length === 14) return cnpjValidoFiscal(n) ? { ok: true, tipo: 'cnpj', numero: n } : { ok: false, erro: 'CNPJ inválido. Confira os números.' };
+  return { ok: false, erro: 'O CPF tem 11 números e o CNPJ tem 14.' };
+}
+function mascararDocumentoFiscal(n) {
+  n = soDigitosFiscal(n);
+  if (n.length === 11) return `***.${n.slice(3, 6)}.${n.slice(6, 9)}-**`;
+  return n.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+}
+const blocoFiscalServ = (d) => ({ solicitarNota: true, tipoDocumento: d.tipo, documentoMascarado: mascararDocumentoFiscal(d.numero), statusEmissao: 'pendente_emissao', modelo: 'NFC-e', chaveAcesso: null, numeroNota: null, urlDanfe: null, erroEmissao: null });
+const lojaPedeCpfServ = (loja) => Boolean(temPro(loja) && loja && loja.fiscal && loja.fiscal.pedirCpf);
+
+// Serviços de emissão de NFC-e. Para ligar um: escrever o adaptador aqui (nome → função) e escolher o nome na tela da loja.
+// O adaptador recebe { env, loja, lojaId, pedidoId, pedido, documento, segredos: { cscId, cscToken, apiKey }, ambiente }
+// e devolve { status: 'autorizada' | 'rejeitada' | 'emitindo' | 'erro', chaveAcesso, numeroNota, urlDanfe, erro }.
+const PROVEDORES_NFCE = {};
+
+async function fiscalApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const acao = new URL(request.url).pathname.endsWith('/emitir-nfce') ? 'emitir' : String(corpo.acao || '');
+    const soDono = acao === 'config' || acao === 'statusConfig';
+    const { fs, uid, authTime } = await usuarioDaEquipe(request, env, lojaId, soDono ? ['dono'] : ['dono', 'balcao']);
+    const loja = await fs.ler(`lojas/${lojaId}`);
+    if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+    if (!temPro(loja)) throw new ErroPedido(MSG_PRO, 403);
+    const caminhoSeg = `lojas/${lojaId}/segredos/fiscal`;
+    const resumoSeg = (s) => ({ cscId: Boolean(s && s.cscId), cscToken: Boolean(s && s.cscToken), apiKey: Boolean(s && s.apiKey), provedores: Object.keys(PROVEDORES_NFCE) });
+
+    if (acao === 'statusConfig') return jsonResponse(resumoSeg(await fs.ler(caminhoSeg)));
+    if (acao === 'config') {
+      // Igual à conta do Pix: mexer nas chaves fiscais pede a senha digitada há pouco (até 5 min)
+      if (Date.now() / 1000 - authTime > 300) throw new ErroPedido('Por segurança, digite sua senha de novo para mexer nas chaves da nota fiscal.', 428);
+      if (!env.MP_CHAVE) throw new ErroPedido('Cofre de chaves indisponível no momento.', 503);
+      const atual = (await fs.ler(caminhoSeg)) || {};
+      const dados = { atualizadoEm: new Date(), atualizadoPor: uid };
+      for (const k of ['cscId', 'cscToken', 'apiKey']) {
+        if (typeof corpo[k] !== 'string') { dados[k] = atual[k] || null; continue; }
+        const v = corpo[k].trim().slice(0, 300);
+        dados[k] = v ? await cifrarTexto(env, v) : null; // vazio = apagar a chave
+      }
+      await fs.gravarJuntos([{ caminho: caminhoSeg, dados }]);
+      return jsonResponse({ ok: true, ...resumoSeg(dados) });
+    }
+
+    const pedidoId = String(corpo.pedidoId || '');
+    if (!/^[A-Za-z0-9_-]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const caminhoPedido = `lojas/${lojaId}/pedidos/${pedidoId}`;
+    const caminhoDoc = `lojas/${lojaId}/fiscalPedidos/${pedidoId}`;
+    const pedido = await fs.ler(caminhoPedido);
+    if (!pedido) throw new ErroPedido('Pedido não encontrado.', 404);
+
+    // Caixa (PDV) informa o CPF/CNPJ da venda que acabou de gravar
+    if (acao === 'guardar') {
+      const d = lerDocumentoFiscal(corpo.documento);
+      if (!d.ok) throw new ErroPedido(d.erro);
+      if (d.vazio) return jsonResponse({ ok: true, vazio: true });
+      if (pedido.fiscal && pedido.fiscal.statusEmissao === 'autorizada') throw new ErroPedido('Este pedido já tem NFC-e autorizada.', 409);
+      const fiscal = blocoFiscalServ(d);
+      await fs.gravarJuntos([{ caminho: caminhoDoc, dados: { documento: d.numero, tipo: d.tipo, por: uid, em: new Date() } }]);
+      await fs.atualizar(caminhoPedido, { fiscal });
+      return jsonResponse({ ok: true, fiscal });
+    }
+    // Número completo para a equipe emitir a nota no sistema fiscal da loja
+    if (acao === 'ver') {
+      const reg = await fs.ler(caminhoDoc);
+      if (!reg || !reg.documento) throw new ErroPedido('Este pedido não tem CPF/CNPJ.', 404);
+      return jsonResponse({ documento: reg.documento, tipo: reg.tipo || null });
+    }
+    if (acao === 'emitir') {
+      const f = loja.fiscal || {};
+      if (!f.emissaoAtiva) throw new ErroPedido('A emissão automática está desligada. Ligue em ⚙ Configurações → 🧾 Nota fiscal.', 409);
+      if (pedido.status === 'cancelado') throw new ErroPedido('Pedido cancelado não emite nota.', 409);
+      const base = pedido.fiscal || { solicitarNota: false, tipoDocumento: null, documentoMascarado: null, modelo: 'NFC-e', chaveAcesso: null, numeroNota: null, urlDanfe: null };
+      if (base.statusEmissao === 'autorizada') return jsonResponse({ ok: true, jaEmitida: true, fiscal: base });
+      if (base.statusEmissao === 'emitindo' && base.emitindoDesde && Date.now() - Date.parse(base.emitindoDesde) < 2 * 60 * 1000) throw new ErroPedido('A nota deste pedido já está sendo emitida. Aguarde um pouco.', 409);
+      const seg = (await fs.ler(caminhoSeg)) || {};
+      const adaptador = PROVEDORES_NFCE[f.provedorFiscal];
+      const faltam = [];
+      if (!String(f.razaoSocial || '').trim()) faltam.push('razão social');
+      if (!cnpjValidoFiscal(f.cnpj)) faltam.push('CNPJ da loja');
+      if (!String(f.inscricaoEstadual || '').trim()) faltam.push('inscrição estadual');
+      if (!f.regimeTributario) faltam.push('regime tributário');
+      if (!seg.cscId || !seg.cscToken) faltam.push('CSC (código da SEFAZ)');
+      if (!adaptador) faltam.push('serviço de emissão de notas');
+      else if (!seg.apiKey) faltam.push('chave do serviço de emissão');
+      if (faltam.length) {
+        const erro = `Falta configurar: ${faltam.join(', ')}.`;
+        await fs.atualizar(caminhoPedido, { fiscal: { ...base, statusEmissao: 'aguardando_configuracao', erroEmissao: erro } });
+        return jsonResponse({ ok: false, statusEmissao: 'aguardando_configuracao', faltam, erro: `A emissão automática ainda não está pronta. ${erro} Enquanto isso, emita a nota no seu sistema fiscal.` }, 409);
+      }
+      const reg = await fs.ler(caminhoDoc);
+      const ambiente = f.ambienteSefaz === 'producao' ? 'producao' : 'homologacao';
+      await fs.atualizar(caminhoPedido, { fiscal: { ...base, statusEmissao: 'emitindo', emitindoDesde: new Date().toISOString(), erroEmissao: null } });
+      let r;
+      try {
+        const segredos = { cscId: await decifrarTexto(env, seg.cscId), cscToken: await decifrarTexto(env, seg.cscToken), apiKey: await decifrarTexto(env, seg.apiKey) };
+        r = (await adaptador({ env, loja, lojaId, pedidoId, pedido, documento: reg ? reg.documento : null, segredos, ambiente })) || {};
+      } catch (err) { r = { status: 'erro', erro: String((err && err.message) || err) }; }
+      const fiscal = {
+        ...base,
+        statusEmissao: ['autorizada', 'rejeitada', 'emitindo'].includes(r.status) ? r.status : 'erro',
+        chaveAcesso: r.chaveAcesso ? String(r.chaveAcesso).slice(0, 60) : null,
+        numeroNota: r.numeroNota ? String(r.numeroNota).slice(0, 20) : null,
+        urlDanfe: /^https:\/\//.test(String(r.urlDanfe || '')) ? String(r.urlDanfe).slice(0, 500) : null,
+        erroEmissao: r.erro ? String(r.erro).slice(0, 200) : null,
+        ambiente, emitidoPor: uid, emitidoEm: new Date().toISOString()
+      };
+      await fs.atualizar(caminhoPedido, { fiscal });
+      return jsonResponse({ ok: fiscal.statusEmissao === 'autorizada', fiscal });
+    }
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('fiscal', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível concluir agora.' }, 500);
+  }
+}
 // Marca quem passou do limite (os mais antigos continuam). Roda quando o plano, o limite ou a equipe mudam.
 async function aplicarLimites(fs, lojaId, loja) {
   if (!loja) loja = await fs.ler(`lojas/${lojaId}`);

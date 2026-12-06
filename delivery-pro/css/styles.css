@@ -1866,3 +1866,10 @@ body:has(.in-overlay), body:has(.gc-overlay.dp-tela-cheia) { overflow: hidden; }
 }
 .demo-embutido #global-topbar { display: none !important; }
 .demo-embutido .app-container { padding-top: 8px; }
+
+/* Nota fiscal (CPF/CNPJ e NFC-e) */
+.pc-fiscal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: var(--bg-muted, #f3f4f6); font-size: 14px; }
+.pc-fiscal small { flex-basis: 100%; color: var(--text-muted); }
+.pdv-cpf { display: block; margin: 8px 0; font-weight: 600; }
+.pdv-cpf input { width: 100%; margin-top: 4px; }
+.cfg-segredos { margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; }

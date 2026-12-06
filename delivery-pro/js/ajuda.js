@@ -24,6 +24,7 @@ const SECOES = [
       <tr><td>Motoboys</td><td>2</td><td>15</td></tr>
       <tr><td>Caixas</td><td>1</td><td>8</td></tr>
       <tr><td>Relatórios, auditoria, acerto e repasse dos motoboys</td><td>Não</td><td>Sim</td></tr>
+      <tr><td>CPF/CNPJ na nota e emissão de NFC-e (Nota Fiscal Paulista)</td><td>Não</td><td>Sim</td></tr>
     </tbody></table>
     <p>No Essencial, o que é do Pro aparece com 🔒; ao tocar, dá para mudar de plano por Pix ou falar com o suporte. A tela <b>Equipe</b> mostra quantos logins já estão em uso.</p>
     <p><b>Passou do limite?</b> Ninguém é apagado: os cadastrados há mais tempo continuam, os outros ficam sem entrar até alguém sair da equipe ou a loja mudar para o Pro. Cada pagamento libera 30 dias e soma os dias que faltavam, mesmo trocando de plano.</p>` },
@@ -125,6 +126,11 @@ const SECOES = [
     </ul>
     <p>O quadro <b>Precisa da sua atenção</b> junta o que saiu do normal: falta ou sobra na gaveta, diferença na passagem de caixa, motoboy sem acerto, entrega concluída longe do endereço, consumo interno alto e cancelamentos.</p>
     <p>Quando há divergência, dono e gerente veem um <b>aviso no topo do painel</b>. No Pro, <b>Ver agora</b> abre o relatório; no Essencial, mostra cada divergência com o que fazer. <b>Ok, já vi</b> esconde o aviso naquele aparelho.</p>` },
+  { id: 'nota', icone: '🧾', titulo: 'Nota fiscal (CPF e NFC-e)', html: `
+    <p>Recurso do plano <b>Pro</b>. Fica em <b>⚙ Configurações → 🧾 Nota fiscal</b>.</p>
+    <p><b>1. CPF/CNPJ na nota:</b> ligue "Perguntar CPF ou CNPJ na nota?". O campo aparece no cardápio online e no pagamento do caixa. É opcional e o sistema confere se o número é válido. No pedido aparece 🧾 e o número escondido (***.982.247-**); toque em <b>👁 Ver completo</b> para emitir a nota no seu sistema fiscal.</p>
+    <p><b>Atenção:</b> o comprovante do sistema não é nota fiscal. A Nota Fiscal Paulista só vale com a NFC-e autorizada pela Secretaria da Fazenda.</p>
+    <p><b>2. Emissão automática (NFC-e):</b> precisa de CNPJ, Inscrição Estadual, cadastro de emissor de NFC-e, certificado digital A1, código CSC e um serviço de emissão de notas (o contador ajuda). Preencha os dados, ligue o botão <b>🧾 Emitir NFC-e</b> e use-o no caixa ou no pedido. Se faltar algo, o botão avisa o que falta.</p>` },
   { id: 'rotina', icone: '🗓️', titulo: 'Rotina de um dia', html: `
     <ol>
       <li>Abrir o painel e tocar em <b>Ativar campainha</b>.</li>

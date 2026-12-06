@@ -201,7 +201,7 @@ export async function avisoPro(recurso) {
   overlay.innerHTML = `<div class="card pro-janela" style="max-width:420px; width:100%; margin:0; text-align:center;">
     <div style="font-size:40px;">🔒</div>
     <h3>${esc(recurso || 'Este recurso')} é do plano Pro</h3>
-    <p class="gc-dica">Sua loja está no plano <strong>Essencial</strong>. No <strong>Pro</strong> você também tem: relatórios e indicadores, auditoria, acerto e repasse dos motoboys, até 10 funcionários, 15 motoboys e 8 caixas.</p>
+    <p class="gc-dica">Sua loja está no plano <strong>Essencial</strong>. No <strong>Pro</strong> você também tem: relatórios e indicadores, auditoria, acerto e repasse dos motoboys, CPF na nota e NFC-e, até 10 funcionários, 15 motoboys e 8 caixas.</p>
     <div data-acoes style="display:flex; flex-direction:column; gap:8px; margin-top:12px;"></div>
     <button class="btn-outline-sm" type="button" data-fechar style="margin-top:8px;">Agora não</button>
   </div>`;
