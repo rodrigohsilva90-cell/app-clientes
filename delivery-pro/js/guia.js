@@ -5,6 +5,7 @@ import { auth, esc, formatarCentavos, showToast } from './config.js';
 import { CATEGORIAS, categoria, cardLojaHtml, categoriaDoRamo } from './guia-dados.js';
 
 const CHAVE_LOCAL = 'dp_guia_local';
+const textoFechada = (s) => String(s || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora');
 const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 function lerLocal() {
@@ -133,7 +134,10 @@ export async function renderizarGuia(root) {
 
     const termo = normal(busca);
     let lista = lojas.filter(l => filtroCat === 'todos' || l.categoria === filtroCat);
-    const ordem = (l) => (l.real ? -10 : 0) + (l.entrega === 'fora' || l.entrega === 'bloqueado' ? 2 : 0) + (l.aberta ? 0 : 1);
+    // Abertas sempre antes das fechadas; dentro de cada grupo: entregam no endereço antes, depois a distância.
+    // (Na simulação, a loja real vem primeiro dentro do seu grupo.)
+    const longe = (l) => l.entrega === 'fora' || l.entrega === 'bloqueado';
+    const ordem = (l) => (l.aberta ? 0 : 10) + (longe(l) ? 2 : 0) + (l.real ? -1 : 0);
     lista.sort((a, b) => ordem(a) - ordem(b) || (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999) || a.nome.localeCompare(b.nome));
 
     let html = '';
@@ -149,17 +153,20 @@ export async function renderizarGuia(root) {
         html += `<h3 class="gd-sec">Produtos <small>${produtos.length > 40 ? 'os 40 primeiros' : `${produtos.length}`}</small></h3>`;
         html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}"${p.loja.real ? ' data-real' : ''}>
           ${p.f ? `<img class="gd-prod-ft" src="${esc(p.f)}" alt="" loading="lazy" />` : `<span class="gd-prod-ft">${categoria(p.loja.categoria)[1]}</span>`}
-          <span class="gd-prod-txt"><b>${esc(p.n)}</b><small>${esc(p.loja.nome)}${p.loja.aberta ? '' : ' · fechada'}</small></span>
+          <span class="gd-prod-txt"><b>${esc(p.n)}</b><small>${esc(p.loja.nome)}</small>${p.loja.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(textoFechada(p.loja.situacao))}</span>`}</span>
           <span class="gd-prod-pr">${formatarCentavos(p.p)}</span></a>`).join('') + '</div>';
       }
       html += lojasAchadas.length ? `<h3 class="gd-sec">Lojas</h3>${grade(lojasAchadas)}` : '';
       if (!html) html = `<p class="gd-vazio">Nada encontrado para "${esc(busca)}".</p>`;
     } else {
-      const entregam = lista.filter(l => l.entrega !== 'fora' && l.entrega !== 'bloqueado');
-      const outras = lista.filter(l => l.entrega === 'fora' || l.entrega === 'bloqueado');
+      const entregam = lista.filter(l => l.aberta && !longe(l));
+      const retirar = lista.filter(l => l.aberta && longe(l));
+      const fechadas = lista.filter(l => !l.aberta);
+      const qtd = (n) => `${n} ${n === 1 ? 'loja' : 'lojas'}`;
       if (!lista.length) html = '<p class="gd-vazio">Nenhuma loja por aqui ainda.</p>';
-      if (entregam.length) html += `<h3 class="gd-sec">${local ? 'Lojas que entregam em você' : 'Lojas'} <small>${entregam.length} ${entregam.length === 1 ? 'loja' : 'lojas'}</small></h3>${grade(entregam)}`;
-      if (outras.length) html += `<h3 class="gd-sec">Mais longe <small>dá para retirar na loja</small></h3>${grade(outras)}`;
+      if (entregam.length) html += `<h3 class="gd-sec">${local ? 'Abertas · entregam em você' : 'Abertas agora'} <small>${qtd(entregam.length)}</small></h3>${grade(entregam)}`;
+      if (retirar.length) html += `<h3 class="gd-sec">Abertas mais longe <small>dá para retirar na loja</small></h3>${grade(retirar)}`;
+      if (fechadas.length) html += `<h3 class="gd-sec">Fechadas agora <small>dá para ver o cardápio</small></h3>${grade(fechadas)}`;
       if (!local && lista.length) html = '<p class="gd-dica">Escolha seu endereço no topo para ver a taxa de entrega e a distância de cada loja.</p>' + html;
     }
     elLista.innerHTML = html;

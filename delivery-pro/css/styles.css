@@ -1959,3 +1959,10 @@ body.gd-pagina .app-container { max-width: none; padding: 0; }
 .gd-tag-real { background: var(--primary); color: var(--primary-text, #fff); }
 .gd-tag-alerta { background: #fef3c7; color: #92400e; }
 .gd-tag-cinza { background: #f1f5f9; color: #475569; }
+
+/* Lojas e produtos fechados: cinza claro, legível (sem transparência), com selo "Fechada" */
+.gd-loja.gd-off, .gd-prod.gd-off { opacity: 1; background: #f1f3f5; border-color: #e2e5e9; box-shadow: none; }
+.gd-off .gd-logo, .gd-off .gd-prod-ft { filter: grayscale(1); opacity: .75; }
+.gd-off .gd-loja-txt strong, .gd-off .gd-prod-txt b, .gd-off .gd-prod-pr { color: #4b5563; }
+.gd-selo-fechada { display: inline-block; background: #e2e5e9; color: #374151; font-size: 12px; font-weight: 800; border-radius: 6px; padding: 1px 7px; margin-top: 2px; }
+.gd-loja-txt .gd-selo-fechada, .gd-prod-txt .gd-selo-fechada { align-self: flex-start; margin-top: 4px; }

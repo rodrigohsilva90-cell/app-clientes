@@ -2113,6 +2113,19 @@ body.gd-pagina .app-container { max-width: none; padding: 0; }
   .gd-sec { font-size: 18px; margin-top: 24px; }
   .gd-dica { margin: 16px 16px 0; }
 }
+.gd-real { border: 2px solid var(--primary); }
+.gd-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.gd-tag-real, .gd-tag-alerta, .gd-tag-cinza { font-size: 11px; font-weight: 800; border-radius: 6px; padding: 2px 6px; }
+.gd-tag-real { background: var(--primary); color: var(--primary-text, #fff); }
+.gd-tag-alerta { background: #fef3c7; color: #92400e; }
+.gd-tag-cinza { background: #f1f5f9; color: #475569; }
+
+/* Lojas e produtos fechados: cinza claro, legível (sem transparência), com selo "Fechada" */
+.gd-loja.gd-off, .gd-prod.gd-off { opacity: 1; background: #f1f3f5; border-color: #e2e5e9; box-shadow: none; }
+.gd-off .gd-logo, .gd-off .gd-prod-ft { filter: grayscale(1); opacity: .75; }
+.gd-off .gd-loja-txt strong, .gd-off .gd-prod-txt b, .gd-off .gd-prod-pr { color: #4b5563; }
+.gd-selo-fechada { display: inline-block; background: #e2e5e9; color: #374151; font-size: 12px; font-weight: 800; border-radius: 6px; padding: 1px 7px; margin-top: 2px; }
+.gd-loja-txt .gd-selo-fechada, .gd-prod-txt .gd-selo-fechada { align-self: flex-start; margin-top: 4px; }
 </style></head>
 <body><main id="app-root" class="app-container"></main>
 <div id="toast-container" class="toast-container" aria-live="polite"></div>
@@ -2159,7 +2172,7 @@ function cardLojaHtml(l, { link = true } = {}) {
     ? `<img class="gd-logo" src="${esc(l.logoUrl)}" alt="" loading="lazy" />`
     : `<span class="gd-logo" style="background:${cor}22">${emoji}</span>`;
   const linha1 = [
-    l.aberta ? '<span class="gd-aberta">● Aberta</span>' : `<span class="gd-fechada">● ${esc(String(l.situacao || 'Fechada').replace(/^Fechado/, 'Fechada'))}</span>`,
+    l.aberta ? '<span class="gd-aberta">● Aberta</span>' : '',
     l.nota ? `⭐ ${String(l.nota.toFixed(1)).replace('.', ',')}` : '',
     l.tempoEstimado ? esc(l.tempoEstimado) : ''
   ].filter(Boolean).join(' · ');
@@ -2170,12 +2183,20 @@ function cardLojaHtml(l, { link = true } = {}) {
   else if (l.entrega === 'ok') entrega = l.freteCentavos ? `🛵 ${formatarCentavos(l.freteCentavos)}` : '<span class="gd-gratis">🛵 Entrega grátis</span>';
   const linha2 = [entrega, l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(' · ');
   const tag = link ? 'a' : 'div';
-  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}"${link ? ` href="/${esc(l.slug)}"` : ''}>
+  const avisos = l.real ? [
+    '<span class="gd-tag-real">Sua loja · real</span>',
+    l.noGuia ? '<span class="gd-tag-alerta">Guia desligado: ligue em Configurações</span>' : '',
+    l.inativa ? '<span class="gd-tag-alerta">Assinatura vencida: não apareceria</span>' : '',
+    l.freteExemplo && l.entrega === 'ok' ? '<span class="gd-tag-cinza">taxa de exemplo</span>' : ''
+  ].filter(Boolean).join(' ') : '';
+  return `<${tag} class="gd-loja${l.aberta ? '' : ' gd-off'}${l.real ? ' gd-real' : ''}"${link ? ` href="/${esc(l.slug)}"` : ''}${l.real ? ' data-real' : ''}>
     ${logo}
     <span class="gd-loja-txt">
       <strong>${esc(l.nome)}</strong>
-      <span class="gd-info">${linha1}</span>
+      ${l.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(String(l.situacao || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora'))}</span>`}
+      ${linha1 ? `<span class="gd-info">${linha1}</span>` : ''}
       ${linha2 ? `<span class="gd-info">${linha2}</span>` : ''}
+      ${avisos ? `<span class="gd-tags">${avisos}</span>` : ''}
     </span>
   </${tag}>`;
 }
@@ -2185,6 +2206,7 @@ function cardLojaHtml(l, { link = true } = {}) {
 // Enquanto o Master não lança, só ele vê a lista; os outros veem "em breve".
 
 const CHAVE_LOCAL = 'dp_guia_local';
+const textoFechada = (s) => String(s || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora');
 const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 function lerLocal() {
@@ -2192,8 +2214,11 @@ function lerLocal() {
 }
 function gravarLocal(l) { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(l)); } catch (_) {} }
 
-async function buscarLista(local) {
-  const q = local ? `?lat=${local.lat.toFixed(5)}&lng=${local.lng.toFixed(5)}` : '';
+async function buscarLista(local, todas = false) {
+  const p = new URLSearchParams();
+  if (local && !local.exemplo) { p.set('lat', local.lat.toFixed(5)); p.set('lng', local.lng.toFixed(5)); }
+  if (todas) p.set('todas', '1');
+  const q = p.toString() ? `?${p}` : '';
   const headers = {};
   if (auth.currentUser) { try { headers.Authorization = `Bearer ${await auth.currentUser.getIdToken()}`; } catch (_) {} }
   const r = await fetch(`/api/guia${q}`, { headers });
@@ -2310,7 +2335,10 @@ async function renderizarGuia(root) {
 
     const termo = normal(busca);
     let lista = lojas.filter(l => filtroCat === 'todos' || l.categoria === filtroCat);
-    const ordem = (l) => (l.entrega === 'fora' || l.entrega === 'bloqueado' ? 2 : 0) + (l.aberta ? 0 : 1);
+    // Abertas sempre antes das fechadas; dentro de cada grupo: entregam no endereço antes, depois a distância.
+    // (Na simulação, a loja real vem primeiro dentro do seu grupo.)
+    const longe = (l) => l.entrega === 'fora' || l.entrega === 'bloqueado';
+    const ordem = (l) => (l.aberta ? 0 : 10) + (longe(l) ? 2 : 0) + (l.real ? -1 : 0);
     lista.sort((a, b) => ordem(a) - ordem(b) || (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999) || a.nome.localeCompare(b.nome));
 
     let html = '';
@@ -2324,19 +2352,22 @@ async function renderizarGuia(root) {
       produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
       if (produtos.length) {
         html += `<h3 class="gd-sec">Produtos <small>${produtos.length > 40 ? 'os 40 primeiros' : `${produtos.length}`}</small></h3>`;
-        html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}">
+        html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}"${p.loja.real ? ' data-real' : ''}>
           ${p.f ? `<img class="gd-prod-ft" src="${esc(p.f)}" alt="" loading="lazy" />` : `<span class="gd-prod-ft">${categoria(p.loja.categoria)[1]}</span>`}
-          <span class="gd-prod-txt"><b>${esc(p.n)}</b><small>${esc(p.loja.nome)}${p.loja.aberta ? '' : ' · fechada'}</small></span>
+          <span class="gd-prod-txt"><b>${esc(p.n)}</b><small>${esc(p.loja.nome)}</small>${p.loja.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(textoFechada(p.loja.situacao))}</span>`}</span>
           <span class="gd-prod-pr">${formatarCentavos(p.p)}</span></a>`).join('') + '</div>';
       }
       html += lojasAchadas.length ? `<h3 class="gd-sec">Lojas</h3>${grade(lojasAchadas)}` : '';
       if (!html) html = `<p class="gd-vazio">Nada encontrado para "${esc(busca)}".</p>`;
     } else {
-      const entregam = lista.filter(l => l.entrega !== 'fora' && l.entrega !== 'bloqueado');
-      const outras = lista.filter(l => l.entrega === 'fora' || l.entrega === 'bloqueado');
+      const entregam = lista.filter(l => l.aberta && !longe(l));
+      const retirar = lista.filter(l => l.aberta && longe(l));
+      const fechadas = lista.filter(l => !l.aberta);
+      const qtd = (n) => `${n} ${n === 1 ? 'loja' : 'lojas'}`;
       if (!lista.length) html = '<p class="gd-vazio">Nenhuma loja por aqui ainda.</p>';
-      if (entregam.length) html += `<h3 class="gd-sec">${local ? 'Lojas que entregam em você' : 'Lojas'} <small>${entregam.length} ${entregam.length === 1 ? 'loja' : 'lojas'}</small></h3>${grade(entregam)}`;
-      if (outras.length) html += `<h3 class="gd-sec">Mais longe <small>dá para retirar na loja</small></h3>${grade(outras)}`;
+      if (entregam.length) html += `<h3 class="gd-sec">${local ? 'Abertas · entregam em você' : 'Abertas agora'} <small>${qtd(entregam.length)}</small></h3>${grade(entregam)}`;
+      if (retirar.length) html += `<h3 class="gd-sec">Abertas mais longe <small>dá para retirar na loja</small></h3>${grade(retirar)}`;
+      if (fechadas.length) html += `<h3 class="gd-sec">Fechadas agora <small>dá para ver o cardápio</small></h3>${grade(fechadas)}`;
       if (!local && lista.length) html = '<p class="gd-dica">Escolha seu endereço no topo para ver a taxa de entrega e a distância de cada loja.</p>' + html;
     }
     elLista.innerHTML = html;
@@ -2346,11 +2377,18 @@ async function renderizarGuia(root) {
     elLista.innerHTML = '<p class="gd-vazio">Carregando lojas...</p>';
     try {
       if (simulacao) {
-        dados = { lancado: true, lojas: lojasSimuladas() };
+        if (!local) { local = { lat: 0, lng: 0, rotulo: 'Rua das Flores, 120 · Centro', exemplo: true }; mostrarEndereco(); }
+        // Master logado: as lojas de verdade entram na simulação (marcadas como "real")
+        let reais = [];
+        if (auth.currentUser) {
+          try { reais = ((await buscarLista(local, true)).lojas || []).map(l => ({ ...l, categoria: l.categoria || categoriaDoRamo(l.ramo) })); } catch (_) {}
+        }
+        dados = { lancado: true, lojas: [...reais, ...lojasSimuladas()] };
         const aviso = $('[data-aviso]');
-        aviso.textContent = '🧪 Simulação: estas lojas são de exemplo, só para ver como o guia fica. Nenhuma é real.';
+        aviso.textContent = reais.length
+          ? `🧪 Simulação: ${reais.length === 1 ? 'sua loja real aparece' : `suas ${reais.length} lojas reais aparecem`} primeiro, com os dados de verdade e a etiqueta "Sua loja · real" (tocando, abre a vitrine dela). As outras são de exemplo.${local.exemplo ? ' A taxa das lojas reais é de exemplo, a ~1 km da loja: escolha um endereço no topo para ver a taxa certa.' : ''}`
+          : `🧪 Simulação: estas lojas são de exemplo, só para ver como o guia fica.${auth.currentUser ? '' : ' Entre como Master para ver as suas lojas reais aqui também.'}`;
         aviso.classList.remove('hidden');
-        if (!local) { local = { lat: 0, lng: 0, rotulo: 'Rua das Flores, 120 · Centro' }; mostrarEndereco(); }
         desenhar();
         return;
       }
@@ -2375,7 +2413,7 @@ async function renderizarGuia(root) {
   // Na simulação as lojas não existem: o toque só explica o que aconteceria
   if (simulacao) root.addEventListener('click', (e) => {
     const a = e.target.closest('.gd-loja, .gd-prod');
-    if (!a) return;
+    if (!a || a.dataset.real !== undefined) return; // loja real: abre a vitrine de verdade
     e.preventDefault();
     const nome = a.querySelector('strong, small')?.textContent || 'a loja';
     showToast(`Na versão real, abre o cardápio de ${nome.split(' · ')[0]} para o cliente pedir.`, 4000);

@@ -36,7 +36,7 @@ export function cardLojaHtml(l, { link = true } = {}) {
     ? `<img class="gd-logo" src="${esc(l.logoUrl)}" alt="" loading="lazy" />`
     : `<span class="gd-logo" style="background:${cor}22">${emoji}</span>`;
   const linha1 = [
-    l.aberta ? '<span class="gd-aberta">● Aberta</span>' : `<span class="gd-fechada">● ${esc(String(l.situacao || 'Fechada').replace(/^Fechado/, 'Fechada'))}</span>`,
+    l.aberta ? '<span class="gd-aberta">● Aberta</span>' : '',
     l.nota ? `⭐ ${String(l.nota.toFixed(1)).replace('.', ',')}` : '',
     l.tempoEstimado ? esc(l.tempoEstimado) : ''
   ].filter(Boolean).join(' · ');
@@ -57,7 +57,8 @@ export function cardLojaHtml(l, { link = true } = {}) {
     ${logo}
     <span class="gd-loja-txt">
       <strong>${esc(l.nome)}</strong>
-      <span class="gd-info">${linha1}</span>
+      ${l.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(String(l.situacao || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora'))}</span>`}
+      ${linha1 ? `<span class="gd-info">${linha1}</span>` : ''}
       ${linha2 ? `<span class="gd-info">${linha2}</span>` : ''}
       ${avisos ? `<span class="gd-tags">${avisos}</span>` : ''}
     </span>
