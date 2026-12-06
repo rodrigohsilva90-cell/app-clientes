@@ -538,7 +538,7 @@ function desenharAvisosDono() {
     if (vistos.has(id)) continue;
     const dif = (Number(dv.informadoCentavos) || 0) - (Number(dv.esperadoCentavos) || 0);
     const hora = t.abertoEm?.toDate ? t.abertoEm.toDate().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-    itens.push({ id, html: `<b>💵 Diferença na passagem de caixa${t.terminalId ? ` (${esc(t.terminalId)})` : ''}</b>
+    itens.push({ id, tipo: 'passagem', dif, html: `<b>💵 Diferença na passagem de caixa${t.terminalId ? ` (${esc(t.terminalId)})` : ''}</b>
       <span>O fechamento anterior deixou <b>${formatarCentavos(dv.esperadoCentavos)}</b> na gaveta e ${esc(String(t.operadorNome || 'a abertura').split(/\s+/)[0])} abriu com <b>${formatarCentavos(dv.informadoCentavos)}</b>: ${dif < 0 ? `faltou ${formatarCentavos(-dif)}` : `sobrou ${formatarCentavos(dif)}`}.${hora ? ` (${hora})` : ''}</span>` });
   }
   for (const p of concluidosHoje) {
@@ -546,7 +546,7 @@ function desenharAvisosDono() {
     if (!bl) continue;
     const id = `longe-${p.id}`;
     if (vistos.has(id)) continue;
-    itens.push({ id, html: `<b>📍 Pedido #${esc(bl.numero)} entregue ${bl.metros != null ? `a ${bl.metros >= 1000 ? `${(bl.metros / 1000).toFixed(1).replace('.', ',')} km` : `${bl.metros} m`}` : 'longe'} do endereço</b>
+    itens.push({ id, tipo: 'longe', html: `<b>📍 Pedido #${esc(bl.numero)} entregue ${bl.metros != null ? `a ${bl.metros >= 1000 ? `${(bl.metros / 1000).toFixed(1).replace('.', ',')} km` : `${bl.metros} m`}` : 'longe'} do endereço</b>
       <span>${esc(bl.motoboy.split(/\s+/)[0])} explicou: “${esc(bl.motivo)}”</span>` });
   }
   if (!itens.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
@@ -559,13 +559,42 @@ function desenharAvisosDono() {
     <strong>⚠️ ${itens.length === 1 ? 'Divergência para você conferir' : `${itens.length} divergências para você conferir`}</strong>
     <ul>${itens.slice(0, 6).map(i => `<li>${i.html}</li>`).join('')}</ul>
     ${itens.length > 6 ? `<small>…e mais ${itens.length - 6}.</small>` : ''}
-    <p class="dp-avisos-caminho">Onde ver depois: <b>📊 Relatórios → Como está a loja → ⚠️ Precisa da sua atenção</b>${concluidosHoje.some(p => baixaLonge(p)) ? '. As entregas longe também aparecem em <b>✅ Feitos</b>, no cartão do pedido' : ''}.</p>
+    <p class="dp-avisos-caminho">${lojaTemPro() ? 'Onde ver depois: <b>📊 Relatórios → Como está a loja → ⚠️ Precisa da sua atenção</b>' : 'Toque em <b>Ver agora</b> para ver tudo e saber como acertar'}${concluidosHoje.some(p => baixaLonge(p)) ? '. As entregas longe também aparecem em <b>✅ Feitos</b>, no cartão do pedido' : ''}.</p>
     <div class="dp-avisos-botoes">
       <button type="button" class="btn-primary" data-aviso-ver>Ver agora</button>
       <button type="button" class="btn-outline-sm" data-aviso-ok>Ok, já vi</button>
     </div>`;
-  box.querySelector('[data-aviso-ver]').onclick = () => abrirIndicadoresDoAviso();
+  box.querySelector('[data-aviso-ver]').onclick = () => (lojaTemPro() ? abrirIndicadoresDoAviso() : detalheAvisos(itens));
   box.querySelector('[data-aviso-ok]').onclick = () => { marcarVistos(itens.map(i => i.id)); desenharAvisosDono(); };
+}
+
+// Plano Essencial (sem relatórios): mostra as divergências direto, com o que fazer em cada uma
+function detalheAvisos(itens) {
+  document.querySelectorAll('.dp-avisos-detalhe').forEach(e => e.remove());
+  const dica = (i) => i.tipo === 'passagem'
+    ? (i.dif < 0
+      ? `Faltou dinheiro na gaveta. Pergunte a quem fechou e a quem abriu o caixa. Se o dinheiro aparecer, lance um <b>suprimento</b> (💰 Caixa → Despesa, sangria ou suprimento).`
+      : `Sobrou dinheiro na gaveta. Confira a contagem. Se o valor certo era o do fechamento, tire a diferença com uma <b>sangria</b> (💰 Caixa → Despesa, sangria ou suprimento).`)
+    : 'Confira com o motoboy e, se precisar, ligue para o cliente para confirmar que recebeu. O pedido também aparece em <b>✅ Feitos</b>, no cartão do pedido.';
+  const overlay = document.createElement('div');
+  overlay.className = 'gc-overlay dp-avisos-detalhe';
+  overlay.innerHTML = `
+    <div class="card gc-form" style="max-width:520px; width:100%; max-height:92vh; overflow-y:auto; margin:0;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3>⚠️ ${itens.length === 1 ? 'Divergência' : `${itens.length} divergências`}</h3>
+        <button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button>
+      </div>
+      ${itens.map(i => `<div class="dp-detalhe-item"><div class="dp-detalhe-txt">${i.html}</div><p class="gc-dica">👉 ${dica(i)}</p></div>`).join('')}
+      <div class="dp-avisos-botoes">
+        <button type="button" class="btn-primary" data-ok>Ok, já vi tudo</button>
+        <button type="button" class="btn-outline-sm" data-fechar>Fechar</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const fechar = () => overlay.remove();
+  overlay.querySelectorAll('[data-fechar]').forEach(b => b.onclick = fechar);
+  overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
+  overlay.querySelector('[data-ok]').onclick = () => { fechar(); marcarVistos(itens.map(i => i.id)); desenharAvisosDono(); };
 }
 
 function renderizarConcluidos() {
