@@ -1,6 +1,7 @@
 // Site de vendas do Delivery Pro (página inicial, sem loja na URL).
 // Preços e WhatsApp vêm da configuração do Master (/api/saas).
 import { esc, formatarCentavos } from './config.js';
+import { LIMITES_PLANO } from './plano.js';
 
 const RECURSOS = [
   ['🛍️', 'Cardápio com a sua marca', 'Link próprio e QR Code para Instagram, WhatsApp e mesa. Fotos, tamanhos, adicionais e ofertas do dia.', 'vermelho'],
@@ -45,6 +46,8 @@ const FAQ = [
   ['Funcionário pode cancelar pedido ou mexer no caixa escondido?', 'Não sem você saber. Cancelar e tirar item pedem o PIN do dono ou do supervisor, e tudo fica registrado num histórico que ninguém apaga.'],
   ['Meus motoboys precisam baixar algo?', 'Não. Eles entram pelo link que o app gera no cadastro da equipe, com e-mail e senha.'],
   ['Posso usar com motoboy de aplicativo ou avulso?', 'Pode. Dá para entregar com a sua equipe pelo app, ou mandar o resumo e o mapa para um motoboy avulso pelo WhatsApp.'],
+  ['Quantas pessoas posso cadastrar?', `No Essencial: ${LIMITES_PLANO.essencial.equipe} funcionário, ${LIMITES_PLANO.essencial.motoboys} motoboys e ${LIMITES_PLANO.essencial.caixas} caixa. No Pro: ${LIMITES_PLANO.pro.equipe} funcionários, ${LIMITES_PLANO.pro.motoboys} motoboys e ${LIMITES_PLANO.pro.caixas} caixas. O dono não conta. Precisa de mais? Fale com a gente que liberamos um limite maior para a sua loja.`],
+  ['Posso mudar de plano depois?', 'Pode, quando quiser. Ao mudar, os dias que você já pagou não se perdem: eles são somados ao novo período.'],
   ['E se eu não gostar?', 'Você testa grátis por 7 dias, sem cartão. Se não fizer sentido, é só não assinar.']
 ];
 
@@ -184,6 +187,15 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
         </div>
       </section>
 
+      <section class="st-sec st-simulador">
+        <h2>🎬 Veja funcionando agora</h2>
+        <p class="st-sub">Simule uma entrega de verdade, com a moto andando pelas ruas reais até onde você está, ou vários motoboys entregando ao mesmo tempo. Não precisa cadastro.</p>
+        <div class="st-sim-botoes">
+          <a class="st-btn" href="/demo" target="_blank" rel="noopener">🛵 Abrir o simulador de rotas</a>
+        </div>
+        <p class="st-limites-nota">É só demonstração: nenhum pedido de verdade é criado.</p>
+      </section>
+
       <section class="st-sec">
         <h2>Comece hoje, em 3 passos</h2>
         <div class="st-passos">
@@ -194,7 +206,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
 
       <section class="st-sec" id="planos">
         <h2>Planos sem surpresa</h2>
-        <p class="st-sub">Mensalidade fixa, sem comissão e sem fidelidade. Teste 7 dias grátis antes de decidir.</p>
+        <p class="st-sub">Mensalidade fixa, sem comissão e sem fidelidade. O teste grátis vem com tudo do Pro, para você conhecer o sistema inteiro antes de decidir.</p>
         <div class="st-planos" id="st-planos"><p class="st-sub">Carregando os planos...</p></div>
       </section>
 
@@ -247,15 +259,22 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   const zap = String(cfg.whatsappSuporte || '').replace(/\D/g, '');
   const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o Delivery Pro.')}` : '';
   const planos = [
-    { nome: 'Essencial', preco: cfg.precoEssencialCentavos, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'Estoque, fidelidade e avaliações'] },
-    { nome: 'Pro', preco: cfg.precoProCentavos, destaque: true, itens: ['Tudo do Essencial', 'App do motoboy com rota inteligente', 'Cliente acompanha a moto ao vivo', 'Chat cliente e entregador e avisos no celular', 'Vários caixas, auditoria e fechamento geral', 'Equipe, acerto dos motoboys e relatórios'] }
+    { nome: 'Essencial', subtitulo: 'Para começar ou operação enxuta', preco: cfg.precoEssencialCentavos, limites: LIMITES_PLANO.essencial, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'App do motoboy e cliente vendo a moto no mapa', 'Estoque, fidelidade e avaliações'] },
+    { nome: 'Pro', subtitulo: 'Para crescer com equipe e entregas', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro, itens: ['Tudo do Essencial', 'Relatórios e indicadores da loja', 'Auditoria do caixa e fechamento geral', 'Acerto e repasse dos motoboys', 'Troca de operador por PIN entre caixas'] }
   ];
   const elPlanos = $('st-planos');
   if (elPlanos) elPlanos.innerHTML = planos.map(p => `
     <div class="st-plano${p.destaque ? ' destaque' : ''}">
       ${p.destaque ? '<span class="st-plano-selo">Mais completo</span>' : ''}
       <h3>${p.nome}</h3>
+      <p class="st-plano-sub">${p.subtitulo}</p>
       <p class="st-preco">${p.preco ? `${formatarCentavos(p.preco)}<small>/mês</small>` : '<small>Fale com a gente</small>'}</p>
+      <div class="st-limites">
+        <div><strong>${p.limites.equipe}</strong><span>${p.limites.equipe === 1 ? 'funcionário' : 'funcionários'}</span></div>
+        <div><strong>${p.limites.motoboys}</strong><span>motoboys</span></div>
+        <div><strong>${p.limites.caixas}</strong><span>${p.limites.caixas === 1 ? 'caixa' : 'caixas'}</span></div>
+      </div>
+      <p class="st-limites-nota">Além do dono, que não conta no limite.</p>
       <ul>${p.itens.map(i => `<li>✔ ${i}</li>`).join('')}</ul>
       <button class="st-btn${p.destaque ? '' : ' st-btn-sec'}" type="button" data-cadastro>Começar teste grátis</button>
     </div>`).join('');

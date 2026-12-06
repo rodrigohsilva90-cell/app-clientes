@@ -1,4 +1,5 @@
-// Simulador de rota ao vivo (/demo) — SÓ PARA A CONTA MASTER (vendas presenciais).
+// Simulador de rota ao vivo (/demo). Aberto a qualquer visitante (link no site de vendas).
+// Com ?loja=slug (sair do endereço de uma loja real) é SÓ PARA A CONTA MASTER (vendas presenciais).
 // Mostra ao lojista, na frente dele, a tela que o cliente vê, com uma moto virtual andando
 // pelas ruas reais até onde o vendedor está. Não cria pedido nenhum.
 // ?loja=slug usa o endereço e o nome dessa loja como ponto de saída.
@@ -72,11 +73,13 @@ async function ehMaster() {
 
 export async function iniciarDemo(root) {
   root.innerHTML = '<div class="card"><p>Carregando...</p></div>';
-  if (!(await ehMaster())) {
-    root.innerHTML = '<div class="card"><h3>🔒 Acesso restrito</h3><p>O simulador de rota é exclusivo da conta Master. Entre pelo botão "Entrar" no topo.</p></div>';
+  const pedeLoja = new URLSearchParams(window.location.search).has('loja');
+  if (pedeLoja && !(await ehMaster())) {
+    root.innerHTML = '<div class="card"><h3>🔒 Acesso restrito</h3><p>Simular a partir do endereço de uma loja é exclusivo da conta Master. Entre pelo botão "Entrar" no topo.</p><p><a href="/demo">Ver a demonstração aberta</a></p></div>';
     return;
   }
-  const loja = await lojaDaUrl();
+  const publico = !pedeLoja;
+  const loja = pedeLoja ? await lojaDaUrl() : null;
   const nomeLoja = loja ? loja.nome : 'Pizzaria Demonstração';
   root.innerHTML = `
     <div class="card demo-topo">
@@ -105,7 +108,12 @@ export async function iniciarDemo(root) {
       <strong>🛵 Entregador a caminho</strong> <span class="demo-eta" id="demo-eta"></span>
       <div id="demo-mapa" style="height:300px; border-radius:8px; margin-top:10px; z-index:1;"></div>
     </div>
-    <div class="card hidden" id="demo-final"></div>`;
+    <div class="card hidden" id="demo-final"></div>
+    ${publico ? `<div class="card demo-cta">
+      <strong>Gostou? Isso já vem pronto no Delivery Pro.</strong>
+      <p class="gc-dica">Cardápio online sem comissão, app do motoboy e cliente vendo a moto no mapa, em todos os planos.</p>
+      <a class="btn-primary" href="/#planos" style="text-decoration:none; text-align:center; display:block;">🚀 Ver planos e testar grátis</a>
+    </div>` : ''}`;
 
   const btn = root.querySelector('#demo-iniciar');
   let rodando = false;

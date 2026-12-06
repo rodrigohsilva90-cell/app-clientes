@@ -1842,3 +1842,15 @@ body:has(.in-overlay), body:has(.gc-overlay.dp-tela-cheia) { overflow: hidden; }
 .eq-plano { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: var(--bg-muted, #f3f4f6); font-size: 14px; }
 .eq-plano small { flex-basis: 100%; color: var(--text-muted); }
 .eq-cheio, .eq-fora { color: var(--danger); }
+
+/* Site de vendas: limites de cada plano */
+.st-plano-sub { margin: -4px 0 6px; color: var(--text-muted); font-size: 14px; }
+.st-limites { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0 2px; }
+.st-limites div { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border-radius: 10px; background: var(--bg-muted, #f3f4f6); }
+.st-limites strong { font-size: 22px; line-height: 1.1; }
+.st-limites span { font-size: 12px; color: var(--text-muted); }
+.st-limites-nota { margin: 2px 0 8px; font-size: 12px; color: var(--text-muted); text-align: center; }
+.st-simulador { text-align: center; }
+.st-sim-botoes { display: flex; justify-content: center; margin: 14px 0 6px; }
+
+.demo-cta { text-align: center; }

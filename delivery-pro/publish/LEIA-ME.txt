@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 cda52ccfd95c37e4984e0d636a45d9e3608a2a60a154247a880da806cddfee18).
+worker.js = cópia EXATA do que está no ar (sha256 594432525d6a9a9148a3f1ffbe377fb9a6d10a582bb71d237b9ba15e3523cdac).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -372,3 +372,11 @@ Privacidade do entregador + chat da entrega (sw v91):
 == Como usar com os planos (sw v115) ==
 - js/ajuda.js ganhou a seção "Planos: Essencial e Pro" e notas de plano em Caixa, Motoboys, Equipe e Relatórios.
   O guia em documento (Claude Docs) recebeu as mesmas mudanças.
+
+== Site de vendas: limites dos planos e simulador aberto (sw v116) ==
+- js/site.js: cada plano mostra 3 números (funcionários, motoboys, caixas) lidos de LIMITES_PLANO (js/plano.js),
+  itens revisados (motoboy está nos dois planos; Pro = relatórios, auditoria, acerto/repasse) e 2 novas perguntas no FAQ.
+- js/site.js: nova seção "Veja funcionando agora" com botão para /demo.
+- js/demo.js: /demo agora é aberto a qualquer visitante (sem ?loja). Com ?loja=slug continua só para o Master.
+  Na versão aberta aparece um cartão "Ver planos e testar grátis" no fim.
+- js/assinatura.js: a tela de assinatura vencida mostra os mesmos limites.

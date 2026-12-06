@@ -155,8 +155,8 @@ export async function telaBloqueio(ass, ehDono) {
   const economia = Math.round(totalCentavos * pct / 100);
   const titulo = ass.motivo === 'teste_vencido' ? 'Seu teste grátis terminou' : ass.motivo === 'pagamento_vencido' ? 'Sua assinatura venceu' : 'Sua loja está pausada';
   const planos = [
-    { nome: 'Essencial', preco: cfg.precoEssencialCentavos, itens: ['Cardápio online e pedidos ilimitados', 'Painel, cozinha e caixa', 'Frete por distância'] },
-    { nome: 'Pro', preco: cfg.precoProCentavos, itens: ['Tudo do Essencial', 'Motoboys com GPS ao vivo', 'Equipe e relatórios'] }
+    { nome: 'Essencial', preco: cfg.precoEssencialCentavos, itens: ['Cardápio online e pedidos ilimitados', 'Painel, cozinha, caixa e app do motoboy', '1 funcionário, 2 motoboys e 1 caixa'] },
+    { nome: 'Pro', preco: cfg.precoProCentavos, itens: ['Tudo do Essencial', 'Relatórios, auditoria e acerto dos motoboys', '10 funcionários, 15 motoboys e 8 caixas'] }
   ];
   root.innerHTML = `
     <div class="card ass-bloqueio">
