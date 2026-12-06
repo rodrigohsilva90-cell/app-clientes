@@ -2117,7 +2117,7 @@ ${window.isAiMasterNow() ? '<button type="button" class="btn-act btn-ai-msg" sty
           </div>
 
           ${(!client.isTrial && referralFirstDiscount > 0 && (client.referredBy || client.referredById) && !client.firstDiscountGiven && !(Array.isArray(client.paymentHistory) && client.paymentHistory.length)) ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.74rem; margin-bottom:8px; padding:6px 8px; border:1px solid #a78bfa; border-radius:6px;"><span>🎁 <strong>Indicado por ${safeEsc(client.referredBy || 'amigo')}</strong> — ainda sem desconto de boas-vindas</span><button type="button" class="btn-first-discount" style="background:#7c3aed; color:#fff; border:none; padding:3px 9px; border-radius:4px; font-weight:700; font-size:0.7rem; cursor:pointer;">Dar ${safeFormatCurrency(referralFirstDiscount, false)}</button></div>` : ''}
-          ${(parseFloat(client.owedAmount) > 0) ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.74rem; margin-bottom:8px; padding:6px 8px; border:1px solid #f59e0b; border-radius:6px;"><span>💳 <strong>A receber:</strong> ${safeFormatCurrency(parseFloat(client.owedAmount), priv)}${client.owedPromiseDate ? ` <span style="color:${client.owedPromiseDate < safeGetTodayLocal() ? '#dc2626' : '#92400e'};">• ${client.owedPromiseDate < safeGetTodayLocal() ? 'atrasado, era' : 'vai pagar'} ${formatDateYY(client.owedPromiseDate)}</span>` : ''}</span><button type="button" class="btn-mark-paid" style="background:#16a34a; color:#fff; border:none; padding:3px 9px; border-radius:4px; font-weight:700; font-size:0.7rem; cursor:pointer;">✓ Marcar pago</button></div>` : ''}
+          ${(parseFloat(client.owedAmount) > 0) ? `<div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; font-size:0.74rem; margin-bottom:8px; padding:6px 8px; border:1px solid #f59e0b; border-radius:6px;"><span>💳 <strong>A receber:</strong> ${safeFormatCurrency(parseFloat(client.owedAmount), priv)}${client.owedPromiseDate ? ` <span style="color:${client.owedPromiseDate < safeGetTodayLocal() ? '#dc2626' : '#92400e'};">• ${client.owedPromiseDate < safeGetTodayLocal() ? 'atrasado, era' : 'vai pagar'} ${formatDateYY(client.owedPromiseDate)}</span>` : ''}</span><span style="display:flex; gap:4px; flex-shrink:0;"><button type="button" class="btn-owed-date" style="background:#d97706; color:#fff; border:none; padding:3px 7px; border-radius:4px; font-weight:700; font-size:0.7rem; cursor:pointer;">📅 Mudar data</button><button type="button" class="btn-mark-paid" style="background:#16a34a; color:#fff; border:none; padding:3px 9px; border-radius:4px; font-weight:700; font-size:0.7rem; cursor:pointer;">✓ Marcar pago</button></span></div>` : ''}
           ${portalAccessLine(client) ? `<div style="font-size:0.72rem; margin-bottom:8px;">${portalAccessLine(client)}</div>` : ''}
           <div style="display: flex; gap: 6px; flex-wrap: wrap;">
             <button type="button" class="btn-act-sub btn-toggle-block" title="${client.isBlocked ? 'Desbloquear acesso' : 'Bloquear acesso'}" style="flex: 1 1 100%; padding: 6px; font-size: 0.72rem; border: 1px solid ${client.isBlocked ? '#fde68a' : 'var(--border)'}; background: ${client.isBlocked ? '#fffbeb' : 'var(--surface)'}; color: ${client.isBlocked ? '#92400e' : 'var(--text-muted)'}; border-radius: 4px; cursor: pointer;">${client.isBlocked ? '🔓 Desbloquear acesso' : '🔒 Bloquear acesso'}</button>
@@ -2268,6 +2268,8 @@ ${window.isAiMasterNow() ? '<button type="button" class="btn-act btn-ai-msg" sty
       if (btnFirstDisc) btnFirstDisc.addEventListener('click', (e) => { e.stopPropagation(); giveFirstDiscount(client.id); });
       const btnMarkPaid = card.querySelector('.btn-mark-paid');
       if (btnMarkPaid) btnMarkPaid.addEventListener('click', (e) => { e.stopPropagation(); markOwedPaid(client.id); });
+      const btnOwedDate = card.querySelector('.btn-owed-date');
+      if (btnOwedDate) btnOwedDate.addEventListener('click', (e) => { e.stopPropagation(); changeOwedDate(client.id); });
       const btnUndoRenew = card.querySelector('.btn-undo-renew');
       if (btnUndoRenew) btnUndoRenew.addEventListener('click', async (e) => { e.stopPropagation(); try { await undoLastRenewal(client.id); } catch (err) { alert('Erro: ' + err.message); } });
       card.querySelector('.btn-delete-quick').addEventListener('click', (e) => {
@@ -3488,6 +3490,39 @@ window.startOwedQueue = function() {
     emptyMsg: 'Ninguém ficou de pagar até hoje. 🎉'
   });
 };
+// "📅 Mudar data" no card: troca o dia em que o cliente prometeu pagar, sem desfazer a renovação
+window.changeOwedDate = function(id) {
+  const c = clients.find(x => x.id === id);
+  if (!c) return;
+  const today = safeGetTodayLocal();
+  const atual = c.owedPromiseDate && c.owedPromiseDate >= today ? c.owedPromiseDate : addDaysLocal(today, 1);
+  const ov = document.createElement('div');
+  ov.className = 'modal-backdrop';
+  ov.style.cssText = 'display:flex; z-index:10040;';
+  const esc2 = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  ov.innerHTML = `<div class="modal-card" style="max-width:360px; text-align:left;">
+    <h3 style="margin:0 0 4px; font-size:1.05rem;">📅 Quando ${esc2(String(c.name || '').trim().split(/\s+/)[0] || 'o cliente')} vai pagar?</h3>
+    <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 10px;">A receber: <b>${safeFormatCurrency(parseFloat(c.owedAmount) || 0, false)}</b>${c.owedPromiseDate ? ` · data atual: ${formatDateYY(c.owedPromiseDate)}` : ' · sem data combinada'}. No dia escolhido ele entra no aviso "ficou de pagar" e na notificação das 8h.</p>
+    <input type="date" id="owedDateInp" min="${today}" value="${atual}" style="width:100%; padding:8px; margin-bottom:10px;">
+    <div style="display:flex; gap:6px;">
+      <button type="button" id="owedDateCancel" class="btn-cancel" style="flex:1; padding:9px;">Cancelar</button>
+      <button type="button" id="owedDateSave" class="btn-auth" style="flex:1.4; padding:9px; background:#d97706;">Salvar data</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.querySelector('#owedDateCancel').onclick = close;
+  ov.querySelector('#owedDateSave').onclick = async (e) => {
+    const v = ov.querySelector('#owedDateInp').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < today) return alert('Escolha hoje ou uma data futura.');
+    e.currentTarget.disabled = true;
+    try {
+      await (typeof db !== 'undefined' ? db : firebase.firestore()).collection('clients').doc(c.id).update({ owedPromiseDate: v, owedRemindedAt: firebase.firestore.FieldValue.delete() });
+      close();
+      if (typeof showToast === 'function') showToast(`Combinado: ${c.name} vai pagar em ${formatDateYY(v)}.`);
+    } catch (err) { e.currentTarget.disabled = false; alert('Não consegui salvar: ' + err.message); }
+  };
+};
+
 window.updateOwedReminder = function() {
   const box = document.getElementById('owedReminderBox');
   if (!box) return;
