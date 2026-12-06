@@ -1238,7 +1238,10 @@ async function turnoMotoboy(request, env) {
     try { usuario = await verificarTokenFirebase(token, conta.project_id); }
     catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
     const fs = await firestore(env);
-    const [entregador, loja] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(`lojas/${lojaId}`)]);
+    const [ent0, loja] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`), fs.ler(`lojas/${lojaId}`)]);
+    // Dono/balcão que fez entrega pelo app do entregador também encerra o turno e é acertado (fica na ficha da equipe)
+    const entregador = ent0 || await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
+    const colPessoa = ent0 ? 'entregadores' : 'equipe';
     if (!entregador) throw new ErroPedido('Sua conta não é de entregador desta loja.', 403);
     if (entregador.foraDoLimite === true) throw new ErroPedido(MSG_LIMITE, 403);
     // Motoboy aponta que o valor/bairro de uma corrida está errado: fica "em disputa" e o balcão vê o alerta antes de pagar
@@ -1259,7 +1262,7 @@ async function turnoMotoboy(request, env) {
     // Chave Pix do motoboy (aparece para o balcão na hora de pagar por Pix)
     if (corpo.acao === 'pix') {
       const chave = textoLimpo(corpo.chavePix, 80);
-      await fs.incrementar(`lojas/${lojaId}/entregadores/${usuario.sub}`, {}, { chavePix: chave || null });
+      await fs.incrementar(`lojas/${lojaId}/${colPessoa}/${usuario.sub}`, {}, { chavePix: chave || null });
       entregador.chavePix = chave || null;
     }
     let ext = await extratoTurno(fs, lojaId, usuario.sub, loja);
@@ -1422,7 +1425,7 @@ async function acertosMotoboy(request, env) {
       return jsonResponse({ ok: true, noCaixa, trocoCentavos: novo, nome: nomeEnt });
     }
     if (corpo.acao === 'previa') {
-      const ent = await fs.ler(`lojas/${lojaId}/entregadores/${uid}`);
+      const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
       return jsonResponse({ ...(await extratoTurno(fs, lojaId, uid, loja, { periodo: corpo.periodo === 'dia' ? 'dia' : 'semana' })), chavePix: (ent && ent.chavePix) || null });
     }
     // Corrida em disputa: o balcão corrige o valor (ou mantém) e ela volta a "pendente"
@@ -1442,7 +1445,7 @@ async function acertosMotoboy(request, env) {
     }
     if (corpo.acao === 'confirmar') {
       const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar o motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
-      const ent = await fs.ler(`lojas/${lojaId}/entregadores/${uid}`);
+      const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
       const periodo = corpo.periodo === 'dia' ? 'dia' : 'semana';
       const ext = await extratoTurno(fs, lojaId, uid, loja, { periodo });
       if (ext.emRota) throw new ErroPedido('Este entregador ainda tem entrega em rota.', 409);
@@ -1500,10 +1503,18 @@ async function acertosMotoboy(request, env) {
       return jsonResponse({ ok: true, acertoId, noCaixa, resumo: { ...resumo, confirmadoEm: new Date().toISOString() } });
     }
     // listar: um resumo por entregador cadastrado
-    const [entregadores, acertos] = await Promise.all([fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/acertos_motoboy`)]);
+    const [entregadores0, acertos, equipe] = await Promise.all([fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/acertos_motoboy`), fs.listar(`lojas/${lojaId}/equipe`)]);
+    const jaListados = new Set(entregadores0.map(e => e.id));
+    // Equipe (balcão, gerente, cozinha) que fez entrega pelo app do entregador: aparece só quando tem algo para acertar.
+    // O dono fica de fora: o dinheiro das entregas dele já é dele.
+    const daEquipe = (await Promise.all(equipe.filter(m => !jaListados.has(m.id) && m.papel !== 'dono').slice(0, 15).map(async (m) => {
+      const ext = await extratoTurno(fs, lojaId, m.id, loja);
+      return ext.corridas.length || ext.fundoTrocoCentavos || ext.emRota ? { ...m, nome: `${m.nome || 'Equipe'} (equipe)` } : null;
+    }))).filter(Boolean);
+    const entregadores = [...entregadores0, ...daEquipe];
     const hoje = diaDaLoja(loja);
     const deHoje = acertos.filter(a => a.confirmadoEm && diaDaLoja(loja, new Date(a.confirmadoEm)) === hoje);
-    const lista = await Promise.all(entregadores.slice(0, 20).map(async (e) => {
+    const lista = await Promise.all(entregadores.slice(0, 30).map(async (e) => {
       const ext = await extratoTurno(fs, lojaId, e.id, loja);
       const meus = deHoje.filter(a => a.uid === e.id);
       const mes = hoje.slice(0, 7);
