@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 6aa917839a59fcc98a1dc9bc6ccf4a7d1af2ba6b70aaf65775f3bbd5ebaccb36).
+worker.js = cópia EXATA do que está no ar (sha256 d20a29e046439139a539a5277a526d927b88a89bbb92f98de7f3aa244f2790eb).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -341,3 +341,14 @@ Privacidade do entregador + chat da entrega (sw v91):
 - Caixa (balcão/gerente) que acabou de entrar com a senha: se o caixa estiver fechado, abre sozinho com o valor
   que ficou na gaveta no último fechamento (ou o fundo de troco padrão). Aviso na tela: se for outro valor, lance suprimento/sangria.
 - Todo caixa novo já nasce aceitando todas as formas de pagamento, inclusive dinheiro (possuiGavetaDinheiro: true).
+
+== Planos Essencial x Pro (sw v112) ==
+- Regra: temPro(loja) = plano diferente de 'essencial' (teste e lojas sem plano têm tudo). Está em js/plano.js e no Worker.
+- Só no Pro: app do motoboy, mapa dos motoboys, repasse e acerto dos motoboys, equipe (logins de balcão/gerente/cozinha/
+  entregador), vários caixas, auditoria, relatórios (Indicadores e Relatório de vendas) e avisos no celular para o cliente.
+- No Essencial: aparece 🔒 nos botões e uma janela "é do plano Pro" (com Pix para mudar e link do suporte).
+  Funcionário que entrar numa loja Essencial vê tela bloqueada; só o dono usa o painel e o caixa.
+- Servidor: equipe 'adicionar' recusa no Essencial; /api/pdv recusa quem não é dono e a auditoria ('logs');
+  aparelho novo no Essencial usa o caixa principal (não cria CX2).
+- Master: botão "↔ Mudar para Pro/Essencial (mesmo vencimento)". Dar 30 dias (ou pagar por Pix) somando ao vencimento
+  que ainda vale, mesmo trocando de plano.

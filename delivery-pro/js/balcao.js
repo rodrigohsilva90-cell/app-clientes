@@ -20,7 +20,7 @@ import { pedirAceiteTermos } from './termos.js';
 import { abrirRelatorios } from './relatorios.js';
 import { abrirClientes, abrirConfigFidelidade } from './clientes.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
-import { bannerAssinatura, telaBloqueio } from './assinatura.js';
+import { bannerAssinatura, telaBloqueio, exigirPro, cadeadoPro, lojaTemPro } from './assinatura.js';
 import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
@@ -72,6 +72,8 @@ export async function iniciarBalcao(opcoes = {}) {
   if (!papel) return telaSoEquipe(root, erroLeitura ? 'erro' : 'fora', opcoes.cozinha);
   const assinatura = statusAssinatura(AppState.lojaDados);
   if (!assinatura.ativa) return telaBloqueio(assinatura, papel === 'dono');
+  // Plano Essencial: só o dono entra (logins de funcionários são do Pro)
+  if (papel !== 'dono' && !lojaTemPro()) return telaSoEquipe(root, 'plano', opcoes.cozinha);
   // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
   if (papel === 'cozinha' || opcoes.cozinha) return iniciarKds(meuNome, { voltar: papel !== 'cozinha' });
   const ehDono = papel === 'dono';
@@ -98,7 +100,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-pausa" class="btn-outline-sm">⏸ Pausar pedidos</button>
         <button id="btn-pedido-manual" class="btn-pdv-abrir">🧾 Pedido Balcão / Telefone</button>
         <button id="btn-estoque" class="btn-outline-sm">📦 Estoque</button>
-        <button id="btn-frota" class="btn-outline-sm">🗺️ Motoboys</button>
+        <button id="btn-frota" class="btn-outline-sm">${cadeadoPro('🗺️ Motoboys')}</button>
         <a id="btn-cozinha" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/cozinha" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}</a>
         <button id="btn-despesa" class="btn-outline-sm" hidden>💸 Despesa / Sangria</button>
         <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
@@ -171,7 +173,7 @@ export async function iniciarBalcao(opcoes = {}) {
         dono: ehDono,
         abrirConfigCaixa: ehDono ? (foco) => import('./config-caixa.js').then(m => m.abrirConfigCaixa(foco)) : null,
         atalhos: ehDono ? [
-          { icone: '📊', nome: 'Relatório de vendas (pedidos)', abrir: () => abrirRelatorios() },
+          { icone: '📊', nome: 'Relatório de vendas (pedidos)', abrir: () => exigirPro('O relatório de vendas') && abrirRelatorios() },
           { icone: '📇', nome: 'Clientes', abrir: () => abrirClientes() },
           { icone: '⭐', nome: 'Avaliações', abrir: () => abrirAvaliacoes() },
           { icone: '🛒', nome: 'Carrinhos abandonados', abrir: () => abrirCarrinhos() }
@@ -182,9 +184,9 @@ export async function iniciarBalcao(opcoes = {}) {
   // 📊 Relatórios: um botão só, com os Indicadores e os outros relatórios dentro
   const abrirMenuRelatorios = () => {
     const itens = [
-      { icone: '📈', nome: 'Como está a loja (Indicadores)', dica: 'Vendas, lucro estimado, tempo de entrega e mais vendidos', abrir: abrirTelaIndicadores },
+      { icone: '📈', nome: cadeadoPro('Como está a loja (Indicadores)'), dica: 'Vendas, lucro estimado, tempo de entrega e mais vendidos', abrir: () => exigirPro('Indicadores da loja') && abrirTelaIndicadores() },
       ...(ehDono ? [
-        { icone: '🧾', nome: 'Relatório de vendas', dica: 'Pedidos por dia, forma de pagamento e produtos', abrir: () => abrirRelatorios() },
+        { icone: '🧾', nome: cadeadoPro('Relatório de vendas'), dica: 'Pedidos por dia, forma de pagamento e produtos', abrir: () => exigirPro('O relatório de vendas') && abrirRelatorios() },
         { icone: '📇', nome: 'Clientes', dica: 'Quem compra mais e quem sumiu', abrir: () => abrirClientes() },
         { icone: '⭐', nome: 'Avaliações', dica: 'O que os clientes acharam dos pedidos', abrir: () => abrirAvaliacoes() }
       ] : []),
@@ -223,13 +225,14 @@ export async function iniciarBalcao(opcoes = {}) {
         dono: ehDono, caixaAberto: Boolean(estadoCaixa.caixaAberto),
         abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
         despesa: () => lancarMovimento(estadoCaixa),
-        acertos: () => abrirAcertos(),
-        painelCaixas: (aba) => abrirPainelPdv(aba, { gerente: !ehDono })
+        acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
+        semPro: !lojaTemPro(),
+        painelCaixas: (aba) => (aba === 'auditoria' && !exigirPro('A auditoria')) || abrirPainelPdv(aba, { gerente: !ehDono })
       });
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };
   if (veIndicadores) {
-    abrirIndicadoresDoAviso = () => { telaCheiaNaProxima(); abrirTelaIndicadores(); };
+    abrirIndicadoresDoAviso = () => { if (!exigirPro('Indicadores da loja')) return; telaCheiaNaProxima(); abrirTelaIndicadores(); };
     escutarDivergencias();
     document.querySelector('#bc-nav [data-nav="indicadores"]').onclick = abrirMenuRelatorios;
     document.getElementById('btn-relatorios').onclick = abrirMenuRelatorios;
@@ -249,6 +252,7 @@ export async function iniciarBalcao(opcoes = {}) {
   if (opcoes.pdv) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => history.replaceState(null, '', `/${AppState.slug}/painel`) });
   document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
   document.getElementById('btn-frota').onclick = async () => {
+    if (!exigirPro('O mapa dos motoboys')) return;
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }
     catch (err) { console.error(err); showToast('Não foi possível abrir o mapa agora.'); }
   };
@@ -1027,7 +1031,7 @@ async function abrirEstoqueRapido() {
 
 // ===================== Menu único de configurações do dono =====================
 // Tudo o que é ajuste da loja fica aqui, separado por assunto, para o painel ter poucos botões.
-const MENU_CONFIG = [
+const menuConfig = () => [
   { titulo: '🍕 Cardápio', itens: [
     { icone: '🍕', nome: 'Produtos e preços', dica: 'Adicionar, editar, fotos, ofertas e estoque', abrir: () => abrirGestaoCardapio() },
     { icone: '📥', nome: 'Importar cardápio', dica: 'Modelo pronto do seu ramo ou planilha', abrir: () => abrirImportarCardapio() }
@@ -1043,12 +1047,12 @@ const MENU_CONFIG = [
   ] },
   { titulo: '💰 Caixa', itens: [
     { icone: '💰', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },
-    { icone: '⚙', nome: 'Configurar caixas (CX1–CX8)', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
+    { icone: '⚙', nome: lojaTemPro() ? 'Configurar caixas (CX1–CX8)' : 'Configurar o caixa', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
     { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() }
   ] },
   { titulo: '👥 Equipe', itens: [
-    { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha e motoboys', abrir: () => abrirEquipe() },
-    { icone: '🛵', nome: 'Repasse dos motoboys', dica: 'Diária, valor por entrega, chuva e meta', abrir: () => abrirConfigRepasse() }
+    { icone: '👥', nome: cadeadoPro('Equipe e entregadores'), dica: 'Balcão, gerente, cozinha e motoboys', abrir: () => exigirPro('Equipe e entregadores') && abrirEquipe() },
+    { icone: '🛵', nome: cadeadoPro('Repasse dos motoboys'), dica: 'Diária, valor por entrega, chuva e meta', abrir: () => exigirPro('O repasse dos motoboys') && abrirConfigRepasse() }
   ] },
   { titulo: '🔒 Segurança', itens: [
     { icone: '📦', nome: 'Baixar backup da loja', dica: 'Arquivo com cardápio, pedidos, clientes e acertos', abrir: () => baixarBackupLoja() }
@@ -1061,6 +1065,7 @@ async function abrirPainelPdv(aba, opcoes = {}) {
 }
 
 function abrirMenuConfig() {
+  const MENU_CONFIG = menuConfig();
   // Aviso único (por aparelho) da mudança de lugar dos relatórios
   let avisoMigracao = false;
   try { avisoMigracao = !localStorage.getItem('dp_aviso_indicadores_v1'); localStorage.setItem('dp_aviso_indicadores_v1', '1'); } catch (_) {}
@@ -1358,6 +1363,8 @@ function telaSoEquipe(root, motivo, cozinha) {
   const area = cozinha ? textoLoja('Cozinha', AppState.lojaDados) : 'Painel da loja';
   const msg = motivo === 'login'
     ? `Esta é a área da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Entre com o e-mail e a senha que o dono cadastrou para você.`
+    : motivo === 'plano'
+      ? `A <strong>${esc(AppState.lojaDados.nome)}</strong> está no plano Essencial, que não tem logins para funcionários. Peça ao dono para mudar para o plano Pro, ou use o login do dono neste aparelho.`
     : motivo === 'erro'
       ? 'Não foi possível conferir o seu acesso agora (internet?). Tente de novo em instantes.'
       : `A conta <strong>${esc((auth.currentUser && auth.currentUser.email) || '')}</strong> não faz parte da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Peça ao dono para te cadastrar em ⚙ Configurações → Equipe, ou entre com outra conta.`;
@@ -1367,7 +1374,7 @@ function telaSoEquipe(root, motivo, cozinha) {
       <p>${msg}</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
         ${motivo === 'login' ? '<button class="btn-primary" type="button" data-entrar style="width:auto;">Entrar</button>'
-          : motivo === 'erro' ? '<button class="btn-primary" type="button" data-recarregar style="width:auto;">Tentar de novo</button>'
+          : motivo === 'erro' || motivo === 'plano' ? '<button class="btn-primary" type="button" data-recarregar style="width:auto;">Tentar de novo</button>'
           : '<button class="btn-primary" type="button" data-sair style="width:auto;">Entrar com outra conta</button>'}
         <a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a>
       </div>

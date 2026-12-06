@@ -2,6 +2,7 @@
 // A auditoria é gravada só pelo servidor (/api/pdv) e não pode ser apagada pelo app.
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { exigirPro, lojaTemPro } from './assinatura.js';
 import { partesDoPagamento, reabrirFechamento, fecharCaixa } from './turno.js';
 import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -39,7 +40,7 @@ export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
         ${soGeral ? '<button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>' : `
         <button type="button" class="rl-chip" data-aba="aovivo">📺 Caixa ao vivo</button>
         <button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>
-        <button type="button" class="rl-chip" data-aba="auditoria">📜 Auditoria</button>
+        <button type="button" class="rl-chip" data-aba="auditoria">📜 Auditoria${lojaTemPro() ? '' : ' 🔒'}</button>
         <button type="button" class="rl-chip" data-aba="csv">📥 Planilhas do mês</button>
         <button type="button" class="rl-chip" data-aba="terminais">⚙ Caixas</button>`}
       </div>
@@ -52,6 +53,7 @@ export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
   const fechar = () => { limpar(); overlay.remove(); };
   overlay.querySelector('[data-fechar]').onclick = fechar;
   const abrirAba = (aba) => {
+    if (aba === 'auditoria' && !exigirPro('A auditoria')) return;
     limpar();
     overlay.querySelectorAll('[data-aba]').forEach(b => b.classList.toggle('ativo', b.dataset.aba === aba));
     if (aba === 'aovivo') parar = caixaAoVivo(box);

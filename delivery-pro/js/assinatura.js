@@ -1,6 +1,7 @@
 // Faixa de "teste grátis" no painel e tela de bloqueio persuasiva quando o teste/plano vence.
 import { db, auth, formatarCentavos, esc } from './config.js';
 import { AppState } from './router.js';
+import { temPro } from './plano.js';
 import { collection, query, where, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -182,4 +183,43 @@ export async function telaBloqueio(ass, ehDono) {
         }).join('')}
       </div>
     </div>`;
+}
+
+// ---- Recursos do plano Pro: no Essencial aparece um cadeado e esta janela ----
+export const lojaTemPro = () => temPro(AppState.lojaDados);
+export const cadeadoPro = (texto) => (lojaTemPro() ? texto : `${texto} 🔒`);
+// Devolve true se a loja pode usar; se não, mostra o aviso e devolve false
+export function exigirPro(recurso) {
+  if (lojaTemPro()) return true;
+  avisoPro(recurso);
+  return false;
+}
+export async function avisoPro(recurso) {
+  document.querySelectorAll('.pro-aviso').forEach(e => e.remove());
+  const overlay = document.createElement('div');
+  overlay.className = 'gc-overlay pro-aviso';
+  overlay.innerHTML = `<div class="card pro-janela" style="max-width:420px; width:100%; margin:0; text-align:center;">
+    <div style="font-size:40px;">🔒</div>
+    <h3>${esc(recurso || 'Este recurso')} é do plano Pro</h3>
+    <p class="gc-dica">Sua loja está no plano <strong>Essencial</strong>. No <strong>Pro</strong> você também tem: app do motoboy com rota e GPS ao vivo, cliente acompanhando a moto, chat com o entregador, logins para a equipe, vários caixas, auditoria, acerto dos motoboys e relatórios.</p>
+    <div data-acoes style="display:flex; flex-direction:column; gap:8px; margin-top:12px;"></div>
+    <button class="btn-outline-sm" type="button" data-fechar style="margin-top:8px;">Agora não</button>
+  </div>`;
+  document.body.appendChild(overlay);
+  const fechar = () => overlay.remove();
+  overlay.querySelector('[data-fechar]').onclick = fechar;
+  overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
+  const cfg = await configSaas();
+  const acoes = overlay.querySelector('[data-acoes]');
+  const link = linkAssinar(cfg, 'Pro');
+  const souDono = AppState.papelLoja === 'dono';
+  if (souDono && cfg.pagamentoOnline && cfg.precoProCentavos) {
+    const b = document.createElement('button');
+    b.className = 'btn-primary'; b.type = 'button';
+    b.textContent = `Mudar para o Pro (${formatarCentavos(cfg.precoProCentavos)}/mês)`;
+    b.onclick = () => { fechar(); abrirPagamentoAssinatura('pro'); };
+    acoes.appendChild(b);
+  }
+  if (link) acoes.insertAdjacentHTML('beforeend', `<a class="${acoes.children.length ? 'btn-outline-sm' : 'btn-primary'}" style="text-decoration:none; display:block; text-align:center;" href="${esc(link)}" target="_blank" rel="noopener">💬 Falar com o suporte</a>`);
+  if (!souDono) acoes.insertAdjacentHTML('beforeend', '<p class="gc-dica">Peça ao dono da loja para mudar o plano.</p>');
 }

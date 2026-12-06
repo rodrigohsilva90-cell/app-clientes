@@ -307,10 +307,10 @@ export function abrirCentralCaixa(opcoes = {}) {
     { icone: '📊', nome: 'Histórico e consolidado do dia', dica: 'Caixas do dia, quebra/sobra, retirado, reabrir (v2) e CSV', abrir: () => opcoes.painelCaixas('geral') },
     ...(dono ? [
       { icone: '📺', nome: 'Caixa ao vivo', dica: 'Cada caixa aberto agora: vendas, Pix, dinheiro na gaveta', abrir: () => opcoes.painelCaixas('aovivo') },
-      { icone: '📜', nome: 'Auditoria', dica: 'Quem fez o quê: descontos, estornos, correções de pagamento', abrir: () => opcoes.painelCaixas('auditoria') },
+      { icone: '📜', nome: opcoes.semPro ? 'Auditoria 🔒' : 'Auditoria', dica: 'Quem fez o quê: descontos, estornos, correções de pagamento', abrir: () => opcoes.painelCaixas('auditoria') },
       { icone: '📥', nome: 'Planilhas do mês (CSV)', dica: 'Vendas e registros para o contador', abrir: () => opcoes.painelCaixas('csv') }
     ] : []),
-    ...(opcoes.acertos ? [{ icone: '🛵', nome: 'Acerto dos motoboys', dica: 'Fechar o turno do motoboy e ver quanto pagar', abrir: opcoes.acertos }] : [])
+    ...(opcoes.acertos ? [{ icone: '🛵', nome: opcoes.semPro ? 'Acerto dos motoboys 🔒' : 'Acerto dos motoboys', dica: 'Fechar o turno do motoboy e ver quanto pagar', abrir: opcoes.acertos }] : [])
   ];
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';

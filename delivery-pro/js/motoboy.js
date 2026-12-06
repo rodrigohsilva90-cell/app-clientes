@@ -5,6 +5,7 @@ import { calcularRepasse } from './frete.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
+import { temPro } from './plano.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
@@ -67,6 +68,12 @@ export function iniciarMotoboy() {
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><button class="btn-primary" type="button" data-entrar style="width:auto;">Entrar</button>
       <a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a></div></div>`;
     root.querySelector('[data-entrar]').onclick = () => document.getElementById('btn-auth-action')?.click();
+    return;
+  }
+  // App do motoboy é do plano Pro
+  if (!temPro(AppState.lojaDados)) {
+    root.innerHTML = `<div class="card so-equipe"><h2>🔒 App do entregador</h2><p>A <strong>${esc(AppState.lojaDados.nome)}</strong> está no plano Essencial, que não tem o app do motoboy. Peça ao dono da loja para mudar para o plano Pro.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a></div></div>`;
     return;
   }
 

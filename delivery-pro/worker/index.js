@@ -778,7 +778,7 @@ async function aplicarPagamentoSaas(env, fs, mpId, tokenSaas) {
     if (primeira) {
       const loja = await fs.ler(`lojas/${cob.lojaId}`);
       const agora = Date.now();
-      const base = Math.max(agora, (loja && loja.plano === cob.plano && emMs(loja.pagoAte)) || 0);
+      const base = Math.max(agora, (loja && ['essencial', 'pro'].includes(loja.plano) && emMs(loja.pagoAte)) || 0);
       await fs.atualizar(`lojas/${cob.lojaId}`, { plano: cob.plano, pagoAte: new Date(base + DIAS_POR_PAGAMENTO * DIA_MS) });
       cacheLojas.clear();
     }
@@ -1902,6 +1902,11 @@ async function pdvApi(request, env) {
     const base = `lojas/${lojaId}`;
     const quem = { operadorId: uid, operadorNome: nome, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId };
     const acao = corpo.acao;
+    // Plano Essencial: só o dono usa o caixa, com 1 caixa só e sem auditoria
+    const lojaPlano = await fs.ler(base);
+    const essencial = !temPro(lojaPlano);
+    if (essencial && papel !== 'dono') throw new ErroPedido('No plano Essencial só o dono usa o caixa. ' + MSG_PRO, 403);
+    if (essencial && acao === 'logs') throw new ErroPedido(MSG_PRO, 403);
 
     // ---------- Terminal: na primeira vez cria o Caixa 01 (com gaveta). Cada aparelho guarda o seu ID. ----------
     if (acao === 'terminal') {
@@ -1915,6 +1920,11 @@ async function pdvApi(request, env) {
       }
       // Novo aparelho: o dono escolhe; o funcionário recebe o próximo número livre
       const existentes = await fs.listar(`${base}/terminais`);
+      // Essencial tem 1 caixa: todo aparelho usa o caixa principal
+      if (essencial && existentes.length) {
+        const t = existentes.find(x => x.principal) || existentes.sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)))[0];
+        return jsonResponse({ terminal: terminalPublico(t), temPin: Boolean(await fs.ler(`${base}/segredos/pinDono`)) });
+      }
       if (existentes.length >= 20) throw new ErroPedido('Limite de 20 caixas por loja.');
       for (let n = 1; n <= 20; n++) {
         const id = `CX${n}`;
@@ -3841,6 +3851,7 @@ async function gerenciarEquipe(request, env) {
     }
 
     if (corpo.acao !== 'adicionar') throw new ErroPedido('Ação inválida.');
+    if (!temPro(loja)) throw new ErroPedido('Logins para a equipe e entregadores são do plano Pro. Fale com o suporte para mudar de plano.', 403);
     const papel = ['balcao', 'cozinha', 'entregador'].includes(corpo.papel) ? corpo.papel : null;
     const nome = String(corpo.nome || '').trim().slice(0, 60);
     const email = String(corpo.email || '').trim().toLowerCase();
@@ -3988,6 +3999,9 @@ const emMs = (v) => {
   const n = Date.parse(v);
   return Number.isFinite(n) ? n : null;
 };
+// Recursos do Pro (motoboys, equipe, vários caixas, auditoria, relatórios). Mesma regra de js/plano.js.
+function temPro(loja) { return !(loja && loja.plano === 'essencial'); }
+const MSG_PRO = 'Este recurso é do plano Pro. Fale com o suporte para mudar de plano.';
 function statusAssinatura(loja, agora = Date.now()) {
   const plano = loja && loja.plano;
   if (!plano) return { ativa: true, plano: 'livre' };
@@ -4096,8 +4110,11 @@ async function painelMaster(request, env) {
         // soma a partir do fim atual do teste (se ainda vale) ou de agora
         const base = Math.max(agora, emMs(loja.trialAte) || 0);
         dados.trialAte = new Date(base + (dias || 7) * DIA_MS);
+      } else if ((plano === 'essencial' || plano === 'pro') && corpo.manterData && emMs(loja.pagoAte)) {
+        // Trocar Essencial ⇄ Pro sem mexer no vencimento (cliente mudou de plano no meio do mês)
       } else if (plano === 'essencial' || plano === 'pro') {
-        const base = Math.max(agora, (loja.plano === plano && emMs(loja.pagoAte)) || 0);
+        // Soma a partir do vencimento atual se ainda vale (mesmo trocando de plano), senão de agora
+        const base = Math.max(agora, (['essencial', 'pro'].includes(loja.plano) && emMs(loja.pagoAte)) || 0);
         dados.pagoAte = new Date(base + (dias || 30) * DIA_MS);
       }
       await fs.atualizar(`lojas/${lojaId}`, dados);

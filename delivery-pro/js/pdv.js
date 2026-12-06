@@ -13,6 +13,7 @@ import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, end
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem } from './turno.js';
 import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
+import { exigirPro, cadeadoPro } from './assinatura.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -1253,14 +1254,14 @@ function abrirDelivery() {
       <h4>🛵 Entregas na rua (${rua.length})</h4>
       ${rua.map(p => `<div class="pdv-del-linha"><span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(p.motoboyNome || 'motoboy')} · ${reais(p.totalCentavos)} <small>${esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? ` · levar troco ${reais(p.trocoParaCentavos - p.totalCentavos)}` : ''}</small></span>
         ${p.pagamentoStatus === 'aprovado' ? '' : `<button type="button" class="btn-outline-sm" data-forma-real="${esc(p.id)}" title="O cliente pagou de outro jeito">💱 Forma</button>`}</div>`).join('') || '<p class="gc-dica">Nenhuma entrega na rua.</p>'}
-      <button type="button" class="btn-outline-sm pdv-largo" data-acertos>🛵 Troco e acerto dos motoboys</button>
+      <button type="button" class="btn-outline-sm pdv-largo" data-acertos>${cadeadoPro('🛵 Troco e acerto dos motoboys')}</button>
       <h4>🧾 Vendas do balcão neste turno (${vendasTurno.length})</h4>
       ${!estado.turnoId ? '<p class="gc-dica">Abra o caixa para ver as vendas do turno.</p>' : vendasTurno.slice(0, 40).map(p => `<div class="pdv-del-linha">
         <span><strong>#${esc(p.numeroPedido || '')}</strong> ${p.criadoEm?.toDate ? p.criadoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''} · ${reais(p.totalCentavos)} <small>${esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}</small></span>
         <span class="pdv-del-botoes"><button type="button" class="btn-outline-sm" data-reimp="${esc(p.id)}">🖨</button><button type="button" class="btn-outline-sm gc-perigo" data-estornar="${esc(p.id)}">Estornar</button></span>
       </div>`).join('') || '<p class="gc-dica">Nenhuma venda ainda.</p>'}`;
     box.querySelector('[data-fechar-modal]').onclick = () => m.fechar();
-    box.querySelector('[data-acertos]').onclick = () => { m.fechar(); abrirAcertos(contextoAcerto()); };
+    box.querySelector('[data-acertos]').onclick = () => { if (!exigirPro('O acerto dos motoboys')) return; m.fechar(); abrirAcertos(contextoAcerto()); };
     box.querySelectorAll('[data-cobrar]').forEach(b => b.onclick = () => cobrarRetirada(pedidosAbertos.find(p => p.id === b.dataset.cobrar), m));
     box.querySelectorAll('[data-aceitar]').forEach(b => b.onclick = () => avancarEntrega(pedidosAbertos.find(p => p.id === b.dataset.aceitar), 'aceitar', b));
     box.querySelectorAll('[data-pronto]').forEach(b => b.onclick = () => avancarEntrega(pedidosAbertos.find(p => p.id === b.dataset.pronto), 'pronto', b));

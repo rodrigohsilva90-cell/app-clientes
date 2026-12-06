@@ -119,7 +119,7 @@ function render() {
   root.querySelectorAll('[data-transferir]').forEach(b => b.onclick = () => abrirTransferir(lojas.find(l => l.id === b.dataset.transferir)));
   root.querySelectorAll('[data-excluir]').forEach(b => b.onclick = () => abrirExcluir(lojas.find(l => l.id === b.dataset.excluir)));
   root.querySelectorAll('[data-fotos]').forEach(b => b.onclick = () => colocarFotos(lojas.find(l => l.id === b.dataset.fotos), b));
-  root.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => executar(b.dataset.loja, b.dataset.acao, b.dataset.dias));
+  root.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => executar(b.dataset.loja, b.dataset.acao, b.dataset.dias, b.dataset.manter === '1'));
   root.querySelectorAll('[data-desbloquear]').forEach(b => b.onclick = () => desbloquear(b.dataset.desbloquear));
 }
 
@@ -155,20 +155,23 @@ function cartao({ l, ass, st, parada, vencendo }) {
         <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="teste" data-dias="7">+7 dias de teste</button>
         <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="essencial" data-dias="30">Essencial 30 dias</button>
         <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="pro" data-dias="30">Pro 30 dias</button>
+        ${['essencial', 'pro'].includes(l.plano) && l.pagoAte ? `<button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="${l.plano === 'pro' ? 'essencial' : 'pro'}" data-dias="0" data-manter="1">↔ Mudar para ${l.plano === 'pro' ? 'Essencial' : 'Pro'} (mesmo vencimento)</button>` : ''}
         ${ass.plano !== 'bloqueada' ? `<button class="btn-outline-sm gc-perigo" data-loja="${esc(l.id)}" data-acao="bloqueada">Bloquear</button>` : `<button class="btn-primary ms-desbloquear" data-desbloquear="${esc(l.id)}">🔓 Desbloquear</button>`}
         <button class="btn-outline-sm gc-perigo" data-excluir="${esc(l.id)}">🗑 Excluir loja</button>
       </div>
     </div>`;
 }
 
-async function executar(lojaId, plano, dias) {
+async function executar(lojaId, plano, dias, manterData = false) {
   const loja = lojas.find(l => l.id === lojaId);
-  const msg = plano === 'bloqueada' ? `Bloquear "${loja.nome}"? O cardápio e o painel ficam pausados.`
+  const nomeP = plano === 'pro' ? 'Pro' : 'Essencial';
+  const msg = manterData ? `Mudar "${loja.nome}" para o plano ${nomeP}, mantendo o mesmo vencimento?${plano === 'essencial' ? '\n\nNo Essencial a loja perde: app do motoboy, equipe (logins de funcionários), vários caixas, auditoria, acerto dos motoboys e relatórios.' : ''}`
+    : plano === 'bloqueada' ? `Bloquear "${loja.nome}"? O cardápio e o painel ficam pausados.`
     : plano === 'teste' ? `Dar mais ${dias} dias de teste para "${loja.nome}"?`
-    : `Ativar o plano ${plano === 'pro' ? 'Pro' : 'Essencial'} por ${dias} dias para "${loja.nome}"? (use depois de receber o pagamento)`;
+    : `Ativar o plano ${nomeP} por ${dias} dias para "${loja.nome}"? (use depois de receber o pagamento)${plano === 'essencial' ? '\n\nNo Essencial a loja não tem: app do motoboy, equipe (logins de funcionários), vários caixas, auditoria, acerto dos motoboys e relatórios.' : ''}`;
   if (!confirm(msg)) return;
   try {
-    const r = await api({ acao: 'plano', lojaId, plano, dias: Number(dias) || 0 });
+    const r = await api({ acao: 'plano', lojaId, plano, dias: Number(dias) || 0, manterData });
     Object.assign(loja, r.loja);
     showToast('Atualizado!');
     render();

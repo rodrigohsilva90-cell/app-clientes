@@ -12,6 +12,12 @@ const emMs = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
+// Recursos do Pro (motoboys, equipe, vários caixas, auditoria, relatórios): Essencial não tem.
+// Teste grátis e lojas antigas sem plano ficam com tudo liberado. A MESMA regra existe no Worker.
+export function temPro(loja) {
+  return !(loja && loja.plano === 'essencial');
+}
+
 export function statusAssinatura(loja, agora = Date.now()) {
   const plano = loja && loja.plano;
   if (!plano) return { ativa: true, plano: 'livre' };
