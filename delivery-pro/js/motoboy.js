@@ -663,6 +663,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
 
       <p style="margin-top:8px;"><strong>Cliente:</strong> ${esc(primeiroNome(pedido.clienteNome))}${pedido.clienteVip ? ' <span class="badge-vip">⭐ VIP</span>' : ''}${mascararTelefone(pedido.clienteWhatsapp) ? ` <span class="mb-tel-mascara">📞 ${esc(mascararTelefone(pedido.clienteWhatsapp))}</span>` : ''}</p>
       ${pedido.recebedorNome ? `<div class="mb-recebedor">👤 Quem recebe: <strong>${esc(primeiroNome(pedido.recebedorNome))}</strong>${mascararTelefone(pedido.recebedorWhats) ? ` · ${esc(mascararTelefone(pedido.recebedorWhats))}` : ''}</div>` : ''}
+      ${pedido.observacao ? `<div class="mb-recebedor">📝 Obs. do cliente: <strong>${esc(pedido.observacao)}</strong></div>` : ''}
       ${pedido.tipoLocal === 'condominio' ? '<div class="mb-alerta-pino">🏢 Condomínio: entregue na portaria se não puder subir.</div>' : pedido.tipoLocal === 'rural' ? '<div class="mb-alerta-pino">🌳 Sítio / área rural: siga o pino; a referência ajuda na entrada.</div>' : ''}
       ${ep && ep.rua ? `
         ${ep.bairro ? `<p class="mb-bairro">${esc(ep.bairro.toUpperCase())}</p>` : ''}

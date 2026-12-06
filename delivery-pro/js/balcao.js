@@ -713,7 +713,7 @@ function criarCardPedidoBalcao(p) {
       ${p.criadoEm?.toMillis ? `<span class="pedido-idade${(p.status === 'novo' && minutos >= MIN_ALERTA) || (emAberto && minutos >= 35) ? ' alerta' : ''}">⏱ ${minutos} min</span>` : ''}
     </div>
     <div class="pc-linha pc-resumo">
-      <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}${p.fiscal ? ' · <span title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}</span>
+      <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}${p.fiscal ? ' · <span title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}${p.observacao ? ' · <span title="O cliente deixou uma observação">📝 Obs.</span>' : ''}</span>
       <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? '<strong class="pago-ok">✅ PAGO</strong>' : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
     </div>
     ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? `<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.${pixLoja() ? ' <button type="button" class="btn-outline-sm" data-pix-qr>💠 QR Pix</button>' : ''}</div>` : ''}
@@ -1201,6 +1201,7 @@ async function copiarResumoAvulso(p) {
     ep.bairro ? `📍 ${ep.bairro.toUpperCase()}` : null,
     `🏠 ${ep.rua ? `${ep.rua}${ep.numero ? ', ' + ep.numero : ''}` : (p.enderecoTexto || '')}`,
     ep.compl ? `Ref.: ${ep.compl}` : null,
+    p.observacao ? `📝 Obs.: ${p.observacao}` : null,
     `🗺 Mapa: ${urlRota(p)}`,
     `👤 ${p.recebedorNome || p.clienteNome || ''}${p.recebedorWhats || p.clienteWhatsapp ? ` · 📞 ${p.recebedorWhats || p.clienteWhatsapp}` : ''}`,
     `💵 ${cobrar}`

@@ -808,14 +808,18 @@ function abrirModalCheckout() {
     </div>
     <div style="margin-bottom:12px;">
       ${carrinho.map((item, idx) => `
-        <div style="display:flex; justify-content:space-between; font-size:14px; padding:6px 0; border-bottom:1px solid var(--border);">
-          <div>
-            <strong>${esc(item.quantidade)}x ${esc(item.nome)}</strong>
-            <div style="font-size:12px; color:var(--text-muted);">${esc((item.detalhes || []).join(' | '))}</div>
+        <div class="chk-item">
+          <div class="chk-item-nome">
+            <strong>${esc(item.nome)}</strong>
+            ${(item.detalhes || []).length ? `<small>${esc(item.detalhes.join(' | '))}</small>` : ''}
+            <span class="chk-item-preco">${formatarCentavos(item.unitarioCentavos * item.quantidade)}</span>
           </div>
-          <div style="white-space:nowrap;">
-            <span>${formatarCentavos(item.unitarioCentavos * item.quantidade)}</span>
-            <button class="btn-outline-sm" style="padding:2px 6px; margin-left:6px;" data-rem="${idx}">🗑️</button>
+          <div class="chk-qtd" role="group" aria-label="Quantidade de ${esc(item.nome)}">
+            ${item.quantidade > 1
+              ? `<button type="button" data-menos="${idx}" aria-label="Tirar 1">−</button>`
+              : `<button type="button" data-rem="${idx}" aria-label="Tirar ${esc(item.nome)} do pedido">🗑️</button>`}
+            <span>${esc(item.quantidade)}</span>
+            <button type="button" data-mais="${idx}" aria-label="Pôr mais 1" ${item.quantidade >= 50 ? 'disabled' : ''}>+</button>
           </div>
         </div>
       `).join('')}
@@ -830,6 +834,7 @@ function abrirModalCheckout() {
         </div>
       </div>` : ''}
 
+    <h4 class="chk-etapa"><span>1</span> Seus dados</h4>
     <label style="${rotulo}">Seu Nome</label>
     <input id="chk-nome" type="text" placeholder="Ex: João Silva" value="${esc(salvo.nome || '')}" style="${campo}" />
 
@@ -839,6 +844,12 @@ function abrirModalCheckout() {
     <p class="gc-dica" style="margin:-6px 0 10px;">Usado só para falar sobre este pedido${loja.fidelidade && loja.fidelidade.ativo ? ' e para o seu cartão fidelidade' : ''}.</p>
     ${loja.fidelidade && loja.fidelidade.ativo ? `<div class="chk-fid" id="chk-fid">🎁 <span>Esta loja tem <strong>cartão fidelidade</strong>: a cada ${esc(loja.fidelidade.meta || 10)} pedidos você ganha ${formatarCentavos(loja.fidelidade.premioCentavos || 0)} de desconto. Digite seu WhatsApp para ver seus carimbos.</span></div>` : ''}
 
+    ${daLoja ? '<p class="gc-dica">🔒 Você está logado na loja: os dados deste cliente não ficam salvos neste aparelho.</p>' : `
+    <label class="chk-lembrar"><input type="checkbox" id="chk-lembrar" ${rascunho.lembrar ? 'checked' : ''} /> <span>Lembrar meus dados neste aparelho <small>Desmarque se o celular não for seu.</small></span></label>`}
+
+    <label class="chk-lembrar"><input type="checkbox" id="chk-optin" ${!daLoja && salvo.optInMarketing ? 'checked' : ''} /> <span>Aceito receber promoções desta loja no WhatsApp <small>Opcional. Você pode pedir para parar a qualquer momento.</small></span></label>
+
+    <h4 class="chk-etapa"><span>2</span> Entrega</h4>
     <label style="${rotulo}">Como quer receber?</label>
     <div class="chk-tipo">
       ${modoOperacaoAtual(loja) === 'retirada'
@@ -894,27 +905,25 @@ function abrirModalCheckout() {
       </div>
     </div>
 
-    ${daLoja ? '<p class="gc-dica">🔒 Você está logado na loja: os dados deste cliente não ficam salvos neste aparelho.</p>' : `
-    <label class="chk-lembrar"><input type="checkbox" id="chk-lembrar" ${rascunho.lembrar ? 'checked' : ''} /> <span>Lembrar meus dados neste aparelho <small>Desmarque se o celular não for seu.</small></span></label>`}
+    <label style="${rotulo}" for="chk-obs">Alguma observação? <small style="font-weight:400; color:var(--text-muted);">(opcional)</small></label>
+    <textarea id="chk-obs" rows="2" maxlength="200" placeholder="Ex.: sem cebola, pizza bem passada, não tocar a campainha" style="${campo} resize:vertical; font:inherit;">${esc(rascunho.observacao || '')}</textarea>
 
-    <label class="chk-lembrar"><input type="checkbox" id="chk-optin" ${!daLoja && salvo.optInMarketing ? 'checked' : ''} /> <span>Aceito receber promoções desta loja no WhatsApp <small>Opcional. Você pode pedir para parar a qualquer momento.</small></span></label>
-
+    <h4 class="chk-etapa"><span>3</span> Pagamento</h4>
     ${lojaPedeCpf(loja) ? `
     <label style="${rotulo}" for="chk-cpf">CPF ou CNPJ na nota <small style="font-weight:400; color:var(--text-muted);">(opcional, para a Nota Fiscal Paulista)</small></label>
     <input id="chk-cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Deixe em branco se não quiser" value="${esc(mascaraDigitando(cpfNotaDigitado))}" style="${campo}" />` : ''}
 
-    <label style="${rotulo}">Forma de Pagamento</label>
-    <select id="chk-pagamento" style="${campo}">
-      <option value="pix">${loja.pixOnline ? 'Pix — pague agora pelo QR Code (aprovação automática)' : (loja.pixLoja && loja.pixLoja.ativo && loja.pixLoja.chave && loja.pixLoja.mostrarCliente !== false ? 'Pix — o QR Code com o valor aparece depois do pedido' : 'Pix (a loja combina com você)')}</option>
-      <option value="cartao_entrega">Cartão na Entrega (Maquininha)</option>
-      <option value="dinheiro">Dinheiro na Entrega</option>
-    </select>
+    <label style="${rotulo}">Como vai pagar?</label>
+    <div class="chk-tipo chk-pag" id="chk-pagamento">
+      ${[['pix', '💠', 'Pix'], ['cartao_entrega', '💳', 'Cartão'], ['dinheiro', '💵', 'Dinheiro']].map(([v, i, t]) => `<label><input type="radio" name="chk-pag" value="${v}" ${(rascunho.pagamento || 'pix') === v ? 'checked' : ''} /><span class="chk-pag-ic">${i}</span>${t}</label>`).join('')}
+    </div>
+    <p class="gc-dica chk-pag-dica" id="chk-pag-dica"></p>
 
-    <div id="chk-seguro"></div>
     <div id="box-troco" class="hidden" style="margin-bottom:10px;">
       <label style="${rotulo}">Troco para quanto? (R$)</label>
-      <input id="chk-troco" type="number" inputmode="decimal" placeholder="Ex: 100" style="${campo}" />
+      <input id="chk-troco" type="number" inputmode="decimal" placeholder="Ex: 100 (deixe em branco se não precisar)" value="${esc(rascunho.troco || '')}" style="${campo}" />
     </div>
+    <div id="chk-seguro"></div>
 
     <div class="chk-resumo">
       <div><span>Subtotal</span><span>${formatarCentavos(subtotalCentavos)}</span></div>
@@ -926,7 +935,7 @@ function abrirModalCheckout() {
 
     <div id="chk-turnstile" class="chk-turnstile"></div>
     <div id="chk-faltando" class="chk-faltando hidden" role="alert"></div>
-    <div class="vt-gaveta-rodape"><button class="btn-primary" id="btn-enviar-pedido">Enviar Pedido Agora</button></div>
+    <div class="vt-gaveta-rodape"><button class="btn-primary" id="btn-enviar-pedido">Enviar pedido · ${formatarCentavos(subtotalCentavos)}</button></div>
     <p class="gc-dica" style="text-align:center; margin-top:8px;">Seus dados são usados só para este pedido. <a href="/privacidade?loja=${esc(AppState.slug)}" target="_blank" rel="noopener">Política de Privacidade</a></p>
   `;
 
@@ -936,31 +945,51 @@ function abrirModalCheckout() {
   document.getElementById('chk-whats').addEventListener('change', () => { guardarCampos(); avisarCarrinhoAbandonado(true); });
   document.getElementById('fechar-checkout').onclick = fecharCheckout;
 
-  content.querySelectorAll('button[data-rem]').forEach(btn => {
-    btn.onclick = () => {
-      guardarCampos();
-      carrinho.splice(Number(btn.dataset.rem), 1);
-      localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho));
-      atualizarBarraCarrinho();
-      if (mapa) { mapa.remove(); mapa = null; }
-      if (!carrinho.length) modal.classList.add('hidden');
-      else abrirModalCheckout();
-    };
-  });
+  // − / + / 🗑️ nos itens: guarda o que já foi digitado, muda o carrinho e redesenha a tela no mesmo lugar
+  const mudarItem = (idx, delta) => {
+    guardarCampos();
+    const item = carrinho[idx];
+    if (!item) return;
+    if (delta === null || item.quantidade + delta < 1) carrinho.splice(idx, 1);
+    else item.quantidade = Math.min(50, item.quantidade + delta);
+    localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho));
+    atualizarBarraCarrinho();
+    if (mapa) { mapa.remove(); mapa = null; }
+    if (!carrinho.length) { modal.classList.add('hidden'); return; }
+    const rolagem = content.scrollTop;
+    abrirModalCheckout();
+    content.scrollTop = rolagem;
+  };
+  content.querySelectorAll('button[data-rem]').forEach(btn => { btn.onclick = () => mudarItem(Number(btn.dataset.rem), null); });
+  content.querySelectorAll('button[data-menos]').forEach(btn => { btn.onclick = () => mudarItem(Number(btn.dataset.menos), -1); });
+  content.querySelectorAll('button[data-mais]').forEach(btn => { btn.onclick = () => mudarItem(Number(btn.dataset.mais), 1); });
 
   const campoCpf = document.getElementById('chk-cpf');
   if (campoCpf) { ligarMascaraDocumento(campoCpf); campoCpf.addEventListener('input', () => { cpfNotaDigitado = campoCpf.value; }); }
 
-  const selPag = document.getElementById('chk-pagamento');
+  const radiosPag = [...content.querySelectorAll('input[name="chk-pag"]')];
+  const selPag = {
+    get value() { return (radiosPag.find(r => r.checked) || radiosPag[0]).value; },
+    set value(v) { const r = radiosPag.find(x => x.value === v); if (r) r.checked = true; },
+    onchange: null
+  };
+  radiosPag.forEach(r => r.addEventListener('change', () => selPag.onchange && selPag.onchange()));
+  const pixComQr = loja.pixLoja && loja.pixLoja.ativo && loja.pixLoja.chave && loja.pixLoja.mostrarCliente !== false;
+  const DICA_PAG = {
+    pix: loja.pixOnline ? 'Você paga agora pelo QR Code e a aprovação é automática.' : (pixComQr ? 'O QR Code com o valor aparece logo depois do pedido.' : 'A loja combina o Pix com você.'),
+    cartao_entrega: 'Na maquininha, na entrega ou na retirada.',
+    dinheiro: 'Na entrega ou na retirada.'
+  };
   const desenharSeguro = () => {
     const f = selPag.value === 'pix' && loja.pixOnline ? 'pix_online' : selPag.value;
     document.getElementById('chk-seguro').innerHTML = avisoCompraSegura(f, '', esc(loja.nome || 'a loja'));
   };
   selPag.onchange = () => {
     document.getElementById('box-troco').classList.toggle('hidden', selPag.value !== 'dinheiro');
+    document.getElementById('chk-pag-dica').textContent = DICA_PAG[selPag.value] || '';
     desenharSeguro();
   };
-  desenharSeguro();
+  selPag.onchange();
   const tipoAtual = () => content.querySelector('input[name="chk-tipo"]:checked').value;
 
   const lerCampos = () => ({
@@ -988,7 +1017,8 @@ function abrirModalCheckout() {
       optInMarketing: Boolean(document.getElementById('chk-optin')?.checked),
       destino
     };
-    rascunho = { ...rascunho, ...dados, lembrar: lembrar() };
+    rascunho = { ...rascunho, ...dados, lembrar: lembrar(),
+      observacao: document.getElementById('chk-obs').value, pagamento: selPag.value, troco: document.getElementById('chk-troco').value };
     return dados;
   }
 
@@ -1158,6 +1188,8 @@ function abrirModalCheckout() {
 
   // Recalcula entrega e total (o Worker refaz a mesma conta ao receber o pedido)
   let freteAtual = { freteCentavos: 0 };
+  let totalAtual = subtotalCentavos;
+  const textoBotao = () => `Enviar pedido · ${formatarCentavos(totalAtual)}`;
   function atualizarTotais() {
     const retirada = tipoAtual() === 'retirada';
     document.getElementById('box-entrega').classList.toggle('hidden', retirada);
@@ -1212,7 +1244,9 @@ function abrirModalCheckout() {
     const desconto = usarPremio ? descontoPremio : 0;
     document.getElementById('chk-linha-premio').classList.toggle('hidden', !desconto);
     document.getElementById('chk-premio').textContent = `−${formatarCentavos(desconto)}`;
-    document.getElementById('chk-total').textContent = formatarCentavos(subtotalCentavos + (freteAtual.freteCentavos || 0) - desconto);
+    totalAtual = subtotalCentavos + (freteAtual.freteCentavos || 0) - desconto;
+    document.getElementById('chk-total').textContent = formatarCentavos(totalAtual);
+    btn.textContent = textoBotao();
     desenharConfirmacao();
     if (!retirada && temFrete) setTimeout(() => iniciarMapa(), 50);
   }
@@ -1419,7 +1453,7 @@ function abrirModalCheckout() {
     if ((await configPublica()).turnstile && !tokenSeguranca) {
       showToast('Aguarde a verificação de segurança (logo acima do botão) e toque de novo.', 5000);
       btn.disabled = false;
-      btn.textContent = 'Enviar Pedido Agora';
+      btn.textContent = textoBotao();
       return;
     }
 
@@ -1445,6 +1479,7 @@ function abrirModalCheckout() {
           usarPremio: usarPremio && descontoPremio > 0,
           formaPagamento: pagamento,
           trocoParaCentavos,
+          observacao: document.getElementById('chk-obs').value.trim().slice(0, 200),
           ...(docNota.numero ? { cpfCnpj: docNota.numero } : {}),
           origem: new URLSearchParams(window.location.search).get('origem') || 'direto',
           itens: carrinho.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }))
@@ -1456,7 +1491,7 @@ function abrirModalCheckout() {
         showToast(resultado.erro || 'Erro ao enviar pedido. Tente novamente.', 8000);
         if (/Pix antes da entrega/.test(resultado.erro || '')) { selPag.value = 'pix'; selPag.onchange(); }
         btn.disabled = false;
-        btn.textContent = 'Enviar Pedido Agora';
+        btn.textContent = textoBotao();
         return;
       }
 
@@ -1485,7 +1520,7 @@ function abrirModalCheckout() {
       renovarTurnstile();
       showToast('Erro ao enviar pedido. Tente novamente.');
       btn.disabled = false;
-      btn.textContent = 'Enviar Pedido Agora';
+      btn.textContent = textoBotao();
     }
   };
 }

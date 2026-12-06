@@ -199,6 +199,22 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .chk-tipo label:has(input:checked) { border-color: var(--primary); background: #f0fdf4; }
 .chk-mapa { height: 220px; border-radius: 10px; margin-top: 4px; border: 1px solid var(--border); z-index: 1; }
 .chk-resumo { border-top: 1px solid var(--border); margin: 10px 0 12px; padding-top: 8px; font-size: 14px; }
+.chk-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.chk-item-nome { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chk-item-nome small { font-size: 12px; color: var(--text-muted); }
+.chk-item-preco { font-size: 13px; color: var(--text-muted); }
+.chk-qtd { display: flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 99px; padding: 2px; flex-shrink: 0; }
+.chk-qtd button { width: 34px; height: 34px; border: 0; border-radius: 99px; background: transparent; font-size: 18px; font-weight: 700; color: var(--primary); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.chk-qtd button:disabled { opacity: .35; cursor: default; }
+.chk-qtd button[data-rem] { font-size: 15px; }
+.chk-qtd span { min-width: 22px; text-align: center; font-weight: 700; }
+.chk-etapa { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 18px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+.chk-etapa span { width: 24px; height: 24px; border-radius: 99px; background: var(--primary); color: #fff; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.chk-pag { margin-bottom: 4px; }
+.chk-pag label { flex-direction: column; justify-content: center; text-align: center; gap: 2px; padding: 10px 4px; position: relative; }
+.chk-pag input { position: absolute; opacity: 0; pointer-events: none; }
+.chk-pag-ic { font-size: 22px; line-height: 1; }
+.chk-pag-dica { margin: 2px 0 10px; }
 .chk-resumo > div { display: flex; justify-content: space-between; padding: 3px 0; }
 .chk-resumo .chk-total { font-size: 17px; padding-top: 6px; }
 .chk-aviso { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 10px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

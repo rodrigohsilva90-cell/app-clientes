@@ -255,6 +255,8 @@ async function criarPedidoSeguro(request, env) {
     const tipoLocal = ['casa', 'condominio', 'rural'].includes(corpo.tipoLocal) ? corpo.tipoLocal : 'casa';
     const recebedorNome = tipoEntrega === 'entrega' ? String(corpo.recebedorNome || '').trim().slice(0, 60) : '';
     const recebedorWhats = tipoEntrega === 'entrega' ? String(corpo.recebedorWhats || '').replace(/\D/g, '').slice(0, 13) : '';
+    // Observação do cliente ("sem cebola", "não tocar a campainha"): texto livre, curto, sem quebras/controles
+    const observacao = String(corpo.observacao || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
     const optInMarketing = corpo.optInMarketing === true;
     const formaPagamento = String(corpo.formaPagamento || '');
     const trocoParaCentavos = Number(corpo.trocoParaCentavos) || 0;
@@ -425,6 +427,7 @@ async function criarPedidoSeguro(request, env) {
       tipoLocal: tipoEntrega === 'entrega' ? tipoLocal : null,
       recebedorNome: recebedorNome || null,
       recebedorWhats: recebedorWhats.length >= 10 ? recebedorWhats : null,
+      observacao: observacao || null,
       clienteVip,
       clientePedidosAntes: Number(fichaCliente && fichaCliente.totalPedidos) || 0,
       clienteRestrito: restrito,
@@ -2782,7 +2785,7 @@ async function painelClientes(request, env) {
       const emAndamento = pedidos.filter(x => ['novo', 'preparo', 'entrega', 'aguardando_pagamento'].includes(x.status));
       if (emAndamento.length) throw new ErroPedido('Este cliente tem um pedido em andamento. Conclua antes de apagar os dados.', 409);
       // Pedidos continuam no histórico (valores), mas sem nome, telefone e endereço
-      await fs.atualizarVarios(pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, dados: { clienteNome: 'Cliente anonimizado', clienteWhatsapp: '', enderecoTexto: x.tipoEntrega === 'entrega' ? 'Endereço removido (LGPD)' : (x.enderecoTexto || ''), destinoCoords: null, enderecoPartes: null, coordsBaixa: null, motoboyCoords: null, recebedorNome: null, recebedorWhats: null, tentativaAusente: null, ajudaCliente: null, ajudaAberta: false, anonimizadoEm: new Date() } })));
+      await fs.atualizarVarios(pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, dados: { clienteNome: 'Cliente anonimizado', clienteWhatsapp: '', enderecoTexto: x.tipoEntrega === 'entrega' ? 'Endereço removido (LGPD)' : (x.enderecoTexto || ''), destinoCoords: null, enderecoPartes: null, coordsBaixa: null, motoboyCoords: null, recebedorNome: null, recebedorWhats: null, observacao: null, tentativaAusente: null, ajudaCliente: null, ajudaAberta: false, anonimizadoEm: new Date() } })));
       await fs.apagar([`lojas/${lojaId}/clientes/${wa}`, `lojas/${lojaId}/carrinhos/${wa}`]);
       return jsonResponse({ ok: true, pedidos: pedidos.length });
     }

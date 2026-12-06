@@ -415,8 +415,18 @@ function renderPixLoja(p) {
   const box = document.getElementById('acomp-pixloja');
   if (!box) return;
   const chave = pixLoja();
-  const mostrar = chave && chave.mostrarCliente !== false && p.formaPagamento === 'pix' && !p.pix && p.pagamentoStatus !== 'aprovado'
+  const pixPendente = chave && chave.mostrarCliente !== false && p.formaPagamento === 'pix' && !p.pix && p.pagamentoStatus !== 'aprovado'
     && !['concluido', 'cancelado', 'ocorrencia', 'aguardando_pagamento'].includes(p.status) && Number(p.totalCentavos) > 0;
+  // O QR grande fica só enquanto a loja não aceitou. Depois some (não fica na tela até a entrega):
+  // quem ainda não pagou paga ao entregador (ele mostra o QR) ou no balcão, na retirada.
+  const mostrar = pixPendente && p.status === 'novo';
+  if (pixPendente && !mostrar) {
+    box.classList.remove('hidden');
+    if (box.dataset.valor === 'aviso') return;
+    box.dataset.valor = 'aviso';
+    box.innerHTML = `<p class="gc-dica" style="margin:0;">💠 Ainda não pagou o Pix? Sem problema: ${p.tipoEntrega === 'retirada' ? 'na retirada, a loja mostra o QR Code com o valor.' : 'o entregador mostra o QR Code com o valor na sua porta.'}</p>`;
+    return;
+  }
   box.classList.toggle('hidden', !mostrar);
   if (!mostrar) { box.dataset.valor = ''; box.innerHTML = ''; return; }
   if (box.dataset.valor === String(p.totalCentavos)) return; // já está na tela (não piscar)
@@ -424,7 +434,7 @@ function renderPixLoja(p) {
   box.innerHTML = `<strong>💠 Pague com Pix</strong>
     <p class="gc-dica">No celular: toque em <strong>Copiar código Pix</strong>, abra o app do banco → Pix → <strong>Pix Copia e Cola</strong>. No computador: aponte a câmera do app do banco para o QR Code.</p>
     <div data-pixl></div>
-    <p class="gc-dica">A loja confere o pagamento no extrato. Se preferir, pague na entrega ou na retirada.</p>`;
+    <p class="gc-dica">A loja confere o pagamento no extrato. Este QR some quando a loja aceitar o pedido; depois disso, dá para pagar na entrega ou na retirada.</p>`;
   desenharPixLoja(box.querySelector('[data-pixl]'), { valorCentavos: Number(p.totalCentavos), txid: `PED${p.numeroPedido || ''}` });
 }
 
