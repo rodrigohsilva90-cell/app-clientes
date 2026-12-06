@@ -109,7 +109,7 @@
 
 ## 9. Onde paramos
 
-- Tudo está publicado **e** no `main` (último: refinamentos finais do suporte guiado — relatório complementar Parte 2, 30/11 — Worker `guiada-4-receber`, sha256 `e7c81abc…`, site cache v71).
+- Tudo está publicado **e** no `main` (último: refinamentos finais do suporte guiado — relatório complementar Parte 2, 30/11 — Worker `guiada-4-receber`, sha256 `e7c81abc…`, site cache v72).
 - Repositório continua **público** por decisão do dono (30/11: "não precisa mudar agora"). Não cobrar de novo; seguir sem segredos nem dados de clientes nos arquivos.
 - Suporte guiado (Entregas 1 e 2 do relatório) **feito e visível**; o que não tem receita mostra "em construção". **A ajuda com IA saiu do portal** (sai sempre que a ajuda guiada está ligada). Falta o dono: escolher `mpegts` no Alpha, conferir o 2º endereço (DNS alternativo) do Bit e do Alpha, cadastrar/aprovar receitas por sintoma e fazer os 5 testes do relatório (cliente ativo pelo navegador do WhatsApp, vencido, sem senha).
 - **Link M3U**: o card do cliente (`utils.js` → `buildM3uLinks`) agora segue a mesma regra do portal (sem `:80`, sem caminho, `output=` do formato do servidor). O formato só muda depois que o dono escolher em **Servidores → editar → Formato do link M3U** (padrão `ts`; Alpha = `mpegts`).
@@ -119,6 +119,7 @@
 
 ## 10. Histórico (mais recente primeiro — acrescente uma linha a cada sessão)
 
+- **06/12/2026** — Botão **📅 Mudar data** no quadro "A receber" do card (`changeOwedDate`): escolhe hoje ou data futura e grava `owedPromiseDate` (limpa `owedRemindedAt`), sem precisar desfazer a renovação. Serve também para os clientes que ficaram "a receber" antes da data combinada existir. Cache v72.
 - **06/12/2026** — "Amanhã eu pago": ao renovar sem "Já pagou" aparece **📅 Vai pagar em** (padrão amanhã) → `owedPromiseDate`; a mensagem de renovação diz "pagamento combinado para dd/mm". No dia combinado: aviso laranja no topo do app "💳 N ficaram de pagar até hoje" com **📲 Lembrar em sequência** (mensagem com valor + Pix, grava `owedRemindedAt`), card mostra "vai pagar dd/mm" (vermelho se passou), e a notificação das 8h inclui "N ficaram de pagar hoje" (toque abre a fila; `?acao=receber`). "✓ Marcar pago"/Desfazer limpam as datas. Worker `guiada-4-receber` (sha256 `e7c81abc…`). Cache v71.
 - **06/12/2026** — Renovar **sem** "Já pagou" agora liga a pendência financeira (`hasPending: true` + `pendingFromRenewal: true`, além do `owedAmount`): o portal mostra o aviso de pendência e uma nova renovação fica bloqueada (mensagem com o valor) até tocar em "✓ Marcar pago", que libera (só a pendência que veio da renovação; a marcada à mão no cadastro continua). Desfazer a renovação a receber também tira a pendência. Clientes com valor a receber de antes já ficam bloqueados para renovar, mas só ganham o aviso no portal na próxima renovação a receber. Cache v70.
 - **03/12/2026** — Convite de indicação passou a ir em **mensagem separada** depois da "Renovação confirmada" (janela "🎁 Enviar o convite de indicação?" com 1 toque, `offerRenewalReferral`), com texto neutro para o cliente encaminhar ao amigo sem levar usuário, senha nem link do portal. Pedido do dono após testar. Cache v69.
