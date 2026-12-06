@@ -15,6 +15,18 @@ const SECOES = [
       <li><b>Equipe e entregadores</b>: convide funcionários e motoboys.</li>
     </ul>
     <p>O link da sua loja fica no topo de <b>Configurações</b>, com <b>Copiar link</b> e <b>Ver como o cliente vê</b>. É esse link que você divulga no WhatsApp, Instagram e Google.</p>` },
+  { id: 'planos', icone: '⭐', titulo: 'Planos: Essencial e Pro', html: `
+    <p>Os dois planos vendem pelo cardápio online sem comissão. A diferença está em quantas pessoas e caixas a loja usa e em alguns recursos de controle. O teste grátis vem com tudo do Pro.</p>
+    <table><thead><tr><th>Recurso</th><th>Essencial</th><th>Pro</th></tr></thead><tbody>
+      <tr><td>Cardápio, pedidos, painel, cozinha, Pix, frete, estoque, fidelidade</td><td>Sim</td><td>Sim</td></tr>
+      <tr><td>App do motoboy e cliente vendo a moto no mapa</td><td>Sim</td><td>Sim</td></tr>
+      <tr><td>Funcionários com login (o dono não conta)</td><td>1</td><td>10</td></tr>
+      <tr><td>Motoboys</td><td>2</td><td>15</td></tr>
+      <tr><td>Caixas</td><td>1</td><td>8</td></tr>
+      <tr><td>Relatórios, auditoria, acerto e repasse dos motoboys</td><td>Não</td><td>Sim</td></tr>
+    </tbody></table>
+    <p>No Essencial, o que é do Pro aparece com 🔒; ao tocar, dá para mudar de plano por Pix ou falar com o suporte. A tela <b>Equipe</b> mostra quantos logins já estão em uso.</p>
+    <p><b>Passou do limite?</b> Ninguém é apagado: os cadastrados há mais tempo continuam, os outros ficam sem entrar até alguém sair da equipe ou a loja mudar para o Pro. Cada pagamento libera 30 dias e soma os dias que faltavam, mesmo trocando de plano.</p>` },
   { id: 'cliente', icone: '🛍️', titulo: 'Como o cliente compra', html: `
     <p>O cliente pede pelo link da loja, no celular ou no computador, sem baixar aplicativo.</p>
     <ol>
@@ -49,14 +61,14 @@ const SECOES = [
     </ul>
     <p>A tela de pedidos pode ficar aberta em vários aparelhos ao mesmo tempo; todos veem os mesmos pedidos na hora.</p>` },
   { id: 'caixa', icone: '💰', titulo: 'Caixa e PDV', html: `
-    <p><b>Abrir o caixa:</b> toque em <b>Abrir caixa</b> e informe o dinheiro de troco na gaveta. O sistema sugere o valor que o último fechamento deixou; se for diferente, o dono recebe um aviso.</p>
+    <p><b>Abrir o caixa:</b> toque em <b>Abrir caixa</b> e informe o dinheiro de troco na gaveta. O sistema sugere o valor que o último fechamento deixou; se for diferente, o dono recebe um aviso. Quando um funcionário do caixa entra com a senha e o caixa está fechado, ele abre sozinho com o valor que ficou na gaveta.</p>
     <p><b>PDV (caixa do balcão):</b> busca por nome ou código de barras, pagamento misto, recibo e atalhos (F2 busca, F4 pagamento, F10 conclui a venda).</p>
-    <p><b>Vários caixas:</b> cada aparelho que abre o PDV vira um caixa (CX1, CX2...), com operador, dinheiro e fechamento próprios.</p>
+    <p><b>Vários caixas:</b> cada aparelho que abre o PDV vira um caixa (CX1, CX2...), com operador, dinheiro e fechamento próprios. O Essencial tem 1 caixa; o Pro, até 8.</p>
     <ul>
       <li>A mesma pessoa não abre dois caixas ao mesmo tempo.</li>
       <li>Ninguém assume um caixa aberto por outra pessoa sem que ela feche antes.</li>
       <li>Pedidos do site entram no caixa principal (CX1).</li>
-      <li>Caixas novos nascem sem gaveta de dinheiro; para aceitar dinheiro, ligue em <b>Configurações → Configurar caixas</b>.</li>
+      <li>Todo caixa aceita todas as formas de pagamento, inclusive dinheiro. Para um caixa não receber dinheiro, desligue a gaveta em <b>Configurações → Configurar caixas</b>.</li>
     </ul>
     <p><b>Durante o turno</b>, em <b>Central do caixa → Despesa, sangria ou suprimento</b>:</p>
     <table><thead><tr><th>Lançamento</th><th>Quando usar</th></tr></thead><tbody>
@@ -94,7 +106,7 @@ const SECOES = [
       <li>Sem sinal, a baixa fica guardada no celular e é enviada quando o sinal voltar.</li>
     </ol>
     <p><b>Chat:</b> cliente e motoboy conversam sem trocar telefone; mensagem nova aparece com contador vermelho em <b>Minha rota</b>.</p>
-    <p><b>Acerto:</b> em <b>Configurações → Repasse dos motoboys</b> o dono define diária, valor por entrega, chuva e meta. O acerto é feito no caixa, com PIN e recibo em duas vias.</p>` },
+    <p><b>Acerto (plano Pro):</b> em <b>Configurações → Repasse dos motoboys</b> o dono define diária, valor por entrega, chuva e meta. O acerto é feito no caixa, com PIN e recibo em duas vias.</p>` },
   { id: 'equipe', icone: '👥', titulo: 'Equipe e acessos', html: `
     <table><thead><tr><th>Acesso</th><th>O que vê e faz</th></tr></thead><tbody>
       <tr><td>Dono</td><td>Tudo, inclusive valores financeiros, configurações e equipe</td></tr>
@@ -103,15 +115,16 @@ const SECOES = [
       <tr><td>Cozinha</td><td>Só a tela da cozinha</td></tr>
       <tr><td>Entregador</td><td>Só o app do motoboy</td></tr>
     </tbody></table>
-    <p><b>PIN do dono:</b> senha curta para cancelar venda, tirar item, reabrir caixa ou corrigir pagamento. Tudo fica em <b>Central do caixa → Auditoria</b>.</p>` },
+    <p>Limite de logins: Essencial, 1 funcionário e 2 motoboys; Pro, 10 funcionários e 15 motoboys (o dono não conta).</p>
+    <p><b>PIN do dono:</b> senha curta para cancelar venda, tirar item, reabrir caixa ou corrigir pagamento. No Pro, tudo fica em <b>Central do caixa → Auditoria</b>.</p>` },
   { id: 'relatorios', icone: '📊', titulo: 'Relatórios e avisos', html: `
-    <p>Tudo no botão <b>Relatórios</b>:</p>
+    <p>Tudo no botão <b>Relatórios</b>. <b>Como está a loja</b> e <b>Relatório de vendas</b> são do plano Pro:</p>
     <ul>
       <li><b>Como está a loja</b>: vendas, pedidos, pagamentos, valor médio, tempo de entrega, mais vendidos e caixas fechados (hoje, 7 ou 30 dias).</li>
       <li><b>Relatório de vendas</b>, <b>Clientes</b>, <b>Avaliações</b> e <b>Carrinhos abandonados</b>.</li>
     </ul>
     <p>O quadro <b>Precisa da sua atenção</b> junta o que saiu do normal: falta ou sobra na gaveta, diferença na passagem de caixa, motoboy sem acerto, entrega concluída longe do endereço, consumo interno alto e cancelamentos.</p>
-    <p>Quando há divergência, dono e gerente veem um <b>aviso no topo do painel</b>. <b>Ver agora</b> abre o relatório; <b>Ok, já vi</b> esconde o aviso naquele aparelho.</p>` },
+    <p>Quando há divergência, dono e gerente veem um <b>aviso no topo do painel</b>. No Pro, <b>Ver agora</b> abre o relatório; no Essencial, mostra cada divergência com o que fazer. <b>Ok, já vi</b> esconde o aviso naquele aparelho.</p>` },
   { id: 'rotina', icone: '🗓️', titulo: 'Rotina de um dia', html: `
     <ol>
       <li>Abrir o painel e tocar em <b>Ativar campainha</b>.</li>
