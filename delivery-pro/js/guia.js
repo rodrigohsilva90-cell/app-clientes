@@ -1,7 +1,7 @@
 // Página /lojas: Guia com todas as lojas que quiseram aparecer (qualquer plano, sem comissão).
 // Tocou na loja ou no produto → abre o cardápio que a loja já tem (/{slug}).
 // Enquanto o Master não lança, só ele vê a lista; os outros veem "em breve".
-import { auth, esc, formatarCentavos } from './config.js';
+import { auth, esc, formatarCentavos, showToast } from './config.js';
 import { CATEGORIAS, categoria, cardLojaHtml } from './guia-dados.js';
 
 const CHAVE_LOCAL = 'dp_guia_local';
@@ -37,28 +37,63 @@ async function localPorCep(cep) {
   return { lat: Number(d[0].lat), lng: Number(d[0].lon), rotulo: [v.logradouro, v.bairro || v.localidade].filter(Boolean).join(' · ') || `CEP ${cep}` };
 }
 
+// Simulação (/lojas?simulacao): lojas de exemplo, nada é gravado e nenhum pedido é feito
+const P = (n, p) => ({ n, p });
+const SIMULADAS = [
+  ['Pizzaria Forno Bom', 'pizzaria', '#dc2626', '30–45 min', true, 4.8, 500, 1.2, [P('Pizza Calabresa Grande', 4990), P('Pizza Mussarela Grande', 4490), P('Pizza Portuguesa', 5290), P('Refrigerante 2L', 1200)]],
+  ['Farma Saúde', 'farmacia', '#0f766e', '20–30 min', true, 4.9, 0, 0.8, [P('Dipirona 500mg 10 comprimidos', 990), P('Protetor solar FPS 50', 5990), P('Fralda G 30 unidades', 6490)]],
+  ['Lanchonete do Bairro', 'lanches', '#f59e0b', '25–40 min', true, 4.6, 400, 2.0, [P('X-Salada', 2200), P('X-Bacon', 2600), P('X-Calabresa', 2500), P('Batata frita grande', 1800)]],
+  ['Sushi Kento', 'japonesa', '#111827', '40–60 min', true, 4.7, 800, 3.4, [P('Combinado 20 peças', 6990), P('Temaki salmão', 2990), P('Hot roll 10 peças', 2490)]],
+  ['Açaí da Praça', 'acai', '#7c3aed', '15–25 min', true, null, 300, 0.6, [P('Açaí 500ml', 1990), P('Açaí 700ml com 3 adicionais', 2690)]],
+  ['Marmitaria da Vó', 'marmita', '#b45309', '30–40 min', true, 4.5, 350, 1.7, [P('Marmita grande frango', 2200), P('Marmita feijoada', 2600)]],
+  ['Padaria Pão Quente', 'padaria', '#a16207', '15–25 min', true, 4.4, 300, 0.9, [P('Pão francês (10 unidades)', 1000), P('Bolo de cenoura', 2500), P('Pão de calabresa', 1200)]],
+  ['Mercadinho Bom Preço', 'mercado', '#16a34a', '30–50 min', true, 4.3, 600, 1.5, [P('Arroz 5kg', 2890), P('Leite integral 1L', 549), P('Café 500g', 1890)]],
+  ['Doce Encanto', 'doces', '#db2777', '35–50 min', true, 4.9, 700, 2.8, [P('Bolo de pote', 1200), P('Brigadeiro gourmet (6)', 1800)]],
+  ['Adega Gelada', 'adega', '#4f46e5', '20–35 min', false, 4.6, 600, 3.1, [P('Cerveja lata (12)', 4990), P('Gelo 5kg', 1200)]],
+  ['Pet Amigo', 'pet', '#0891b2', '40–60 min', true, null, 900, 4.2, [P('Ração cães 10kg', 11990), P('Areia para gatos 4kg', 2290)]],
+  ['Restaurante Sabor Caseiro', 'restaurante', '#ea580c', '35–50 min', true, 4.7, null, 9.6, [P('Prato feito', 2490), P('Parmegiana de frango', 3490)]]
+];
+function lojasSimuladas() {
+  return SIMULADAS.map(([nome, cat, cor, tempo, aberta, nota, frete, km, produtos], i) => ({
+    slug: 'demo', nome, categoria: cat, cor, tempoEstimado: tempo, aberta,
+    situacao: aberta ? 'Aberto' : 'Fechado · abre hoje às 18:00', nota,
+    entrega: frete === null ? 'fora' : 'ok', freteCentavos: frete ?? undefined, distanciaKm: km,
+    produtos: produtos.map(p => ({ ...p, f: null })), simulada: true, ordem: i
+  }));
+}
+
 export async function renderizarGuia(root) {
+  const simulacao = new URLSearchParams(location.search).has('simulacao');
   document.title = 'Lojas perto de você — Delivery Pro';
   document.body.classList.add('gd-pagina');
+  if (simulacao) document.title = 'Simulação do Guia de Lojas — Delivery Pro';
   let local = lerLocal();
   let dados = null, filtroCat = 'todos', busca = '';
 
   root.innerHTML = `
     <div class="gd">
       <header class="gd-topo">
-        <div class="gd-marca"><span>🛵 Delivery Pro</span><a href="/" class="gd-lojista">Sou lojista</a></div>
-        <button class="gd-end" type="button" data-end>Entregar em<br><b data-end-txt>📍 Escolher endereço ▾</b></button>
-        <label class="gd-busca">🔎<input type="search" placeholder="Buscar loja ou produto" data-busca autocomplete="off" /></label>
+        <div class="gd-topo-in">
+          <div class="gd-marca"><span>🛵 Delivery Pro</span><a href="/" class="gd-lojista">Sou lojista</a></div>
+          <div class="gd-topo-linha">
+            <button class="gd-end" type="button" data-end>Entregar em<br><b data-end-txt>📍 Escolher endereço ▾</b></button>
+            <label class="gd-busca">🔎<input type="search" placeholder="Buscar loja ou produto" data-busca autocomplete="off" /></label>
+          </div>
+        </div>
       </header>
-      <div class="gd-aviso hidden" data-aviso></div>
-      <div class="gd-chips" data-chips></div>
-      <main data-lista><p class="gd-vazio">Carregando lojas...</p></main>
+      <div class="gd-corpo">
+        <div class="gd-aviso hidden" data-aviso></div>
+        <div class="gd-chips" data-chips></div>
+        <main data-lista><p class="gd-vazio">Carregando lojas...</p></main>
+      </div>
     </div>`;
   const $ = (s) => root.querySelector(s);
   const elLista = $('[data-lista]');
 
   const mostrarEndereco = () => { $('[data-end-txt]').textContent = local ? `📍 ${local.rotulo || 'Minha localização'} ▾` : '📍 Escolher endereço ▾'; };
   mostrarEndereco();
+
+  const grade = (lista) => `<div class="gd-grade">${lista.map(l => cardLojaHtml(l)).join('')}</div>`;
 
   function desenhar() {
     if (!dados) return;
@@ -85,19 +120,19 @@ export async function renderizarGuia(root) {
       produtos.sort((a, b) => (a.loja.aberta ? 0 : 1) - (b.loja.aberta ? 0 : 1) || a.p - b.p);
       if (produtos.length) {
         html += `<h3 class="gd-sec">Produtos <small>${produtos.length > 40 ? 'os 40 primeiros' : `${produtos.length}`}</small></h3>`;
-        html += produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}">
+        html += '<div class="gd-grade">' + produtos.slice(0, 40).map(p => `<a class="gd-prod${p.loja.aberta ? '' : ' gd-off'}" href="/${esc(p.loja.slug)}">
           ${p.f ? `<img class="gd-prod-ft" src="${esc(p.f)}" alt="" loading="lazy" />` : `<span class="gd-prod-ft">${categoria(p.loja.categoria)[1]}</span>`}
           <span class="gd-prod-txt"><b>${esc(p.n)}</b><small>${esc(p.loja.nome)}${p.loja.aberta ? '' : ' · fechada'}</small></span>
-          <span class="gd-prod-pr">${formatarCentavos(p.p)}</span></a>`).join('');
+          <span class="gd-prod-pr">${formatarCentavos(p.p)}</span></a>`).join('') + '</div>';
       }
-      html += lojasAchadas.length ? `<h3 class="gd-sec">Lojas</h3>${lojasAchadas.map(l => cardLojaHtml(l)).join('')}` : '';
+      html += lojasAchadas.length ? `<h3 class="gd-sec">Lojas</h3>${grade(lojasAchadas)}` : '';
       if (!html) html = `<p class="gd-vazio">Nada encontrado para "${esc(busca)}".</p>`;
     } else {
       const entregam = lista.filter(l => l.entrega !== 'fora' && l.entrega !== 'bloqueado');
       const outras = lista.filter(l => l.entrega === 'fora' || l.entrega === 'bloqueado');
       if (!lista.length) html = '<p class="gd-vazio">Nenhuma loja por aqui ainda.</p>';
-      if (entregam.length) html += `<h3 class="gd-sec">${local ? 'Lojas que entregam em você' : 'Lojas'} <small>${entregam.length} ${entregam.length === 1 ? 'loja' : 'lojas'}</small></h3>${entregam.map(l => cardLojaHtml(l)).join('')}`;
-      if (outras.length) html += `<h3 class="gd-sec">Mais longe <small>dá para retirar na loja</small></h3>${outras.map(l => cardLojaHtml(l)).join('')}`;
+      if (entregam.length) html += `<h3 class="gd-sec">${local ? 'Lojas que entregam em você' : 'Lojas'} <small>${entregam.length} ${entregam.length === 1 ? 'loja' : 'lojas'}</small></h3>${grade(entregam)}`;
+      if (outras.length) html += `<h3 class="gd-sec">Mais longe <small>dá para retirar na loja</small></h3>${grade(outras)}`;
       if (!local && lista.length) html = '<p class="gd-dica">Escolha seu endereço no topo para ver a taxa de entrega e a distância de cada loja.</p>' + html;
     }
     elLista.innerHTML = html;
@@ -106,6 +141,15 @@ export async function renderizarGuia(root) {
   async function carregar() {
     elLista.innerHTML = '<p class="gd-vazio">Carregando lojas...</p>';
     try {
+      if (simulacao) {
+        dados = { lancado: true, lojas: lojasSimuladas() };
+        const aviso = $('[data-aviso]');
+        aviso.textContent = '🧪 Simulação: estas lojas são de exemplo, só para ver como o guia fica. Nenhuma é real.';
+        aviso.classList.remove('hidden');
+        if (!local) { local = { lat: 0, lng: 0, rotulo: 'Rua das Flores, 120 · Centro' }; mostrarEndereco(); }
+        desenhar();
+        return;
+      }
       dados = await buscarLista(local);
       if (dados.lancado === false && !(dados.lojas || []).length) {
         root.querySelector('.gd-busca').classList.add('hidden');
@@ -123,6 +167,15 @@ export async function renderizarGuia(root) {
       $('[data-tentar]').onclick = carregar;
     }
   }
+
+  // Na simulação as lojas não existem: o toque só explica o que aconteceria
+  if (simulacao) root.addEventListener('click', (e) => {
+    const a = e.target.closest('.gd-loja, .gd-prod');
+    if (!a) return;
+    e.preventDefault();
+    const nome = a.querySelector('strong, small')?.textContent || 'a loja';
+    showToast(`Na versão real, abre o cardápio de ${nome.split(' · ')[0]} para o cliente pedir.`, 4000);
+  });
 
   let espera;
   $('[data-busca]').oninput = (e) => { clearTimeout(espera); espera = setTimeout(() => { busca = e.target.value; desenhar(); }, 150); };
@@ -143,7 +196,7 @@ export async function renderizarGuia(root) {
     const msg = overlay.querySelector('[data-msg]');
     const fechar = () => overlay.remove();
     overlay.querySelector('[data-fechar]').onclick = fechar;
-    const usar = (l) => { local = l; gravarLocal(l); mostrarEndereco(); fechar(); carregar(); };
+    const usar = (l) => { local = l; if (!simulacao) gravarLocal(l); mostrarEndereco(); fechar(); carregar(); };
     overlay.querySelector('[data-gps]').onclick = () => {
       if (!navigator.geolocation) { msg.textContent = 'Este aparelho não informa a localização. Use o CEP.'; return; }
       msg.textContent = 'Procurando você...';

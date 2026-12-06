@@ -290,6 +290,7 @@ function desenharGuia(box, lancado) {
       : '🔒 <b>Escondido.</b> Só você (Master) vê a página. As lojas já podem ligar "Aparecer no Guia" nas configurações delas.'}</p>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <a class="btn-outline-sm" href="/lojas" target="_blank" rel="noopener">👀 Ver a página</a>
+      <a class="btn-outline-sm" href="/lojas?simulacao" target="_blank" rel="noopener">🧪 Simulação</a>
       <button class="btn-outline-sm" type="button" data-guia>${lancado ? '⏸ Esconder de novo' : '🚀 Lançar para todos'}</button>
     </div>`;
   box.querySelector('[data-guia]').onclick = async () => {
