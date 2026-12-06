@@ -63,10 +63,14 @@ export function cardLojaHtml(l, { link = true, termo = '' } = {}) {
   else if (l.entrega === 'bloqueado') entrega = '🚫 Sem entrega na sua região agora';
   else if (l.entrega === 'ok') entrega = l.freteCentavos ? `🛵 ${formatarCentavos(l.freteCentavos)}` : '<span class="gd-gratis">🛵 Entrega grátis</span>';
   const linha2 = [entrega, l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(' · ');
+  // Selos de promoção (no máximo 2, numa linha própria). Só o que a loja já aplica no pedido.
+  const ICONE_SELO = { oferta: '🔥', frete: '🛵', fidelidade: '🎁' };
+  const selos = (Array.isArray(l.promos) ? l.promos : []).filter(x => x && x.rotulo).slice(0, 2)
+    .map(x => ({ tipo: ICONE_SELO[x.tipo] ? x.tipo : 'outro', rotulo: String(x.rotulo).slice(0, 22) }));
   const tag = link ? 'a' : 'div';
   // Frase para leitor de tela (lê tudo de uma vez, na ordem certa)
   const falado = [l.nome, l.aberta ? 'aberta' : String(l.situacao || 'fechada').replace(/^Fechado/, 'fechada'), l.nota ? `nota ${String(l.nota).replace('.', ',')}` : '',
-    l.tempoEstimado || '', entrega.replace(/<[^>]+>/g, '').replace(/^\S+\s/, ''), l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(', ');
+    l.tempoEstimado || '', ...selos.map(x => x.rotulo), entrega.replace(/<[^>]+>/g, '').replace(/^\S+\s/, ''), l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(', ');
   const avisos = l.real ? [
     '<span class="gd-tag-real">Sua loja · real</span>',
     l.noGuia ? '<span class="gd-tag-alerta">Guia desligado: ligue em Configurações</span>' : '',
@@ -79,6 +83,7 @@ export function cardLojaHtml(l, { link = true, termo = '' } = {}) {
       <strong>${marcarTermo(l.nome, termo)}</strong>
       ${l.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(String(l.situacao || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora'))}</span>`}
       ${linha1 ? `<span class="gd-info">${linha1}</span>` : ''}
+      ${selos.length ? `<span class="gd-selos">${selos.map(x => `<span class="gd-selo gd-selo-${x.tipo}">${ICONE_SELO[x.tipo] || '🏷️'} ${esc(x.rotulo)}</span>`).join('')}</span>` : ''}
       ${linha2 ? `<span class="gd-info">${linha2}</span>` : ''}
       ${avisos ? `<span class="gd-tags">${avisos}</span>` : ''}
     </span>

@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 410985ebce664a9376b307e51f9bada14d359fe61f6c423dfe5f6f87d5591763).
+worker.js = cópia EXATA do que está no ar (sha256 a0446ea3b812dcc70306af6ddfbaf6f331c9857afc0b20ba49e907b3125db352).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -473,3 +473,13 @@ Privacidade do entregador + chat da entrega (sw v91):
 - Termo buscado marcado (marcarTermo, ignora acentos). Esqueleto cinza no carregamento. Limite de 15 s (12 s no CEP) com "Tentar de novo".
 - Acessibilidade: aria-label nos cartões, aria-pressed nos botões de filtro, aviso falado de resultados, foco visível, janela de endereço com Esc.
 - Servidor não mudou.
+
+== Guia: selos de promoção no cartão da loja, até 2 (sw v133) ==
+- Servidor (guiaPromos em /api/guia) devolve "promos" (0 a 2), só com o que o pedido JÁ aplica sozinho, valendo agora:
+  1º 🔥 Ofertas hoje (algum produto com Oferta do dia hoje, no fuso da loja) · 2º 🛵 Grátis acima R$ X (frete.gratisAcimaCentavos;
+  some se a loja não entrega no endereço, se só retirada ou se a taxa ali já é zero) · 3º 🎁 Cartão fidelidade (fidelidade.ativo).
+- Cupom com código NÃO existe ainda: nada de selo de cupom (fica para depois, a pedido do dono).
+- guiaListaBase agora lê o cardápio de todas as lojas do guia (cache 2 min) só para saber das ofertas; produtos na busca
+  continuam só para quem ligou "produtos na busca". Dados da oferta não saem na resposta.
+- Cartão (cardLojaHtml): linha própria abaixo de "Aberta · nota · tempo"; leitor de tela lê os selos. Prévia nas Configurações
+  do Guia mostra os selos de entrega grátis e fidelidade. Simulação tem selos de exemplo.

@@ -4,6 +4,16 @@ import { auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { CATEGORIAS, cardLojaHtml, categoriaDoRamo } from './guia-dados.js';
 
+// Selos que a loja ganha no Guia (a "Oferta do dia" só aparece no dia em que algum produto está em oferta)
+function promosDaLoja(loja) {
+  const p = [];
+  const f = loja.frete || {};
+  const g = Number(f.gratisAcimaCentavos) || 0;
+  if (g > 0 && f.modo !== 'gratis') p.push({ rotulo: `Grátis acima ${g % 100 ? `R$ ${(g / 100).toFixed(2).replace('.', ',')}` : `R$ ${g / 100}`}`, tipo: 'frete' });
+  if (loja.fidelidade && loja.fidelidade.ativo) p.push({ rotulo: 'Cartão fidelidade', tipo: 'fidelidade' });
+  return p.slice(0, 2);
+}
+
 export async function abrirConfigGuia() {
   const loja = AppState.lojaDados || {};
   const g = loja.guia || {};
@@ -39,8 +49,8 @@ export async function abrirConfigGuia() {
       slug: loja.slug, nome: loja.nome || 'Minha loja', categoria: form.categoria.value, cor: loja.corPrimaria, logoUrl: loja.logoUrl,
       tempoEstimado: loja.tempoEstimado, aberta: true,
       nota: (Number(loja.avaliacoesQtd) || 0) >= 3 ? Math.round(loja.avaliacoesSoma / loja.avaliacoesQtd * 10) / 10 : null,
-      entrega: 'ok', freteCentavos: 500, distanciaKm: 1.2
-    }, { link: false }) + '<p class="gc-dica" style="margin:6px 0 0">Taxa e distância de exemplo: cada cliente vê as do endereço dele. As estrelas aparecem depois de 3 avaliações.</p>';
+      entrega: 'ok', freteCentavos: 500, distanciaKm: 1.2, promos: promosDaLoja(loja)
+    }, { link: false }) + '<p class="gc-dica" style="margin:6px 0 0">Taxa e distância de exemplo: cada cliente vê as do endereço dele. As estrelas aparecem depois de 3 avaliações. Selos de promoção (🔥 Ofertas hoje, 🛵 entrega grátis acima de um valor, 🎁 cartão fidelidade) aparecem sozinhos quando estão valendo.</p>';
   };
   form.categoria.onchange = previa;
   previa();

@@ -138,12 +138,20 @@ const SIMULADAS = [
   ['Calçados Passo Certo', 'roupas', '#a21caf', '1–2 horas', true, null, 1000, 4.4, [P('Chinelo', 3990), P('Tênis esportivo', 24990)]],
   ['Bazar do Centro', 'outros', '#475569', '40–60 min', true, 4.3, 600, 1.0, [P('Pilhas AA (4)', 1590), P('Carregador de celular', 3990)]]
 ];
+// Selos de exemplo (no real vêm do servidor: oferta do dia, entrega grátis acima de X, cartão fidelidade)
+const PR = { oferta: { rotulo: 'Ofertas hoje', tipo: 'oferta' }, fid: { rotulo: 'Cartão fidelidade', tipo: 'fidelidade' }, g: (v) => ({ rotulo: `Grátis acima R$ ${v}`, tipo: 'frete' }) };
+const PROMOS_SIMULADAS = {
+  'Pizzaria Forno Bom': [PR.oferta, PR.g(60)], 'Lanchonete do Bairro': [PR.fid], 'Sushi Kento': [PR.g(100)], 'Açaí da Praça': [PR.oferta, PR.fid],
+  'Mercadinho Bom Preço': [PR.oferta, PR.g(80)], 'Adega Gelada': [PR.oferta], 'Pizzaria Napolitana': [PR.fid], 'Burger House': [PR.oferta, PR.fid],
+  'Drogaria Popular': [PR.g(50)], 'Supermercado Econômico': [PR.oferta], 'Confeitaria Delícia': [PR.g(120), PR.fid], 'Cantina Italiana': [PR.oferta]
+};
 function lojasSimuladas() {
   return SIMULADAS.map(([nome, cat, cor, tempo, aberta, nota, frete, km, produtos], i) => ({
     slug: 'demo', nome, categoria: cat, cor, tempoEstimado: tempo, aberta,
     situacao: aberta ? 'Aberto' : 'Fechado · abre hoje às 18:00', nota,
     entrega: frete === null ? 'fora' : 'ok', freteCentavos: frete ?? undefined, distanciaKm: km,
-    produtos: produtos.map(p => ({ ...p, f: null })), simulada: true, ordem: i
+    produtos: produtos.map(p => ({ ...p, f: null })), simulada: true, ordem: i,
+    promos: PROMOS_SIMULADAS[nome] || []
   }));
 }
 

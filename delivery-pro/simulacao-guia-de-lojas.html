@@ -2140,8 +2140,8 @@ body.gd-pagina .app-container { max-width: none; padding: 0; }
 /* Guia: favoritas, filtros, endereços salvos, carregando, acessibilidade */
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .gd-card-wrap { position: relative; }
-.gd-card-wrap > .gd-loja { padding-right: 48px; }
-.gd-fav { position: absolute; top: 6px; right: 22px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
+.gd-card-wrap > .gd-loja { padding-right: 40px; }
+.gd-fav { position: absolute; top: 4px; right: 18px; width: 38px; height: 38px; border: 0; border-radius: 50%; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
 .gd-fav:hover { background: rgba(0,0,0,.05); }
 .gd-filtros { margin-top: 6px; }
 .gd-chip-filtro.on { background: #111827; border-color: #111827; color: #fff; }
@@ -2153,6 +2153,12 @@ body.gd-pagina .app-container { max-width: none; padding: 0; }
 .gd-sk .gd-loja-txt { flex: 1; }
 mark.gd-marca-busca { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 1px; }
 .gd-chip:focus-visible, .gd-end:focus-visible, .gd-loja:focus-visible, .gd-prod:focus-visible, .gd-fav:focus-visible, .gd-pedido:focus-visible, .gd-end-salvo:focus-visible, .gd-busca input:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+
+/* Guia: selos de promoção (até 2, linha própria) */
+.gd-loja-txt .gd-selos, .gd-selos { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 1px; }
+.gd-loja-txt .gd-selo, .gd-selo { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
+.gd-loja-txt .gd-selo-frete, .gd-selo-frete { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+.gd-loja-txt .gd-selo-fidelidade, .gd-selo-fidelidade { background: #faf5ff; color: #6b21a8; border-color: #e9d5ff; }
 </style></head>
 <body><main id="app-root" class="app-container"></main>
 <div id="toast-container" class="toast-container" aria-live="polite"></div>
@@ -2226,10 +2232,14 @@ function cardLojaHtml(l, { link = true, termo = '' } = {}) {
   else if (l.entrega === 'bloqueado') entrega = '🚫 Sem entrega na sua região agora';
   else if (l.entrega === 'ok') entrega = l.freteCentavos ? `🛵 ${formatarCentavos(l.freteCentavos)}` : '<span class="gd-gratis">🛵 Entrega grátis</span>';
   const linha2 = [entrega, l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(' · ');
+  // Selos de promoção (no máximo 2, numa linha própria). Só o que a loja já aplica no pedido.
+  const ICONE_SELO = { oferta: '🔥', frete: '🛵', fidelidade: '🎁' };
+  const selos = (Array.isArray(l.promos) ? l.promos : []).filter(x => x && x.rotulo).slice(0, 2)
+    .map(x => ({ tipo: ICONE_SELO[x.tipo] ? x.tipo : 'outro', rotulo: String(x.rotulo).slice(0, 22) }));
   const tag = link ? 'a' : 'div';
   // Frase para leitor de tela (lê tudo de uma vez, na ordem certa)
   const falado = [l.nome, l.aberta ? 'aberta' : String(l.situacao || 'fechada').replace(/^Fechado/, 'fechada'), l.nota ? `nota ${String(l.nota).replace('.', ',')}` : '',
-    l.tempoEstimado || '', entrega.replace(/<[^>]+>/g, '').replace(/^\S+\s/, ''), l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(', ');
+    l.tempoEstimado || '', ...selos.map(x => x.rotulo), entrega.replace(/<[^>]+>/g, '').replace(/^\S+\s/, ''), l.distanciaKm != null ? km(l.distanciaKm) : ''].filter(Boolean).join(', ');
   const avisos = l.real ? [
     '<span class="gd-tag-real">Sua loja · real</span>',
     l.noGuia ? '<span class="gd-tag-alerta">Guia desligado: ligue em Configurações</span>' : '',
@@ -2242,6 +2252,7 @@ function cardLojaHtml(l, { link = true, termo = '' } = {}) {
       <strong>${marcarTermo(l.nome, termo)}</strong>
       ${l.aberta ? '' : `<span class="gd-selo-fechada">● ${esc(String(l.situacao || 'Fechada').replace(/^Fechado/, 'Fechada').replace(/^Pausada no momento$/, 'Fechada · pausada agora'))}</span>`}
       ${linha1 ? `<span class="gd-info">${linha1}</span>` : ''}
+      ${selos.length ? `<span class="gd-selos">${selos.map(x => `<span class="gd-selo gd-selo-${x.tipo}">${ICONE_SELO[x.tipo] || '🏷️'} ${esc(x.rotulo)}</span>`).join('')}</span>` : ''}
       ${linha2 ? `<span class="gd-info">${linha2}</span>` : ''}
       ${avisos ? `<span class="gd-tags">${avisos}</span>` : ''}
     </span>
@@ -2386,12 +2397,20 @@ const SIMULADAS = [
   ['Calçados Passo Certo', 'roupas', '#a21caf', '1–2 horas', true, null, 1000, 4.4, [P('Chinelo', 3990), P('Tênis esportivo', 24990)]],
   ['Bazar do Centro', 'outros', '#475569', '40–60 min', true, 4.3, 600, 1.0, [P('Pilhas AA (4)', 1590), P('Carregador de celular', 3990)]]
 ];
+// Selos de exemplo (no real vêm do servidor: oferta do dia, entrega grátis acima de X, cartão fidelidade)
+const PR = { oferta: { rotulo: 'Ofertas hoje', tipo: 'oferta' }, fid: { rotulo: 'Cartão fidelidade', tipo: 'fidelidade' }, g: (v) => ({ rotulo: `Grátis acima R$ ${v}`, tipo: 'frete' }) };
+const PROMOS_SIMULADAS = {
+  'Pizzaria Forno Bom': [PR.oferta, PR.g(60)], 'Lanchonete do Bairro': [PR.fid], 'Sushi Kento': [PR.g(100)], 'Açaí da Praça': [PR.oferta, PR.fid],
+  'Mercadinho Bom Preço': [PR.oferta, PR.g(80)], 'Adega Gelada': [PR.oferta], 'Pizzaria Napolitana': [PR.fid], 'Burger House': [PR.oferta, PR.fid],
+  'Drogaria Popular': [PR.g(50)], 'Supermercado Econômico': [PR.oferta], 'Confeitaria Delícia': [PR.g(120), PR.fid], 'Cantina Italiana': [PR.oferta]
+};
 function lojasSimuladas() {
   return SIMULADAS.map(([nome, cat, cor, tempo, aberta, nota, frete, km, produtos], i) => ({
     slug: 'demo', nome, categoria: cat, cor, tempoEstimado: tempo, aberta,
     situacao: aberta ? 'Aberto' : 'Fechado · abre hoje às 18:00', nota,
     entrega: frete === null ? 'fora' : 'ok', freteCentavos: frete ?? undefined, distanciaKm: km,
-    produtos: produtos.map(p => ({ ...p, f: null })), simulada: true, ordem: i
+    produtos: produtos.map(p => ({ ...p, f: null })), simulada: true, ordem: i,
+    promos: PROMOS_SIMULADAS[nome] || []
   }));
 }
 

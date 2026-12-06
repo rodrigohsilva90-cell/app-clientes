@@ -4308,18 +4308,38 @@ async function guiaListaBase(fs, todas = false) {
     const [s, estado, cardapio] = await Promise.all([
       fs.ler(`slugs/${slug}`),
       fs.ler(`lojas/${l.id}/publico/estado`),
-      todas || (l.guia && l.guia.produtosNaBusca === true) ? fs.ler(`lojas/${l.id}/publico/cardapio_completo`) : null
+      fs.ler(`lojas/${l.id}/publico/cardapio_completo`) // também para saber se há "Oferta do dia" (selo)
     ]);
     if (!s || !s.ativo || String(s.lojaId) !== String(l.id)) return null;
-    const produtos = ((cardapio && cardapio.produtos) || [])
+    const naBusca = todas || (l.guia && l.guia.produtosNaBusca === true);
+    // Produtos com oferta cadastrada (o dia da semana é conferido na hora da consulta)
+    const comOferta = ((cardapio && cardapio.produtos) || [])
+      .filter(p => p && !p.excluido && p.oferta && Array.isArray(p.oferta.dias) && p.oferta.dias.length)
+      .slice(0, 400).map(p => ({ precoCentavos: p.precoCentavos, oferta: { dias: p.oferta.dias, precoCentavos: p.oferta.precoCentavos } }));
+    const produtos = (naBusca ? ((cardapio && cardapio.produtos) || []) : [])
       .filter(p => p && !p.excluido && p.nome && Number(p.precoCentavos) > 0)
       .slice(0, 400)
       .map(p => ({ id: p.id ? String(p.id).slice(0, 60) : null, n: String(p.nome).slice(0, 80), p: Number(p.precoCentavos) || 0, f: https(p.imagemUrl) }));
-    return { loja: l, estado, slug, produtos };
+    return { loja: l, estado, slug, produtos, comOferta };
   }))).filter(Boolean);
   if (todas) guiaCacheTodas = { lista, expira: Date.now() + 60000 };
   else guiaCache = { lista, expira: Date.now() + 120000 };
   return lista;
+}
+
+// Selos do cartão no Guia (no máximo 2). Só promoções que a loja já aplica sozinha no pedido, valendo AGORA:
+// 1º Oferta do dia em algum produto · 2º entrega grátis acima de um valor (se entrega no endereço) · 3º cartão fidelidade.
+// Cupom com código ainda não existe: nada de selo de cupom (não prometer o que o pedido não aplica).
+function guiaPromos(l, item, comOferta, agora) {
+  const promos = [];
+  const reais = (c) => (c % 100 ? `R$ ${(c / 100).toFixed(2).replace('.', ',')}` : `R$ ${c / 100}`);
+  if (comOferta.some(p => ofertaDoDia(p, l, agora))) promos.push({ rotulo: 'Ofertas hoje', tipo: 'oferta' });
+  const f = l.frete || {};
+  const gratisAcima = Number(f.gratisAcimaCentavos) || 0;
+  const entregaAqui = !item.soRetirada && (item.entrega === undefined || (item.entrega === 'ok' && Number(item.freteCentavos) > 0));
+  if (gratisAcima > 0 && f.modo !== 'gratis' && entregaAqui) promos.push({ rotulo: `Grátis acima ${reais(gratisAcima)}`.slice(0, 22), tipo: 'frete' });
+  if (l.fidelidade && l.fidelidade.ativo) promos.push({ rotulo: 'Cartão fidelidade', tipo: 'fidelidade' });
+  return promos.slice(0, 2);
 }
 
 async function guiaDeLojas(request, env, url) {
@@ -4365,7 +4385,7 @@ async function guiaDeLojas(request, env, url) {
     const fs = await firestore(env);
     const base = await guiaListaBase(fs, todas);
     const agora = new Date();
-    const lojas = base.map(({ loja: l, estado, slug, produtos }) => {
+    const lojas = base.map(({ loja: l, estado, slug, produtos, comOferta }) => {
       const sit = situacaoLoja(l, estado, agora);
       const qtd = Number(l.avaliacoesQtd) || 0;
       const item = {
@@ -4400,6 +4420,7 @@ async function guiaDeLojas(request, env, url) {
           item.distanciaKm = Math.round(distanciaRetaKm(l.localizacao, destino) * FATOR_RUAS * 10) / 10;
         }
       }
+      item.promos = guiaPromos(l, item, comOferta || [], agora);
       return item;
     });
     return jsonResponse({ lancado: cfg.guiaLancado === true, categorias: GUIA_CATEGORIAS, lojas });
