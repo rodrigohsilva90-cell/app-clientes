@@ -4,6 +4,7 @@
 import { formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { apiCaixa } from './turno.js';
+import { cabecalhoCfg } from './ui.js';
 
 const reais = (c) => formatarCentavos(Number(c) || 0);
 const DIA = 86400000;
@@ -302,32 +303,62 @@ export async function abrirFechamentoSelado(id) {
 // opcoes: { dono, caixaAberto, abrirFecharCaixa(), despesa(), acertos(), painelCaixas(aba) }
 export function abrirCentralCaixa(opcoes = {}) {
   const dono = Boolean(opcoes.dono);
-  const itens = [
-    { icone: opcoes.caixaAberto ? '🔒' : '🔓', nome: opcoes.caixaAberto ? 'Fechar o caixa agora' : 'Abrir o caixa', dica: opcoes.caixaAberto ? 'Contagem cega, conferência e selagem do turno' : 'Começar o turno com o fundo de troco', abrir: opcoes.abrirFecharCaixa },
-    ...(opcoes.caixaAberto && opcoes.despesa ? [{ icone: '💸', nome: 'Despesa, sangria ou suprimento', dica: 'Lançar uma saída ou entrada de dinheiro', abrir: opcoes.despesa }] : []),
-    { icone: '📊', nome: 'Histórico e consolidado do dia', dica: 'Caixas do dia, quebra/sobra, retirado, reabrir (v2) e CSV', abrir: () => opcoes.painelCaixas('geral') },
-    ...(dono ? [
-      { icone: '📺', nome: 'Caixa ao vivo', dica: 'Cada caixa aberto agora: vendas, Pix, dinheiro na gaveta', abrir: () => opcoes.painelCaixas('aovivo') },
-      { icone: '📜', nome: opcoes.semPro ? 'Auditoria 🔒' : 'Auditoria', dica: 'Quem fez o quê: descontos, estornos, correções de pagamento', abrir: () => opcoes.painelCaixas('auditoria') },
-      { icone: '📥', nome: 'Planilhas do mês (CSV)', dica: 'Vendas e registros para o contador', abrir: () => opcoes.painelCaixas('csv') }
-    ] : []),
-    ...(opcoes.acertos ? [{ icone: '🛵', nome: opcoes.semPro ? 'Acerto dos motoboys 🔒' : 'Acerto dos motoboys', dica: 'Fechar o turno do motoboy e ver quanto pagar', abrir: opcoes.acertos }] : [])
-  ];
+  const pro = (nome) => opcoes.semPro ? `${esc(nome)} <em class="cfg2-pro" title="Do plano Pro">PRO</em>` : esc(nome);
+  // Opções em 3 grupos (mesmas de antes); abrir/fechar o caixa fica no cartão do topo
+  const grupos = [
+    { titulo: 'Dia a dia', cor: 'laranja', itens: [
+      ...(opcoes.caixaAberto && opcoes.despesa ? [{ icone: '💸', nome: esc('Despesa, sangria ou suprimento'), dica: 'Lançar uma saída ou entrada de dinheiro', abrir: opcoes.despesa }] : []),
+      ...(opcoes.acertos ? [{ icone: '🛵', nome: pro('Acerto dos motoboys'), dica: 'Fechar o turno do motoboy e ver quanto pagar', abrir: opcoes.acertos }] : [])
+    ] },
+    { titulo: 'Acompanhar', cor: 'azul', itens: [
+      ...(dono ? [{ icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora: vendas, Pix, dinheiro na gaveta', abrir: () => opcoes.painelCaixas('aovivo') }] : []),
+      { icone: '📊', nome: esc('Histórico e consolidado do dia'), dica: 'Caixas do dia, quebra/sobra, retirado, reabrir e CSV', abrir: () => opcoes.painelCaixas('geral') }
+    ] },
+    { titulo: 'Para o contador', cor: 'roxo', itens: dono ? [
+      { icone: '📜', nome: pro('Auditoria'), dica: 'Quem fez o quê: descontos, estornos, correções de pagamento', abrir: () => opcoes.painelCaixas('auditoria') },
+      { icone: '📥', nome: esc('Planilhas do mês (CSV)'), dica: 'Vendas e registros para o contador', abrir: () => opcoes.painelCaixas('csv') }
+    ] : [] }
+  ].filter(g => g.itens.length);
+  const lista = grupos.flatMap(g => g.itens);
+  // Cartão do topo: situação do caixa com o botão principal
+  const t = opcoes.turno || {};
+  const desde = opcoes.caixaAberto && t.abertoEm && t.abertoEm.toDate ? t.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const linha2 = [desde ? `Desde ${desde}` : '', t.terminalId ? esc(t.terminalId) : ''].filter(Boolean).join(' · ');
+  let oculto = false;
+  try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
+  const numeros = opcoes.caixaAberto ? [
+    ['Fundo de troco', formatarCentavos(t.fundoTrocoCentavos || 0)],
+    ...(t.vendidoCentavos != null ? [['Vendido no turno', oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
+    ...(t.pedidos != null ? [['Pedidos no turno', String(t.pedidos)]] : [])
+  ] : [];
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card gc-form cfg-menu" style="max-width:520px; width:100%; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>💰 Caixa</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <p class="gc-dica">${opcoes.caixaAberto ? '🟢 Caixa aberto agora.' : '⚪ Caixa fechado.'}</p>
-      <div class="cfg-grade">
-        ${itens.map((it, i) => `<button type="button" class="cfg-item" data-i="${i}"><span class="cfg-icone">${it.icone}</span><span><strong>${esc(it.nome)}</strong><small>${esc(it.dica)}</small></span></button>`).join('')}
+    <div class="card gc-form cfg-janela cfg2-menu cx2-janela">
+      ${cabecalhoCfg('💰', 'Caixa', 'Abrir, fechar e acompanhar o dinheiro')}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <div class="cx2-status ${opcoes.caixaAberto ? 'cx2-aberto' : 'cx2-fechado'}">
+          <div class="cx2-l1">${opcoes.caixaAberto ? '<span class="cx2-ponto"></span>Caixa aberto' : '⚪ Caixa fechado'}${linha2 ? ` <small>${linha2}</small>` : ''}</div>
+          ${opcoes.caixaAberto ? '' : '<div class="cx2-l2">Abra para começar o turno e receber no caixa</div>'}
+          ${numeros.length ? `<div class="cx2-nums cx2-n${numeros.length}">${numeros.map(([r, v]) => `<div><span>${r}</span><b>${v}</b></div>`).join('')}</div>` : ''}
+          ${opcoes.abrirFecharCaixa ? `<button type="button" class="cx2-bt" data-caixa>${opcoes.caixaAberto ? '🔒 Fechar o caixa agora' : '🔓 Abrir o caixa'}</button>` : ''}
+        </div>
+        <div class="cfg2-grupos">
+          ${grupos.map(g => `<section class="cfg2-grupo cfg2-cor-${g.cor}">
+            <h4 class="cfg2-gt">${g.titulo}</h4>
+            <div class="cfg2-lista">
+              ${g.itens.map(it => `<button type="button" class="cfg-item cfg2-item" data-i="${lista.indexOf(it)}"><span class="cfg2-q" aria-hidden="true">${it.icone}</span><span class="cfg2-t"><strong>${it.nome}</strong><small>${esc(it.dica)}</small></span><span class="cfg2-chev" aria-hidden="true">›</span></button>`).join('')}
+            </div>
+          </section>`).join('')}
+        </div>
       </div>
     </div>`;
   document.body.appendChild(overlay);
   const fechar = () => overlay.remove();
-  overlay.querySelector('[data-fechar]').onclick = fechar;
+  overlay.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
   overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
-  overlay.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { fechar(); itens[b.dataset.i].abrir(); });
+  const btCaixa = overlay.querySelector('[data-caixa]');
+  if (btCaixa) btCaixa.onclick = () => { fechar(); opcoes.abrirFecharCaixa(); };
+  overlay.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { fechar(); lista[b.dataset.i].abrir(); });
 }
+

@@ -2703,3 +2703,26 @@ textarea.ap-campo { resize: vertical; }
 .pc2-acao .pc-acoes > .btn-outline-sm { min-height: 48px; }
 /* v158: atalhos de volta em quadrados grandes dentro do topo */
 .pt2 .pt-grupo { margin-top: 14px; }
+
+/* ===== Caixa v2 (v159): cartão de situação + grupos ===== */
+.cx2-status { border-radius: 18px; padding: 14px; color: #fff; background: linear-gradient(135deg, #16a34a, #15803d); box-shadow: 0 6px 18px rgba(22,163,74,.22); }
+.cx2-status.cx2-fechado { background: linear-gradient(135deg, #475569, #334155); box-shadow: 0 6px 18px rgba(51,65,85,.22); }
+.cx2-l1 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 18px; font-weight: 800; }
+.cx2-l1 small { font-size: 13px; font-weight: 500; opacity: .92; flex-basis: 100%; }
+.cx2-ponto { width: 10px; height: 10px; border-radius: 99px; background: #bbf7d0; box-shadow: 0 0 0 4px rgba(187,247,208,.3); }
+.cx2-l2 { font-size: 13px; opacity: .92; margin-top: 3px; }
+.cx2-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.cx2-nums.cx2-n1 { grid-template-columns: 1fr; }
+.cx2-nums > div { background: rgba(255,255,255,.16); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.cx2-nums span { display: block; font-size: 12px; opacity: .95; }
+.cx2-nums b { display: block; font-size: 18px; overflow-wrap: anywhere; }
+.cx2-nums.cx2-n3 > div:last-child { grid-column: 1 / -1; }
+button.cx2-bt { display: block; width: 100%; margin-top: 12px; min-height: 50px; border: none; border-radius: 12px; background: #fff; color: #15803d; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
+.cx2-fechado button.cx2-bt { color: #16a34a; }
+button.cx2-bt:hover { filter: brightness(.97); }
+@media (min-width: 761px) {
+  .cx2-janela.cfg2-menu { max-width: 780px; }
+  .cx2-l1 small { flex-basis: auto; margin-left: 4px; }
+  .cx2-nums.cx2-n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cx2-nums.cx2-n3 > div:last-child { grid-column: auto; }
+}

@@ -253,6 +253,16 @@ export async function iniciarBalcao(opcoes = {}) {
     try {
       (await import('./indicadores.js')).abrirCentralCaixa({
         dono: ehDono, caixaAberto: Boolean(estadoCaixa.caixaAberto),
+        turno: (() => {
+          // Resumo do turno aberto para o cartão do topo (pedidos não cancelados deste turno)
+          if (!estadoCaixa.caixaAberto) return {};
+          const doTurno = estadoCaixa.turnoId ? [...ultimosPedidos, ...concluidosHoje].filter(p => p.turnoId === estadoCaixa.turnoId && p.status !== 'cancelado') : null;
+          return {
+            abertoEm: estadoCaixa.abertoEm, terminalId: estadoCaixa.terminalId || '', fundoTrocoCentavos: estadoCaixa.fundoTrocoCentavos || 0,
+            vendidoCentavos: doTurno ? doTurno.filter(p => p.status === 'concluido').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null,
+            pedidos: doTurno ? doTurno.length : null
+          };
+        })(),
         abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
         despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono }),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
