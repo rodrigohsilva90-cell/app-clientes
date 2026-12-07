@@ -2276,8 +2276,8 @@ async function pdvApi(request, env) {
         const x = id && id !== turnoOrig ? await fs.ler(`${base}/turnos/${id}`) : null;
         if (x && x.status === 'aberto') destinos.push({ id: t.id, nome: t.nome || t.id, turnoId: id, operadorNome: x.operadorNome || null });
       }
-      // Corridas entregues ainda sem acerto com o motoboy (o que a loja deve a ele): também seguram o fechamento,
-      // até o acerto ou até alguém com PIN de supervisor passar para o próximo caixa/turno (fica na auditoria)
+      // Corridas entregues ainda sem acerto com o motoboy (o que a loja deve a ele): o caixa é avisado e segue;
+      // o acerto fica com o dono/gerente (fica na auditoria)
       const semAcerto = tu.repassePendenteLiberado ? [] : pedidos.filter(p => p.repasseMotoboyStatus === 'pendente_acerto' && !p.acertoId);
       const resumo = {
         emAndamento: pend.filter(emAndamento).length,
@@ -2290,7 +2290,8 @@ async function pdvApi(request, env) {
       const destinoId = String(corpo.destinoTerminalId || '');
       const destino = destinos.find(d => d.id === destinoId);
       if (!destino) throw new ErroPedido('Escolha um caixa que esteja com o turno aberto.', 409);
-      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'passar as pendências para outro caixa', quem);
+      // Só pedidos em andamento pedem o PIN; dinheiro com motoboy e corridas sem acerto passam sem PIN (o supervisor acerta depois)
+      const autorizado = resumo.emAndamento ? await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'passar as pendências para outro caixa', quem) : (papel === 'dono' ? 'dono' : 'caixa');
       const agora = new Date();
       await fs.atualizarVarios(pend.map(p => ({ caminho: `${base}/pedidos/${p.id}`, dados: { turnoId: destino.turnoId, turnoOriginalId: p.turnoOriginalId || turnoOrig, pendenciaTransferidaEm: agora } })));
       await fs.atualizar(`${base}/turnos/${turnoOrig}`, { pendenciasTransferidas: { para: destino.id, turnoId: destino.turnoId, pedidos: pend.length, dinheiroMotoboyCentavos: resumo.dinheiroMotoboyCentavos, em: agora },
@@ -2301,7 +2302,7 @@ async function pdvApi(request, env) {
       return jsonResponse({ ok: true, ...resumo, transferidos: pend.length, para: destino.id });
     }
 
-    // Fechar com corridas sem acerto: o supervisor (PIN) libera; o acerto fica para o próximo caixa/turno
+    // Fechar com corridas sem acerto: o caixa segue (sem PIN); o acerto fica com o dono/gerente
     if (acao === 'liberarRepasse') {
       const origemId = String(corpo.terminalId || '');
       const turnoOrig = String(corpo.turnoId || '');
@@ -2314,7 +2315,7 @@ async function pdvApi(request, env) {
       const semAcerto = pedidos.filter(p => p.repasseMotoboyStatus === 'pendente_acerto' && !p.acertoId);
       const rp = { corridas: semAcerto.length, centavos: semAcerto.reduce((a, p) => a + (Number(p.repasseMotoboyCentavos) || 0), 0) };
       if (!rp.corridas) return jsonResponse({ ok: true, ...rp });
-      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'fechar o caixa com corridas sem acerto', quem);
+      const autorizado = papel === 'dono' ? 'dono' : 'caixa'; // o caixa não faz acerto: segue sem PIN e o dono/gerente acerta depois (fica na auditoria)
       const agora = new Date();
       await fs.atualizar(`${base}/turnos/${turnoOrig}`, { repassePendenteLiberado: { ...rp, para: 'proximo_turno', por: autorizado, em: agora } });
       await gravarLogPdv(fs, lojaId, { ...quem, turnoId: turnoOrig, acao: 'TRANSFERENCIA_PENDENCIAS', autorizadoPor: autorizado,

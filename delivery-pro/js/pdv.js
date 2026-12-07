@@ -1883,16 +1883,16 @@ async function pendenciasFechamento(turnoId, r) {
         <ul class="pdv-pendencias">
           ${emAndamento ? `<li>📦 <strong>${emAndamento}</strong> pedido(s) em preparo ou em rota</li>` : ''}
           ${naRua ? `<li>🛵 <strong>${reais(naRua)}</strong> em dinheiro de clientes com motoboys (sem acerto)</li>` : ''}
-          ${rp.corridas ? `<li>🧾 <strong>${rp.corridas}</strong> corrida(s) entregue(s) sem acerto com o motoboy (${reais(rp.centavos)} a pagar)</li>` : ''}
+          ${rp.corridas ? `<li>🧾 <strong>${rp.corridas}</strong> corrida(s) entregue(s) sem acerto com o motoboy (${reais(rp.centavos)} a pagar). O acerto fica com o dono ou gerente.</li>` : ''}
         </ul>
         ${destinos.length ? `
-          <p class="gc-dica">Troca de turno: passe as pendências para um caixa que está aberto. Fica registrado na auditoria.</p>
+          <p class="gc-dica">Troca de turno: passe as pendências para um caixa que está aberto. ${emAndamento ? '' : 'Não precisa de PIN: o supervisor faz o acerto com o motoboy depois. '}Fica registrado na auditoria.</p>
           <label>Passar para<select name="destino">${destinos.map(d => `<option value="${esc(d.id)}">${esc(d.id)} · ${esc(d.nome)}${d.operadorNome ? ` (${esc(String(d.operadorNome).split(/\s+/)[0])})` : ''}</option>`).join('')}</select></label>
-          ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+          ${ehDono() || !emAndamento ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
           <p class="pdv-erro" data-erro></p>
           <button class="btn-primary" type="submit">🔁 Passar pendências e fechar</button>`
         : emAndamento ? '<p class="mb-alerta-pino">Termine (ou cancele) os pedidos em andamento, ou abra outro caixa para receber as pendências.</p>'
-        : '<p class="gc-dica">Nenhum outro caixa aberto: o dinheiro com os motoboys pode passar para o próximo turno deste caixa (com PIN).</p><button class="btn-primary" type="button" data-proximo>🛵 Passar para o próximo turno</button>'}
+        : '<p class="gc-dica">Nenhum outro caixa aberto: o dinheiro com os motoboys passa para o próximo turno deste caixa, sem PIN. O supervisor faz o acerto com o motoboy depois (fica na auditoria).</p><button class="btn-primary" type="button" data-proximo>🛵 Passar para o próximo turno</button>'}
         <button class="btn-outline-sm pdv-largo" type="button" data-voltar>Voltar e resolver</button>
       </form>`, () => resolver('cancelar'));
     m.el.querySelector('[data-voltar]').onclick = () => { m.fechar(true); resolver('cancelar'); };
@@ -1923,34 +1923,31 @@ async function pendenciasFechamento(turnoId, r) {
   return escolha;
 }
 
-// Corridas entregues sem acerto com o motoboy: fazer o acerto antes, ou o supervisor libera (PIN) e o acerto fica para depois
+// Corridas entregues sem acerto com o motoboy: o caixa não faz acerto. Só avisa, registra e segue; o dono/gerente acerta depois
 function repassePendenteFechamento(turnoId, rp) {
   return new Promise((resolver) => {
     const m = abrirModal(`
       <form novalidate>
-        <h3>⛔ Ainda não dá para fechar</h3>
+        <h3>🛵 Corridas sem acerto</h3>
         <p>🧾 <strong>${rp.corridas}</strong> corrida(s) deste turno foram entregues e ainda não tiveram <strong>acerto com o motoboy</strong> (${reais(rp.centavos)} a pagar).</p>
-        <p class="gc-dica">O certo é fazer o acerto antes de fechar. Se o acerto vai ser feito depois (ex.: acerto semanal), o supervisor libera com o PIN e fica registrado na auditoria.</p>
-        ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+        <p class="gc-dica">O acerto é feito pelo dono ou gerente depois. Pode fechar o caixa normalmente: fica registrado na auditoria.</p>
         <p class="pdv-erro" data-erro></p>
-        <button class="btn-primary" type="submit">🔓 Liberar e continuar o fechamento</button>
-        <button class="btn-outline-sm pdv-largo" type="button" data-voltar>Voltar e fazer o acerto</button>
+        <button class="btn-primary" type="submit">Entendi, continuar o fechamento ➜</button>
+        <button class="btn-outline-sm pdv-largo" type="button" data-voltar>Voltar</button>
       </form>`, () => resolver('cancelar'));
     m.el.querySelector('[data-voltar]').onclick = () => { m.fechar(true); resolver('cancelar'); };
     const f = m.el.querySelector('form');
     f.onsubmit = async (e) => {
       e.preventDefault();
       const erro = m.el.querySelector('[data-erro]');
-      if (f.pin && !/^\d{4}$/.test(f.pin.value.trim())) { erro.textContent = 'Digite o PIN do supervisor.'; return; }
       const btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
       try {
-        await apiPdv({ acao: 'liberarRepasse', turnoId, pin: f.pin ? f.pin.value.trim() : '' });
+        await apiPdv({ acao: 'liberarRepasse', turnoId });
         m.fechar(true);
         resolver('seguir');
       } catch (err) {
         erro.textContent = err instanceof TypeError ? 'Sem internet.' : err.message;
-        if (f.pin) f.pin.value = '';
         btn.disabled = false;
       }
     };

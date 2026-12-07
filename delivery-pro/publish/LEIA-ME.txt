@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 487363f23778e96d962f1a4db9e714598b6bc65de8dbb14a95e115ac9164f081).
+worker.js = cópia EXATA do que está no ar (sha256 16cb13601dbd3514bf4f966850144ee4d2c539fccab3b79d5a045eb27f7159e2).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -564,3 +564,9 @@ v142 (07/12/2026) — Modo Garçom no seletor do topo
 - Com "Salão e mesas" ligado, o dono e o balcão veem "Modo Garçom" na lista de modos do topo (junto de Balcão, Cozinha e Entregador). Escolher abre /<loja>/garcom (as mesas).
 - O seletor é montado de novo depois que os dados da loja carregam, para a opção aparecer.
 - sw.js: delivery-pro-v142.
+
+v143 (07/12/2026) — Caixa fecha sem precisar fazer acerto do motoboy (pedido do dono)
+- Corridas sem acerto: não travam mais o fechamento do caixa (PDV). Aparece só um aviso "o acerto é feito pelo dono ou gerente depois"; sem PIN. Servidor (liberarRepasse) registra na auditoria com autorizadoPor 'caixa' ou 'dono'.
+- Dinheiro de cliente com motoboy: passa para outro caixa aberto ou para o próximo turno SEM PIN (o supervisor acerta depois). Pedidos em andamento continuam pedindo PIN para passar a outro caixa.
+- Fechamento pelo balcão: texto do aviso de acerto pendente diz que o acerto é com o dono/gerente.
+- sw.js: delivery-pro-v143.

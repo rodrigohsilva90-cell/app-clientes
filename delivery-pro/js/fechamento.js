@@ -61,10 +61,10 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
         ${acertosPendentes ? `
           <div class="fc-bloco-alerta fc-amarelo">
             <strong>Há ${acertosPendentes} motoboy(s) com acerto pendente neste turno.</strong>
-            <p>Dá para acertar agora (🗺️ Motoboys → 💰 Hoje e acerto) ou fechar mesmo assim. As corridas acumuladas entram automaticamente como provisão de custo no saldo do turno.</p>
+            <p>O acerto é feito pelo dono ou gerente depois (🗺️ Motoboys → 💰 Hoje e acerto). Pode fechar normalmente: as corridas acumuladas entram como provisão de custo no saldo do turno.</p>
           </div>` : ''}
         <p class="pdv-erro" data-erro></p>
-        <button class="btn-primary" type="button" data-seguir style="width:100%;">${acertosPendentes && !emAndamento.length && !trocos.length ? 'Fechar mesmo assim' : 'Seguir para a contagem ➜'}</button>
+        <button class="btn-primary" type="button" data-seguir style="width:100%;">${acertosPendentes && !emAndamento.length && !trocos.length ? 'Entendi, continuar ➜' : 'Seguir para a contagem ➜'}</button>
         <button class="btn-outline-sm" type="button" data-voltar style="width:100%; margin-top:8px;">Voltar e resolver agora</button>
       </div>`;
     document.body.appendChild(overlay);

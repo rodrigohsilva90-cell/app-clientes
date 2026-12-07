@@ -343,16 +343,14 @@ export async function fecharCaixa(estado, opcoes = {}) {
     if (escolha === 'transferido') return fecharCaixa(estado, opcoes);
     if (escolha !== 'motoboy_proximo' && escolha !== 'seguir') return false;
   }
-  // Dinheiro ainda com motoboy: no PDV o fechamento fica travado até o acerto, ou passa para o próximo turno com PIN
+  // Dinheiro ainda com motoboy: no PDV passa para o próximo turno (sem PIN); o supervisor faz o acerto depois
   if (pedirPin && r.dinheiroPendenteMotoboyCentavos > 0 && !estado.motoboyTransferidoCentavos) {
-    const passar = aoPendencias ? true : confirm(`🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes (sem acerto).\n\nOK = passar esse valor para o próximo turno (precisa do PIN do supervisor).\nCancelar = fazer o acerto antes de fechar.`);
+    const passar = aoPendencias ? true : confirm(`🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes (sem acerto).\n\nOK = passar esse valor para o próximo turno (o supervisor faz o acerto depois).\nCancelar = voltar.`);
     if (!passar) return false;
-    const autorizado = await pedirPin('passar o dinheiro dos motoboys para o próximo turno');
-    if (!autorizado) return false;
     try {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), { motoboyTransferidoCentavos: r.dinheiroPendenteMotoboyCentavos, motoboyTransferidoPor: auth.currentUser?.uid || null });
     } catch (err) { console.error(err); showToast('Não foi possível registrar. Tente de novo.'); return false; }
-    if (aoLog) aoLog('TRANSFERENCIA_MOTOBOY', { valorCentavos: r.dinheiroPendenteMotoboyCentavos }, dono ? 'Dono' : 'PIN do supervisor');
+    if (aoLog) aoLog('TRANSFERENCIA_MOTOBOY', { valorCentavos: r.dinheiroPendenteMotoboyCentavos }, dono ? 'Dono' : 'Caixa (acerto com o supervisor depois)');
     r.motoboyTransferidoCentavos = r.dinheiroPendenteMotoboyCentavos;
   }
 
