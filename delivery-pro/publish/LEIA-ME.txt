@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 6fa7b44504e2938bf6d2eb7a9a8f9315c5fc03894560d679b19846db0dc73d22).
+worker.js = cópia EXATA do que está no ar (sha256 4d40b186f4240dc46d7f9ce6915b043cf663b99860bca8308149243a20eb633c).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -619,3 +619,13 @@ v149 (07/12/2026) — 📲 Resumo do pedido no WhatsApp do cliente ao aceitar (p
 - Liga/desliga: ⚙ Configurações › Aparência › "📲 Mandar o resumo no WhatsApp do cliente ao aceitar" (campo lojas.whatsResumoAceite; vem ligado). Sem WhatsApp do cliente: aceita normal, sem abrir nada.
 - Arquivo novo js/whats-pedido.js (entrou em publish/build.mjs e no STATIC_ASSETS do sw.js). Guia "Como usar" explica.
 - sw.js: delivery-pro-v149.
+
+v150 (07/12/2026) — ✨ Topo do painel novo, mais vivo (pedido do dono)
+- Nome da loja em destaque; situação em etiquetas coloridas (verde = ok, vermelho = pausado/caixa fechado, amarelo = atenção, cinza = fora do horário). Fundo de troco aparece ao parar o mouse na etiqueta do caixa.
+- Campainha: a etiqueta amarela "🔇 Campainha desligada · toque para ligar" (pisca de leve) liga o som; o botão "Ativar campainha" saiu.
+- Botão grande "🧾 Novo pedido · Balcão / Telefone" na cor da loja (mesmo id btn-pedido-manual).
+- Contadores ao vivo: novos esperando (fica vermelho quando tem), em preparo, na rota e vendido hoje (soma dos pedidos concluídos desde a meia-noite, PDV incluído). Funcionário vê só a quantidade de pedidos feitos hoje, sem o valor.
+- Modo de operação virou chave de 3 posições. Botões viraram quadrados com ícone em dois grupos: Caixa (abrir/fechar, central, despesa, troco, pausar) e Loja (estoque, motoboys, cozinha/separação, mesas, relatórios, configurações). Pausado = quadrado laranja "Pausado · retomar".
+- Funciona no modo escuro e no celular (contadores 2x2, quadrados em 3 colunas). Testado em navegador (PC dono, celular dono, PC balcão): sem erros, sem rolagem lateral.
+- Guia "Como usar" atualizado (topo do painel e campainha).
+- sw.js: delivery-pro-v150.

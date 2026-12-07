@@ -54,7 +54,8 @@ const SECOES = [
     </tbody></table>
     <ul>
       <li><b>Resumo no WhatsApp</b>: ao tocar em <b>Aceitar</b>, o WhatsApp abre na conversa do cliente com o número do pedido, itens, total, tempo de entrega e o link para acompanhar. É só tocar em enviar. Se fechar sem querer, abra "Ver detalhes" › <b>Reenviar resumo</b>. Para desligar: Configurações › Aparência.</li>
-      <li><b>Ativar campainha</b>: toca um som a cada pedido novo.</li>
+      <li><b>Topo do painel</b>: as etiquetas mostram se a loja está recebendo pedidos, o caixa e a internet (verde = tudo certo). Os números mostram, ao vivo, os pedidos novos, em preparo, na rota e o vendido hoje.</li>
+      <li><b>Campainha</b>: toque na etiqueta amarela "Campainha desligada" para ligar o som de pedido novo (a tela também fica acordada).</li>
       <li><b>Pausar pedidos</b>: para de receber pedidos pelo site por um tempo.</li>
       <li><b>Entrega + Retirada / Só retirada / Entrega própria</b>: como a loja está atendendo agora.</li>
       <li><b>Cozinha</b>: tela só com os pedidos a preparar, em letras grandes, para tablet ou TV.</li>
@@ -134,7 +135,7 @@ const SECOES = [
     <p><b>2. Emissão automática (NFC-e):</b> precisa de CNPJ, Inscrição Estadual, cadastro de emissor de NFC-e, certificado digital A1, código CSC e um serviço de emissão de notas (o contador ajuda). Preencha os dados, ligue o botão <b>🧾 Emitir NFC-e</b> e use-o no caixa ou no pedido. Se faltar algo, o botão avisa o que falta.</p>` },
   { id: 'rotina', icone: '🗓️', titulo: 'Rotina de um dia', html: `
     <ol>
-      <li>Abrir o painel e tocar em <b>Ativar campainha</b>.</li>
+      <li>Abrir o painel e tocar na etiqueta amarela <b>Campainha desligada</b> (ela fica verde: ligada).</li>
       <li>Abrir o caixa, conferindo o troco deixado pelo fechamento anterior.</li>
       <li>Abrir a tela da cozinha no tablet ou TV, se usar.</li>
       <li>Receber os pedidos: aceitar, preparar, marcar como pronto.</li>

@@ -104,30 +104,43 @@ export async function iniciarBalcao(opcoes = {}) {
     <!-- Dono/gerente: divergências (passagem de caixa, entrega concluída longe do endereço) com o caminho para ver -->
     <div id="dp-avisos-dono" class="dp-avisos-dono hidden" role="alert"></div>
     <div class="card painel-topo">
-      <div>
-        ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
-        <strong>Painel Operacional — ${esc(AppState.lojaDados.nome)}</strong>
-        <div id="status-loja" class="painel-status">⏳ Verificando loja...</div>
-        <div id="status-caixa" class="painel-status">⏳ Verificando caixa...</div>
-        <div id="status-som" class="painel-status" style="color:var(--warning);">🔇 Campainha desligada</div>
-        <div id="status-rede" class="painel-status"></div>
+      <div class="pt-cabeca">
+        <div class="pt-ident">
+          ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
+          <div class="pt-loja">${esc(AppState.lojaDados.nome)}</div>
+          <div class="pt-chips">
+            <div id="status-loja" class="pt-chip">⏳ Verificando loja...</div>
+            <div id="status-caixa" class="pt-chip">⏳ Verificando caixa...</div>
+            <div id="status-rede" class="pt-chip"></div>
+            <button id="status-som" type="button" class="pt-chip pt-chip-alerta">🔇 Campainha desligada · toque para ligar</button>
+          </div>
+        </div>
+        <button id="btn-pedido-manual" class="pt-cta" type="button"><span class="pt-cta-ico">🧾</span><span>Novo pedido<small>Balcão / Telefone</small></span></button>
+      </div>
+      <div class="pt-nums" id="pt-nums">
+        <div class="pt-num" data-num="novo"><b>0</b><span>🔔 Novos esperando</span></div>
+        <div class="pt-num" data-num="preparo"><b>0</b><span>🍳 Em preparo</span></div>
+        <div class="pt-num" data-num="entrega"><b>0</b><span>🛵 Na rota</span></div>
+        <div class="pt-num" data-num="hoje"><b>0</b><span>💰 Vendido hoje</span></div>
       </div>
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
-      <div class="painel-botoes">
-        <button id="btn-caixa" class="btn-primary" style="width:auto;" disabled>Caixa</button>
-        ${veIndicadores ? '<button id="btn-central-caixa" class="btn-outline-sm">💰 Central do caixa</button>' : ''}
-        <button id="btn-som" class="btn-outline-sm">🔊 Ativar campainha</button>
-        <button id="btn-pausa" class="btn-outline-sm">⏸ Pausar pedidos</button>
-        <button id="btn-pedido-manual" class="btn-pdv-abrir">🧾 Pedido Balcão / Telefone</button>
-        <button id="btn-estoque" class="btn-outline-sm">📦 Estoque</button>
-        <button id="btn-frota" class="btn-outline-sm">🗺️ Motoboys</button>
-        <a id="btn-cozinha" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/cozinha" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}</a>
-        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/garcom" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍽 Mesas</a>` : ''}
-        <button id="btn-despesa" class="btn-outline-sm" hidden>💸 Despesa / Sangria</button>
-        <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
-        ${veIndicadores ? '<button id="btn-relatorios" class="btn-outline-sm">📊 Relatórios</button>' : ''}
-        ${ehDono ? '<button id="btn-config" class="btn-outline-sm btn-config-loja">⚙ Configurações</button>' : '<button id="btn-carrinhos" class="btn-outline-sm">🛒 Carrinhos abandonados</button>'}
-        ${ehDono ? '' : '<button id="btn-ajuda" class="btn-outline-sm">📘 Como usar</button>'}
+      <div class="pt-grupo">Caixa</div>
+      <div class="painel-botoes pt-grade">
+        <button id="btn-caixa" class="pt-tile" type="button" disabled><i>💰</i><span>Caixa</span></button>
+        ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>💰</i><span>Central do caixa</span></button>' : ''}
+        <button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>
+        <button id="btn-troco-motoboy" class="pt-tile" type="button" hidden><i>💵</i><span>Troco ao motoboy</span></button>
+        <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
+      </div>
+      <div class="pt-grupo">Loja</div>
+      <div class="painel-botoes pt-grade">
+        <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
+        <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
+        <a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>
+        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
+        ${veIndicadores ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
+        ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
+        ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
       </div>
     </div>
 
@@ -176,7 +189,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <div id="print-receipt"></div>
   `;
 
-  document.getElementById('btn-som').onclick = ativarSomEWakeLock;
+  document.getElementById('status-som').onclick = ativarSomEWakeLock;
   if (AppState.lojaDados.pixOnline) escutarPixPendentes();
   // Abas do celular: mostra uma coluna por vez
   const mostrarAba = (aba) => {
@@ -322,17 +335,14 @@ export async function iniciarBalcao(opcoes = {}) {
     if (btnTroco) btnTroco.hidden = !estado.caixaAberto;
     if (estado.caixaAberto) {
       const desde = estado.abertoEm?.toDate ? estado.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-      status.innerHTML = `🟢 Caixa aberto${desde ? ` desde ${desde}` : ''} · fundo ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
-      status.style.color = 'var(--success)';
-      btn.textContent = '🔒 Fechar caixa';
-      btn.className = 'btn-outline-sm';
+      chipStatus(status, 'ok', `Caixa aberto${desde ? ` desde ${desde}` : ''}`);
+      status.title = `Fundo de troco: ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
+      tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde');
       btn.onclick = async () => { if (!ehDono && !(await pedirPinDono('fechar o caixa'))) return; fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); };
     } else {
-      status.textContent = '🔴 Caixa fechado — abra o caixa para começar o turno';
-      status.style.color = 'var(--danger)';
-      btn.textContent = '🔓 Abrir caixa';
-      btn.className = 'btn-primary';
-      btn.style.width = 'auto';
+      chipStatus(status, 'perigo', 'Caixa fechado · abra para começar o turno');
+      status.title = '';
+      tile(btn, '🔓', 'Abrir caixa', 'pt-tile-forte');
       btn.onclick = async () => {
         if (await abrirCaixa() && !campainhaAtiva) ativarSomEWakeLock();
       };
@@ -357,10 +367,7 @@ async function ativarSomEWakeLock() {
       try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
     }
 
-    const statusEl = document.getElementById('status-som');
-    statusEl.textContent = '🔊 Campainha ativa e tela mantida acordada';
-    statusEl.style.color = 'var(--success)';
-    document.getElementById('btn-som').classList.add('hidden');
+    chipStatus(document.getElementById('status-som'), 'ok', '🔊 Campainha ligada · tela acordada');
   } catch (err) {
     showToast('Não foi possível ativar o áudio automático.');
   }
@@ -457,6 +464,7 @@ function escutarPedidosEmTempoReal() {
     renderizarConcluidos();
     desenharAvisosDono();
     adotarPedidosNoTurno();
+    desenharNumeros();
   }, (err) => console.error('concluídos', err));
 
   onSnapshot(q, (snapshot) => {
@@ -495,25 +503,51 @@ function adotarPedidosNoTurno() {
   }
 }
 
+// Topo do painel: etiqueta colorida de situação (ok = verde, alerta = amarelo, perigo = vermelho, neutro = cinza)
+function chipStatus(el, tipo, texto) {
+  if (!el) return;
+  el.className = `pt-chip pt-chip-${tipo}`;
+  el.innerHTML = `${tipo === 'ok' ? '<span class="pt-ponto"></span>' : ''}${esc(texto)}`;
+}
+// Topo do painel: quadrado com ícone grande
+function tile(btn, icone, texto, extra) {
+  if (!btn) return;
+  btn.className = `pt-tile${extra ? ' ' + extra : ''}`;
+  btn.innerHTML = `<i>${icone}</i><span>${esc(texto)}</span>`;
+}
+// Contadores ao vivo do topo: novos, em preparo, na rota e vendido hoje (valor só para dono/gerente)
+function desenharNumeros() {
+  const box = document.getElementById('pt-nums');
+  if (!box) return;
+  const conta = (st) => ultimosPedidos.filter(p => p.status === st).length;
+  const pinta = (chave, valor, texto) => {
+    const c = box.querySelector(`[data-num="${chave}"]`);
+    if (!c) return;
+    c.querySelector('b').textContent = valor;
+    if (texto) c.querySelector('span').textContent = texto;
+  };
+  const novos = conta('novo');
+  pinta('novo', novos);
+  box.querySelector('[data-num="novo"]').classList.toggle('pt-num-alerta', novos > 0);
+  pinta('preparo', conta('preparo'));
+  pinta('entrega', conta('entrega'));
+  const feitos = concluidosHoje.filter(p => p.status === 'concluido');
+  const qtd = feitos.length;
+  if (papel === 'dono' || AppState.gerenteLoja) pinta('hoje', formatarCentavos(feitos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0)), `💰 Vendido hoje · ${qtd} ${qtd === 1 ? 'pedido' : 'pedidos'}`);
+  else pinta('hoje', qtd, `✅ ${qtd === 1 ? 'Pedido feito' : 'Pedidos feitos'} hoje`);
+}
+
 // Mostra se a loja está aceitando pedidos online agora (horário + pausa)
 function atualizarStatusLoja() {
   const el = document.getElementById('status-loja');
   const btn = document.getElementById('btn-pausa');
   if (!el || !btn) return;
   const sit = situacaoLoja(AppState.lojaDados, estadoCaixa);
-  if (sit.pausada) {
-    el.innerHTML = '⏸ <strong>Pedidos online PAUSADOS</strong> — clientes não conseguem pedir';
-    el.style.color = 'var(--danger)';
-  } else if (sit.aberta) {
-    el.textContent = sit.semHorario ? '🟢 Recebendo pedidos online (sem horário configurado — sempre aberto)' : `🟢 Recebendo pedidos online · ${sit.texto.replace('Aberto · ', '')}`;
-    el.style.color = 'var(--success)';
-  } else {
-    el.textContent = `🌙 Loja fora do horário · ${sit.texto.replace('Fechado · ', '')}`;
-    el.style.color = 'var(--text-muted)';
-  }
-  btn.textContent = estadoCaixa.pausada ? '▶ Retomar pedidos' : '⏸ Pausar pedidos';
-  btn.className = estadoCaixa.pausada ? 'btn-primary' : 'btn-outline-sm';
-  btn.style.width = 'auto';
+  if (sit.pausada) chipStatus(el, 'perigo', '⏸️ Pedidos online PAUSADOS · clientes não conseguem pedir');
+  else if (sit.aberta) chipStatus(el, 'ok', sit.semHorario ? 'Recebendo pedidos · sem horário (sempre aberto)' : `Recebendo pedidos · ${sit.texto.replace('Aberto · ', '')}`);
+  else chipStatus(el, 'neutro', `🌙 Fora do horário · ${sit.texto.replace('Fechado · ', '')}`);
+  if (estadoCaixa.pausada) tile(btn, '▶️', 'Pausado · retomar', 'pt-tile-laranja');
+  else tile(btn, '⏸️', 'Pausar pedidos', '');
 }
 
 function renderizarColunas() {
@@ -527,6 +561,7 @@ function renderizarColunas() {
   ultimosPedidos.forEach((p) => {
     if (colunas[p.status]) colunas[p.status].appendChild(criarCardPedidoBalcao(p));
   });
+  desenharNumeros();
   for (const st of ['novo', 'preparo', 'entrega']) {
     const b = document.querySelector(`#bc-abas [data-cont="${st}"]`);
     if (b) { const n = ultimosPedidos.filter(p => p.status === st).length; b.textContent = n; b.classList.toggle('tem', n > 0); }
@@ -1354,7 +1389,8 @@ function ligarIndicadorRede() {
   const el = document.getElementById('status-rede');
   if (!el) return;
   const desenhar = () => {
-    el.innerHTML = navigator.onLine ? '<span style="color:var(--success);">🟢 Online</span>' : '<span class="rede-offline">🟠 Sem internet: os pedidos na tela continuam valendo e tudo sincroniza quando a conexão voltar</span>';
+    if (navigator.onLine) chipStatus(el, 'ok', 'Online');
+    else chipStatus(el, 'alerta', '🟠 Sem internet: os pedidos na tela continuam valendo e tudo sincroniza quando a conexão voltar');
   };
   window.addEventListener('online', desenhar);
   window.addEventListener('offline', desenhar);
