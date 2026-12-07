@@ -1212,29 +1212,38 @@ function abrirMenuConfig() {
   try { avisoMigracao = !localStorage.getItem('dp_aviso_indicadores_v1'); localStorage.setItem('dp_aviso_indicadores_v1', '1'); } catch (_) {}
   const slug = AppState.lojaDados.slug || AppState.slug || '';
   const linkLoja = `${window.location.origin}/${slug}`;
+  const logoLoja = /^https:\/\//i.test(String(AppState.lojaDados.logoUrl || '').trim()) ? String(AppState.lojaDados.logoUrl).trim() : '';
+  const CORES_GRUPO = ['azul', 'laranja', 'rosa', 'verde', 'roxo', 'cinza'];
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card gc-form cfg-menu" style="max-width:520px; width:100%; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>⚙ Configurações da loja</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <div class="cfg-link">
-        <span>🔗 Link da sua loja</span>
-        <a href="${esc(linkLoja)}" target="_blank" rel="noopener">${esc(linkLoja.replace(/^https?:\/\//, ''))}</a>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="btn-outline-sm" type="button" data-copiar>📋 Copiar link</button>
-          <a class="btn-outline-sm" href="${esc(linkLoja)}" target="_blank" rel="noopener" style="text-decoration:none; color:inherit;">👀 Ver como o cliente vê</a>
+    <div class="card gc-form cfg-janela cfg2-menu">
+      ${cabecalhoCfg('⚙️', 'Configurações', 'Tudo da sua loja num lugar só')}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <div class="cfg2-loja">
+          <span class="cfg2-logo" aria-hidden="true">${logoLoja ? `<img src="${esc(logoLoja)}" alt="" />` : '🏪'}</span>
+          <div class="cfg2-loja-tx">
+            <strong>${esc(AppState.lojaDados.nome || 'Sua loja')}</strong>
+            <a href="${esc(linkLoja)}" target="_blank" rel="noopener">🔗 ${esc(linkLoja.replace(/^https?:\/\//, ''))}</a>
+          </div>
+          <div class="cfg2-loja-bt">
+            <button type="button" data-copiar>📋 Copiar link</button>
+            <a href="${esc(linkLoja)}" target="_blank" rel="noopener">👀 Ver a loja</a>
+          </div>
+        </div>
+        <input type="search" class="cfg-busca" data-busca placeholder="🔎 O que você quer ajustar? (ex.: horário, senha, taxa)" aria-label="Pesquisar nas configurações" autocomplete="off" />
+        <p class="gc-dica cfg-nada" data-nada hidden>Nada encontrado. Tente outra palavra (ex.: frete, logo, PIN).</p>
+        ${avisoMigracao ? `<div class="cfg-migracao" data-migracao><span>📈 <strong>Novidade:</strong> os relatórios e indicadores agora ficam no botão <strong>📊 Relatórios</strong>. O caixa (histórico, auditoria e acertos) fica na aba <strong>Caixa</strong>.</span><button class="btn-primary" type="button" data-ir-indicadores style="width:auto;">Abrir Relatórios</button></div>` : ''}
+        <div class="cfg2-grupos">
+        ${MENU_CONFIG.map((g, gi) => `
+          <section class="cfg2-grupo cfg2-cor-${CORES_GRUPO[gi % CORES_GRUPO.length]}" data-grupo="${gi}">
+            <h4 class="cfg2-gt">${textoLoja(g.titulo, AppState.lojaDados)}</h4>
+            <div class="cfg2-lista">
+              ${g.itens.map((it, ii) => { const nome = textoLoja(it.nome, AppState.lojaDados); const pro = nome.endsWith(' 🔒'); return `<button type="button" class="cfg-item cfg2-item" data-g="${gi}" data-i="${ii}"><span class="cfg2-q" aria-hidden="true">${textoLoja(it.icone, AppState.lojaDados)}</span><span class="cfg2-t"><strong>${esc(pro ? nome.slice(0, -3) : nome)}${pro ? ' <em class="cfg2-pro" title="Do plano Pro">PRO</em>' : ''}${AppState.suporteSessao && bloqueadoSuporte(it) ? ' 🔒' : ''}</strong><small>${esc(textoLoja(it.dica, AppState.lojaDados))}</small></span><span class="cfg2-chev" aria-hidden="true">›</span></button>`; }).join('')}
+            </div>
+          </section>`).join('')}
         </div>
       </div>
-      <input type="search" class="cfg-busca" data-busca placeholder="🔎 O que você quer ajustar? (ex.: horário, senha, taxa)" aria-label="Pesquisar nas configurações" autocomplete="off" />
-      <p class="gc-dica cfg-nada" data-nada hidden>Nada encontrado. Tente outra palavra (ex.: frete, logo, PIN).</p>
-      ${avisoMigracao ? `<div class="cfg-migracao" data-migracao><span>📈 <strong>Novidade:</strong> os relatórios e indicadores agora ficam no botão <strong>📊 Relatórios</strong>. O caixa (histórico, auditoria e acertos) fica na aba <strong>Caixa</strong>.</span><button class="btn-primary" type="button" data-ir-indicadores style="width:auto;">Abrir Relatórios</button></div>` : ''}
-      ${MENU_CONFIG.map((g, gi) => `
-        <h4 class="gc-subtitulo" data-grupo="${gi}">${textoLoja(g.titulo, AppState.lojaDados)}</h4>
-        <div class="cfg-grade" data-grupo="${gi}">
-          ${g.itens.map((it, ii) => `<button type="button" class="cfg-item" data-g="${gi}" data-i="${ii}"><span class="cfg-icone">${textoLoja(it.icone, AppState.lojaDados)}</span><span><strong>${esc(textoLoja(it.nome, AppState.lojaDados))}${AppState.suporteSessao && bloqueadoSuporte(it) ? ' 🔒' : ''}</strong><small>${esc(textoLoja(it.dica, AppState.lojaDados))}</small></span></button>`).join('')}
-        </div>`).join('')}
     </div>`;
   document.body.appendChild(overlay);
   const fechar = () => overlay.remove();

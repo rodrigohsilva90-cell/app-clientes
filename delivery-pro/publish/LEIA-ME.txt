@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 37c1a00ec0b17247271a18193da045ad9844d4142c79b3eb1693a783b7a81a7e).
+worker.js = cópia EXATA do que está no ar (sha256 af29c21bd741449e00c87e04002d7ec5be0757d9ed2158802465919e5e4f18ab).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -665,3 +665,12 @@ v155 (07/12/2026) — Produtos e preços e Importar cardápio com visual novo, p
 - 📥 Importar cardápio: 3 passos numerados (modelo, planilha, como importar); modelos com ícone grande; "Substituir" em vermelho com aviso; botão "Importar agora" preso embaixo (só libera depois de escolher).
 - Só aparência: mesma gravação, mesmo Desfazer, estoque, custos (só o dono vê) e confirmação antes de substituir. Testado no navegador (celular e computador): busca, interruptor de esgotado, nova categoria, atalhos, salvar, escolher modelo; sem rolagem para o lado.
 - sw.js: delivery-pro-v155.
+
+v156 (07/12/2026) — Menu de ⚙ Configurações com visual novo (pedido do dono)
+- Cabeçalho no padrão novo ("Configurações · Tudo da sua loja num lugar só", ✕ redondo).
+- Cartão colorido da loja no topo: logo (ou 🏪), nome, link e botões grandes "📋 Copiar link" e "👀 Ver a loja".
+- Cada grupo (Ajuda, Cardápio, Página da loja, Caixa, Equipe, Segurança) virou um cartão com as opções em lista, ícone num quadradinho colorido por grupo e setinha ›.
+- Opções do plano Pro mostram a etiqueta "PRO" (no lugar do 🔒); o 🔒 do suporte remoto continua.
+- No computador: janela mais larga com os grupos em 2 colunas.
+- Só aparência: mesmas opções, busca, aviso de Relatórios e bloqueios do suporte. Testado no navegador (celular e computador): busca, "nada encontrado", abrir Horários; sem rolagem para o lado.
+- sw.js: delivery-pro-v156.
