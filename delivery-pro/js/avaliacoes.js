@@ -2,6 +2,7 @@
 // O alerta aparece quando o motoboy deu baixa longe (mais de 150 m) do pino marcado pelo cliente.
 import { db, esc, showToast } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { collection, query, where, getDocs, doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const ms = (v) => (v && v.toMillis ? v.toMillis() : (Date.parse(v) || 0));
@@ -10,12 +11,12 @@ export async function abrirAvaliacoes() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card" style="max-width:560px; width:100%; max-height:94vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <h3>⭐ Avaliações dos clientes</h3>
-        <button class="btn-outline-sm" type="button" data-fechar>✕</button>
+    <div class="card cfg-janela av2-janela" style="max-width:560px;">
+      ${cabecalhoCfg('⭐', 'Avaliações dos clientes', 'Notas de 1 toque e pinos de endereço para conferir.')}
+      <div class="cfg-rolagem">
+        <div data-opcao></div>
+        <div id="av-conteudo"><p>Carregando...</p></div>
       </div>
-      <div id="av-conteudo"><p>Carregando...</p></div>
     </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
@@ -23,18 +24,21 @@ export async function abrirAvaliacoes() {
   // Selo de estrelas no topo do cardápio (vem ligado; o dono pode esconder)
   const ld = AppState.lojaDados || {};
   const qtdLoja = Number(ld.avaliacoesQtd) || 0;
-  const opcao = document.createElement('label');
-  opcao.className = 'gc-check';
-  opcao.style.margin = '4px 0 10px';
-  opcao.innerHTML = `<input type="checkbox" ${ld.mostrarAvaliacoes === false ? '' : 'checked'} /> <span>Mostrar as estrelas da loja no cardápio <small>${qtdLoja >= 3 ? `Hoje aparece: ⭐ ${(ld.avaliacoesSoma / qtdLoja).toFixed(1).replace('.', ',')} (${qtdLoja} avaliações).` : 'Com menos de 3 avaliações aparece "🆕 Loja nova".'} Os clientes veem só a média e quantas notas de cada; nunca nomes.</small></span>`;
-  box.before(opcao);
+  const mediaLoja = qtdLoja >= 3 ? (ld.avaliacoesSoma / qtdLoja).toFixed(1).replace('.', ',') : null;
+  const opcao = overlay.querySelector('[data-opcao]');
+  opcao.innerHTML = chaveCfg('', ld.mostrarAvaliacoes !== false, 'Mostrar as estrelas no cardápio', 'Os clientes veem só a média e quantas notas de cada; nunca nomes. Muda na hora.') +
+    `<div class="av2-previa"><span>No topo do cardápio:</span><span class="av2-selo" data-selo>${mediaLoja ? `⭐ ${mediaLoja} <small style="font-weight:500">(${qtdLoja})</small>` : '🆕 Loja nova'}</span></div>` +
+    (mediaLoja ? '' : '<p class="cfg-ajuda">Com menos de 3 avaliações aparece "🆕 Loja nova".</p>');
   const chk = opcao.querySelector('input');
+  const selo = () => opcao.querySelector('[data-selo]').classList.toggle('apagado', !chk.checked);
+  selo();
   chk.onchange = async () => {
     try {
       await updateDoc(doc(db, 'lojas', AppState.lojaId), { mostrarAvaliacoes: chk.checked });
       AppState.lojaDados = { ...AppState.lojaDados, mostrarAvaliacoes: chk.checked };
       showToast(chk.checked ? '⭐ As estrelas aparecem no cardápio.' : 'Estrelas escondidas do cardápio.');
     } catch (err) { console.error(err); chk.checked = !chk.checked; showToast('Não foi possível salvar agora.'); }
+    selo();
   };
 
   let lista = [];
@@ -47,7 +51,7 @@ export async function abrirAvaliacoes() {
     return;
   }
   if (!lista.length) {
-    box.innerHTML = '<p class="gc-dica">Ainda não há avaliações. Quando um pedido é entregue, o cliente pode dar a nota com 1 toque na tela de acompanhamento.</p>';
+    box.innerHTML = '<p class="cfg-dica-box">Ainda não há avaliações. Quando um pedido é entregue, o cliente pode dar a nota com 1 toque na tela de acompanhamento.</p>';
     return;
   }
 

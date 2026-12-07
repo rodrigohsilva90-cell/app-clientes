@@ -2,6 +2,7 @@
 // A lista vem do Worker (só a equipe vê). O cliente nunca vê dados de outra pessoa.
 import { auth, db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg, barraCfg, ligarCfg } from './ui.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 async function api(corpo) {
@@ -144,26 +145,34 @@ export function abrirConfigFidelidade() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:440px; width:100%; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>🎁 Cartão fidelidade</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🎁', 'Cartão fidelidade', 'Cada pedido vira um carimbo. Cartão cheio = desconto.')}
+      <div class="cfg-rolagem">
+        ${chaveCfg('ativo', f.ativo, 'Ligar o cartão fidelidade', 'O carimbo fica ligado ao WhatsApp do cliente: sem senha e sem cadastro.')}
+        <div class="fd2-cartao" data-cartao></div>
+        <p class="cfg-secao">Regras</p>
+        <label>Quantos pedidos para ganhar o prêmio?<input name="meta" type="number" min="3" max="30" inputmode="numeric" value="${esc(f.meta || 10)}" /></label>
+        <label>Valor do prêmio (desconto em R$)<input name="premio" inputmode="decimal" placeholder="10,00" value="${f.premioCentavos ? reais(f.premioCentavos) : '10,00'}" /></label>
+        <label>Pedido mínimo para ganhar carimbo (R$, sem a entrega)<input name="minimo" inputmode="decimal" placeholder="0,00" value="${reais(f.minimoCentavos || 0)}" /></label>
+        <p class="cfg-ajuda">Deixe 0,00 para todo pedido valer carimbo.</p>
+        <p class="cfg-dica-box" id="fd-previa"></p>
+        <p class="cfg-ajuda">Ao completar o cartão, o cliente ganha o desconto no próximo pedido pelo link. Pedidos lançados no balcão com WhatsApp também contam.</p>
       </div>
-      <p class="gc-dica">A cada pedido concluído o cliente ganha 1 carimbo, ligado ao WhatsApp dele (sem senha e sem cadastro). Ao completar o cartão, ele ganha um desconto no próximo pedido pelo link. Pedidos lançados no balcão com WhatsApp também contam.</p>
-      <label class="chk-lembrar"><input type="checkbox" name="ativo" ${f.ativo ? 'checked' : ''} /> <span><strong>Ligar o cartão fidelidade</strong></span></label>
-      <label>Quantos pedidos para ganhar o prêmio?</label>
-      <input name="meta" type="number" min="3" max="30" value="${esc(f.meta || 10)}" />
-      <label>Valor do prêmio (desconto em R$)</label>
-      <input name="premio" inputmode="decimal" placeholder="10,00" value="${f.premioCentavos ? reais(f.premioCentavos) : '10,00'}" />
-      <label>Pedido mínimo para ganhar carimbo (R$, sem a entrega)</label>
-      <input name="minimo" inputmode="decimal" placeholder="0,00" value="${reais(f.minimoCentavos || 0)}" />
-      <p class="gc-dica" id="fd-previa"></p>
-      <button class="btn-primary" type="submit">Salvar</button>
+      ${barraCfg()}
     </form>`;
   document.body.appendChild(overlay);
   const form = overlay.querySelector('form');
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  const cfg = ligarCfg(overlay);
   const previa = () => {
     const meta = Math.min(30, Math.max(3, Number(form.meta.value) || 10));
+    const premio = formatarCentavos(centavos(form.premio.value));
+    const feitos = Math.min(3, meta - 1);
+    const cartao = overlay.querySelector('[data-cartao]');
+    cartao.classList.toggle('desligado', !form.ativo.checked);
+    cartao.innerHTML = `<div class="fd2-topo"><strong>🎁 ${esc(AppState.lojaDados.nome || 'Minha loja')}</strong><span>${form.ativo.checked ? 'Como o cliente vê' : 'Desligado'}</span></div>
+      <div class="fd2-selos" style="grid-template-columns:repeat(${meta > 10 ? 10 : 5},1fr)">${Array.from({ length: meta }, (_, n) =>
+        `<span class="${n < feitos ? 'cheio' : n === meta - 1 ? 'premio' : ''}">${n < feitos ? '✅' : n === meta - 1 ? '🎁' : ''}</span>`).join('')}</div>
+      <div class="fd2-rodape">Exemplo: ${feitos} de ${meta} carimbos. Faltam <strong>${meta - feitos}</strong> pedidos para ganhar <strong>${premio}</strong> de desconto.</div>`;
     overlay.querySelector('#fd-previa').innerHTML = `Como o cliente vê: <strong>"A cada ${meta} pedidos você ganha ${formatarCentavos(centavos(form.premio.value))} de desconto"</strong>${centavos(form.minimo.value) ? ` (pedidos a partir de ${formatarCentavos(centavos(form.minimo.value))})` : ''}.`;
   };
   form.oninput = previa;
@@ -183,11 +192,11 @@ export function abrirConfigFidelidade() {
       await updateDoc(doc(db, 'lojas', AppState.lojaId), { fidelidade: dados });
       AppState.lojaDados.fidelidade = dados;
       showToast(dados.ativo ? '🎁 Cartão fidelidade ligado!' : 'Cartão fidelidade desligado.');
-      overlay.remove();
+      cfg.fechar(true);
     } catch (err) {
       console.error(err);
       showToast('Não foi possível salvar. Tente de novo.');
-      btn.disabled = false; btn.textContent = 'Salvar';
+      btn.disabled = false; btn.textContent = '💾 Salvar';
     }
   };
 }

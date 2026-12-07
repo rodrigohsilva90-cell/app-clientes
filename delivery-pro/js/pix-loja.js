@@ -7,6 +7,7 @@ import { doc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebas
 import { AppState } from './router.js';
 import { qrSvg } from './qr.js';
 import { confirmarSenha } from './config-pix.js';
+import { cabecalhoCfg, chaveCfg, barraCfg, ligarCfg } from './ui.js';
 
 const TIPOS = { cpf: 'CPF', cnpj: 'CNPJ', celular: 'Celular', email: 'E-mail', aleatoria: 'Chave aleatória' };
 
@@ -144,32 +145,33 @@ export function abrirConfigPixLoja() {
   const atual = l.pixLoja || {};
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
-  ov.innerHTML = `<form class="card gc-form pixl-config" novalidate>
-      <div class="tm-topo"><h3>💠 Chave Pix da loja</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
-      <p class="gc-dica">Opcional. Com a chave cadastrada, quando escolherem <strong>Pix</strong> no caixa aparece um <strong>QR Code com o valor certo</strong>. Serve também no balcão, no app do motoboy e na tela do pedido do cliente. O dinheiro cai direto na sua conta, sem taxa do sistema.</p>
-      <label class="gc-check"><input type="checkbox" name="ativo" ${atual.ativo !== false && atual.chave ? 'checked' : !atual.chave ? 'checked' : ''} /> Usar a chave Pix da loja</label>
-      <label for="pixl-tipo">Tipo da chave</label>
-      <select id="pixl-tipo" name="tipo">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${atual.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      <label for="pixl-chave">Chave Pix</label>
-      <input id="pixl-chave" name="chave" maxlength="80" autocomplete="off" value="${esc(atual.chave || '')}" placeholder="Ex.: 12.345.678/0001-90" />
-      <label for="pixl-nome">Nome de quem recebe <small>(como está no banco, até 25 letras)</small></label>
-      <input id="pixl-nome" name="nome" maxlength="25" autocomplete="off" value="${esc(atual.nome || limpo(l.nome, 25))}" />
-      <label for="pixl-cidade">Cidade <small>(até 15 letras)</small></label>
-      <input id="pixl-cidade" name="cidade" maxlength="15" autocomplete="off" value="${esc(atual.cidade || limpo(l.endereco && l.endereco.cidade, 15))}" />
-      <label class="gc-check"><input type="checkbox" name="cliente" ${atual.mostrarCliente === false ? '' : 'checked'} /> Mostrar o QR também para o cliente que pediu pelo cardápio e escolheu Pix</label>
-      <p class="gc-dica">🔒 A chave aparece para quem vai pagar (como em qualquer Pix). Se não quiser mostrar seu CPF, use <strong>CNPJ, e-mail ou chave aleatória</strong>.</p>
-      <p class="gc-dica">🛡️ Para proteger o seu dinheiro, salvar pede a sua senha de novo.</p>
-      <div data-teste></div>
-      <button class="btn-outline-sm" type="button" data-testar>🔳 Ver o QR de teste (R$ 1,00)</button>
-      <button class="btn-primary" type="submit" style="width:100%; margin-top:8px;">Salvar chave Pix</button>
+  ov.innerHTML = `<form class="card gc-form cfg-janela pixl-config" novalidate>
+      ${cabecalhoCfg('💠', 'Chave Pix da loja', 'QR Code com o valor certo no caixa. O dinheiro cai direto na sua conta.')}
+      <div class="cfg-rolagem">
+        ${chaveCfg('ativo', atual.ativo !== false && atual.chave ? true : !atual.chave, 'Usar a chave Pix da loja', 'Opcional. Serve no caixa, no balcão, no app do motoboy e na tela do pedido do cliente. Sem taxa do sistema.')}
+        <span class="cfg-rot">Tipo da chave</span>
+        <div class="cfg-opcoes" role="radiogroup" aria-label="Tipo da chave">${Object.entries(TIPOS).map(([k, v]) => `<label class="cfg-opcao"><input type="radio" name="tipo" value="${k}" ${atual.tipo === k || (!atual.tipo && k === 'cpf') ? 'checked' : ''} /> ${v}</label>`).join('')}</div>
+        <label for="pixl-chave">Chave Pix</label>
+        <input id="pixl-chave" name="chave" maxlength="80" autocomplete="off" value="${esc(atual.chave || '')}" placeholder="Ex.: 12.345.678/0001-90" />
+        <label for="pixl-nome">Nome de quem recebe <small>(como está no banco, até 25 letras)</small></label>
+        <input id="pixl-nome" name="nome" maxlength="25" autocomplete="off" value="${esc(atual.nome || limpo(l.nome, 25))}" />
+        <label for="pixl-cidade">Cidade <small>(até 15 letras)</small></label>
+        <input id="pixl-cidade" name="cidade" maxlength="15" autocomplete="off" value="${esc(atual.cidade || limpo(l.endereco && l.endereco.cidade, 15))}" />
+        ${chaveCfg('cliente', atual.mostrarCliente !== false, 'Mostrar o QR também para o cliente', 'Para quem pediu pelo cardápio e escolheu Pix.')}
+        <p class="cfg-dica-box">🔒 A chave aparece para quem vai pagar (como em qualquer Pix). Se não quiser mostrar seu CPF, use <strong>CNPJ, e-mail ou chave aleatória</strong>.<br>🛡️ Para proteger o seu dinheiro, salvar pede a sua senha de novo.</p>
+        <div data-teste></div>
+        <button class="btn-outline-sm" type="button" data-testar style="width:100%; min-height:42px; margin-top:10px;">🔳 Ver o QR de teste (R$ 1,00)</button>
+      </div>
+      ${barraCfg('💾 Salvar chave Pix')}
     </form>`;
   document.body.appendChild(ov);
   const f = ov.querySelector('form');
-  const fechar = () => ov.remove();
-  ov.querySelector('[data-fechar]').onclick = fechar;
+  const cfg = ligarCfg(ov);
+  const fechar = () => cfg.fechar(true);
   const exemplos = { cpf: '123.456.789-09', cnpj: '12.345.678/0001-90', celular: '(11) 99999-9999', email: 'pix@minhaloja.com.br', aleatoria: 'abcd1234-ab12-cd34-ef56-abcdef123456' };
-  f.tipo.onchange = () => { f.chave.placeholder = `Ex.: ${exemplos[f.tipo.value]}`; };
-  f.tipo.onchange();
+  const trocouTipo = () => { f.chave.placeholder = `Ex.: ${exemplos[f.tipo.value] || ''}`; };
+  f.querySelectorAll('input[name="tipo"]').forEach(r => { r.onchange = trocouTipo; });
+  trocouTipo();
 
   const ler = () => {
     const n = normalizarChave(f.tipo.value, f.chave.value);

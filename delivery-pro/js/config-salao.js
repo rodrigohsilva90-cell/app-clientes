@@ -3,6 +3,7 @@
 // A configuração fica no documento da loja (campo salao). Os PINs ficam só no servidor.
 import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg, barraCfg, ligarCfg } from './ui.js';
 import { doc, updateDoc, collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 export async function apiMesa(corpo) {
@@ -26,33 +27,33 @@ export function abrirConfigSalao() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:460px; width:100%; max-height:94vh; overflow-y:auto; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>🍽 Salão e mesas</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <p class="gc-dica">Para quem atende mesas: o garçom lança no celular, a cozinha recebe a rodada e o caixa recebe a conta.</p>
-      <label class="gc-check" style="font-size:16px;"><input type="checkbox" name="ativo" ${s.ativo ? 'checked' : ''} /> <strong>Tenho salão com mesas</strong></label>
-      <div data-detalhes ${s.ativo ? '' : 'hidden'}>
-        <label>Quantas mesas<input name="mesas" type="number" min="1" max="99" inputmode="numeric" value="${s.mesas}" /></label>
-        <label class="gc-check"><input type="checkbox" name="taxa" ${s.taxaServico ? 'checked' : ''} /> Cobrar 10% de serviço (garçom)</label>
-        <p class="gc-dica" style="margin-top:-4px;">Os 10% aparecem separados no fechamento do caixa, para você pagar a equipe. O caixa pode tirar os 10% de uma mesa se o cliente pedir.</p>
-        <label>Vantagem da mesa na fila da cozinha (minutos)<input name="prioridade" type="number" min="0" max="15" inputmode="numeric" value="${s.prioridadeMin}" /></label>
-        <p class="gc-dica" style="margin-top:-4px;">Ex.: 10 = uma rodada da mesa entra na fila como se tivesse chegado 10 minutos antes (o cliente está esperando sentado). 0 = sem vantagem.</p>
-        <h4 style="margin:14px 0 4px;">🧑‍🍳 Garçons do tablet</h4>
-        <p class="gc-dica" style="margin-top:0;">Se vários garçons usam o mesmo aparelho, cadastre cada um com um PIN de 4 números. Na tela das mesas, cada um toca no nome e digita o PIN, e a rodada sai no nome dele. Quem tem login próprio (⚙ Equipe → Garçom) não precisa.</p>
-        <div data-garcons><p class="gc-dica">Carregando...</p></div>
-        <div class="gc-linha">
-          <div><label>Nome<input name="gnome" maxlength="40" placeholder="Ex.: João" autocomplete="off" /></label></div>
-          <div><label>PIN (4 números)<input name="gpin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" data-sem-olho placeholder="••••" /></label></div>
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🍽', 'Salão e mesas', 'O garçom lança no celular, a cozinha recebe e o caixa fecha a conta.')}
+      <div class="cfg-rolagem">
+        ${chaveCfg('ativo', s.ativo, 'Tenho salão com mesas', 'Mostra o botão 🍽 Mesas no painel.')}
+        <div data-detalhes ${s.ativo ? '' : 'hidden'}>
+          <label>Quantas mesas<input name="mesas" type="number" min="1" max="99" inputmode="numeric" value="${s.mesas}" /></label>
+          ${chaveCfg('taxa', s.taxaServico, 'Cobrar 10% de serviço (garçom)', 'Os 10% aparecem separados no fechamento do caixa, para você pagar a equipe. O caixa pode tirar os 10% de uma mesa se o cliente pedir.')}
+          <label>Vantagem da mesa na fila da cozinha (minutos)<input name="prioridade" type="number" min="0" max="15" inputmode="numeric" value="${s.prioridadeMin}" /></label>
+          <p class="cfg-ajuda">Ex.: 10 = uma rodada da mesa entra na fila como se tivesse chegado 10 minutos antes (o cliente está esperando sentado). 0 = sem vantagem.</p>
+          <p class="cfg-secao">🧑‍🍳 Garçons do tablet</p>
+          <p class="cfg-ajuda">Se vários garçons usam o mesmo aparelho, cadastre cada um com um PIN de 4 números. Na tela das mesas, cada um toca no nome e digita o PIN. Quem tem login próprio (⚙ Equipe → Garçom) não precisa. Cadastrar e tirar garçom vale na hora.</p>
+          <div data-garcons><p class="cfg-ajuda">Carregando...</p></div>
+          <div data-sem-sujo>
+            <div class="cfg-add">
+              <label class="cfg-rot" style="margin:0">Nome<input name="gnome" maxlength="40" placeholder="Ex.: João" autocomplete="off" /></label>
+              <label class="cfg-rot" style="margin:0">PIN (4 números)<input name="gpin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" data-sem-olho placeholder="••••" /></label>
+            </div>
+            <button type="button" class="btn-outline-sm" data-add-garcom>➕ Adicionar garçom</button>
+          </div>
         </div>
-        <button type="button" class="btn-outline-sm" data-add-garcom>➕ Adicionar garçom</button>
       </div>
-      <button class="btn-primary" type="submit" style="margin-top:14px;">Salvar</button>
+      ${barraCfg()}
     </form>`;
   document.body.appendChild(overlay);
   const f = overlay.querySelector('form');
-  const fechar = () => overlay.remove();
-  overlay.querySelector('[data-fechar]').onclick = fechar;
+  const cfg = ligarCfg(overlay);
+  const fechar = () => cfg.fechar(true);
   f.ativo.onchange = () => { overlay.querySelector('[data-detalhes]').hidden = !f.ativo.checked; };
 
   const caixaGarcons = overlay.querySelector('[data-garcons]');
@@ -60,10 +61,10 @@ export function abrirConfigSalao() {
     try {
       const { garcons } = await apiMesa({ acao: 'garcons' });
       caixaGarcons.innerHTML = garcons.length ? garcons.map(g => `
-        <div class="mesa-cfg-garcom"><span>🧑 ${esc(g.nome)}</span>
+        <div class="cfg-garcom"><span>🧑 ${esc(g.nome)}</span>
           <button type="button" class="btn-outline-sm" data-pin-garcom="${esc(g.id)}" data-nome="${esc(g.nome)}">Trocar PIN</button>
           <button type="button" class="btn-outline-sm gc-perigo" data-tirar-garcom="${esc(g.id)}" data-nome="${esc(g.nome)}">Tirar</button></div>`).join('')
-        : '<p class="gc-dica">Nenhum garçom de tablet cadastrado.</p>';
+        : '<p class="cfg-ajuda">Nenhum garçom de tablet cadastrado.</p>';
       caixaGarcons.querySelectorAll('[data-pin-garcom]').forEach(b => b.onclick = async () => {
         const pin = prompt(`Novo PIN de 4 números para ${b.dataset.nome}:`);
         if (pin === null) return;
@@ -77,7 +78,7 @@ export function abrirConfigSalao() {
         catch (err) { showToast(err.message); }
       });
     } catch (err) {
-      caixaGarcons.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`;
+      caixaGarcons.innerHTML = `<p class="cfg-ajuda">${esc(err.message)}</p>`;
     }
   };
   carregarGarcons();

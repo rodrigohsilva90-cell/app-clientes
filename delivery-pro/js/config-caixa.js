@@ -2,6 +2,7 @@
 // meta de tempo de entrega e limite de consumo interno. Ficam no documento da loja.
 import { db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const paraTexto = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
@@ -19,24 +20,25 @@ export function abrirConfigCaixa(foco = null) {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:440px; width:100%; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>💰 Caixa e taxas</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('💰', 'Caixa e taxas', 'Valores usados no fechamento do caixa e nos Indicadores.')}
+      <div class="cfg-rolagem">
+        <p class="cfg-secao">💳 Pagamentos e troco</p>
+        <label>Taxa média de pagamento (%)<input name="taxa" type="text" inputmode="decimal" value="${esc(String(Number(l.taxaPagamentoPct) || 0).replace('.', ','))}" placeholder="0" /></label>
+        <p class="cfg-ajuda">Quanto a maquininha e o Pix/cartão online cobram, em média (ex.: 2,5). Usado para estimar o saldo líquido. Padrão: 0%.</p>
+        <label>Fundo de troco padrão (R$)<input name="fundo" type="text" inputmode="decimal" value="${paraTexto(l.fundoTrocoPadraoCentavos)}" placeholder="0,00" /></label>
+        <p class="cfg-ajuda">Valor sugerido ao abrir o caixa quando não houver fechamento anterior.</p>
+        <p class="cfg-secao">🎯 Metas e limites</p>
+        <label>Meta de tempo de entrega (minutos)<input name="meta" type="number" min="5" max="240" step="1" inputmode="numeric" value="${Number(l.metaTempoEntregaMin) || 45}" /></label>
+        <label>Limite de consumo interno por turno (R$)<input name="consumo" type="text" inputmode="decimal" value="${paraTexto(l.limiteConsumoInternoCentavos)}" placeholder="0,00" /></label>
+        <p class="cfg-ajuda">Acima disso o turno aparece na faixa de atenção dos Indicadores. Deixe 0,00 para comparar com a média.</p>
+        <p class="cfg-dica-box">🔐 PIN do supervisor e caixas (CX1–CX8) ficam em ⚙ Configurações → <strong>PIN do dono</strong> e <strong>Configurar caixas</strong>.</p>
       </div>
-      <p class="gc-dica">Valores fixos usados no fechamento de caixa e na aba Indicadores.</p>
-      <label>Taxa média de pagamento (%)<input name="taxa" type="text" inputmode="decimal" value="${esc(String(Number(l.taxaPagamentoPct) || 0).replace('.', ','))}" placeholder="0" /></label>
-      <p class="gc-dica" style="margin-top:-4px;">Quanto a maquininha e o Pix/cartão online cobram, em média (ex.: 2,5). Usado para estimar o saldo líquido. Padrão: 0%.</p>
-      <label>Fundo de troco padrão (R$)<input name="fundo" type="text" inputmode="decimal" value="${paraTexto(l.fundoTrocoPadraoCentavos)}" placeholder="0,00" /></label>
-      <p class="gc-dica" style="margin-top:-4px;">Valor sugerido ao abrir o caixa quando não houver fechamento anterior.</p>
-      <label>Meta de tempo de entrega (minutos)<input name="meta" type="number" min="5" max="240" step="1" inputmode="numeric" value="${Number(l.metaTempoEntregaMin) || 45}" /></label>
-      <label>Limite de consumo interno por turno (R$)<input name="consumo" type="text" inputmode="decimal" value="${paraTexto(l.limiteConsumoInternoCentavos)}" placeholder="0,00" /></label>
-      <p class="gc-dica" style="margin-top:-4px;">Acima disso o turno aparece na faixa de atenção dos Indicadores. Deixe 0,00 para comparar com a média.</p>
-      <p class="gc-dica">PIN do supervisor e caixas (CX1–CX8) ficam em ⚙ Configurações → 🔐 PIN do dono e ⚙ Configurar caixas.</p>
-      <button class="btn-primary" type="submit" style="margin-top:8px;">Salvar</button>
+      ${barraCfg()}
     </form>`;
   document.body.appendChild(overlay);
   const f = overlay.querySelector('form');
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  const cfg = ligarCfg(overlay);
   const campo = { taxa: f.taxa, meta: f.meta, fundo: f.fundo, consumo: f.consumo }[foco];
   if (campo) { campo.focus(); campo.select && campo.select(); campo.closest('label').classList.add('cfg-destaque'); }
   f.onsubmit = async (e) => {
@@ -55,7 +57,7 @@ export function abrirConfigCaixa(foco = null) {
       await updateDoc(doc(db, 'lojas', AppState.lojaId), dados);
       Object.assign(AppState.lojaDados, dados);
       showToast(`Salvo! Taxa ${String(dados.taxaPagamentoPct).replace('.', ',')}% · fundo padrão ${formatarCentavos(fundo)}.`);
-      overlay.remove();
+      cfg.fechar(true);
       window.dispatchEvent(new CustomEvent('dp:config-caixa'));
     } catch (err) { console.error(err); showToast('Não foi possível salvar agora.'); btn.disabled = false; }
   };

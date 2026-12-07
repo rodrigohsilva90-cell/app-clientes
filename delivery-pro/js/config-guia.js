@@ -2,6 +2,7 @@
 // A loja escolhe se aparece na página /lojas, a categoria e se os produtos entram na busca.
 import { auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg, barraCfg, ligarCfg } from './ui.js';
 import { CATEGORIAS, cardLojaHtml, categoriaDoRamo } from './guia-dados.js';
 
 // Selos que a loja ganha no Guia (a "Oferta do dia" só aparece no dia em que algum produto está em oferta)
@@ -24,25 +25,22 @@ export async function abrirConfigGuia() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:460px; width:100%; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>🗺️ Guia de Lojas</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🗺️', 'Guia de Lojas', 'As lojas da região num lugar só. Sem comissão, em qualquer plano.')}
+      <div class="cfg-rolagem">
+        ${lancado ? '' : '<p class="gd-embreve-tag">🚀 Em breve: o guia ainda não está aberto para os clientes. Você já pode deixar tudo pronto: sua loja aparece assim que ele for lançado.</p>'}
+        ${chaveCfg('aparecer', g.aparecer, 'Mostrar minha loja no Guia', 'Aparecem nome, logo, se está aberta, tempo, taxa e distância. O endereço da loja não aparece. O cliente toca e cai no seu cardápio de sempre.')}
+        <label>Categoria
+          <select name="categoria">${CATEGORIAS.map(([id, em, nome]) => `<option value="${id}" ${catAtual === id ? 'selected' : ''}>${em} ${esc(nome)}</option>`).join('')}</select>
+        </label>
+        ${chaveCfg('produtos', g.produtosNaBusca !== false, 'Meus produtos aparecem na busca', 'Ex.: quem buscar "pizza calabresa" ou "dipirona" encontra o produto e a sua loja.')}
+        <div class="gd-previa"><small>COMO SUA LOJA APARECE</small><div data-previa></div></div>
       </div>
-      <p class="gc-dica">Uma página com as lojas da região num lugar só. O cliente acha a sua loja, toca e cai no <b>seu cardápio</b> de sempre. <b>Sem comissão</b> e vale para qualquer plano.</p>
-      ${lancado ? '' : '<p class="gd-embreve-tag">🚀 Em breve: o guia ainda não está aberto para os clientes. Você já pode deixar tudo pronto: sua loja aparece assim que ele for lançado.</p>'}
-      <label class="gc-check"><input type="checkbox" name="aparecer" ${g.aparecer ? 'checked' : ''} /> <b>Mostrar minha loja no Guia de Lojas</b></label>
-      <p class="gc-dica">Aparecem nome, logo, se está aberta, tempo de entrega, taxa e distância até o cliente. O endereço da loja não aparece.</p>
-      <label>Categoria
-        <select name="categoria">${CATEGORIAS.map(([id, em, nome]) => `<option value="${id}" ${catAtual === id ? 'selected' : ''}>${em} ${esc(nome)}</option>`).join('')}</select>
-      </label>
-      <label class="gc-check"><input type="checkbox" name="produtos" ${g.produtosNaBusca !== false ? 'checked' : ''} /> Meus produtos aparecem na busca</label>
-      <p class="gc-dica">Ex.: quem buscar "pizza calabresa" ou "dipirona" encontra o produto e a sua loja.</p>
-      <div class="gd-previa"><small>COMO SUA LOJA APARECE</small><div data-previa></div></div>
-      <button class="btn-primary" type="submit" style="margin-top:12px;">Salvar</button>
+      ${barraCfg()}
     </form>`;
   document.body.appendChild(overlay);
   const form = overlay.querySelector('form');
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  const cfg = ligarCfg(overlay);
 
   const previa = () => {
     overlay.querySelector('[data-previa]').innerHTML = cardLojaHtml({
@@ -71,7 +69,7 @@ export async function abrirConfigGuia() {
       if (!r.ok) throw new Error(d.erro || 'Não foi possível salvar.');
       AppState.lojaDados.guia = d.guia;
       showToast(d.guia.aparecer ? (lancado ? '✅ Sua loja está no Guia de Lojas!' : '✅ Pronto! Sua loja aparece quando o guia for lançado.') : 'Sua loja não aparece no guia.');
-      overlay.remove();
+      cfg.fechar(true);
     } catch (err) { showToast(err.message); btn.disabled = false; }
   };
 }

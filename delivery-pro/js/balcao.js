@@ -1,5 +1,6 @@
 import { db, auth, formatarCentavos, showToast, esc, lerRapido, saudacao } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
 import { abrirGestaoCardapio } from './gestao-cardapio.js';
 import { abrirConfigEntrega } from './config-entrega.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento, baixaLonge } from './turno.js';
@@ -1483,6 +1484,34 @@ function pedirPinDono(acao) {
   });
 }
 
+// PIN em 4 quadradinhos: cada um aceita 1 número e pula para o próximo; apagar volta; colar 4 números preenche tudo.
+// O valor junto fica num campo escondido com o nome dado (o resto do código lê f.pin.value como antes).
+const PINS_FACEIS = ['0000', '1111', '1234', '4321', '2222', '9999'];
+const caixasPin = (nome) => `<div class="cfg-pin" data-pin-de="${nome}">${[0, 1, 2, 3].map(n =>
+  `<input type="password" inputmode="numeric" autocomplete="off" data-sem-olho aria-label="${nome === 'pin' ? 'Novo PIN' : 'Repita o PIN'}, número ${n + 1}" />`).join('')}<input type="hidden" name="${nome}" /></div>`;
+function ligarCaixasPin(form, mudou) {
+  const grupos = [...form.querySelectorAll('.cfg-pin')];
+  const todas = grupos.flatMap(g => [...g.querySelectorAll('input:not([type=hidden])')]);
+  const juntar = () => { grupos.forEach(g => { g.querySelector('input[type=hidden]').value = [...g.querySelectorAll('input:not([type=hidden])')].map(i => i.value).join(''); }); mudou(); };
+  todas.forEach((inp, n) => {
+    inp.addEventListener('input', () => {
+      const dig = inp.value.replace(/\D/g, '');
+      if (dig.length > 1) { // colou vários números
+        dig.split('').forEach((d, x) => { if (todas[n + x]) todas[n + x].value = d; });
+        (todas[Math.min(n + dig.length, todas.length - 1)]).focus();
+      } else {
+        inp.value = dig;
+        if (dig && todas[n + 1]) todas[n + 1].focus();
+      }
+      juntar();
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !inp.value && todas[n - 1]) { todas[n - 1].value = ''; todas[n - 1].focus(); juntar(); e.preventDefault(); }
+    });
+    inp.addEventListener('focus', () => inp.select());
+  });
+}
+
 // Dono: criar ou trocar o PIN
 async function abrirConfigPin() {
   let temPin = false;
@@ -1490,26 +1519,38 @@ async function abrirConfigPin() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:380px; width:100%; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;"><h3>🔐 PIN do dono</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button></div>
-      <p class="gc-dica">${temPin ? '✅ Sua loja já tem PIN. Digite um novo para trocar.' : 'Crie um PIN de 4 números.'} O funcionário do balcão vai precisar dele para <strong>cancelar um pedido já aceito</strong> ou <strong>tirar a taxa de entrega</strong>. Você, logado como dono, não precisa digitar.</p>
-      <label>Novo PIN (4 números)</label>
-      <input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" />
-      <label>Repita o PIN</label>
-      <input name="pin2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" />
-      <p class="gc-dica">Não use datas fáceis como 1234 ou o ano de nascimento.</p>
-      <button class="btn-primary" type="submit">💾 Salvar PIN</button>
+    <form class="card gc-form cfg-janela" style="max-width:420px;" novalidate>
+      ${cabecalhoCfg('🔐', 'PIN do dono', temPin ? '✅ Sua loja já tem PIN. Digite um novo para trocar.' : 'Crie um PIN de 4 números.')}
+      <div class="cfg-rolagem">
+        <p class="cfg-dica-box">O funcionário do balcão vai precisar dele para <strong>cancelar um pedido já aceito</strong> ou <strong>tirar a taxa de entrega</strong>. Você, logado como dono, não precisa digitar.</p>
+        <span class="cfg-rot" style="text-align:center">Novo PIN</span>
+        ${caixasPin('pin')}
+        <span class="cfg-rot" style="text-align:center">Repita o PIN</span>
+        ${caixasPin('pin2')}
+        <p class="cfg-pin-ok" data-pin-ok></p>
+        <p class="cfg-ajuda" style="text-align:center">Não use datas fáceis como 1234 ou o ano de nascimento.</p>
+      </div>
+      ${barraCfg('💾 Salvar PIN')}
     </form>`;
   document.body.appendChild(overlay);
   const f = overlay.querySelector('form');
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  const cfg = ligarCfg(overlay);
+  ligarCaixasPin(f, () => {
+    const p1 = f.pin.value, p2 = f.pin2.value, ok = f.querySelector('[data-pin-ok]');
+    ok.className = 'cfg-pin-ok';
+    if (p1.length === 4 && PINS_FACEIS.includes(p1)) { ok.textContent = '⚠️ Esse PIN é fácil demais.'; ok.classList.add('ruim'); }
+    else if (p1.length === 4 && p2.length === 4) { const igual = p1 === p2; ok.textContent = igual ? '✅ Os dois PINs são iguais.' : '❌ Os dois PINs estão diferentes.'; ok.classList.add(igual ? 'bom' : 'ruim'); }
+    else ok.textContent = '';
+    cfg.atualizar();
+  });
+  f.querySelector('.cfg-pin input').focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const pin = f.pin.value.trim();
     if (!/^\d{4}$/.test(pin)) return showToast('O PIN precisa ter 4 números.');
     if (pin !== f.pin2.value.trim()) return showToast('Os dois PINs estão diferentes.');
-    if (['0000', '1111', '1234', '4321', '2222', '9999'].includes(pin)) return showToast('Esse PIN é fácil demais. Escolha outro.');
-    try { await apiPin({ acao: 'definir', pin }); showToast('🔐 PIN salvo!'); overlay.remove(); }
+    if (PINS_FACEIS.includes(pin)) return showToast('Esse PIN é fácil demais. Escolha outro.');
+    try { await apiPin({ acao: 'definir', pin }); showToast('🔐 PIN salvo!'); cfg.fechar(true); }
     catch (err) { showToast(err.message, 5000); }
   };
 }

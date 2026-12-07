@@ -71,3 +71,45 @@ export function ligarOlhoSenha(raiz = document) {
   varrer(raiz.body || raiz);
   new MutationObserver((ms) => ms.forEach(m => m.addedNodes.forEach(varrer))).observe(raiz.body || raiz, { childList: true, subtree: true });
 }
+
+// ── Padrão das telas de ⚙ Configurações ─────────────────────────────────────────────
+// Cabeçalho igual em todas (ícone, título, 1 linha de explicação, ✕), chave liga/desliga grande,
+// barra de salvar presa embaixo com "● Alterações não salvas" e pergunta antes de fechar sem salvar.
+// Estrutura: <form class="card gc-form cfg-janela"> cabecalhoCfg + <div class="cfg-rolagem">…</div> + barraCfg </form>
+export const cabecalhoCfg = (ic, titulo, sub = '') =>
+  `<div class="cfg-cab"><span class="cfg-ic" aria-hidden="true">${ic}</span><div class="cfg-tit"><h3>${titulo}</h3>${sub ? `<small>${sub}</small>` : ''}</div>` +
+  `<button class="cfg-x" type="button" data-fechar aria-label="Fechar">✕</button></div>`;
+
+export const chaveCfg = (nome, ligado, titulo, sub = '', extra = '') =>
+  `<label class="cfg-chave"><span><strong>${titulo}</strong>${sub ? `<small>${sub}</small>` : ''}</span>` +
+  `<input type="checkbox" ${nome ? `name="${nome}"` : ''} ${ligado ? 'checked' : ''} ${extra} /><i aria-hidden="true"></i></label>`;
+
+export const barraCfg = (texto = '💾 Salvar') =>
+  `<div class="cfg-barra"><small data-sujo hidden>● Alterações não salvas</small><button class="btn-primary" type="submit">${texto}</button></div>`;
+
+// Liga o ✕, o aviso de "não salvo" e a pergunta ao fechar. extra(): texto com o que mais conta como mudança
+// (ex.: faixas escondidas). Campos dentro de [data-sem-sujo] não contam (ex.: cadastro de garçom que salva na hora).
+export function ligarCfg(overlay, { extra = () => '' } = {}) {
+  const janela = overlay.querySelector('.cfg-janela') || overlay;
+  const estado = () => [...janela.querySelectorAll('input, select, textarea')]
+    .filter(i => !i.closest('[data-sem-sujo]'))
+    .map(i => (i.type === 'checkbox' || i.type === 'radio') ? (i.checked ? '1' : '0') : i.value).join('\u0001') + '\u0002' + extra();
+  let inicial = estado();
+  const sujo = () => estado() !== inicial;
+  const aviso = janela.querySelector('[data-sujo]');
+  const botao = janela.querySelector('.cfg-barra .btn-primary');
+  const atualizar = () => {
+    const s = sujo();
+    if (aviso) aviso.hidden = !s;
+    if (botao) botao.classList.toggle('cfg-salvar-quieto', !s);
+  };
+  const fechar = (forcar = false) => {
+    if (!forcar && sujo() && !confirm('Sair sem salvar? As mudanças que você fez serão perdidas.')) return;
+    overlay.remove();
+  };
+  janela.addEventListener('input', atualizar);
+  janela.addEventListener('change', atualizar);
+  overlay.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => fechar(); });
+  atualizar();
+  return { fechar, sujo, atualizar, limpar: () => { inicial = estado(); atualizar(); } };
+}

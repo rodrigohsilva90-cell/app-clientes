@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 5975b5f09983b3fb8ddc8148fbb6d04b8214091cf17b733a29276fcaf00885f8).
+worker.js = cópia EXATA do que está no ar (sha256 a10fe62db881a7af84888099591275cdd1e3758c9443d66b11e479225361eb16).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -643,3 +643,9 @@ v152 (07/12/2026) — 🎨 Aparência nova (pedido do dono)
 - "👁️ Ver loja" foi para o topo (não cobre mais o Salvar); "✏️ Voltar a editar" fecha a visualização.
 - Mesmos campos salvos no Firestore (nada novo nas regras). Testado no navegador (celular): abas, cores, chave do modo escuro, sugestões, aviso ao fechar, erro indo para a aba, remover capa e salvar.
 - sw.js: delivery-pro-v152.
+
+v153 (07/12/2026) — ⚙ Configurações com visual novo, parte 1 (pedido do dono)
+- Padrão comum (js/ui.js: cabecalhoCfg, chaveCfg, barraCfg, ligarCfg; CSS .cfg-*): cabeçalho com ícone, título, 1 linha de explicação e ✕; caixinhas viraram chaves liga/desliga grandes; escolhas viraram cartões de toque; barra de salvar presa embaixo com "● Alterações não salvas"; fechar no ✕ com mudanças pergunta antes.
+- Telas: ⭐ Estrelas (chave + prévia do selo do cardápio), 🕒 Horários (1 linha por dia com chave, faixa "Hoje: aberto das X às Y", ＋ 2º horário, "Copiar segunda para todos os dias"), 🎁 Cartão fidelidade (cartão de carimbos ao vivo), 💰 Caixa e taxas (separado em Pagamentos/Metas), 🔐 PIN do dono (4 quadradinhos, aviso se os dois PINs batem ou se é fácil demais), 🍽 Salão e mesas, 💠 Chave Pix (tipo em cartões de toque; senha de novo ao salvar continua), 🗺️ Guia de Lojas.
+- Só aparência: os mesmos campos são salvos, as mesmas proteções continuam. Testado no navegador (celular): abrir as 8 telas, aviso de não salvo, ✕ com "não", copiar segunda, salvar horários, PIN, fidelidade, Pix e Salão; sem rolagem para o lado.
+- sw.js: delivery-pro-v153.
