@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 f32694b466f09469b4055fd478f1dd3223cfca2647a6369ac7fbae38d7f35a59).
+worker.js = cópia EXATA do que está no ar (sha256 37c1a00ec0b17247271a18193da045ad9844d4142c79b3eb1693a783b7a81a7e).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -658,3 +658,10 @@ v154 (07/12/2026) — ⚙ Configurações com visual novo, parte 2 (pedido do do
 - 💳 Pix automático: passos numerados, proteção contra trote com chave. 🧾 Nota fiscal: 2 abas (CPF na nota / Emitir NFC-e), ambiente Teste/Valendo em cartões. 🖥 Caixas (PDV): cabeçalho novo e cada caixa num cartão com chaves. 🆘 Suporte remoto: cabeçalho novo.
 - Só aparência: mesmos campos salvos e mesmas proteções (senha de novo para chaves fiscais e Pix). Testado no navegador (celular): abrir as 7 telas, exemplo do repasse, salvar repasse, formulário da equipe, abas da nota, aviso ao fechar a entrega; sem rolagem para o lado.
 - sw.js: delivery-pro-v154.
+
+v155 (07/12/2026) — Produtos e preços e Importar cardápio com visual novo, parte 3 (pedido do dono)
+- 🍕 Produtos e preços: cabeçalho novo (com quantos produtos e categorias); Desfazer e Salvar numa barra presa embaixo com "● Alterações não salvas" (Salvar fica apagado quando não há mudança); busca de produto (nome ou código); "+ Categoria" abre o campo de nova categoria; categorias em cartões com faixa e contador; produtos com foto maior, preço em verde e interruptor À venda/Esgotado (no lugar do botão ✅ Ativo/⛔ Esgotado).
+- Editar produto: o topo mostra o nome e a categoria do produto (no celular); atalhos (Informações, Foto, Tamanhos, Estoque, Oferta, Opções) abrem a parte e rolam até ela; preço em destaque; margem numa etiqueta verde (vermelha se o custo passa do preço).
+- 📥 Importar cardápio: 3 passos numerados (modelo, planilha, como importar); modelos com ícone grande; "Substituir" em vermelho com aviso; botão "Importar agora" preso embaixo (só libera depois de escolher).
+- Só aparência: mesma gravação, mesmo Desfazer, estoque, custos (só o dono vê) e confirmação antes de substituir. Testado no navegador (celular e computador): busca, interruptor de esgotado, nova categoria, atalhos, salvar, escolher modelo; sem rolagem para o lado.
+- sw.js: delivery-pro-v155.

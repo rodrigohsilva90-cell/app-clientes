@@ -2,6 +2,7 @@
 // Os preços dos modelos são só sugestões — o dono ajusta depois em "⚙ Configurações → Produtos e preços".
 import { db, showToast, esc, formatarCentavos } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg } from './ui.js';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const novoId = (prefixo) => `${prefixo}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -336,44 +337,53 @@ export function abrirImportarCardapio() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card" style="max-width:560px; width:100%; max-height:94vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <h3>📥 Importar cardápio</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+    <div class="card gc-form cfg-janela imp2-janela">
+      ${cabecalhoCfg('📥', 'Importar cardápio', 'Comece em 1 minuto. Depois é só ajustar preços e fotos em "Produtos e preços".')}
+      <div class="cfg-rolagem">
+        <section class="imp2-passo">
+          <h4><i>1</i>Escolha um modelo pronto</h4>
+          <div class="imp-modelos imp2-modelos">
+            ${Object.entries(MODELOS).sort(([, a], [, b]) => (b.layout === (AppState.lojaDados.layoutVitrine || 'gastronomia')) - (a.layout === (AppState.lojaDados.layoutVitrine || 'gastronomia'))).map(([k, m]) => { const [ic, ...resto] = m.nome.split(' '); return `<button type="button" class="imp-modelo" data-modelo="${k}"><em>${ic}</em><strong>${resto.join(' ')}</strong><span>${m.itens.length} itens${m.layout === 'varejo' ? ' · varejo' : ''}</span></button>`; }).join('')}
+          </div>
+        </section>
+        <section class="imp2-passo">
+          <h4><i>2</i>Ou envie uma planilha</h4>
+          <p class="gc-dica">Monte no Excel ou Google Planilhas e salve como CSV. Colunas: <code>categoria;produto;descricao;preco;foto</code>.</p>
+          <div class="imp2-botoes">
+            <button type="button" class="btn-outline-sm" id="imp-baixar">⬇ Planilha modelo</button>
+            <label class="btn-outline-sm">📄 Escolher arquivo<input type="file" id="imp-arquivo" accept=".csv,text/csv" hidden /></label>
+          </div>
+        </section>
+        <section id="imp-previa" class="imp2-passo imp-previa hidden"></section>
       </div>
-      <p class="gc-dica">Comece em 1 minuto: escolha um modelo pronto do seu ramo ou envie uma planilha. Depois é só ajustar preços e fotos em "⚙ Configurações → Produtos e preços".</p>
-
-      <h4 class="gc-subtitulo">1. Modelo pronto</h4>
-      <div class="imp-modelos">
-        ${Object.entries(MODELOS).sort(([, a], [, b]) => (b.layout === (AppState.lojaDados.layoutVitrine || 'gastronomia')) - (a.layout === (AppState.lojaDados.layoutVitrine || 'gastronomia'))).map(([k, m]) => `<button type="button" class="imp-modelo" data-modelo="${k}"><strong>${m.nome}</strong><span>${m.itens.length} itens${m.layout === 'varejo' ? ' · grade varejo' : ''}</span></button>`).join('')}
+      <div class="cfg-barra">
+        <small id="imp-resumo" class="imp2-resumo">Escolha um modelo ou uma planilha</small>
+        <button class="btn-primary" type="button" id="imp-confirmar" disabled>✅ Importar agora</button>
       </div>
-
-      <h4 class="gc-subtitulo">2. Ou uma planilha (CSV)</h4>
-      <p class="gc-dica">Colunas: <code>categoria;produto;descricao;preco;foto</code>. Dá para montar no Excel ou Google Planilhas e salvar como CSV.</p>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn-outline-sm" id="imp-baixar">⬇ Baixar planilha modelo</button>
-        <label class="btn-outline-sm" style="cursor:pointer;">📄 Escolher planilha<input type="file" id="imp-arquivo" accept=".csv,text/csv" hidden /></label>
-      </div>
-
-      <div id="imp-previa" class="imp-previa hidden"></div>
     </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
   const previa = overlay.querySelector('#imp-previa');
+  const btnImportar = overlay.querySelector('#imp-confirmar');
+  btnImportar.onclick = () => { if (escolhido) importar(); };
   let escolhido = null; // { categorias, produtos, layout, origem }
 
   const mostrarPrevia = () => {
     const porCat = escolhido.categorias.map(c => ({ c, n: escolhido.produtos.filter(p => p.categoriaId === c.id).length }));
     previa.classList.remove('hidden');
     previa.innerHTML = `
+      <h4><i>3</i>Confira e escolha como importar</h4>
       <strong>${esc(escolhido.origem)}: ${escolhido.produtos.length} produtos</strong>
       <ul>${porCat.map(x => `<li>${esc(x.c.nome)} — ${x.n}</li>`).join('')}</ul>
       ${escolhido.problemas && escolhido.problemas.length ? `<p class="gc-dica" style="color:var(--danger);">Ignorados: ${esc(escolhido.problemas.slice(0, 5).join('; '))}${escolhido.problemas.length > 5 ? '…' : ''}</p>` : ''}
       <p class="gc-dica">Exemplo: ${esc(escolhido.produtos[0].nome)} — ${escolhido.produtos[0].precoCentavos ? formatarCentavos(escolhido.produtos[0].precoCentavos) : 'preço pelas opções'}</p>
-      <label class="gc-check"><input type="radio" name="imp-modo" value="adicionar" checked /> Adicionar ao cardápio atual</label>
-      <label class="gc-check" style="margin-top:4px !important;"><input type="radio" name="imp-modo" value="substituir" /> Substituir o cardápio atual (apaga o que existe)</label>
-      ${escolhido.layout ? `<label class="gc-check" style="margin-top:4px !important;"><input type="checkbox" id="imp-layout" checked /> Usar o visual ${escolhido.layout === 'varejo' ? '"Varejo" (grade em 2 colunas)' : '"Gastronomia" (lista com foto)'}</label>` : ''}
-      <button class="btn-primary" type="button" id="imp-confirmar" style="margin-top:12px;">✅ Importar agora</button>`;
-    previa.querySelector('#imp-confirmar').onclick = importar;
+      <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Como importar">
+        <label class="cfg-opcao imp2-ok"><input type="radio" name="imp-modo" value="adicionar" checked /><span><b>Adicionar ao cardápio atual</b><small>Mantém o que você já tem</small></span></label>
+        <label class="cfg-opcao imp2-perigo"><input type="radio" name="imp-modo" value="substituir" /><span><b>Substituir o cardápio atual</b><small>⚠️ Apaga o que existe hoje</small></span></label>
+      </div>
+      ${escolhido.layout ? `<label class="gc-check imp2-layout"><input type="checkbox" id="imp-layout" checked /> Usar o visual ${escolhido.layout === 'varejo' ? '"Varejo" (grade em 2 colunas)' : '"Gastronomia" (lista com foto)'}</label>` : ''}`;
+    btnImportar.disabled = false;
+    overlay.querySelector('#imp-resumo').textContent = `${escolhido.origem.replace(/^Modelo /, '')} · ${escolhido.produtos.length} itens`;
     previa.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
@@ -406,7 +416,7 @@ export function abrirImportarCardapio() {
   async function importar() {
     const modo = previa.querySelector('input[name="imp-modo"]:checked').value;
     if (modo === 'substituir' && !confirm('Substituir o cardápio atual? Os produtos que existem hoje serão apagados.')) return;
-    const btn = previa.querySelector('#imp-confirmar');
+    const btn = btnImportar;
     btn.disabled = true; btn.textContent = 'Importando...';
     try {
       const ref = doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo');
