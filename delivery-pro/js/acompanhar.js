@@ -74,8 +74,13 @@ export function iniciarAcompanhamento(pedidoId) {
   marcadorMoto = null;
   linhaRota = null;
 
-  root.innerHTML = `
-    <a href="/${esc(AppState.slug)}" class="btn-outline-sm" style="text-decoration:none; display:inline-block; margin-bottom:12px;">${AppState.lojaDados && AppState.lojaDados.layoutVitrine === 'varejo' ? '← Voltar à loja' : '← Voltar ao cardápio'}</a>
+  const voltarTexto = AppState.lojaDados && AppState.lojaDados.layoutVitrine === 'varejo' ? 'Voltar à loja' : 'Voltar ao cardápio';
+  root.innerHTML = `<div class="ac2">
+    <div class="ac2-top">
+      <a href="/${esc(AppState.slug)}" class="ac2-v" aria-label="${voltarTexto}" title="${voltarTexto}">←</a>
+      <span class="ac2-tit"><b>${esc((AppState.lojaDados && AppState.lojaDados.nome) || 'Seu pedido')}</b><small id="ac2-num"></small></span>
+      <span class="ac2-aovivo hidden" id="ac2-aovivo" title="Esta tela atualiza sozinha. Pode deixar aberta."><i aria-hidden="true"></i>Ao vivo</span>
+    </div>
     <div class="card" id="acomp-status"><p>Carregando seu pedido...</p></div>
     <div class="card hidden acomp-pixloja" id="acomp-pixloja"></div>
     <div class="card hidden acomp-chegando" id="acomp-chegando">🏁 <strong>O entregador está chegando ao seu endereço!</strong><span>Fique de olho no portão ou no interfone.</span></div>
@@ -83,13 +88,13 @@ export function iniciarAcompanhamento(pedidoId) {
     <div class="card hidden acomp-tentativa" id="acomp-tentativa"></div>
     <div class="card hidden acomp-parada" id="acomp-parada"></div>
     <div class="card hidden" id="acomp-mapa-card">
-      <strong>🛵 Entregador a caminho</strong>
+      <div class="ac2-bt"><span class="ac2-n ac2-ve" aria-hidden="true">🛵</span><span><b>Entregador a caminho</b></span></div>
       <p class="acomp-antes hidden" id="acomp-antes"></p>
       <small class="acomp-atualizado" id="acomp-atualizado"></small>
       <div id="acomp-mapa" style="height:260px; border-radius:8px; margin-top:10px; z-index:1;"></div>
     </div>
     <div class="card hidden acomp-chat" id="acomp-chat">
-      <div class="ac-chat-topo"><strong>💬 Fale com o entregador</strong><small>Sem trocar telefone. O chat fecha quando o pedido for entregue.</small></div>
+      <div class="ac-chat-topo ac2-bt"><span class="ac2-n ac2-az" aria-hidden="true">💬</span><span><b>Fale com o entregador</b><small>Sem trocar telefone. O chat fecha quando o pedido for entregue.</small></span></div>
       <div id="acomp-chat-caixa"></div>
     </div>
     <div class="card hidden" id="acomp-push"></div>
@@ -98,7 +103,7 @@ export function iniciarAcompanhamento(pedidoId) {
     <div class="card hidden" id="acomp-itens"></div>
     <div class="card hidden acomp-ajuda" id="acomp-ajuda"></div>
     <p class="selo-organico hidden" id="acomp-selo">Tecnologia <strong>Delivery Pro</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>
-  `;
+  </div>`;
 
   if (!pedidoId) {
     document.getElementById('acomp-status').innerHTML = '<h3>Pedido não encontrado.</h3>';
@@ -256,6 +261,10 @@ function renderStatus(p) {
   const box = document.getElementById('acomp-status');
   if (!box) return;
   const numero = esc(p.numeroPedido || p.id.slice(0, 6).toUpperCase());
+  const num = document.getElementById('ac2-num');
+  if (num) num.textContent = `Pedido #${p.numeroPedido || p.id.slice(0, 6).toUpperCase()}`;
+  document.getElementById('ac2-aovivo')?.classList.toggle('hidden', FINAIS.includes(p.status));
+  box.classList.remove('ac2-hero', 'ac2-hero-ok');
   if (p.status === 'aguardando_pagamento') { esperavaPix = true; return renderPix(p, box, numero); }
   delete box.dataset.pixDesenhado;
   if (esperavaPix) {
@@ -282,23 +291,20 @@ function renderStatus(p) {
 
   const etapas = etapasDo(p);
   const atual = Math.max(0, etapas.findIndex(e => e.status === p.status));
+  const agora = etapas[atual];
+  const fim = p.status === 'concluido';
+  const curto = { novo: 'Recebido', preparo: (AppState.lojaDados && AppState.lojaDados.layoutVitrine === 'varejo') ? 'Separação' : 'Preparo', entrega: 'A caminho', concluido: p.tipoEntrega === 'retirada' ? 'Retirado' : 'Entregue' };
+  box.classList.add('ac2-hero');
+  box.classList.toggle('ac2-hero-ok', fim);
   box.innerHTML = `
-    <h2>Pedido #${numero}</h2>
-    <p style="color:var(--text-muted); font-size:14px; margin:4px 0 14px;">Esta tela atualiza sozinha. Pode deixar aberta.</p>
-    ${etapas.map((e, i) => {
-      const feita = i < atual;
-      const agora = i === atual;
-      const cor = feita || agora ? 'var(--primary)' : 'var(--border)';
-      return `
-        <div style="display:flex; gap:12px; align-items:flex-start; padding:8px 0; opacity:${feita || agora ? '1' : '0.5'};">
-          <div style="width:36px; height:36px; border-radius:50%; border:3px solid ${cor}; display:flex; align-items:center; justify-content:center; flex-shrink:0; ${agora ? 'background:var(--primary);' : ''}">${feita ? '✔' : e.icone}</div>
-          <div>
-            <strong style="${agora ? 'color:var(--primary);' : ''}">${e.titulo}</strong>
-            ${agora ? `<div style="font-size:14px; color:var(--text-muted);">${e.texto}</div>` : ''}
-          </div>
-        </div>
-      `;
-    }).join('')}
+    <div class="ac2-l1">
+      <span class="ac2-em" aria-hidden="true">${agora.icone}</span>
+      <div><h2>${fim ? `${agora.titulo}!` : agora.titulo}</h2><p>${agora.texto}</p></div>
+    </div>
+    <ol class="ac2-trilha" aria-label="Andamento do pedido">
+      ${etapas.map((e, i) => `${i ? `<li class="ac2-ln${i <= atual ? ' ok' : ''}" aria-hidden="true"></li>` : ''}<li class="ac2-p${i < atual || fim ? ' ok' : i === atual ? ' at' : ''}" aria-label="${esc(e.titulo)}${i < atual || fim ? ' (feito)' : i === atual ? ' (agora)' : ''}">${i < atual || fim ? '✓' : e.icone}</li>`).join('')}
+    </ol>
+    <div class="ac2-rots" aria-hidden="true">${etapas.map(e => `<span>${curto[e.status] || e.titulo}</span>`).join('')}</div>
   `;
 }
 
@@ -364,7 +370,7 @@ function renderFidelidade(p) {
       box.classList.remove('hidden');
       box.innerHTML = f.premios > 0
         ? `<strong>🎉 Você completou o cartão fidelidade!</strong><p>Tem <strong>${f.premios} prêmio${f.premios > 1 ? 's' : ''} de R$ ${premio}</strong> para usar no próximo pedido. É só pedir com este mesmo WhatsApp.</p>`
-        : `<strong>🎁 Cartão fidelidade: ${f.carimbos} de ${f.meta}</strong><div class="acomp-carimbos">${'●'.repeat(f.carimbos)}${'○'.repeat(Math.max(0, f.meta - f.carimbos))}</div><p class="gc-dica">Faltam ${f.meta - f.carimbos} pedido(s) para ganhar R$ ${premio} de desconto.</p>`;
+        : `<div class="ac2-bt"><span class="ac2-n ac2-ro" aria-hidden="true">🎁</span><span><b>Cartão fidelidade: ${f.carimbos} de ${f.meta}</b><small>Faltam ${f.meta - f.carimbos} pedido(s) para ganhar R$ ${premio} de desconto</small></span></div><div class="ac2-carimbos" style="--n:${Math.min(f.meta, 12)}" aria-hidden="true">${Array.from({ length: f.meta }, (_, i) => `<i${i < f.carimbos ? ' class="ok"' : ''}></i>`).join('')}</div>`;
     } catch (_) {}
   }, 4000);
 }
@@ -442,25 +448,27 @@ function renderItens(p) {
   const box = document.getElementById('acomp-itens');
   if (!box) return;
   box.classList.remove('hidden');
+  const qtd = (p.itens || []).reduce((a, i) => a + (Number(i.quantidade) || 0), 0);
+  const formas = { pix: '💠 Pix', dinheiro: '💵 Dinheiro', cartao: '💳 Cartão', cartao_entrega: '💳 Cartão na entrega', cartao_credito: '💳 Crédito', cartao_debito: '💳 Débito' };
+  const forma = formas[p.formaPagamento] || (p.formaPagamento ? `💳 ${esc(p.formaPagamento)}` : '');
   box.innerHTML = `
-    <strong>Resumo</strong>
+    <div class="ac2-bt"><span class="ac2-n ac2-la" aria-hidden="true">🧾</span><span><b>Seu pedido</b><small>${qtd} ${qtd === 1 ? 'item' : 'itens'} · ${formatarCentavos(p.totalCentavos)}</small></span></div>
     ${(p.itens || []).map(i => `
-      <div style="display:flex; justify-content:space-between; font-size:14px; padding:6px 0; border-bottom:1px solid var(--border);">
-        <div>
-          ${esc(i.quantidade)}x ${esc(i.nome)}
-          ${i.detalhes?.length ? `<div style="font-size:12px; color:var(--text-muted);">${esc(i.detalhes.join(' | '))}</div>` : ''}
-        </div>
+      <div class="ac2-it">
+        <span class="ac2-q">${esc(i.quantidade)}x</span>
+        <span class="ac2-it-t">${esc(i.nome)}${i.detalhes?.length ? `<small>${esc(i.detalhes.join(' · '))}</small>` : ''}</span>
         <span>${formatarCentavos(i.unitarioCentavos * i.quantidade)}</span>
       </div>
     `).join('')}
-    ${p.freteCentavos ? `<div style="display:flex; justify-content:space-between; font-size:14px; margin-top:8px;"><span>Entrega</span><span>${formatarCentavos(p.freteCentavos)}</span></div>` : ''}
-    <div style="display:flex; justify-content:space-between; margin-top:10px;">
-      <span>Total (${esc((p.formaPagamento || '').toUpperCase())})</span>
-      <strong>${formatarCentavos(p.totalCentavos)}</strong>
+    ${p.freteCentavos ? `<div class="ac2-tot"><span>Entrega</span><span>${formatarCentavos(p.freteCentavos)}</span></div>` : ''}
+    <div class="ac2-tot ac2-tot-g"><span>Total</span><strong>${formatarCentavos(p.totalCentavos)}</strong></div>
+    <div class="ac2-chips">
+      ${forma ? `<span class="ac2-chip">${forma}</span>` : ''}
+      ${p.tipoEntrega !== 'retirada' ? (p.enderecoTexto ? `<span class="ac2-chip">📍 ${esc(p.enderecoTexto)}</span>` : '') : '<span class="ac2-chip">🏪 Retirada na loja</span>'}
     </div>
-    ${p.tipoEntrega !== 'retirada' ? `<p style="font-size:13px; color:var(--text-muted); margin-top:8px;">📍 ${esc(p.enderecoTexto)}</p>` : ''}
     ${['concluido', 'cancelado', 'aguardando_pagamento'].includes(p.status) ? '' : avisoCompraSegura(formaSegura(p), formatarCentavos(p.totalCentavos), esc((AppState.lojaDados && AppState.lojaDados.nome) || 'a loja'))}
   `;
+
 }
 // Qual aviso antigolpe mostrar para este pedido
 function formaSegura(p) {
@@ -587,7 +595,7 @@ function renderAjuda(p) {
     box.querySelector('[data-abrir-ajuda]').onclick = () => abrirFormAjuda(p, box);
     return;
   }
-  box.innerHTML = `<button type="button" class="acomp-ajuda-abrir" data-abrir-ajuda>🆘 Algo errado com o pedido? <span>Peça ajuda à loja</span></button>`;
+  box.innerHTML = `<button type="button" class="acomp-ajuda-abrir ac2-aj" data-abrir-ajuda><span class="ac2-aj-ic" aria-hidden="true">🆘</span><span class="ac2-aj-t"><b>Algo errado com o pedido?</b><span>Peça ajuda à loja</span></span><span class="ac2-aj-s" aria-hidden="true">›</span></button>`;
   box.querySelector('[data-abrir-ajuda]').onclick = () => abrirFormAjuda(p, box);
 }
 function abrirFormAjuda(p, box) {
