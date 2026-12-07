@@ -906,16 +906,22 @@ function abrirModalCheckout() {
   let ignorarMovimento = false;
   let descontoPremio = 0;     // prêmio do cartão fidelidade escolhido (o Worker confere de novo)
   let usarPremio = false;
-  const campo = 'width:100%; padding:10px; margin:4px 0 10px; border:1px solid var(--border); border-radius:8px;';
-  const rotulo = 'display:block; font-size:13px; font-weight:600;';
+  const campo = 'width:100%; padding:11px 12px; margin:4px 0 10px; border:1.5px solid var(--border); border-radius:12px;';
+  const rotulo = 'display:block; font-size:13px; font-weight:700;';
+  // Cabeçalho de cada cartão (ícone colorido, título e explicação)
+  const etapa = (ic, cor, titulo, sub) => `<div class="ck2-bt"><span class="ck2-n ck2-${cor}" aria-hidden="true">${ic}</span><span><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ''}</span></div>`;
+  const qtdItens = carrinho.reduce((a, i) => a + (Number(i.quantidade) || 0), 0);
+  content.classList.add('ck2');
 
   content.innerHTML = `
     <div class="vt-gaveta-alca" aria-hidden="true"></div>
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <h3>Finalizar Pedido</h3>
-      <button class="btn-outline-sm" id="fechar-checkout">✕</button>
+    <div class="ck2-cab">
+      <span class="ck2-ic" aria-hidden="true">🛍️</span>
+      <span class="ck2-tit"><b>Finalizar pedido</b><small>${esc(loja.nome || '')} · 3 passos rápidos</small></span>
+      <button class="ck2-x" id="fechar-checkout" type="button" aria-label="Fechar">✕</button>
     </div>
-    <div style="margin-bottom:12px;">
+    <div class="ck2-bl">
+      ${etapa('🧾', 'la', 'Sua sacola', `${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}`)}
       ${carrinho.map((item, idx) => `
         <div class="chk-item">
           <div class="chk-item-nome">
@@ -943,7 +949,8 @@ function abrirModalCheckout() {
         </div>
       </div>` : ''}
 
-    <h4 class="chk-etapa"><span>1</span> Seus dados</h4>
+    <div class="ck2-bl">
+    ${etapa('👤', 'az', '1. Seus dados', 'Para a loja falar com você')}
     <label style="${rotulo}">Seu Nome</label>
     <input id="chk-nome" type="text" placeholder="Ex: João Silva" value="${esc(salvo.nome || '')}" style="${campo}" />
 
@@ -958,15 +965,17 @@ function abrirModalCheckout() {
 
     <label class="chk-lembrar"><input type="checkbox" id="chk-optin" ${!daLoja && salvo.optInMarketing ? 'checked' : ''} /> <span>Aceito receber promoções desta loja no WhatsApp <small>Opcional. Você pode pedir para parar a qualquer momento.</small></span></label>
 
-    <h4 class="chk-etapa"><span>2</span> Entrega</h4>
-    <label style="${rotulo}">Como quer receber?</label>
-    <div class="chk-tipo">
+    </div>
+
+    <div class="ck2-bl">
+    ${etapa('🛵', 've', '2. Entrega', 'Como quer receber?')}
+    <div class="chk-tipo ck2-seg">
       ${modoOperacaoAtual(loja) === 'retirada'
         ? '<label><input type="radio" name="chk-tipo" value="entrega" disabled /> 🛵 Entrega <small>(hoje não)</small></label><label><input type="radio" name="chk-tipo" value="retirada" checked /> 🏪 Retirar na loja</label>'
         : `<label><input type="radio" name="chk-tipo" value="entrega" ${salvo.tipo !== 'retirada' ? 'checked' : ''} /> 🛵 Entrega</label>
       <label><input type="radio" name="chk-tipo" value="retirada" ${salvo.tipo === 'retirada' ? 'checked' : ''} /> 🏪 Retirar na loja</label>`}
-    ${loja.mostrarEndereco && loja.enderecoTexto ? `<p class="gc-dica" style="margin:-6px 0 10px;">🏪 Retirada em: <strong>${esc(loja.enderecoTexto)}</strong></p>` : ''}
     </div>
+    ${loja.mostrarEndereco && loja.enderecoTexto ? `<p class="gc-dica" style="margin:-6px 0 10px;">🏪 Retirada em: <strong>${esc(loja.enderecoTexto)}</strong></p>` : ''}
 
     <div id="box-entrega">
       ${enderecos.length ? `
@@ -988,8 +997,8 @@ function abrirModalCheckout() {
           <input id="chk-compl" type="text" placeholder="Apto 12, portão azul, perto da padaria" value="${esc(c0.compl || '')}" style="${campo}" /></div>
       </div>
       <label style="${rotulo}">Tipo de local</label>
-      <div class="chk-tipo chk-tipo-local">
-        ${[['casa', '🏠 Casa / prédio'], ['condominio', '🏢 Condomínio fechado'], ['rural', '🌳 Sítio / chácara']].map(([v, t]) => `<label><input type="radio" name="chk-local" value="${v}" ${(c0.tipoLocal || 'casa') === v ? 'checked' : ''} /> ${t}</label>`).join('')}
+      <div class="chk-tipo chk-tipo-local ck2-quad">
+        ${[['casa', '🏠', 'Casa / prédio'], ['condominio', '🏢', 'Condomínio fechado'], ['rural', '🌳', 'Sítio / chácara']].map(([v, i, t]) => `<label><input type="radio" name="chk-local" value="${v}" ${(c0.tipoLocal || 'casa') === v ? 'checked' : ''} /><span class="chk-pag-ic">${i}</span>${t}</label>`).join('')}
       </div>
       <label class="chk-lembrar" style="margin-top:2px;"><input type="checkbox" id="chk-outro" ${c0.recebedorNome ? 'checked' : ''} /> <span>Outra pessoa vai receber <small>Ex.: pedido para seus pais ou para o trabalho.</small></span></label>
       <div id="chk-box-recebedor" class="chk-end-grade${c0.recebedorNome ? '' : ' hidden'}">
@@ -1009,21 +1018,26 @@ function abrirModalCheckout() {
         <div class="chk-confirmar hidden" id="chk-confirmar"></div>
       ` : ''}
       <label style="${rotulo}">Salvar este endereço como</label>
-      <div class="chk-tipo" id="chk-apelidos">
+      <div class="chk-tipo ck2-seg" id="chk-apelidos">
         ${APELIDOS.map(a => `<label><input type="radio" name="chk-apelido" value="${a}" ${a === apelido ? 'checked' : ''} /> ${a}</label>`).join('')}
       </div>
     </div>
 
+    </div>
+
+    <div class="ck2-bl">
     <label style="${rotulo}" for="chk-obs">Alguma observação? <small style="font-weight:400; color:var(--text-muted);">(opcional)</small></label>
     <textarea id="chk-obs" rows="2" maxlength="200" placeholder="Ex.: sem cebola, pizza bem passada, não tocar a campainha" style="${campo} resize:vertical; font:inherit;">${esc(rascunho.observacao || '')}</textarea>
 
-    <h4 class="chk-etapa"><span>3</span> Pagamento</h4>
+    </div>
+
+    <div class="ck2-bl">
+    ${etapa('💳', 'ro', '3. Pagamento', 'Como vai pagar?')}
     ${lojaPedeCpf(loja) ? `
     <label style="${rotulo}" for="chk-cpf">CPF ou CNPJ na nota <small style="font-weight:400; color:var(--text-muted);">(opcional, para a Nota Fiscal Paulista)</small></label>
     <input id="chk-cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Deixe em branco se não quiser" value="${esc(mascaraDigitando(cpfNotaDigitado))}" style="${campo}" />` : ''}
 
-    <label style="${rotulo}">Como vai pagar?</label>
-    <div class="chk-tipo chk-pag" id="chk-pagamento">
+    <div class="chk-tipo chk-pag ck2-quad" id="chk-pagamento">
       ${[['pix', '💠', 'Pix'], ['cartao_entrega', '💳', 'Cartão'], ['dinheiro', '💵', 'Dinheiro']].map(([v, i, t]) => `<label><input type="radio" name="chk-pag" value="${v}" ${(rascunho.pagamento || 'pix') === v ? 'checked' : ''} /><span class="chk-pag-ic">${i}</span>${t}</label>`).join('')}
     </div>
     <p class="gc-dica chk-pag-dica" id="chk-pag-dica"></p>
@@ -1033,8 +1047,10 @@ function abrirModalCheckout() {
       <input id="chk-troco" type="number" inputmode="decimal" placeholder="Ex: 100 (deixe em branco se não precisar)" value="${esc(rascunho.troco || '')}" style="${campo}" />
     </div>
     <div id="chk-seguro"></div>
+    </div>
 
-    <div class="chk-resumo">
+    <div class="ck2-bl chk-resumo">
+      ${etapa('🧮', 'la', 'Resumo', '')}
       <div><span>Subtotal</span><span>${formatarCentavos(subtotalCentavos)}</span></div>
       <div id="chk-linha-frete"><span>Entrega</span><span id="chk-frete">—</span></div>
       <div id="chk-linha-premio" class="hidden"><span>🎁 Prêmio fidelidade</span><span id="chk-premio"></span></div>
