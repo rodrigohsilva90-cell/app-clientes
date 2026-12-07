@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 2831a335d3048abd6a49b86144e76cc2015adf57d3fdd56579b84587dd5f2149).
+worker.js = cópia EXATA do que está no ar (sha256 cc827afafb828baa6d840e7df2d5c0d73d42a82bac7008ba032d0fb02037526d).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -713,3 +713,13 @@ v161 (07/12/2026) — Tela de 📦 Estoque com visual novo (pedido do dono)
 - No computador: janela mais larga e cartões em 2 colunas.
 - Mesmas ações e mesma rota do servidor (/api/estoque). Testado no navegador (celular e computador): filtros, busca, −1 perda com motivo; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v161.
+
+v162 (07/12/2026) — Tela de 📇 Clientes com visual novo (pedido do dono)
+- Cabeçalho no padrão novo ("Clientes · Quem já pediu com WhatsApp", ✕ redondo).
+- 4 quadrinhos coloridos com a contagem: 👥 Todos, 📣 Oferta hoje, ⭐ VIP e 💤 Sumidos; tocar filtra (tocar de novo volta para Todos).
+- Cada cliente num cartão: bolinha com as iniciais, nome, telefone, total gasto em destaque; quadrinhos de pedidos, ticket médio e último pedido ("hoje", "ontem", "há N dias"); dia favorito, endereço e barrinha dos carimbos do cartão fidelidade.
+- Faixa amarela para VIP e roxa para sumido; aviso de ausências em quadro amarelo com botão Liberar.
+- Botão verde grande de WhatsApp (laranja "📣 Enviar oferta" nos filtros Oferta hoje/Sumidos); botão LGPD menor e cinza (continua pedindo confirmação).
+- No computador: cartões em 2 colunas.
+- Mesmas ações e mesma rota do servidor (/api/clientes). Testado no navegador (celular e computador): filtros, busca por nome e telefone, Liberar, LGPD; sem rolagem para o lado e sem erros.
+- sw.js: delivery-pro-v162.

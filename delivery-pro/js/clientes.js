@@ -28,29 +28,44 @@ export function formatarWhats(n) {
 const dataBr = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
 const NOME_DIA = { d0: 'domingo', d1: 'segunda', d2: 'terça', d3: 'quarta', d4: 'quinta', d5: 'sexta', d6: 'sábado' };
 const pediuHoje = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
+const sumido = (c) => !!c.ultimaCompraEm && Date.now() - Date.parse(c.ultimaCompraEm) > 30 * 864e5;
+const iniciais = (nome) => {
+  const p = String(nome || '?').trim().split(/\s+/).filter(Boolean);
+  return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+};
+const corAvatar = (nome) => [...String(nome || '')].reduce((a, ch) => (a + ch.charCodeAt(0)) % 5, 0) + 1;
+// "hoje", "ontem", "há 5 dias"; depois de 60 dias mostra a data
+const quandoFoi = (iso) => {
+  if (!iso) return '—';
+  const d0 = new Date(iso); d0.setHours(0, 0, 0, 0);
+  const h0 = new Date(); h0.setHours(0, 0, 0, 0);
+  const dias = Math.round((h0 - d0) / 864e5);
+  if (dias <= 0) return 'hoje';
+  if (dias === 1) return 'ontem';
+  return dias <= 60 ? `há ${dias} dias` : dataBr(iso);
+};
 
 export async function abrirClientes() {
   const ehDono = true; // esta tela só abre pelo menu ⚙ Configurações, que é exclusivo do dono (o Worker confere de novo)
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card gc-form cl-caixa" style="max-width:640px; width:100%; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>📇 Clientes</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+    <div class="card gc-form cfg-janela cl2-janela">
+      ${cabecalhoCfg('📇', 'Clientes', 'Quem já pediu com WhatsApp')}
+      <div class="cfg-rolagem cl2-rolagem">
+        <div class="cl2-resumo" id="cl-filtros">
+          <button type="button" class="cl2-r cl2-r-todos ativo" data-filtro="todos"><b>–</b>👥 Todos</button>
+          <button type="button" class="cl2-r cl2-r-campanha" data-filtro="campanha"><b>–</b>📣 Oferta hoje</button>
+          <button type="button" class="cl2-r cl2-r-vip" data-filtro="vip"><b>–</b>⭐ VIP</button>
+          <button type="button" class="cl2-r cl2-r-sumidos" data-filtro="sumidos"><b>–</b>💤 Sumidos</button>
+        </div>
+        <input id="cl-busca" type="search" placeholder="🔎 Buscar por nome ou telefone..." class="cl2-busca" autocomplete="off" />
+        <p class="cl2-dica hidden" id="cl-dica-filtro"></p>
+        <div id="cl-lista" class="cl2-lista"><p class="gc-dica">Carregando...</p></div>
       </div>
-      <p class="gc-dica">Todo cliente que pede com WhatsApp (pelo link ou no balcão) entra aqui sozinho. Os números contam quando o pedido é concluído.</p>
-      <input id="cl-busca" type="search" placeholder="Buscar por nome ou telefone" class="cl-busca" />
-      <div class="rl-periodos" id="cl-filtros">
-        <button type="button" class="rl-chip ativo" data-filtro="todos">Todos</button>
-        <button type="button" class="rl-chip" data-filtro="campanha">📣 Oferta de hoje</button>
-        <button type="button" class="rl-chip" data-filtro="vip">⭐ VIP</button>
-        <button type="button" class="rl-chip" data-filtro="sumidos">💤 Sumidos (30+ dias)</button>
-      </div>
-      <p class="gc-dica hidden" id="cl-dica-filtro"></p>
-      <div id="cl-lista"><p class="gc-dica">Carregando...</p></div>
     </div>`;
   document.body.appendChild(overlay);
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  overlay.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => overlay.remove(); });
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
   const lista = overlay.querySelector('#cl-lista');
   let dados;
@@ -69,35 +84,47 @@ export async function abrirClientes() {
     };
     dica.classList.toggle('hidden', filtro === 'todos');
     dica.innerHTML = textos[filtro] || '';
+    const regra = {
+      todos: () => true,
+      campanha: (c) => c.optInMarketing && c.diaFavorito === hoje && !pediuHoje(c.ultimaCompraEm),
+      vip: (c) => c.totalPedidos >= 5,
+      sumidos: (c) => sumido(c)
+    };
+    overlay.querySelectorAll('[data-filtro]').forEach(x => {
+      x.querySelector('b').textContent = dados.clientes.filter(regra[x.dataset.filtro]).length;
+      x.classList.toggle('ativo', x.dataset.filtro === filtro);
+    });
     const filtrados = dados.clientes.filter(c => !termo || String(c.nome).toLowerCase().includes(termo) || (soNum && c.whatsapp.includes(soNum)))
-      .filter(c => filtro === 'todos'
-        || (filtro === 'campanha' && c.optInMarketing && c.diaFavorito === hoje && !pediuHoje(c.ultimaCompraEm))
-        || (filtro === 'vip' && c.totalPedidos >= 5)
-        || (filtro === 'sumidos' && c.ultimaCompraEm && Date.now() - Date.parse(c.ultimaCompraEm) > 30 * 864e5));
+      .filter(regra[filtro]);
     if (!dados.clientes.length) { lista.innerHTML = '<p class="gc-dica">Ainda não há clientes. Eles aparecem aqui depois do primeiro pedido com WhatsApp.</p>'; return; }
-    lista.innerHTML = `<p class="gc-dica">${filtrados.length} de ${dados.clientes.length} cliente(s)</p>` + filtrados.slice(0, 200).map(c => {
+    if (!filtrados.length) { lista.innerHTML = `<p class="gc-dica">Nenhum cliente ${termo ? 'com esse nome ou telefone' : 'nesse grupo'}.${filtro !== 'todos' ? ' Toque no quadrinho de novo para ver todos.' : ''}</p>`; return; }
+    lista.innerHTML = `<p class="cl2-cont">${filtrados.length === dados.clientes.length ? `${filtrados.length} cliente(s)` : `${filtrados.length} de ${dados.clientes.length} cliente(s)`}</p>` + filtrados.slice(0, 200).map(c => {
       const f = c.fidelidade;
       const zap = c.whatsapp.length <= 11 ? '55' + c.whatsapp : c.whatsapp;
       const primeiroNome = String(c.nome).split(/\s+/)[0];
       const oferta = `Olá, ${primeiroNome}! Aqui é da ${AppState.lojaDados.nome || 'loja'} 😊 Hoje tem novidade no cardápio: ${window.location.origin}/${AppState.lojaDados.slug || ''}\n(Se não quiser mais receber, é só responder SAIR.)`;
       const podeOferta = c.optInMarketing && (filtro === 'campanha' || filtro === 'sumidos');
-      return `<div class="cl-item">
-        <div class="cl-topo">
-          <div><strong>${esc(c.nome)}</strong>${c.totalPedidos >= 5 ? ' <span class="badge-vip">⭐ VIP</span>' : ''}<small>${esc(formatarWhats(c.whatsapp))}${c.optInMarketing ? ' · 📣 aceita promoções' : ''}</small></div>
-          <strong>${formatarCentavos(c.totalGastoCentavos)}</strong>
+      const vip = c.totalPedidos >= 5;
+      const meta = f ? Math.max(1, Number(f.meta) || 1) : 1;
+      const pct = f ? Math.min(100, Math.round((Number(f.carimbos) || 0) * 100 / meta)) : 0;
+      return `<div class="cl2-c${vip ? ' cl2-vip' : sumido(c) ? ' cl2-sum' : ''}">
+        <div class="cl2-topo">
+          <span class="cl2-av cl2-a${corAvatar(c.nome)}" aria-hidden="true">${esc(iniciais(c.nome))}</span>
+          <span class="cl2-nm"><strong>${esc(c.nome)}</strong>${vip ? '<span class="cl2-vipb">⭐ VIP</span>' : ''}<small>${esc(formatarWhats(c.whatsapp))}${c.optInMarketing ? ' · 📣 aceita promoções' : ''}</small></span>
+          <span class="cl2-gasto"><b>${formatarCentavos(c.totalGastoCentavos)}</b><small>gastou no total</small></span>
         </div>
-        <div class="cl-dados">
-          <span>📦 ${c.totalPedidos} pedido(s) concluído(s)</span>
-          <span>🕒 Última: ${dataBr(c.ultimaCompraEm)}</span>
-          ${c.totalPedidos ? `<span>🎟 Ticket médio: ${formatarCentavos(Math.round(c.totalGastoCentavos / c.totalPedidos))}</span>` : ''}
-          ${c.diaFavorito ? `<span>📅 Costuma pedir: ${NOME_DIA[c.diaFavorito] || '—'}${c.horaFavorita ? `, por volta das ${String(c.horaFavorita).replace('h', '')}h` : ''}</span>` : ''}
-          ${f ? `<span>🎁 ${f.carimbos}/${f.meta} carimbos${f.premios ? ` · <strong>${f.premios} prêmio(s)</strong>` : ''}</span>` : ''}
+        <div class="cl2-nums">
+          <div><b>${c.totalPedidos}</b>pedido(s)</div>
+          <div><b>${c.totalPedidos ? formatarCentavos(Math.round(c.totalGastoCentavos / c.totalPedidos)) : '—'}</b>ticket médio</div>
+          <div><b>${quandoFoi(c.ultimaCompraEm)}</b>último pedido</div>
         </div>
-        ${c.ultimoEnderecoTexto ? `<div class="cl-end">📍 ${esc(c.ultimoEnderecoTexto)}</div>` : ''}
-        ${c.ausenciasSeguidas >= 2 ? `<div class="mb-alerta-pino">⚠ ${c.ausenciasSeguidas} ausências seguidas: os pedidos desse cliente pedem Pix antecipado. <button class="btn-outline-sm" type="button" data-liberar="${esc(c.whatsapp)}">Liberar</button></div>` : ''}
-        <div class="cl-acoes">
-          <a class="btn-outline-sm btn-whats" href="https://wa.me/${esc(zap)}${podeOferta ? `?text=${encodeURIComponent(oferta)}` : ''}" target="_blank" rel="noopener">${podeOferta ? '📣 Enviar oferta' : '💬 WhatsApp'}</a>
-          ${ehDono ? `<button class="btn-outline-sm gc-perigo" type="button" data-anonimizar="${esc(c.whatsapp)}">🗑 Apagar dados (LGPD)</button>` : ''}
+        ${c.diaFavorito ? `<div class="cl2-ln">📅 Costuma pedir: <strong>${NOME_DIA[c.diaFavorito] || '—'}${c.horaFavorita ? `, por volta das ${esc(String(c.horaFavorita).replace('h', ''))}h` : ''}</strong></div>` : ''}
+        ${c.ultimoEnderecoTexto ? `<div class="cl2-ln cl2-end">📍 ${esc(c.ultimoEnderecoTexto)}</div>` : ''}
+        ${f ? `<div class="cl2-car" title="Cartão fidelidade">🎁 <span class="cl2-barra"><i style="width:${pct}%"></i></span><strong>${Number(f.carimbos) || 0}/${meta} carimbos</strong>${f.premios ? `<span class="cl2-premio">${Number(f.premios)} prêmio(s)</span>` : ''}</div>` : ''}
+        ${c.ausenciasSeguidas >= 2 ? `<div class="cl2-alerta"><span>⚠ ${c.ausenciasSeguidas} ausências seguidas: os pedidos desse cliente pedem Pix antes.</span><button type="button" data-liberar="${esc(c.whatsapp)}">Liberar</button></div>` : ''}
+        <div class="cl2-acoes">
+          <a class="cl2-zap${podeOferta ? ' cl2-oferta' : ''}" href="https://wa.me/${esc(zap)}${podeOferta ? `?text=${encodeURIComponent(oferta)}` : ''}" target="_blank" rel="noopener">${podeOferta ? '📣 Enviar oferta' : '💬 WhatsApp'}</a>
+          ${ehDono ? `<button class="cl2-lgpd" type="button" data-anonimizar="${esc(c.whatsapp)}" title="Apagar dados do cliente (LGPD)">🗑 LGPD</button>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -123,15 +150,14 @@ export async function abrirClientes() {
           dados.clientes = dados.clientes.filter(x => x !== c);
           showToast(`Dados apagados (${r.pedidos} pedido(s) anonimizados).`, 5000);
           desenhar();
-        } catch (err) { showToast(err.message, 6000); b.disabled = false; b.textContent = '🗑 Apagar dados (LGPD)'; }
+        } catch (err) { showToast(err.message, 6000); b.disabled = false; b.textContent = '🗑 LGPD'; }
       };
     });
   };
   overlay.querySelector('#cl-busca').oninput = desenhar;
   overlay.querySelectorAll('[data-filtro]').forEach(b => {
     b.onclick = () => {
-      filtro = b.dataset.filtro;
-      overlay.querySelectorAll('[data-filtro]').forEach(x => x.classList.toggle('ativo', x === b));
+      filtro = filtro === b.dataset.filtro ? 'todos' : b.dataset.filtro;
       desenhar();
     };
   });
