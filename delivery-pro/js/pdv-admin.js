@@ -2,6 +2,7 @@
 // A auditoria é gravada só pelo servidor (/api/pdv) e não pode ser apagada pelo app.
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { exigirPro, lojaTemPro } from './assinatura.js';
 import { partesDoPagamento, reabrirFechamento, fecharCaixa } from './turno.js';
 import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -32,11 +33,9 @@ export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card gc-form pa-janela">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <h3>🖥 Caixas (PDV)</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <div class="rl-periodos" style="margin:8px 0;">
+    <div class="card gc-form pa-janela cfg-janela">
+      ${cabecalhoCfg('🖥', 'Caixas (PDV)', 'Caixa ao vivo, histórico, auditoria, planilhas e os aparelhos de caixa.')}
+      <div class="rl-periodos pa-abas">
         ${soGeral ? '<button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>' : `
         <button type="button" class="rl-chip" data-aba="aovivo">📺 Caixa ao vivo</button>
         <button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>
@@ -44,7 +43,7 @@ export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
         <button type="button" class="rl-chip" data-aba="csv">📥 Planilhas do mês</button>
         <button type="button" class="rl-chip" data-aba="terminais">⚙ Caixas</button>`}
       </div>
-      <div data-conteudo></div>
+      <div class="pa-rolagem" data-conteudo></div>
     </div>`;
   document.body.appendChild(overlay);
   const box = overlay.querySelector('[data-conteudo]');
@@ -409,15 +408,15 @@ async function terminais(box) {
   try { lista = (await apiPdv({ acao: 'terminais' })).terminais || []; }
   catch (err) { box.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; return; }
   box.innerHTML = `
-    <p class="gc-dica">Cada aparelho que abre o PDV vira um caixa (CX1, CX2...). O <strong>CX1</strong> é o caixa principal: é o mesmo caixa do painel e recebe os pedidos do site. Caixa sem gaveta não aceita dinheiro.</p>
+    <p class="cfg-dica-box">Cada aparelho que abre o PDV vira um caixa (CX1, CX2...). O <strong>CX1</strong> é o caixa principal: é o mesmo caixa do painel e recebe os pedidos do site. Caixa sem gaveta não aceita dinheiro.</p>
     ${lista.length ? lista.map(t => `
-      <div class="pa-turno" data-t="${esc(t.id)}">
-        <div class="pa-turno-topo"><strong>${esc(t.id)}${t.principal ? ' · principal' : ''}</strong><small>${t.ultimoRecibo ? `último recibo ${esc(t.id)}-${String(t.ultimoRecibo).padStart(6, '0')}` : 'sem vendas'}${t.operadorAtivoNome ? ` · agora: ${esc(String(t.operadorAtivoNome).split(/\s+/)[0])}` : ''}</small></div>
-        <label>Nome<input data-nome maxlength="40" value="${esc(t.nome)}" /></label>
-        <label class="gc-check"><input type="checkbox" data-gaveta ${t.possuiGavetaDinheiro ? 'checked' : ''} /> Tem gaveta de dinheiro (aceita dinheiro)</label>
-        <label class="gc-check"><input type="checkbox" data-pinitem ${t.exigirPinRemoverItem ? 'checked' : ''} /> Pedir PIN do supervisor para tirar item da venda</label>
-        <button type="button" class="btn-outline-sm" data-salvar>💾 Salvar</button>
-      </div>`).join('') : '<p class="gc-dica">Nenhum caixa ainda. Abra o PDV (🧾 Pedido Balcão) no aparelho do caixa: ele vira o Caixa 01.</p>'}`;
+      <div class="pa-turno pa-terminal" data-t="${esc(t.id)}">
+        <div class="eq-topo"><span class="eq-avatar" aria-hidden="true">🖥</span><div class="eq-quem"><strong>${esc(t.id)}${t.principal ? ' · principal' : ''}</strong><small>${t.ultimoRecibo ? `último recibo ${esc(t.id)}-${String(t.ultimoRecibo).padStart(6, '0')}` : 'sem vendas'}${t.operadorAtivoNome ? ` · agora: ${esc(String(t.operadorAtivoNome).split(/\s+/)[0])}` : ''}</small></div></div>
+        <label class="cfg-rot">Nome<input data-nome maxlength="40" value="${esc(t.nome)}" /></label>
+        ${chaveCfg('', t.possuiGavetaDinheiro, '💵 Tem gaveta de dinheiro', 'Sem gaveta, este caixa não aceita dinheiro.', 'data-gaveta')}
+        ${chaveCfg('', t.exigirPinRemoverItem, '🔐 PIN para tirar item da venda', 'Pede o PIN do supervisor antes de tirar um item.', 'data-pinitem')}
+        <button type="button" class="btn-primary" data-salvar style="margin-top:8px; min-height:44px;">💾 Salvar ${esc(t.id)}</button>
+      </div>`).join('') : '<p class="cfg-dica-box">Nenhum caixa ainda. Abra o PDV (🧾 Pedido Balcão) no aparelho do caixa: ele vira o Caixa 01.</p>'}`;
   box.querySelectorAll('[data-t]').forEach(el => {
     el.querySelector('[data-salvar]').onclick = async (e) => {
       e.target.disabled = true;

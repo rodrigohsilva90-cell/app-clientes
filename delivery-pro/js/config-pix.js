@@ -3,6 +3,7 @@
 import { auth, db, showToast, esc } from './config.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
 // Antigolpe: pede a senha do dono de novo antes de trocar/desligar a conta que recebe o Pix
@@ -60,12 +61,9 @@ export async function abrirConfigPix() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card" style="max-width:560px; width:100%; max-height:94vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <h3>💳 Pix automático (Mercado Pago)</h3>
-        <button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <div id="pix-conteudo"><p>Carregando...</p></div>
+    <div class="card cfg-janela">
+      ${cabecalhoCfg('💳', 'Pix automático', 'O cliente paga pelo QR na hora e o dinheiro cai no seu Mercado Pago.')}
+      <div class="cfg-rolagem"><div id="pix-conteudo"><p class="cfg-ajuda">Carregando...</p></div></div>
     </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
@@ -77,16 +75,17 @@ export async function abrirConfigPix() {
       box.innerHTML = `
         <div class="pix-ok">✅ <strong>Pix automático ligado</strong><span>Conta: ${esc(st.conta || 'Mercado Pago')}</span></div>
         <p class="gc-dica">O cliente que escolhe Pix recebe o QR Code na hora. O pedido só aparece no balcão (com campainha) <strong>depois de pago</strong>, e o dinheiro cai na sua conta Mercado Pago. Se o cliente não pagar em 30 minutos, o pedido é cancelado sozinho.</p>
-        <div class="pix-trote">
-          <h4 class="gc-subtitulo">🛡️ Proteção contra trote</h4>
-          <label style="display:flex; gap:8px; align-items:flex-start;"><input type="checkbox" id="at-ativo" ${at.ativo ? 'checked' : ''}/>
-            <span>Na <strong>primeira compra</strong> de um WhatsApp novo, pedidos de entrega a partir do valor abaixo só podem ser pagos <strong>pelo Pix antes</strong>.</span></label>
-          <label style="display:block; margin-top:6px;">A partir de (R$)<input type="text" inputmode="decimal" id="at-limite" value="${((Number(at.limiteCentavos) || 8000) / 100).toFixed(2).replace('.', ',')}" style="width:120px; margin-left:6px;"/></label>
-          <p class="gc-dica">Cliente que já comprou antes continua podendo pagar na entrega. Retirada no balcão não é afetada.</p>
-          <button class="btn-outline-sm" type="button" id="at-salvar">Salvar proteção</button>
+        <div class="cfg-bloco">
+          <p class="cfg-secao" style="margin-top:12px;">🛡️ Proteção contra trote</p>
+          ${chaveCfg('', at.ativo, 'Pix antes na 1ª compra', 'Na primeira compra de um WhatsApp novo, entregas a partir do valor abaixo só podem ser pagas pelo Pix antes.', 'id="at-ativo"')}
+          <label>A partir de (R$)<input type="text" inputmode="decimal" id="at-limite" value="${((Number(at.limiteCentavos) || 8000) / 100).toFixed(2).replace('.', ',')}" /></label>
+          <p class="cfg-ajuda">Cliente que já comprou antes continua podendo pagar na entrega. Retirada no balcão não é afetada.</p>
+          <button class="btn-primary" type="button" id="at-salvar" style="margin-top:10px;">💾 Salvar proteção</button>
         </div>
-        <button class="btn-outline-sm" type="button" id="pix-trocar">🔁 Trocar conta / token</button>
-        <button class="btn-outline-sm gc-perigo" type="button" id="pix-desligar" style="margin-left:6px;">Desligar Pix automático</button>`;
+        <div class="cfg-acoes">
+          <button class="btn-outline-sm" type="button" id="pix-trocar">🔁 Trocar conta / token</button>
+          <button class="btn-outline-sm gc-perigo" type="button" id="pix-desligar">Desligar Pix automático</button>
+        </div>`;
       box.querySelector('#at-salvar').onclick = async (e) => {
         const n = Number(String(box.querySelector('#at-limite').value).replace(/R\$|\s/g, '').replace(/\./g, '').replace(',', '.'));
         if (!Number.isFinite(n) || n < 1 || n > 100000) { showToast('Valor inválido. Ex.: 80,00'); return; }
@@ -105,17 +104,18 @@ export async function abrirConfigPix() {
       return;
     }
     box.innerHTML = `
-      <p class="gc-dica">Com o Pix automático, o cliente paga pelo QR Code na hora do pedido e o dinheiro cai <strong>direto na sua conta Mercado Pago</strong>. Sem conferir comprovante: o sistema confirma sozinho. A taxa é a do Mercado Pago para Pix (veja no app deles).</p>
-      <ol class="pix-passos">
+      <p class="cfg-dica-box">Com o Pix automático, o cliente paga pelo QR Code na hora do pedido e o dinheiro cai <strong>direto na sua conta Mercado Pago</strong>. Sem conferir comprovante: o sistema confirma sozinho. A taxa é a do Mercado Pago para Pix (veja no app deles).</p>
+      <p class="cfg-secao">Como ligar (4 passos)</p>
+      <ol class="pix-passos cfg-passos">
         <li>Entre em <strong>mercadopago.com.br/developers</strong> com a conta que vai receber (pelo computador é mais fácil).</li>
         <li>Toque em <strong>"Suas integrações"</strong> → <strong>"Criar aplicação"</strong>. Dê um nome (ex: Delivery da loja) e escolha <strong>"Pagamentos online"</strong> / <strong>Checkout Transparente</strong>.</li>
         <li>Dentro da aplicação, abra <strong>"Credenciais de produção"</strong> (pode pedir para ativar: preencha o ramo da loja e confirme).</li>
         <li>Copie o <strong>Access Token</strong> (começa com <code>APP_USR-</code>) e cole aqui embaixo.</li>
       </ol>
-      <label style="display:block; font-size:13px; font-weight:600; margin-top:10px;">Access Token de produção</label>
-      <input id="pix-token" type="password" autocomplete="off" placeholder="APP_USR-..." style="width:100%; padding:10px; margin:4px 0 10px; border:1px solid var(--border); border-radius:8px; font-size:15px;" />
-      <p class="gc-dica">🔒 O token fica guardado criptografado no servidor e nunca mais aparece na tela. Não mande esse código para ninguém.</p>
-      <button class="btn-primary" type="button" id="pix-salvar">Conectar Mercado Pago</button>`;
+      <label for="pix-token">Access Token de produção</label>
+      <input id="pix-token" type="password" autocomplete="off" placeholder="APP_USR-..." />
+      <p class="cfg-dica-box">🔒 O token fica guardado criptografado no servidor e nunca mais aparece na tela. Não mande esse código para ninguém.</p>
+      <button class="btn-primary" type="button" id="pix-salvar" style="width:100%; min-height:48px; margin-top:12px;">Conectar Mercado Pago</button>`;
     box.querySelector('#pix-salvar').onclick = async (e) => {
       const btn = e.currentTarget;
       const token = box.querySelector('#pix-token').value.trim();

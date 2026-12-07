@@ -2410,3 +2410,43 @@ textarea.ap-campo { resize: vertical; }
 .cfg-janela label.hr2-nome { margin-top: 0; }
 .cfg-chave i, .hr2-nome i { display: block; }
 .cfg-janela .cfg-opcao input[type="radio"] { width: 18px; height: 18px; padding: 0; margin: 0; flex: 0 0 auto; }
+/* ── v154: Configurações parte 2 ── */
+.cfg-janela.ce-janela { max-width: 1100px; width: min(1100px, 100%); height: auto; max-height: 94vh; }
+.ce-janela .ce-corpo { flex: 1; min-height: 0; }
+.ce-passo { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--text); margin-top: 18px; }
+.ce-passo:first-child { margin-top: 0; }
+.ce-passo b { width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; }
+.cfg-opcoes.coluna { grid-template-columns: 1fr; }
+.cfg-opcao small { display: block; font-weight: 400; font-size: 12px; color: var(--text-muted); }
+.cfg-opcao span { min-width: 0; }
+.cfg-linha2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cfg-linha2 > label { margin-top: 10px !important; }
+.cfg-exemplo { border: 1px dashed var(--primary); background: color-mix(in srgb, var(--primary) 6%, transparent); border-radius: 12px; padding: 10px 12px; margin-top: 12px; font-size: 13px; line-height: 1.5; }
+.cfg-exemplo strong { font-size: 15px; }
+/* Equipe */
+.eq-cartao { border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; margin-top: 8px; background: var(--surface); }
+.eq-topo { display: flex; align-items: center; gap: 10px; }
+.eq-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
+.eq-quem { flex: 1; min-width: 0; }
+.eq-quem strong { font-size: 15px; }
+.eq-quem small { display: block; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
+.eq-cartao .cfg-chave { margin-top: 8px; padding: 8px 10px; }
+.eq-abrir-add { width: 100%; min-height: 48px; margin-top: 14px; }
+.eq-abrir-add[hidden], .eq-add[hidden] { display: none; }
+.eq-add { border: 1px solid var(--border); border-radius: 14px; padding: 2px 12px 12px; margin-top: 14px; }
+.eq-add-botoes { display: flex; gap: 8px; margin-top: 14px; }
+.eq-add-botoes > * { flex: 1; min-height: 46px; margin: 0; }
+.cfg-rolagem .eq-plano { margin-top: 10px; }
+.cfg-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.cfg-acoes > * { flex: 1; min-height: 44px; }
+.cfg-rolagem .pix-ok { margin-top: 12px; }
+.cfg-passos { list-style: none; margin: 8px 0 0; padding: 0; counter-reset: passo; }
+.cfg-passos li { counter-increment: passo; position: relative; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 10px 46px; line-height: 1.4; }
+.cfg-passos li::before { content: counter(passo); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.cfg-rolagem .cfg-segredos { border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px 12px; margin-top: 12px; }
+.cfg-abas.ap-abas { margin: 10px 16px 2px; position: static; }
+.cfg-janela.pa-janela { max-width: 760px; }
+.pa-abas { margin: 10px 16px 0 !important; }
+.pa-rolagem { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 18px; overscroll-behavior: contain; }
+.pa-terminal .cfg-chave { margin-top: 6px; }
+.pa-terminal input[data-nome] { margin-top: 4px; }

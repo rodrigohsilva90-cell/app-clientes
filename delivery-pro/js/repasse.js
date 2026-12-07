@@ -1,6 +1,7 @@
 // Painel do dono: regra de repasse dos motoboys e acerto de turno (com histórico e planilha).
 import { auth, db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg, barraCfg, ligarCfg } from './ui.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reais = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
@@ -26,54 +27,53 @@ export function abrirConfigRepasse() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:480px; width:100%; max-height:94vh; overflow-y:auto; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>🛵 Repasse dos motoboys</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <p class="gc-dica">Quanto cada motoboy ganha. O app dele mostra o ganho de cada corrida e o total do turno, e o acerto no fim do dia sai calculado.</p>
-      <label>Diária fixa por turno (R$, 0 se não paga)</label>
-      <input name="diaria" inputmode="decimal" value="${reais(r.diariaCentavos)}" />
-      <label>Como paga cada entrega?</label>
-      <div class="chk-tipo" style="flex-direction:column; align-items:stretch;">
-        <label><input type="radio" name="tipo" value="fixo" ${!r.tipo || r.tipo === 'fixo' ? 'checked' : ''} /> Valor fixo por entrega</label>
-        <label><input type="radio" name="tipo" value="taxa" ${r.tipo === 'taxa' ? 'checked' : ''} /> Uma parte da taxa de entrega do cliente</label>
-        <label><input type="radio" name="tipo" value="faixas" ${r.tipo === 'faixas' ? 'checked' : ''} /> Por distância (faixas de km)</label>
-        <label><input type="radio" name="tipo" value="km" ${r.tipo === 'km' ? 'checked' : ''} /> Por km (taxa base + valor por km)</label>
-      </div>
-      <div data-bloco="fixo"><label>Valor por entrega (R$)</label><input name="porEntrega" inputmode="decimal" value="${reais(r.porEntregaCentavos || 500)}" /></div>
-      <div data-bloco="taxa"><label>Quanto da taxa vai para o motoboy (%)</label><input name="percentual" type="number" min="1" max="100" value="${esc(r.percentualTaxa || 100)}" /></div>
-      <div data-bloco="km">
-        <div class="gc-linha">
-          <div><small>Taxa base (R$)</small><input name="taxaBase" inputmode="decimal" value="${reais(r.taxaBaseCentavos ?? 300)}" /></div>
-          <div><small>Por km (R$)</small><input name="porKm" inputmode="decimal" value="${reais(r.porKmCentavos ?? 100)}" /></div>
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🛵', 'Repasse dos motoboys', 'Quanto cada motoboy ganha. O acerto do fim do dia sai calculado.')}
+      <div class="cfg-rolagem">
+        <div class="cfg-exemplo" data-exemplo></div>
+        <p class="cfg-secao">💵 Diária</p>
+        <label>Diária fixa por turno (R$, 0 se não paga)<input name="diaria" inputmode="decimal" value="${reais(r.diariaCentavos)}" /></label>
+        <p class="cfg-secao">🛵 Cada entrega</p>
+        <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Como paga cada entrega">
+          <label class="cfg-opcao"><input type="radio" name="tipo" value="fixo" ${!r.tipo || r.tipo === 'fixo' ? 'checked' : ''} /><span>Valor fixo por entrega<small>O mesmo valor em qualquer corrida.</small></span></label>
+          <label class="cfg-opcao"><input type="radio" name="tipo" value="taxa" ${r.tipo === 'taxa' ? 'checked' : ''} /><span>Parte da taxa de entrega<small>Uma % do que o cliente pagou de entrega.</small></span></label>
+          <label class="cfg-opcao"><input type="radio" name="tipo" value="faixas" ${r.tipo === 'faixas' ? 'checked' : ''} /><span>Por distância (faixas de km)<small>Ex.: até 2 km R$ 5, até 4 km R$ 7.</small></span></label>
+          <label class="cfg-opcao"><input type="radio" name="tipo" value="km" ${r.tipo === 'km' ? 'checked' : ''} /><span>Por km<small>Taxa base + um valor por km.</small></span></label>
         </div>
-        <p class="gc-dica" data-sim-km></p>
+        <div data-bloco="fixo"><label>Valor por entrega (R$)<input name="porEntrega" inputmode="decimal" value="${reais(r.porEntregaCentavos || 500)}" /></label></div>
+        <div data-bloco="taxa"><label>Quanto da taxa vai para o motoboy (%)<input name="percentual" type="number" min="1" max="100" value="${esc(r.percentualTaxa || 100)}" /></label></div>
+        <div data-bloco="km">
+          <div class="cfg-linha2">
+            <label>Taxa base (R$)<input name="taxaBase" inputmode="decimal" value="${reais(r.taxaBaseCentavos ?? 300)}" /></label>
+            <label>Por km (R$)<input name="porKm" inputmode="decimal" value="${reais(r.porKmCentavos ?? 100)}" /></label>
+          </div>
+          <p class="cfg-ajuda" data-sim-km></p>
+        </div>
+        <div data-bloco="faixas">
+          ${faixas.slice(0, 4).map((f, i) => `<div class="cfg-linha2"><label>${i + 1}ª faixa: até (km)<input name="km${i}" inputmode="decimal" value="${esc(String(f.ateKm).replace('.', ','))}" /></label><label>Paga (R$)<input name="vf${i}" inputmode="decimal" value="${reais(f.centavos)}" /></label></div>`).join('')}
+        </div>
+        <label>Piso mínimo por corrida (R$)<input name="minimo" inputmode="decimal" value="${reais(r.minimoCentavos)}" /></label>
+        <p class="cfg-ajuda">Vale também quando o cliente ganha frete grátis.</p>
+        <p class="cfg-secao">📦 Vários pedidos na mesma saída</p>
+        <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Vários pedidos na mesma saída">
+          <label class="cfg-opcao"><input type="radio" name="agrupada" value="integral_por_pedido" ${r.regraEntregaAgrupada !== 'adicional_parada' ? 'checked' : ''} /><span>Paga cada pedido inteiro<small>Cada entrega conta como uma corrida.</small></span></label>
+          <label class="cfg-opcao"><input type="radio" name="agrupada" value="adicional_parada" ${r.regraEntregaAgrupada === 'adicional_parada' ? 'checked' : ''} /><span>1º pedido inteiro + adicional por parada<small>As outras paradas pagam só o adicional.</small></span></label>
+        </div>
+        <div data-agrupada><label>Adicional por parada extra (R$)<input name="adicionalParada" inputmode="decimal" value="${reais(r.adicionalParadaCentavos ?? 200)}" /></label></div>
+        <p class="cfg-secao">🌧 Chuva / horário nobre</p>
+        <label>Adicional por entrega (R$)<input name="chuva" inputmode="decimal" value="${reais(r.adicionalChuvaCentavos)}" /></label>
+        ${chaveCfg('chuvaAtiva', r.chuvaAtiva, 'Adicional ligado agora', 'Vale para os pedidos que entrarem a partir de agora.')}
+        <p class="cfg-secao">🎯 Meta do turno</p>
+        <div class="cfg-linha2">
+          <label>Entregas (0 = sem meta)<input name="meta" type="number" min="0" max="200" value="${esc(r.metaEntregas || 0)}" /></label>
+          <label>Bônus (R$)<input name="bonus" inputmode="decimal" value="${reais(r.bonusMetaCentavos)}" /></label>
+        </div>
       </div>
-      <div data-bloco="faixas">
-        <label>Faixas de distância</label>
-        ${faixas.slice(0, 4).map((f, i) => `<div class="gc-linha"><div><small>Até (km)</small><input name="km${i}" inputmode="decimal" value="${esc(String(f.ateKm).replace('.', ','))}" /></div><div><small>Paga (R$)</small><input name="vf${i}" inputmode="decimal" value="${reais(f.centavos)}" /></div></div>`).join('')}
-      </div>
-      <label>Piso mínimo por corrida (R$) <small>vale também quando o cliente ganha frete grátis</small></label>
-      <input name="minimo" inputmode="decimal" value="${reais(r.minimoCentavos)}" />
-      <label>Quando leva vários pedidos na mesma saída</label>
-      <div class="chk-tipo" style="flex-direction:column; align-items:stretch;">
-        <label><input type="radio" name="agrupada" value="integral_por_pedido" ${r.regraEntregaAgrupada !== 'adicional_parada' ? 'checked' : ''} /> Paga cada pedido inteiro</label>
-        <label><input type="radio" name="agrupada" value="adicional_parada" ${r.regraEntregaAgrupada === 'adicional_parada' ? 'checked' : ''} /> 1º pedido inteiro + adicional por parada extra</label>
-      </div>
-      <div data-agrupada><label>Adicional por parada extra (R$)</label><input name="adicionalParada" inputmode="decimal" value="${reais(r.adicionalParadaCentavos ?? 200)}" /></div>
-      <label>🌧 Adicional de chuva / horário nobre (R$ por entrega)</label>
-      <input name="chuva" inputmode="decimal" value="${reais(r.adicionalChuvaCentavos)}" />
-      <label class="chk-lembrar"><input type="checkbox" name="chuvaAtiva" ${r.chuvaAtiva ? 'checked' : ''} /> <span><strong>Adicional ligado agora</strong> <small>Vale para os pedidos que entrarem a partir de agora.</small></span></label>
-      <label>🎯 Meta de entregas no turno (0 = sem meta)</label>
-      <div class="gc-linha">
-        <div><small>Entregas</small><input name="meta" type="number" min="0" max="200" value="${esc(r.metaEntregas || 0)}" /></div>
-        <div><small>Bônus (R$)</small><input name="bonus" inputmode="decimal" value="${reais(r.bonusMetaCentavos)}" /></div>
-      </div>
-      <button class="btn-primary" type="submit">💾 Salvar</button>
+      ${barraCfg()}
     </form>`;
   document.body.appendChild(overlay);
   const form = overlay.querySelector('form');
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  const cfg = ligarCfg(overlay);
   const mostrar = () => overlay.querySelectorAll('[data-bloco]').forEach(b => b.classList.toggle('hidden', b.dataset.bloco !== form.tipo.value));
   form.querySelectorAll('input[name="tipo"]').forEach(x => x.onchange = mostrar);
   mostrar();
@@ -82,6 +82,24 @@ export function abrirConfigRepasse() {
     const base = centavos(form.taxaBase.value), km = centavos(form.porKm.value), piso = centavos(form.minimo.value);
     overlay.querySelector('[data-sim-km]').innerHTML = 'Exemplo: ' + [1, 3, 5].map(k => `${k} km = <strong>${formatarCentavos(Math.max(base + k * km, piso))}</strong>`).join(' · ');
     overlay.querySelector('[data-agrupada]').classList.toggle('hidden', form.agrupada.value !== 'adicional_parada');
+    // Exemplo de um turno: 10 entregas de 3 km com taxa de R$ 7,00 cobrada do cliente
+    const n = 10, kmEx = 3, taxaEx = 700;
+    let corrida = 0;
+    if (form.tipo.value === 'fixo') corrida = centavos(form.porEntrega.value);
+    else if (form.tipo.value === 'taxa') corrida = Math.round(taxaEx * Math.min(100, Math.max(1, Number(form.percentual.value) || 100)) / 100);
+    else if (form.tipo.value === 'km') corrida = base + kmEx * km;
+    else {
+      const fx = [0, 1, 2, 3].filter(i => form[`km${i}`]).map(i => ({ ate: Number(String(form[`km${i}`].value).replace(',', '.')) || 0, c: centavos(form[`vf${i}`].value) })).filter(f => f.ate > 0).sort((x, y) => x.ate - y.ate);
+      corrida = (fx.find(f => kmEx <= f.ate) || fx[fx.length - 1] || { c: 0 }).c;
+    }
+    corrida = Math.max(corrida, piso);
+    const diaria = centavos(form.diaria.value);
+    const chuva = form.chuvaAtiva.checked ? centavos(form.chuva.value) : 0;
+    const meta = Number(form.meta.value) || 0;
+    const bonus = meta > 0 && n >= meta ? centavos(form.bonus.value) : 0;
+    const total = diaria + n * (corrida + chuva) + bonus;
+    overlay.querySelector('[data-exemplo]').innerHTML = `🧮 <b>Exemplo de um turno</b> (${n} entregas de ${kmEx} km${form.tipo.value === 'taxa' ? `, taxa do cliente ${formatarCentavos(taxaEx)}` : ''}):<br>` +
+      `${diaria ? `diária ${formatarCentavos(diaria)} + ` : ''}${n} × ${formatarCentavos(corrida + chuva)}${chuva ? ' (com chuva)' : ''}${bonus ? ` + bônus ${formatarCentavos(bonus)}` : ''} = <strong>${formatarCentavos(total)}</strong>`;
   };
   form.addEventListener('input', simular);
   form.addEventListener('change', simular);
@@ -102,7 +120,7 @@ export function abrirConfigRepasse() {
       await updateDoc(doc(db, 'lojas', AppState.lojaId), { repasse: dados });
       AppState.lojaDados.repasse = dados;
       showToast('Repasse salvo!');
-      overlay.remove();
+      cfg.fechar(true);
     } catch (err) { console.error(err); showToast('Não foi possível salvar.'); }
   };
 }

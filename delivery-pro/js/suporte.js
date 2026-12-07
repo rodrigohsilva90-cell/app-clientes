@@ -6,6 +6,7 @@
 // 4) Durante a sessão o dono vê se o suporte está online e em que tela está, e pode cortar quando quiser.
 import { auth, esc, showToast } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg } from './ui.js';
 
 async function api(corpo) {
   const u = auth.currentUser;
@@ -45,9 +46,9 @@ export async function abrirSuporteRemoto() {
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   ov.innerHTML = `
-    <div class="card gc-form sr-card" role="dialog" aria-modal="true">
-      <div style="display:flex; justify-content:space-between; align-items:center;"><h3>🆘 Suporte remoto</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
-      <div data-corpo><p class="gc-dica">Carregando...</p></div>
+    <div class="card gc-form sr-card cfg-janela" role="dialog" aria-modal="true">
+      ${cabecalhoCfg('🆘', 'Suporte remoto', 'Um código para o suporte ver (ou arrumar) o seu painel. Você corta quando quiser.')}
+      <div class="cfg-rolagem" data-corpo><p class="cfg-ajuda">Carregando...</p></div>
     </div>`;
   document.body.appendChild(ov);
   const corpo = ov.querySelector('[data-corpo]');

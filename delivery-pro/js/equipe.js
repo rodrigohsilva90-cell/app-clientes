@@ -2,6 +2,7 @@
 // Quem cria os logins é o Worker (/api/equipe), depois de conferir que o pedido vem do dono.
 import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { limitesLoja, temPro } from './plano.js';
 import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -28,45 +29,48 @@ async function chamarApi(corpo) {
 }
 
 export function abrirEquipe() {
-  const campo = 'width:100%; padding:10px; margin:4px 0 10px; border:1px solid var(--border); border-radius:8px; font-size:15px;';
-  const rotulo = 'display:block; font-size:13px; font-weight:600;';
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card" style="max-width:520px; width:100%; max-height:94vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <h3>👥 Equipe da loja</h3>
-        <button class="btn-outline-sm" data-fechar>✕</button>
+    <div class="card cfg-janela">
+      ${cabecalhoCfg('👥', 'Equipe da loja', 'Quem entra no painel, na cozinha, nas mesas e no app do motoboy.')}
+      <div class="cfg-rolagem">
+        <div id="eq-lista"><p class="cfg-ajuda">Carregando...</p></div>
+        <button type="button" class="btn-primary eq-abrir-add" data-abrir-add>➕ Adicionar pessoa</button>
+        <form id="eq-form" class="gc-form eq-add" novalidate hidden>
+          <p class="cfg-secao">➕ Nova pessoa</p>
+          <span class="cfg-rot">O que ela vai fazer?</span>
+          <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Função">
+            ${['balcao', 'cozinha', 'garcom', 'entregador'].map((f, i) => `
+              <label class="cfg-opcao"><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} />
+                <span>${FUNCOES[f].icone} ${FUNCOES[f].nome}<small>${FUNCOES[f].dica}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}</small></span>
+              </label>`).join('')}
+          </div>
+          <div class="eq-aviso-salao" data-aviso-salao hidden>
+            <p>🍽 <strong>Para ter garçom, ligue primeiro o Salão e mesas.</strong> É lá que você escolhe quantas mesas tem e se cobra os 10%. Depois volte aqui e cadastre o garçom.</p>
+            <button type="button" class="btn-primary" data-ligar-salao style="width:auto;">Ligar agora</button>
+          </div>
+          <label>Nome<input name="nome" maxlength="60" placeholder="Ex: Maria" /></label>
+          <label>E-mail da pessoa<input name="email" type="email" placeholder="maria@email.com" autocomplete="off" /></label>
+          <label>Senha inicial (mínimo 6)<input name="senha" type="text" placeholder="A pessoa pode trocar depois" autocomplete="off" /></label>
+          <div class="eq-add-botoes">
+            <button class="btn-outline-sm" type="button" data-cancelar-add>Cancelar</button>
+            <button class="btn-primary" type="submit">Adicionar à equipe</button>
+          </div>
+        </form>
+        <div id="eq-resultado"></div>
       </div>
-      <div id="eq-lista"><p class="gc-dica">Carregando...</p></div>
-
-      <h4 style="margin:18px 0 6px;">➕ Adicionar pessoa</h4>
-      <form id="eq-form" novalidate>
-        <label style="${rotulo}">Função</label>
-        <div class="eq-funcoes">
-          ${['balcao', 'cozinha', 'garcom', 'entregador'].map((f, i) => `
-            <label><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} />
-              <span>${FUNCOES[f].icone} <strong>${FUNCOES[f].nome}</strong><small>${FUNCOES[f].dica}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}</small></span>
-            </label>`).join('')}
-        </div>
-        <div class="eq-aviso-salao" data-aviso-salao hidden>
-          <p>🍽 <strong>Para ter garçom, ligue primeiro o Salão e mesas.</strong> É lá que você escolhe quantas mesas tem e se cobra os 10%. Depois volte aqui e cadastre o garçom.</p>
-          <button type="button" class="btn-primary" data-ligar-salao style="width:auto;">Ligar agora</button>
-        </div>
-        <label style="${rotulo}">Nome</label>
-        <input name="nome" maxlength="60" placeholder="Ex: Maria" style="${campo}" />
-        <label style="${rotulo}">E-mail da pessoa</label>
-        <input name="email" type="email" placeholder="maria@email.com" autocomplete="off" style="${campo}" />
-        <label style="${rotulo}">Senha inicial (mínimo 6)</label>
-        <input name="senha" type="text" placeholder="A pessoa pode trocar depois" autocomplete="off" style="${campo}" />
-        <button class="btn-primary" type="submit">Adicionar à equipe</button>
-      </form>
-      <div id="eq-resultado"></div>
     </div>
   `;
   document.body.appendChild(overlay);
   const $ = (s) => overlay.querySelector(s);
   $('[data-fechar]').onclick = () => overlay.remove();
+  const mostrarAdd = (sim) => {
+    $('#eq-form').hidden = !sim; $('[data-abrir-add]').hidden = sim;
+    if (sim) { $('#eq-form').scrollIntoView({ block: 'start', behavior: 'smooth' }); setTimeout(() => $('#eq-form').nome.focus(), 250); }
+  };
+  $('[data-abrir-add]').onclick = () => { $('#eq-resultado').innerHTML = ''; mostrarAdd(true); };
+  $('[data-cancelar-add]').onclick = () => { $('#eq-form').reset(); conferirGarcom(); mostrarAdd(false); };
 
   // Garçom com o salão desligado: avisa e leva para ligar (não cadastra um garçom que não teria tela para usar)
   const avisoSalao = $('[data-aviso-salao]');
@@ -112,15 +116,19 @@ export function abrirEquipe() {
         const f = FUNCOES[p.papel] || FUNCOES.balcao;
         const souEu = p.uid === auth.currentUser?.uid;
         return `
-          <div class="eq-pessoa">
-            <div>
-              <strong>${f.icone} ${esc(p.nome || 'Sem nome')}</strong>${souEu ? ' <small>(você)</small>' : ''}${p.foraDoLimite ? ' <small class="eq-fora">🔒 fora do limite do plano (não consegue entrar)</small>' : ''}
-              <div class="gc-dica" style="margin:2px 0 0;">${esc(f.nome)}${p.papel === 'balcao' && p.gerente ? ' · 📈 Gerente' : ''}${p.email ? ` · ${esc(p.email)}` : ''}</div>
-              ${p.tipo === 'equipe' && p.papel === 'balcao' ? `<label class="gc-check" style="margin-top:4px; font-size:13px;"><input type="checkbox" data-gerente="${esc(p.uid)}" ${p.gerente ? 'checked' : ''} /> Gerente (vê os Indicadores da operação, sem saldo e lucro)</label>` : ''}
+          <div class="eq-cartao">
+            <div class="eq-topo">
+              <span class="eq-avatar" aria-hidden="true">${f.icone}</span>
+              <div class="eq-quem">
+                <strong>${esc(p.nome || 'Sem nome')}</strong>${souEu ? ' <small>(você)</small>' : ''}
+                <small>${esc(f.nome)}${p.papel === 'balcao' && p.gerente ? ' · 📈 Gerente' : ''}${p.email ? ` · ${esc(p.email)}` : ''}</small>
+                ${p.foraDoLimite ? '<small class="eq-fora">🔒 fora do limite do plano (não consegue entrar)</small>' : ''}
+              </div>
+              ${souEu || p.papel === 'dono' ? '' : `<button class="btn-outline-sm gc-perigo" data-remover="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">Remover</button>`}
             </div>
-            ${souEu || p.papel === 'dono' ? '' : `<button class="btn-outline-sm gc-perigo" data-remover="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">Remover</button>`}
+            ${p.tipo === 'equipe' && p.papel === 'balcao' ? chaveCfg('', p.gerente, '📈 Gerente', 'Vê os Indicadores da operação, sem saldo e lucro.', `data-gerente="${esc(p.uid)}"`) : ''}
           </div>`;
-      }).join('') : '<p class="gc-dica">Ninguém cadastrado ainda.</p>');
+      }).join('') : '<p class="cfg-dica-box">Ninguém cadastrado ainda. Toque em ➕ Adicionar pessoa.</p>');
 
       lista.querySelectorAll('[data-gerente]').forEach(chk => {
         chk.onchange = async () => {
@@ -189,6 +197,8 @@ export function abrirEquipe() {
       $('[data-copiar]').onclick = () => navigator.clipboard?.writeText(link).then(() => showToast('Link copiado!'));
       form.reset();
       form.papel.value = dados.papel;
+      mostrarAdd(false);
+      $('#eq-resultado').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       carregarLista();
     } catch (err) {
       showToast(err.message, 6000);

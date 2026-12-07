@@ -1,6 +1,7 @@
 // Painel do dono: local da loja no mapa e regras do frete (salvo no documento da loja)
 import { db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { cabecalhoCfg, chaveCfg, ligarCfg } from './ui.js';
 import { calcularFrete, coordsValidas, valorFreteKm, calcularRepasse } from './frete.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -38,17 +39,11 @@ export function abrirConfigEntrega() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="gc-janela" style="height:auto; max-height:94vh;">
-      <header class="gc-topo">
-        <h3>🛵 Entrega e frete</h3>
-        <div style="display:flex; gap:8px;">
-          <button class="btn-primary" id="ce-salvar" style="width:auto;">💾 Salvar</button>
-          <button class="btn-outline-sm" id="ce-fechar">✕</button>
-        </div>
-      </header>
+    <div class="gc-janela cfg-janela ce-janela">
+      ${cabecalhoCfg('🛵', 'Entrega e frete', 'Endereço da loja, quanto cobrar, adicionais, áreas e motoboys.').replace('data-fechar', 'data-fechar id="ce-fechar"')}
       <div class="ce-corpo">
         <div>
-          <strong>1. Onde fica a loja?</strong>
+          <p class="cfg-secao ce-passo"><b>1</b> Onde fica a loja?</p>
           <p class="gc-dica">Escreva o endereço e toque em <strong>🔎 Achar no mapa</strong> — ou toque direto no mapa. Arraste o pino para acertar a porta.</p>
           <div class="gc-form ce-endereco">
             <div class="gc-linha">
@@ -70,12 +65,12 @@ export function abrirConfigEntrega() {
             <p class="gc-dica" id="ce-end-status"></p>
           </div>
           <div id="ce-mapa" class="ce-mapa"></div>
-          <label class="gc-check ce-mostrar"><input type="checkbox" id="ce-mostrar" ${loja.mostrarEndereco ? 'checked' : ''} /> <span>Mostrar o endereço da loja para os clientes <small>Aparece no topo do cardápio, com link para o mapa, e na opção "Retirar na loja".</small></span></label>
+          ${chaveCfg('', loja.mostrarEndereco, 'Mostrar o endereço da loja para os clientes', 'Aparece no topo do cardápio, com link para o mapa, e na opção "Retirar na loja".', 'id="ce-mostrar"')}
           <p class="gc-dica" id="ce-teste">Quer conferir um endereço? Ligue <strong>Simular</strong> e toque no mapa onde o cliente mora.</p>
-          <label class="gc-check"><input type="checkbox" id="ce-simular" /> Simular frete (toque no mapa = casa de um cliente)</label>
+          <div data-sem-sujo>${chaveCfg('', false, '🧪 Simular frete', 'Toque no mapa = casa de um cliente. Não muda nada na loja.', 'id="ce-simular"')}</div>
         </div>
         <div class="gc-form">
-          <strong>2. Quanto cobrar pela entrega?</strong>
+          <p class="cfg-secao ce-passo"><b>2</b> Quanto cobrar pela entrega?</p>
           <div class="ce-modos">
             ${[['fixo', '🎯 Taxa única', 'Mesmo valor para qualquer endereço. O mais simples.'],
                ['distancia', '📏 Pela distância', 'Um valor até alguns km e um tanto a mais por km.'],
@@ -113,15 +108,15 @@ export function abrirConfigEntrega() {
           <div class="ce-exemplos" id="ce-exemplos"></div>
           <p class="gc-dica">A distância é estimada pelas ruas, a partir do endereço da loja. Mais longe que "Entrega até", o cliente só pode retirar na loja.</p>
 
-          <strong style="display:block; margin-top:14px;">3. Adicional (chuva, madrugada…)</strong>
-          <label class="gc-check"><input type="checkbox" id="ce-adic-ativo" ${f.adicionalAtivo ? 'checked' : ''} /> Cobrar adicional agora</label>
+          <p class="cfg-secao ce-passo"><b>3</b> Adicional (chuva, madrugada…)</p>
+          ${chaveCfg('', f.adicionalAtivo, '🌧 Cobrar adicional agora', 'Ligue quando chover ou o movimento apertar.', 'id="ce-adic-ativo"')}
           <div class="gc-linha">
             <div><label>Valor (R$)</label><input id="ce-adic-valor" inputmode="decimal" value="${centavosTexto(f.adicionalCentavos)}" /></div>
             <div><label>Motivo mostrado ao cliente</label><input id="ce-adic-texto" maxlength="30" value="${esc(f.adicionalTexto || 'Adicional chuva')}" /></div>
           </div>
 
-          <strong style="display:block; margin-top:14px;">4. Adicional noturno (automático)</strong>
-          <label class="gc-check"><input type="checkbox" id="ce-not-ativo" ${f.noturnoAtivo ? 'checked' : ''} /> Cobrar sozinho nesse horário</label>
+          <p class="cfg-secao ce-passo"><b>4</b> Adicional noturno (automático)</p>
+          ${chaveCfg('', f.noturnoAtivo, '🌙 Cobrar sozinho nesse horário', 'Liga e desliga sozinho pelo relógio.', 'id="ce-not-ativo"')}
           <div class="gc-linha">
             <div><label>Valor (R$)</label><input id="ce-not-valor" inputmode="decimal" value="${centavosTexto(f.noturnoCentavos)}" /></div>
             <div><label>Das</label><input id="ce-not-ini" type="time" value="${esc(f.noturnoInicio || '22:00')}" /></div>
@@ -129,7 +124,7 @@ export function abrirConfigEntrega() {
           </div>
           <p class="gc-dica">O cliente vê "Adicional noturno" no frete só dentro desse horário. Pode somar com o adicional de chuva.</p>
 
-          <strong style="display:block; margin-top:14px;">5. Áreas sem entrega</strong>
+          <p class="cfg-secao ce-passo"><b>5</b> Áreas sem entrega</p>
           <p class="gc-dica">Desenhe no mapa os bairros ou ruas onde vocês não entregam (sempre ou só à noite). Quem estiver dentro recebe a opção de <strong>retirar na loja</strong>.</p>
           <div id="ce-areas"></div>
           <button class="btn-outline-sm gc-largo" id="ce-nova-area" type="button">✏ Desenhar área no mapa</button>
@@ -142,7 +137,7 @@ export function abrirConfigEntrega() {
             </div>
           </div>
 
-          <strong style="display:block; margin-top:14px;">6. Motoboys: quanto cada um leva</strong>
+          <p class="cfg-secao ce-passo"><b>6</b> Motoboys: quanto cada um leva</p>
           <p class="gc-dica">Depende do ramo: pizza e lanche esfriam (2 ou 3 por vez); farmácia, mercado e roupas aguentam mais.</p>
           <div class="gc-linha">
             <div><label>Entregas por vez (cada motoboy)</label>
@@ -151,16 +146,20 @@ export function abrirConfigEntrega() {
           </div>
           <p class="gc-dica">O app do motoboy só deixa pegar mais um pedido se ele ainda tiver espaço e se o desvio no caminho for até esse valor. Acima disso, sugere reservar para a próxima saída.</p>
 
-          <strong style="display:block; margin-top:14px;">7. Texto no topo do cardápio (opcional)</strong>
+          <p class="cfg-secao ce-passo"><b>7</b> Texto no topo do cardápio (opcional)</p>
           <input id="ce-texto-taxa" maxlength="30" placeholder="Ex: R$ 5 a R$ 15 (vazio = automático)" value="${esc(loja.taxaEntregaTexto || '')}" />
         </div>
       </div>
+      <div class="cfg-barra"><small data-sujo hidden>● Alterações não salvas</small><button class="btn-primary" type="button" id="ce-salvar">💾 Salvar</button></div>
     </div>
   `;
   document.body.appendChild(overlay);
   document.body.style.overflow = 'hidden';
   const $ = (s) => overlay.querySelector(s);
-  $('#ce-fechar').onclick = () => { overlay.remove(); document.body.style.overflow = ''; };
+  // Mapa, faixas, bairros e áreas não são campos do formulário: entram na conta do "não salvo" por aqui
+  const cfg = ligarCfg(overlay, { extra: () => JSON.stringify([modo, local, faixas, bairros, areas]) });
+  const fecharTudo = (forcar = false) => { cfg.fechar(forcar); if (!overlay.isConnected) document.body.style.overflow = ''; };
+  $('#ce-fechar').onclick = () => fecharTudo();
 
   const lerFrete = () => ({
     modo,
@@ -201,6 +200,7 @@ export function abrirConfigEntrega() {
   }
 
   function desenhar() {
+    queueMicrotask(() => cfg.atualizar()); // mapa e áreas mudam fora dos campos
     if (!mapa) return;
     if (local) {
       if (!pino) {
@@ -217,6 +217,7 @@ export function abrirConfigEntrega() {
 
   // Desenha as áreas sem entrega (vermelho) e a área que está sendo desenhada (tracejado)
   function desenharAreas() {
+    queueMicrotask(() => cfg.atualizar()); // mapa e áreas mudam fora dos campos
     if (!mapa) return;
     if (camadaAreas) camadaAreas.remove();
     camadaAreas = L.layerGroup(areas.map(a => L.polygon(a.pontos.map(p => [p.lat, p.lng]), { color: '#dc2626', weight: 2, fillOpacity: 0.18 })
@@ -547,7 +548,7 @@ export function abrirConfigEntrega() {
       });
       AppState.lojaDados = { ...AppState.lojaDados, localizacao: local, frete, taxaEntregaTexto: textoTaxa || null, endereco, enderecoTexto: enderecoTexto || null, mostrarEndereco: $('#ce-mostrar').checked, motoboyMaxEntregas, motoboyDesvioKm };
       showToast('✅ Configuração de entrega salva!');
-      $('#ce-fechar').click(); // deu tudo certo: volta para o menu do painel
+      fecharTudo(true); // deu tudo certo: volta para o menu do painel
     } catch (err) {
       console.error(err);
       showToast(err.code === 'permission-denied' ? 'Só o dono da loja pode alterar o frete.' : 'Erro ao salvar. Tente de novo.');
@@ -562,4 +563,5 @@ export function abrirConfigEntrega() {
   listarFaixas();
   mostrarModo();
   if (mapa && areas.length && !local) mapa.fitBounds(L.polygon(areas[0].pontos.map(p => [p.lat, p.lng])).getBounds());
+  cfg.limpar(); // faixas e bairros acabaram de ser desenhados: o ponto de partida do "não salvo" é aqui
 }
