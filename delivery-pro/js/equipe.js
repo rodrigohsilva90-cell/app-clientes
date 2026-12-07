@@ -1,4 +1,4 @@
-// Tela "Equipe" do dono: lista, adiciona e remove balcão, cozinha e entregadores.
+// Tela "Equipe" do dono: lista, adiciona e remove balcão, cozinha, garçom e entregadores.
 // Quem cria os logins é o Worker (/api/equipe), depois de conferir que o pedido vem do dono.
 import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
@@ -8,6 +8,7 @@ import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/
 const FUNCOES = {
   balcao: { nome: 'Balcão', icone: '🧾', dica: 'Pedidos, caixa e pedido de balcão' },
   cozinha: { nome: 'Cozinha', icone: '🍳', dica: 'Só a tela da cozinha, sem valores' },
+  garcom: { nome: 'Garçom', icone: '🍽', dica: 'Só as mesas: lança rodadas e pede a conta' },
   entregador: { nome: 'Entregador', icone: '🛵', dica: 'App do motoboy com GPS' },
   dono: { nome: 'Dono', icone: '👑', dica: 'Acesso completo' }
 };
@@ -41,7 +42,7 @@ export function abrirEquipe() {
       <form id="eq-form" novalidate>
         <label style="${rotulo}">Função</label>
         <div class="eq-funcoes">
-          ${['balcao', 'cozinha', 'entregador'].map((f, i) => `
+          ${['balcao', 'cozinha', ...(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo ? ['garcom'] : []), 'entregador'].map((f, i) => `
             <label><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} />
               <span>${FUNCOES[f].icone} <strong>${FUNCOES[f].nome}</strong><small>${FUNCOES[f].dica}</small></span>
             </label>`).join('')}
@@ -145,7 +146,7 @@ export function abrirEquipe() {
     btn.textContent = 'Cadastrando...';
     try {
       const r = await chamarApi(dados);
-      const caminho = dados.papel === 'entregador' ? 'motoboy' : 'painel';
+      const caminho = dados.papel === 'entregador' ? 'motoboy' : dados.papel === 'garcom' ? 'garcom' : 'painel';
       const link = `${window.location.origin}/${AppState.slug}/${caminho}`;
       const mensagem = `Olá ${dados.nome}! Seu acesso à ${AppState.lojaDados.nome} (${FUNCOES[dados.papel].nome}):\n` +
         `👉 ${link}\nE-mail: ${dados.email}\n` +

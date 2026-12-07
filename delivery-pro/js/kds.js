@@ -30,8 +30,11 @@ const minutosDesde = (p) => { const t = inicioDe(p); return t ? Math.max(0, Math
 // 0–10 min neutro · 11–20 âmbar · mais de 20 vermelho
 const corTempo = (min) => (min > 20 ? 'kds-t-vermelho' : min > 10 ? 'kds-t-ambar' : 'kds-t-neutro');
 const etapaDe = (p) => (p.status === 'novo' ? 'novo' : p.pronto ? 'pronto' : 'preparo');
+// Ordem da fila: rodada de mesa ganha X minutos de vantagem (o cliente está esperando sentado)
+const ordemDe = (p) => (p._mesa ? (Number(p.criadoEmMs) || inicioDe(p) || Date.now()) - (Number(p.prioridadeMin) || 0) * 60000 : (inicioDe(p) || Date.now()));
 
 function modalidade(p) {
+  if (p._mesa) return `<span class="kds-mod kds-mod-mesa">🍽 Rodada ${esc(p.rodada || 1)}</span>`;
   if (p.origem === 'pdv' && p.tipoEntrega !== 'entrega') return '<span class="kds-mod kds-mod-balcao">🧾 BALCÃO</span>';
   return p.tipoEntrega === 'retirada'
     ? '<span class="kds-mod kds-mod-retirada">🏪 RETIRADA</span>'
@@ -127,25 +130,32 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   };
   root.querySelectorAll('#kds-abas [data-etapa]').forEach(b => b.onclick = () => trocarAba(b.dataset.etapa));
 
+  let pedidosAtivos = [], rodadasMesa = [];
   let ultimos = [];
+  const juntar = () => { ultimos = [...pedidosAtivos, ...rodadasMesa].sort((a, b) => ordemDe(a) - ordemDe(b)); };
   const cartao = (p) => {
     const min = minutosDesde(p);
     const etapa = etapaDe(p);
-    const botao = etapa === 'novo' ? `<button type="button" class="kds-acao kds-acao-iniciar" data-aceitar="${esc(p.id)}">${P.iniciar}</button>`
-      : etapa === 'preparo' ? `<button type="button" class="kds-acao kds-acao-pronto kds-pronto" data-pronto="${esc(p.id)}">✅ Marcar pronto</button>`
-      : `<button type="button" class="kds-acao kds-acao-desfazer" data-desfazer="${esc(p.id)}">↩ Voltar para preparo</button>`;
+    const tipo = p._mesa ? ' data-mesa="1"' : '';
+    const botao = etapa === 'novo' ? `<button type="button" class="kds-acao kds-acao-iniciar" data-aceitar="${esc(p.id)}"${tipo}>${P.iniciar}</button>`
+      : etapa === 'preparo' ? `<button type="button" class="kds-acao kds-acao-pronto kds-pronto" data-pronto="${esc(p.id)}"${tipo}>✅ Marcar pronto</button>`
+      : `${p._mesa ? `<button type="button" class="kds-acao kds-acao-pronto" data-servido="${esc(p.id)}">🍽 Garçom levou</button>` : ''}<button type="button" class="kds-acao kds-acao-desfazer" data-desfazer="${esc(p.id)}"${tipo}>↩ Voltar para preparo</button>`;
+    const todosCancelados = p._mesa && (p.itens || []).length && (p.itens || []).every(i => i.cancelado);
     return `
-      <article class="kds-card kds-etapa-${etapa}">
+      <article class="kds-card kds-etapa-${etapa}${p._mesa ? ' kds-card-mesa' : ''}">
         <div class="kds-topo">
-          <strong class="kds-num">#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong>
+          <strong class="kds-num">${p._mesa ? `MESA ${esc(p.mesa)}` : `#${esc(p.numeroPedido || p.id.slice(0, 4))}`}</strong>
           ${modalidade(p)}
           <span class="kds-tempo ${corTempo(min)}">⏱ ${min} min</span>
         </div>
         ${p.liberadoEm ? '<div class="kds-liberado">📤 Balcão já chamou o motoboy</div>' : ''}
+        ${p._mesa && p.garcomNome ? `<div class="kds-garcom">🧑 ${esc(p.garcomNome)}</div>` : ''}
+        ${todosCancelados ? '<div class="kds-obs">❌ RODADA CANCELADA pelo garçom: não precisa fazer.</div>' : ''}
         <ul class="kds-itens">
           ${(p.itens || []).map(i => `
-            <li><span class="kds-qtd">${esc(i.quantidade)}x</span> ${esc(i.nome)}
+            <li class="${i.cancelado ? 'kds-item-cancelado' : ''}"><span class="kds-qtd">${esc(i.quantidade)}x</span> ${esc(i.nome)}${i.cancelado ? ' <b>(CANCELADO)</b>' : ''}
               ${i.detalhes?.length ? `<div class="kds-det">${esc(i.detalhes.join(' • '))}</div>` : ''}
+              ${i.obs ? `<div class="kds-det kds-det-obs">📝 ${esc(i.obs)}</div>` : ''}
             </li>`).join('')}
         </ul>
         ${p.observacao ? `<div class="kds-obs">📝 ${esc(p.observacao)}</div>` : ''}
@@ -166,18 +176,31 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     root.querySelectorAll('[data-aceitar]').forEach(b => b.onclick = () => atualizar(b, b.dataset.aceitar, { status: 'preparo', aceitoEm: serverTimestamp() }));
     root.querySelectorAll('[data-pronto]').forEach(b => b.onclick = () => atualizar(b, b.dataset.pronto, { pronto: true, prontoEm: serverTimestamp() }));
     root.querySelectorAll('[data-desfazer]').forEach(b => b.onclick = () => { if (confirm('Voltar este pedido para preparo?')) atualizar(b, b.dataset.desfazer, { pronto: false }); });
+    root.querySelectorAll('[data-servido]').forEach(b => b.onclick = () => atualizar(b, b.dataset.servido, { status: 'servido', servidoEm: serverTimestamp() }, true));
   };
 
-  const atualizar = async (botao, id, dados) => {
+  const atualizar = async (botao, id, dados, mesa = botao.dataset.mesa === '1' || botao.dataset.servido !== undefined) => {
     botao.disabled = true;
     try {
-      await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', id), { ...dados, atualizadoEm: serverTimestamp() });
-      if (dados.status) avisarCliente(id);
+      // Rodada de mesa fica em "cozinha" (não é pedido de entrega): sem aviso ao cliente
+      await updateDoc(doc(db, 'lojas', AppState.lojaId, mesa ? 'cozinha' : 'pedidos', id), { ...dados, atualizadoEm: serverTimestamp() });
+      if (dados.status && !mesa) avisarCliente(id);
     } catch (err) {
       console.error(err);
       botao.disabled = false;
       showToast('Erro ao atualizar o pedido.');
     }
+  };
+
+  // Chegou pedido/rodada nova: bipe (não na primeira carga de cada lista)
+  const carregado = { p: false, m: false };
+  const novidades = (lista, fonte) => {
+    juntar();
+    let chegou = false;
+    lista.forEach(p => { if (!conhecidos.has(p.id)) { if (carregado[fonte]) chegou = true; conhecidos.add(p.id); } });
+    carregado[fonte] = true;
+    if (chegou) bipe();
+    render();
   };
 
   // Indicador Online: internet do aparelho + conexão com o banco
@@ -200,13 +223,8 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     (snap) => {
       doCache = !!snap.metadata?.fromCache;
       desenharOnline();
-      const tempo = (p) => inicioDe(p) || Date.now();
-      ultimos = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tempo(a) - tempo(b));
-      const primeiraCarga = conhecidos.size === 0;
-      let chegou = false;
-      ultimos.forEach(p => { if (!conhecidos.has(p.id)) { if (!primeiraCarga) chegou = true; conhecidos.add(p.id); } });
-      if (chegou) bipe();
-      render();
+      pedidosAtivos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      novidades(pedidosAtivos, 'p');
     },
     (err) => {
       console.error(err);
@@ -217,5 +235,12 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
         : '<p class="kds-vazio">📵 Não foi possível carregar os pedidos (internet?). A tela tenta de novo sozinha; se continuar, feche e abra o app.</p>';
     }
   );
+  // Rodadas das mesas (salão ligado): coleção separada, só itens que vão para a cozinha
+  if (AppState.lojaDados.salao && AppState.lojaDados.salao.ativo) {
+    onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'cozinha'), where('status', 'in', ['novo', 'preparo'])), (snap) => {
+      rodadasMesa = snap.docs.map(d => ({ id: d.id, ...d.data(), _mesa: true }));
+      novidades(rodadasMesa, 'm');
+    }, (err) => console.error('rodadas das mesas', err));
+  }
   setInterval(render, 30000); // atualiza os minutos
 }

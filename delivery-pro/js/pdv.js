@@ -16,6 +16,7 @@ import { abrirAcertos } from './repasse.js';
 import { exigirPro, cadeadoPro } from './assinatura.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
+import { apiMesa, salaoDaLoja } from './config-salao.js';
 import { lojaPedeCpf, lojaEmiteNfce, lerDocumento, ligarMascaraDocumento, mascaraDigitando, blocoFiscal, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -137,6 +138,7 @@ export function abrirPdv(opcoes) {
       <div class="pdv-acoes">
         <button type="button" class="pdv-btn-balcao" data-nova>🧾 Pedido Balcão / Telefone</button>
         <button type="button" class="pdv-btn-delivery" data-delivery>🔔 Delivery (<span data-qtd-delivery>0</span>)</button>
+        <button type="button" class="pdv-btn-mesas" data-mesas hidden>🍽 Mesas (<span data-qtd-mesas>0</span> abertas)</button>
         <span class="pdv-rede" data-rede>● ONLINE</span>
         <button type="button" class="pdv-sair" data-sair title="Sair do Modo Caixa">✕ <span>Sair do Modo Caixa</span></button>
       </div>
@@ -218,6 +220,7 @@ export function abrirPdv(opcoes) {
   renderRede();
   carregarFila().then(() => { renderRede(); processarFila(); });
   enviarLogs();
+  try { ligarMesasPdv(); } catch (err) { console.error('mesas', err); }
   focarBusca();
 }
 
@@ -1187,7 +1190,7 @@ function htmlRecibo(r) {
     <div class="c"><strong>${esc(String(AppState.lojaDados.nome || '').toUpperCase())}</strong><br/>RECIBO NÃO FISCAL<br/>${r.codigoRecibo ? `<strong>${esc(r.codigoRecibo)}</strong><br/>` : ''}${r.numeroPedido ? `Pedido #${esc(r.numeroPedido)}` : esc(codigoProvisorio(r))}<br/>${esc(data)}</div>
     <div class="s"></div>
     ${esc(cabecalhoTerminal(r))}<br/>
-    ${r.clienteNome && r.clienteNome !== 'Cliente balcão' ? `Cliente: ${esc(r.clienteNome)}<br/>` : ''}
+    ${r.mesa ? `<strong>MESA ${esc(r.mesa.numero)}</strong>${r.mesa.parte ? ' · pagamento de parte da conta' : ' · conta fechada'}<br/>` : r.clienteNome && r.clienteNome !== 'Cliente balcão' ? `Cliente: ${esc(r.clienteNome)}<br/>` : ''}
     ${r.tipoEntrega === 'entrega' ? `Entrega: ${esc(r.enderecoTexto)}<br/>` : ''}
     ${r.observacao ? `Obs: ${esc(r.observacao)}<br/>` : ''}
     ${r.plataforma ? `<strong>📱 PAGO NO ${esc(nomeApp(r).toUpperCase())}${r.plataforma.pedido ? ` · pedido ${esc(r.plataforma.pedido)}` : ''}: NÃO COBRAR</strong><br/>` : ''}
@@ -1195,7 +1198,9 @@ function htmlRecibo(r) {
     <div class="s"></div>
     ${(r.itens || []).map(i => `${linha(`${esc(i.quantidade)}x ${esc(i.nome)}${i.atacado ? ' (atacado)' : ''}`, reais(i.unitarioCentavos * i.quantidade))}${i.detalhes && i.detalhes.length ? `<small>  ${esc(i.detalhes.join(' | '))}</small><br/>` : ''}`).join('')}
     <div class="s"></div>
-    ${linha('Subtotal', reais(r.subtotalCentavos))}
+    ${r.mesa && !r.mesa.parte ? `${linha('Consumo da mesa', reais(r.mesa.consumoCentavos))}${r.mesa.taxaTotalCentavos ? linha('Serviço (garçom)', reais(r.mesa.taxaTotalCentavos)) : ''}${r.mesa.pagoAntesCentavos ? linha('Pago antes', '-' + reais(r.mesa.pagoAntesCentavos)) : ''}`
+      : r.mesa ? `${linha('Parte da conta', reais(r.subtotalCentavos))}${r.taxaServicoCentavos ? linha('Serviço (garçom)', reais(r.taxaServicoCentavos)) : ''}`
+      : linha('Subtotal', reais(r.subtotalCentavos))}
     ${r.descontoCentavos ? linha('Desconto', '-' + reais(r.descontoCentavos)) : ''}
     ${r.acrescimoCentavos ? linha('Acréscimo', reais(r.acrescimoCentavos)) : ''}
     ${r.freteCentavos ? linha('Entrega', reais(r.freteCentavos)) : ''}
@@ -1245,8 +1250,11 @@ function textoRecibo(r) {
     cabecalhoTerminal(r),
     ...(r.fiscal ? [`CPF/CNPJ: ${r.documentoNota ? formatarDocumento(r.documentoNota) : r.fiscal.documentoMascarado || ''}`] : []),
     s,
+    ...(r.mesa ? [`MESA ${r.mesa.numero}${r.mesa.parte ? ' (parte da conta)' : ' (conta fechada)'}`] : []),
     ...(r.itens || []).map(i => col(`${i.quantidade}x ${i.nome}`.slice(0, 40), reais(i.unitarioCentavos * i.quantidade))),
     s,
+    ...(r.mesa && r.mesa.taxaTotalCentavos ? [col('Servico (garcom)', reais(r.mesa.taxaTotalCentavos))] : r.taxaServicoCentavos ? [col('Servico (garcom)', reais(r.taxaServicoCentavos))] : []),
+    ...(r.mesa && r.mesa.pagoAntesCentavos ? [col('Pago antes', '-' + reais(r.mesa.pagoAntesCentavos))] : []),
     ...(r.descontoCentavos ? [col('Desconto', '-' + reais(r.descontoCentavos))] : []),
     ...(r.acrescimoCentavos ? [col('Acrescimo', reais(r.acrescimoCentavos))] : []),
     ...(r.freteCentavos ? [col('Entrega', reais(r.freteCentavos))] : []),
@@ -2389,4 +2397,204 @@ export async function emitirNfce(pedidoId, botao, saida) {
   } finally {
     if (botao) { botao.disabled = false; botao.textContent = '🧾 Emitir NFC-e'; }
   }
+}
+
+// ===================== 🍽 Mesas (salão): o caixa recebe a conta =====================
+// A conta da mesa fica no servidor (lojas/{id}/mesas). Cada pagamento (tudo ou uma parte) vira uma venda
+// deste turno: primeiro o servidor anota o pagamento na mesa (mesmo ID da venda: repetir não cobra duas vezes),
+// depois a venda entra na fila do caixa como as outras. O estoque já baixou quando o garçom lançou.
+let mesasAbertas = [];
+let renderContaMesa = null; // conta aberta na tela: redesenha quando a mesa muda (garçom lançou, outro caixa recebeu)
+const fechandoVistos = new Set();
+function ligarMesasPdv() {
+  if (!salaoDaLoja(AppState.lojaDados).ativo) return;
+  const btn = $('[data-mesas]');
+  if (!btn) return;
+  btn.hidden = false;
+  btn.onclick = abrirMesasCaixa;
+  let primeira = true;
+  desligar.push(onSnapshot(collection(db, 'lojas', AppState.lojaId, 'mesas'), (s) => {
+    mesasAbertas = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => m.status && m.status !== 'livre').sort((a, b) => Number(a.id) - Number(b.id));
+    const fechando = mesasAbertas.filter(m => m.status === 'fechando');
+    const nova = fechando.some(m => !fechandoVistos.has(`${m.id}:${m.solicitadoEmMs || 0}`));
+    fechando.forEach(m => fechandoVistos.add(`${m.id}:${m.solicitadoEmMs || 0}`));
+    if (nova && !primeira) { bipeMesa(); showToast(`🧾 Mesa ${fechando.map(m => m.id).join(', ')} pediu a conta.`, 6000); }
+    primeira = false;
+    const q = btn.querySelector('[data-qtd-mesas]');
+    if (q) q.textContent = mesasAbertas.length;
+    btn.classList.toggle('pdv-pulsar', fechando.length > 0);
+    btn.title = fechando.length ? `${fechando.length} mesa(s) pediram a conta` : 'Mesas abertas';
+    const lista = document.querySelector('.pdv-mesas-lista');
+    if (lista && lista.__render) lista.__render();
+    if (renderContaMesa) renderContaMesa();
+  }, (err) => console.error('pdv mesas', err)));
+}
+function bipeMesa() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 784; g.gain.setValueAtTime(0.25, a.currentTime + t); g.gain.exponentialRampToValueAtTime(0.01, a.currentTime + t + 0.2); o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.2); });
+  } catch (_) {}
+}
+function contaMesaPdv(m) {
+  const salao = salaoDaLoja(AppState.lojaDados);
+  const subtotal = (m.itens || []).filter(i => !i.cancelado).reduce((a, i) => a + i.unitarioCentavos * i.quantidade, 0);
+  const comTaxa = salao.taxaServico && m.semTaxa !== true;
+  const taxa = comTaxa ? Math.round(subtotal * salao.taxaPct / 100) : 0;
+  const pago = (m.pagamentos || []).reduce((a, p) => a + (Number(p.valorCentavos) || 0), 0);
+  return { subtotal, taxa, comTaxa, pct: salao.taxaPct, taxaLigada: salao.taxaServico, total: subtotal + taxa, pago, falta: Math.max(0, subtotal + taxa - pago) };
+}
+function itensJuntos(m) {
+  const out = [];
+  (m.itens || []).filter(i => !i.cancelado).forEach(i => {
+    const k = `${i.produtoId}|${i.unitarioCentavos}|${(i.detalhes || []).join(';')}`;
+    const x = out.find(c => c.k === k);
+    if (x) x.quantidade += i.quantidade; else out.push({ k, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, detalhes: i.detalhes || [] });
+  });
+  return out;
+}
+
+function abrirMesasCaixa() {
+  if (modais.length) return;
+  const m = abrirModal(`<h3>🍽 Mesas abertas</h3><div class="pdv-mesas-lista"></div>
+    <button type="button" class="btn-outline-sm" data-fechar-mesas style="margin-top:10px;">Fechar (Esc)</button>`);
+  const lista = m.el.querySelector('.pdv-mesas-lista');
+  lista.__render = () => {
+    lista.innerHTML = mesasAbertas.length ? mesasAbertas.map(x => {
+      const c = contaMesaPdv(x);
+      return `<button type="button" class="pdv-mesa-card ${x.status === 'fechando' ? 'pdv-mesa-fechando' : ''}" data-mesa="${esc(x.id)}">
+        <strong>Mesa ${esc(x.id)}</strong><span>${reais(c.falta)}${c.pago ? ` <small>(de ${reais(c.total)})</small>` : ''}</span>
+        <small>${x.status === 'fechando' ? `🧾 pediu a conta${x.solicitadoPorNome ? ` · ${esc(x.solicitadoPorNome)}` : ''}` : `${(x.itens || []).filter(i => !i.cancelado).length} itens · desde ${new Date(x.abertaEmMs || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}</small>
+      </button>`;
+    }).join('') : '<p class="gc-dica">Nenhuma mesa aberta agora.</p>';
+    lista.querySelectorAll('[data-mesa]').forEach(b => b.onclick = () => { m.fechar(true); abrirContaMesa(b.dataset.mesa); });
+  };
+  lista.__render();
+  m.el.querySelector('[data-fechar-mesas]').onclick = () => m.fechar();
+}
+
+function abrirContaMesa(numero) {
+  let pessoas = 1;
+  const m = abrirModal('<div data-conta></div>', null, 'pdv-modal-mesa');
+  const caixa = m.el.querySelector('[data-conta]');
+  const render = () => {
+    const x = mesasAbertas.find(y => y.id === numero);
+    if (!x) { caixa.innerHTML = `<h3>Mesa ${esc(numero)}</h3><p>✅ Conta fechada. A mesa está livre.</p><button type="button" class="pdv-finalizar" data-ok>OK</button>`; caixa.querySelector('[data-ok]').onclick = () => m.fechar(); return; }
+    const c = contaMesaPdv(x);
+    const parte = pessoas > 1 ? Math.ceil(c.falta / pessoas) : c.falta;
+    caixa.innerHTML = `
+      <h3>🍽 Mesa ${esc(numero)} ${x.status === 'fechando' ? '<small class="pdv-mesa-tag">🧾 pediu a conta</small>' : ''}</h3>
+      <div class="pdv-mesa-itens">${itensJuntos(x).map(i => `<div class="pdv-mesa-item"><span>${i.quantidade}x ${esc(i.nome)}${i.detalhes.length ? `<small>${esc(i.detalhes.join(' • '))}</small>` : ''}</span><b>${reais(i.unitarioCentavos * i.quantidade)}</b></div>`).join('') || '<p class="gc-dica">Sem itens.</p>'}</div>
+      <div class="pdv-mesa-totais">
+        <div><span>Consumo</span><b>${reais(c.subtotal)}</b></div>
+        ${c.taxaLigada ? `<div><label class="pdv-mesa-taxa"><input type="checkbox" data-taxa ${c.comTaxa ? 'checked' : ''} /> Serviço ${c.pct}% (garçom)</label><b>${c.comTaxa ? reais(c.taxa) : 'sem 10%'}</b></div>` : ''}
+        <div class="pdv-mesa-total"><span>Total</span><b>${reais(c.total)}</b></div>
+        ${c.pago ? `<div><span>Já pago</span><b>− ${reais(c.pago)}</b></div><div class="pdv-mesa-total"><span>Falta</span><b>${reais(c.falta)}</b></div>` : ''}
+      </div>
+      <div class="pdv-mesa-dividir"><span>Dividir por</span>
+        <button type="button" data-pmenos aria-label="Menos uma pessoa">−</button><b>${pessoas}</b><button type="button" data-pmais aria-label="Mais uma pessoa">+</button>
+        <span>${pessoas > 1 ? `= <strong>${reais(parte)}</strong> por pessoa` : 'pessoa'}</span></div>
+      <div class="pdv-mesa-botoes">
+        <button type="button" class="pdv-finalizar" data-receber="${c.falta}" ${c.falta ? '' : 'disabled'}>RECEBER TUDO · ${reais(c.falta)}</button>
+        ${pessoas > 1 && c.falta > parte ? `<button type="button" class="btn-outline-sm" data-receber="${parte}">Receber 1 parte · ${reais(parte)}</button>` : ''}
+        <button type="button" class="btn-outline-sm" data-outro>Receber outro valor</button>
+        <button type="button" class="btn-outline-sm" data-voltar-mesas>← Outras mesas</button>
+      </div>`;
+    caixa.querySelector('[data-pmenos]').onclick = () => { pessoas = Math.max(1, pessoas - 1); render(); };
+    caixa.querySelector('[data-pmais]').onclick = () => { pessoas = Math.min(30, pessoas + 1); render(); };
+    caixa.querySelector('[data-voltar-mesas]').onclick = () => { m.fechar(true); abrirMesasCaixa(); };
+    const tx = caixa.querySelector('[data-taxa]');
+    if (tx) tx.onchange = async () => {
+      tx.disabled = true;
+      try { await apiMesa({ acao: 'taxa', mesa: numero, ativo: tx.checked }); }
+      catch (err) { showToast(err instanceof TypeError ? 'Sem internet. Tente de novo.' : err.message, 6000); tx.checked = !tx.checked; tx.disabled = false; }
+    };
+    caixa.querySelectorAll('[data-receber]').forEach(b => b.onclick = () => receberMesa(numero, Number(b.dataset.receber), m));
+    caixa.querySelector('[data-outro]').onclick = () => {
+      const t = prompt(`Quanto vai receber agora da mesa ${numero}? (falta ${reais(c.falta)})`);
+      if (t === null) return;
+      const v = paraCentavos(t);
+      if (!v || v < 1) return showToast('Valor inválido. Use o formato 50,00.');
+      if (v > c.falta) return showToast(`Falta só ${reais(c.falta)}.`);
+      receberMesa(numero, v, m);
+    };
+  };
+  renderContaMesa = render;
+  m.aoFechar = () => { if (renderContaMesa === render) renderContaMesa = null; };
+  render();
+}
+
+async function receberMesa(numero, valor, modalConta) {
+  if (!estado.caixaAberto || !estado.turnoId) { showToast('Abra o caixa primeiro.'); return; }
+  const outro = turnoDeOutro();
+  if (outro) return showToast(`Este caixa está com o turno de ${outro} aberto.`, 6000);
+  modalConta.fechar(true);
+  const pag = await pedirPagamento(valor);
+  if (!pag) return abrirContaMesa(numero);
+  const pedidoId = doc(collection(db, 'lojas', AppState.lojaId, 'pedidos')).id;
+  // Anota no servidor (tenta de novo se a internet falhar: o mesmo ID não cobra duas vezes)
+  let r = null;
+  while (!r) {
+    try { r = await apiMesa({ acao: 'pagar', mesa: numero, pedidoId, valorCentavos: valor, terminalId: terminal ? terminal.id : null, turnoId: estado.turnoId }); }
+    catch (err) {
+      const semNet = err instanceof TypeError || !err.status;
+      if (!semNet) { showToast(err.message, 7000); return abrirContaMesa(numero); }
+      if (!confirm('📵 Sem internet: o pagamento da mesa ainda não foi anotado. Tentar de novo? (Cancelar = não registra a venda; devolva o valor ao cliente)')) return;
+    }
+  }
+  await registrarMesa({ numero, pedidoId, valor, r, pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, docNota: pag.docNota });
+}
+
+async function registrarMesa({ numero, pedidoId, valor, r, pagamentos, autorizadoConsumo, docNota }) {
+  const agora = Date.now();
+  const taxa = Number(r.pagamento && r.pagamento.taxaCentavos) || 0;
+  const fechou = Boolean(r.fechou);
+  const formas = [...new Set(pagamentos.map(p => p.forma))];
+  const consumo = pagamentos.filter(p => p.forma === 'consumo').reduce((a, p) => a + p.valorCentavos, 0);
+  const codigoRecibo = proximoRecibo();
+  const itens = fechou && Array.isArray(r.itens) ? r.itens.map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, detalhes: i.detalhes || [] })) : [];
+  const pagoAntes = fechou ? Math.max(0, (Number(r.subtotalCentavos) || 0) + (Number(r.taxaTotalCentavos) || 0) - valor) : 0;
+  const dados = {
+    codigoRecibo,
+    terminalId: terminal ? terminal.id : null,
+    terminalNome: terminal ? nomeCurto(terminal) : null,
+    ...(consumo ? { consumoInternoCentavos: consumo } : {}),
+    clienteNome: `Mesa ${numero}`,
+    clienteWhatsapp: '',
+    enderecoTexto: `Mesa ${numero}`,
+    tipoEntrega: 'retirada',
+    itens,
+    subtotalCentavos: valor - taxa,
+    descontoCentavos: 0,
+    acrescimoCentavos: 0,
+    freteCentavos: 0,
+    totalCentavos: valor,
+    taxaServicoCentavos: taxa, // 10% do garçom: separado no fechamento do caixa
+    mesa: { numero, parte: !fechou, ...(fechou ? { consumoCentavos: Number(r.subtotalCentavos) || 0, taxaTotalCentavos: Number(r.taxaTotalCentavos) || 0, pagoAntesCentavos: pagoAntes } : {}) },
+    formaPagamento: formas.length === 1 ? formas[0] : 'misto',
+    pagamentos,
+    trocoParaCentavos: 0,
+    observacao: null,
+    ...(docNota && docNota.numero ? { fiscal: blocoFiscal(docNota) } : {}),
+    status: 'concluido',
+    origem: 'mesa',
+    canal: 'balcao',
+    turnoId: estado.turnoId,
+    operadorId: auth.currentUser ? auth.currentUser.uid : null,
+    operadorNome: ctx.nome || null,
+    adicionalChuva: false
+  };
+  const entrada = { id: pedidoId, dados, criadoEmMs: agora, concluido: true, baixa: [], numero: null, ...(docNota && docNota.numero ? { fiscalDoc: docNota.numero } : {}) };
+  await gravarFila([...lerFila(), entrada]);
+  registrarLog('VENDA', { codigoRecibo, pedidoId, totalCentavos: valor, formas, itens: itens.reduce((a, i) => a + i.quantidade, 0), tipo: 'mesa', mesa: numero, ...(taxa ? { taxaServicoCentavos: taxa } : {}) });
+  if (consumo) registrarLog('CONSUMO_INTERNO', { codigoRecibo, pedidoId, valorCentavos: consumo, itens: [`Mesa ${numero}`] }, autorizadoConsumo);
+  renderRede();
+  const recibo = { ...dados, id: pedidoId, criadoEmMs: agora, numeroPedido: null, ...(docNota && docNota.numero ? { documentoNota: docNota.numero } : {}) };
+  await processarFila();
+  const salvo = lerFila().find(x => x.id === pedidoId);
+  recibo.numeroPedido = salvo ? salvo.numero : (entradaNumeros.get(pedidoId) || null);
+  recibo.pendente = Boolean(salvo);
+  ultimoRecibo = recibo;
+  telaConcluida(recibo);
+  if (!fechou) showToast(`Recebido ${reais(valor)} da mesa ${numero}. Falta ${reais(Number(r.conta && r.conta.falta) || 0)}.`, 6000);
+  else showToast(`✅ Mesa ${numero} fechada e livre.`, 5000);
 }

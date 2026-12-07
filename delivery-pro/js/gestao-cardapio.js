@@ -439,6 +439,8 @@ export async function abrirGestaoCardapio() {
             <input data-campo="estoqueDiario" type="number" min="0" inputmode="numeric" placeholder="ex: 30" value="${Number(p.estoqueDiario) > 0 ? esc(p.estoqueDiario) : ''}" /></div>
         </div>
         <p class="gc-dica" style="margin-top:-4px;">Cada venda tira do estoque sozinha. Quando chega a 0, aparece "Esgotado" no cardápio${Number(p.estoqueDiario) > 0 ? ' e volta cheio no dia seguinte' : ''}.</p>`}
+        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo ? `<label class="gc-check"><input type="checkbox" data-campo="vaiParaKds" ${p.vaiParaKds === false ? '' : 'checked'} /> 🍳 Pedido da mesa vai para a cozinha</label>
+        <p class="gc-dica" style="margin-top:-4px;">Desmarque para bebida de geladeira, sobremesa pronta e outros que o garçom mesmo pega: entram na conta da mesa, mas não aparecem na tela da cozinha.</p>` : ''}
 
         </details>
         <details class="gc-secao" data-secao="oferta" ${aberta('oferta', Boolean(p.oferta && p.oferta.precoCentavos))}>
@@ -589,6 +591,9 @@ export async function abrirGestaoCardapio() {
       } else { delete p.controlarGrade; }
     } else if (el.dataset.campo === 'subcategoriaId') {
       if (el.value) p.subcategoriaId = el.value; else delete p.subcategoriaId;
+    }
+    else if (el.dataset.campo === 'vaiParaKds') {
+      if (el.checked) delete p.vaiParaKds; else p.vaiParaKds = false;
     }
     else if (el.dataset.campo === 'esgotado') {
       estoqueEditado.add(p.id);
@@ -798,6 +803,7 @@ export async function abrirGestaoCardapio() {
     if (atacado > 0 && minimo >= 2 && atacado < (Number(p.precoCentavos) || 0) && !(p.grupos || []).some(g => g.tipo === 'tamanho')) { out.precoAtacadoCentavos = atacado; out.qtdMinimaAtacado = minimo; }
     if (p.cadastroIncompleto) { out.cadastroIncompleto = true; if (p.cadastradoPor) out.cadastradoPor = String(p.cadastradoPor).slice(0, 60); if (p.cadastradoEm) out.cadastradoEm = String(p.cadastradoEm).slice(0, 40); }
     if (p.codigo) out.codigo = String(p.codigo).slice(0, 10);
+    if (p.vaiParaKds === false) out.vaiParaKds = false; // mesa: não vai para a tela da cozinha (bebida de geladeira etc.)
     const foto = urlSegura(p.imagemUrl);
     if (foto) out.imagemUrl = foto;
     const extras = (p.fotosExtras || []).map(urlSegura).filter(u => u && u !== foto).slice(0, 4);

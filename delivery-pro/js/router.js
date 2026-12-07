@@ -95,13 +95,14 @@ export const AppState = {
 };
 
 // Descobre o modo pela URL logo no início (antes do login responder), para o topo já nascer certo
-const NOMES_MODO = { cliente: 'Modo Cliente', balcao: 'Modo Balcão', cozinha: 'Modo Cozinha', motoboy: 'Modo Entregador', master: 'Modo Master' };
+const NOMES_MODO = { cliente: 'Modo Cliente', balcao: 'Modo Balcão', cozinha: 'Modo Cozinha', garcom: 'Modo Garçom', motoboy: 'Modo Entregador', master: 'Modo Master' };
 function modoDaUrl() {
   const partes = window.location.pathname.split('/').filter(Boolean);
   if (partes[0] === 'master') return 'master';
   if (partes[1] === 'painel' || partes[1] === 'pdv') return 'balcao';
   if (partes[1] === 'motoboy') return 'motoboy';
   if (partes[1] === 'cozinha' || partes[1] === 'kds') return 'cozinha';
+  if (partes[1] === 'garcom') return 'garcom';
   return 'cliente';
 }
 AppState.modoAtual = modoDaUrl();
@@ -164,7 +165,7 @@ async function resolverRota() {
   try { localStorage.removeItem('pdv_kiosk_lock'); } catch (_) {}
   AppState.slug = slug;
   // Começa a baixar o código da tela já, junto com os dados da loja (não um depois do outro)
-  (['painel', 'cozinha', 'pdv'].includes(subRota) ? telas.balcao() : subRota === 'motoboy' ? telas.motoboy() : subRota === 'pedido' ? telas.acompanhar() : telas.vitrine()).catch(() => {});
+  (['painel', 'cozinha', 'pdv', 'garcom'].includes(subRota) ? telas.balcao() : subRota === 'motoboy' ? telas.motoboy() : subRota === 'pedido' ? telas.acompanhar() : telas.vitrine()).catch(() => {});
 
   // Atualiza manifest dinâmico por loja
   const manifestLink = document.getElementById('pwa-manifest');
@@ -185,7 +186,7 @@ async function resolverRota() {
       }
       AppState.lojaId = slugSnap.data().lojaId;
     }
-    const equipeRapido = ['painel', 'cozinha', 'motoboy', 'pdv'].includes(subRota);
+    const equipeRapido = ['painel', 'cozinha', 'motoboy', 'pdv', 'garcom'].includes(subRota);
     const lojaSnap = equipeRapido
       ? await lerRapido(doc(db, 'lojas', AppState.lojaId), (novo) => setTimeout(() => {
           if (!novo.exists() || !AppState.lojaDados || AppState.lojaDados.id !== AppState.lojaId) return;
@@ -204,7 +205,7 @@ async function resolverRota() {
     AppState.lojaDados = { id: AppState.lojaId, ...lojaSnap.data() };
 
     // Aplica White-Label (cor com texto de contraste automático; modo escuro só nas telas do cliente)
-    const telaDoCliente = !['painel', 'cozinha', 'motoboy', 'pdv'].includes(subRota);
+    const telaDoCliente = !['painel', 'cozinha', 'motoboy', 'pdv', 'garcom'].includes(subRota);
     aplicarTema({ ...AppState.lojaDados, modoEscuro: telaDoCliente && AppState.lojaDados.modoEscuro }, telaDoCliente ? slug : null);
     document.getElementById('page-title').textContent = AppState.lojaDados.nome;
     document.getElementById('topbar-store-name').textContent = AppState.lojaDados.nome;
@@ -216,6 +217,9 @@ async function resolverRota() {
     } else if (subRota === 'cozinha') {
       AppState.modoAtual = 'cozinha';
       iniciarBalcao({ cozinha: true });
+    } else if (subRota === 'garcom') {
+      AppState.modoAtual = 'garcom';
+      iniciarBalcao({ garcom: true });
     } else if (subRota === 'motoboy') {
       AppState.modoAtual = 'motoboy';
       iniciarMotoboy();
@@ -227,7 +231,7 @@ async function resolverRota() {
       iniciarVitrine();
     }
     // Densidade da tela: caixa/painel compactos; cozinha e motoboy com botões grandes (dedo na correria)
-    document.body.dataset.densidade = { balcao: 'compacta', cozinha: 'ampla', motoboy: 'ampla' }[AppState.modoAtual] || '';
+    document.body.dataset.densidade = { balcao: 'compacta', cozinha: 'ampla', garcom: 'ampla', motoboy: 'ampla' }[AppState.modoAtual] || '';
   } catch (err) {
     console.error(err);
     showToast('Erro ao carregar dados da loja.');
@@ -245,9 +249,10 @@ async function renderizarLandingSaaS(root) {
       const perfil = await getDoc(doc(db, 'usuarios', auth.currentUser.uid));
       const slug = perfil.exists() ? perfil.data().slug : null;
       const entregador = perfil.exists() && perfil.data().inicio === 'motoboy';
+      const garcom = perfil.exists() && perfil.data().inicio === 'garcom';
       if (slug) {
         document.getElementById('st-acoes').innerHTML = `
-          <a class="st-btn" href="/${encodeURIComponent(slug)}/${entregador ? 'motoboy' : 'painel'}">${entregador ? '🛵 Abrir app do entregador' : '📋 Abrir o painel da minha loja'}</a>
+          <a class="st-btn" href="/${encodeURIComponent(slug)}/${entregador ? 'motoboy' : garcom ? 'garcom' : 'painel'}">${entregador ? '🛵 Abrir app do entregador' : garcom ? '🍽 Abrir as mesas' : '📋 Abrir o painel da minha loja'}</a>
           <a class="st-btn st-btn-sec" href="/${encodeURIComponent(slug)}">👀 Ver meu cardápio</a>
           <button class="st-btn st-btn-sec" id="btn-landing-sair">Sair</button>
         `;
@@ -337,6 +342,7 @@ function configurarAlternadorPerfil(selectEl, profile) {
     if (novoModo === 'balcao') window.location.pathname = `/${slugLoja}/painel`;
     if (novoModo === 'motoboy') window.location.pathname = `/${slugLoja}/motoboy`;
     if (novoModo === 'cozinha') window.location.pathname = `/${slugLoja}/cozinha`;
+    if (novoModo === 'garcom') window.location.pathname = `/${slugLoja}/garcom`;
     if (novoModo === 'cliente') window.location.pathname = `/${slugLoja}`;
     if (novoModo === 'master') window.location.pathname = '/master';
   };
@@ -385,7 +391,7 @@ function abrirModalLogin() {
         try {
           const perfil = await getDoc(doc(db, 'usuarios', cred.user.uid));
           if (perfil.exists() && perfil.data().slug) {
-            window.location.href = `/${perfil.data().slug}/${perfil.data().inicio === 'motoboy' ? 'motoboy' : 'painel'}`;
+            window.location.href = `/${perfil.data().slug}/${['motoboy', 'garcom'].includes(perfil.data().inicio) ? perfil.data().inicio : 'painel'}`;
             return;
           }
           // Sem loja: se for a conta do administrador, vai para o Painel Master

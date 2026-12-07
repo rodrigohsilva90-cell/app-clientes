@@ -79,6 +79,11 @@ export async function iniciarBalcao(opcoes = {}) {
   // Conta que passou do limite de funcionários do plano
   if (foraDoLimite) return telaSoEquipe(root, 'plano', opcoes.cozinha);
   // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
+  // Garçom: só a tela das mesas. Dono e balcão também abrem em /garcom (ou no botão 🍽 Mesas)
+  if (papel === 'garcom' || opcoes.garcom) {
+    try { return (await import('./garcom.js')).iniciarGarcom(meuNome, { voltar: papel !== 'garcom', papel }); }
+    catch (err) { console.error(err); root.innerHTML = '<div class="card"><h2>Não foi possível abrir as mesas.</h2><p>Confira a internet e abra de novo.</p></div>'; return; }
+  }
   if (papel === 'cozinha' || opcoes.cozinha) return iniciarKds(meuNome, { voltar: papel !== 'cozinha' });
   const ehDono = papel === 'dono';
   const veIndicadores = ehDono || souGerente;
@@ -106,6 +111,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-estoque" class="btn-outline-sm">📦 Estoque</button>
         <button id="btn-frota" class="btn-outline-sm">🗺️ Motoboys</button>
         <a id="btn-cozinha" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/cozinha" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}</a>
+        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="btn-outline-sm" href="/${encodeURIComponent(AppState.slug)}/garcom" style="text-decoration:none; color:inherit; display:inline-flex; align-items:center;">🍽 Mesas</a>` : ''}
         <button id="btn-despesa" class="btn-outline-sm" hidden>💸 Despesa / Sangria</button>
         <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
         ${veIndicadores ? '<button id="btn-relatorios" class="btn-outline-sm">📊 Relatórios</button>' : ''}
@@ -1097,6 +1103,7 @@ const menuConfig = () => [
     { icone: '🎨', nome: 'Aparência', dica: 'Logo, capa, cores, descrição e WhatsApp da loja', abrir: () => abrirConfigAparencia() },
     { icone: '🕒', nome: 'Horários', dica: 'Dias e horas de funcionamento', abrir: () => abrirConfigHorarios() },
     { icone: '🛵', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
+    { icone: '🍽', nome: cadeadoPro('Salão e mesas (garçom)'), dica: 'Mesas, 10% do garçom, PIN dos garçons e prioridade na cozinha', abrir: () => exigirPro('O salão com mesas') && import('./config-salao.js').then(m => m.abrirConfigSalao()) },
     { icone: '🔳', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },
     { icone: '💠', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
     { icone: '💳', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() },
@@ -1110,7 +1117,7 @@ const menuConfig = () => [
     { icone: '🧾', nome: cadeadoPro('Nota fiscal (CPF e NFC-e)'), dica: 'CPF/CNPJ na nota e emissão da Nota Fiscal Paulista', abrir: () => exigirPro('A nota fiscal') && import('./config-fiscal.js').then(m => m.abrirConfigFiscal()) }
   ] },
   { titulo: '👥 Equipe', itens: [
-    { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha e motoboys', abrir: () => abrirEquipe() },
+    { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha, garçom e motoboys', abrir: () => abrirEquipe() },
     { icone: '🛵', nome: cadeadoPro('Repasse dos motoboys'), dica: 'Diária, valor por entrega, chuva e meta', abrir: () => exigirPro('O repasse dos motoboys') && abrirConfigRepasse() }
   ] },
   { titulo: '🔒 Segurança', itens: [

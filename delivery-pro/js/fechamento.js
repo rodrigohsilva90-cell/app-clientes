@@ -355,6 +355,7 @@ export function telaRevisao(dados) {
             </div>
             ${r.suprimentosCentavos || r.sangriasCentavos ? `<div class="fc-pilulas">${pilula(`➕ Suprimento: ${reais(r.suprimentosCentavos)}`)}${pilula(`💵 Sangria: ${reais(r.sangriasCentavos)}`)}</div>` : ''}
             <div class="fc-linha ${r.consumoInternoCentavos ? 'fc-consumo' : ''}"><span>${r.consumoInternoCentavos ? '⚠️ ' : ''}Consumo interno (preço cardápio)</span><b>${reais(r.consumoInternoCentavos || 0)}</b></div>
+            ${r.taxaServicoCentavos ? `<div class="fc-linha fc-taxa-garcom"><span>🍽 10% dos garçons (${r.vendasMesa || 0} pagamento(s) de mesa) <small>já está somado no dinheiro/cartão/Pix acima; separe para pagar a equipe</small></span><b>${reais(r.taxaServicoCentavos)}</b></div>` : ''}
             ${dados.ocorrencias.length ? `<ul class="fc-lista fc-ocorr">${dados.ocorrencias.map(o => `<li>📝 ${esc(o)}</li>`).join('')}</ul>` : ''}
           </section>
 
@@ -392,6 +393,7 @@ export function telaRevisao(dados) {
       const a = [];
       if (diferenca !== 0) a.push(`Diferença na gaveta: ${sinal(diferenca)}`);
       if (r.consumoInternoCentavos) a.push(`Consumo interno: ${reais(r.consumoInternoCentavos)}`);
+      if (r.taxaServicoCentavos) a.push(`10% dos garçons para separar: ${reais(r.taxaServicoCentavos)}`);
       if (r.ocorrencias) a.push(`${r.ocorrencias} pedido(s) com ocorrência`);
       if (r.trocoTransitoCentavos) a.push(`Troco com motoboys: ${reais(r.trocoTransitoCentavos)}`);
       dados.ocorrencias.forEach(o => a.push(o));
@@ -487,6 +489,7 @@ export function telaRevisao(dados) {
         ${c.presencial.outros ? l('Outros', reais(c.presencial.outros)) : ''}
         ${Object.entries(c.apps || {}).map(([app, v]) => l(`📱 ${esc(app)}`, reais(v))).join('')}
         ${l('Pedidos', r.quantidade)}${l('Cancelados', r.cancelados)}${r.consumoInternoCentavos ? l('Consumo interno', reais(r.consumoInternoCentavos)) : ''}
+        ${r.taxaServicoCentavos ? l('10% dos garçons', reais(r.taxaServicoCentavos)) : ''}
         ${just && just.value.trim() ? `<div class="pr-sep"></div>Justificativa: ${esc(just.value.trim())}` : ''}
         ${dados.ocorrencias.length ? `<div class="pr-sep"></div>${dados.ocorrencias.map(o => esc(o)).join('<br/>')}` : ''}
         <div class="pr-assina">______________________________<br/>Assinatura do operador</div>`;
@@ -524,7 +527,7 @@ export function telaRevisao(dados) {
         abertoEmMs: abertoEm ? abertoEm.getTime() : null, fechadoEmMs: fechadoEm.getTime(),
         contadoCentavos: contado, esperadoCentavos: r.dinheiroEsperadoCentavos, diferencaCentavos: diferenca,
         fundoInicialCentavos: r.fundoTrocoCentavos, fundoMantidoCentavos: Math.min(fundoManter, contado), retiradaCentavos: retirada(),
-        faturamentoCentavos: r.totalCentavos, canais: c, consumoInternoCentavos: r.consumoInternoCentavos || 0,
+        faturamentoCentavos: r.totalCentavos, canais: c, consumoInternoCentavos: r.consumoInternoCentavos || 0, taxaServicoCentavos: r.taxaServicoCentavos || 0,
         trocoTransitoCentavos: r.trocoTransitoCentavos || 0, saidasContaCentavos: r.despesasContaCentavos || 0,
         acertosPendentes: Boolean(dados.acertosPendentes), ocorrencias: dados.ocorrencias, justificativa: justificativa || null,
         tentativasContagem: dados.tentativas || 1, cedulas: dados.cedulas || null, checklist: true,

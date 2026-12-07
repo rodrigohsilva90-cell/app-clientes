@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Regras do Delivery Pro (projeto delivery-pro-38f75)
 // Quem é quem:
-//   - Equipe da loja (dono/balcão/cozinha): documento em lojas/{lojaId}/equipe/{uid}
+//   - Equipe da loja (dono/balcão/cozinha/garçom): documento em lojas/{lojaId}/equipe/{uid}
 //   - Entregador: documento em lojas/{lojaId}/entregadores/{uid}
 //   - Cliente: não precisa de login, só pode CRIAR pedido novo
 service cloud.firestore {
@@ -106,6 +106,40 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // 🍽 Mesas do salão: só o servidor grava (/api/mesa confere o preço no cardápio e quem lançou). A equipe vê.
+      match /mesas/{id} {
+        allow read: if ehEquipe(lojaId);
+        allow write: if false;
+      }
+      match /mesasFechadas/{id} {
+        allow read: if ehEquipeTotal(lojaId);
+        allow write: if false;
+      }
+      match /mesasPagamentos/{id} { allow read, write: if false; }
+
+      // Rodadas das mesas para a cozinha: o servidor cria; cozinha, garçom e caixa só mudam o andamento
+      // (novo → preparo → pronto → servido). Não mexem em itens nem na mesa.
+      match /cozinha/{id} {
+        allow read: if ehEquipe(lojaId);
+        allow update: if ehEquipe(lojaId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'aceitoEm', 'pronto', 'prontoEm', 'servidoEm', 'atualizadoEm'])
+          && request.resource.data.status in ['novo', 'preparo', 'servido']
+          && request.resource.data.get('pronto', false) in [true, false];
+        allow create, delete: if false;
+      }
+
+      // "Fulano vendo a mesa": cada pessoa da equipe só grava o próprio aviso (mesa, nome, hora)
+      match /mesasPresenca/{uid} {
+        allow read: if ehEquipe(lojaId);
+        allow create, update: if ehEquipe(lojaId) && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['mesa', 'nome', 'em'])
+          && (request.resource.data.mesa == null || (request.resource.data.mesa is string && request.resource.data.mesa.size() == 2))
+          && textoAte(request.resource.data.nome, 40)
+          && request.resource.data.em is int;
+        allow delete: if false;
+      }
+
       match /pedidos/{pedidoId} {
         // Acompanhamento: qualquer um com o link (ID longo e aleatório) abre UM pedido; listar continua proibido
         allow get: if true;
@@ -114,8 +148,8 @@ service cloud.firestore {
         // Pelo app, só dono e balcão criam pedidos (balcão/telefone). A cozinha não.
         allow create: if ehEquipeTotal(lojaId);
 
-        // Equipe vê e movimenta tudo; entregador vê pedidos prontos e em rota
-        allow read: if ehEquipe(lojaId)
+        // Equipe vê e movimenta tudo (o garçom não: ele só vê as mesas); entregador vê pedidos prontos e em rota
+        allow read: if (ehEquipe(lojaId) && papelNaLoja(lojaId) != 'garcom')
           || (ehEntregador(lojaId) && resource.data.status in ['preparo', 'entrega']);
 
         allow update: if ehEquipeTotal(lojaId)

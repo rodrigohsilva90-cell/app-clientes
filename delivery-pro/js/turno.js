@@ -185,6 +185,9 @@ function calcularResumo(pedidos, estado) {
     if (['novo', 'preparo', 'entrega'].includes(p.status)) r.emAberto++;
     r.quantidade++;
     r.totalCentavos += Number(p.totalCentavos) || 0;
+    // 🍽 10% do garçom (mesas): entra na gaveta/maquininha, mas é da equipe (fica à parte do faturamento)
+    if (Number(p.taxaServicoCentavos) > 0) r.taxaServicoCentavos = (r.taxaServicoCentavos || 0) + Number(p.taxaServicoCentavos);
+    if (p.origem === 'mesa') r.vendasMesa = (r.vendasMesa || 0) + 1;
     r.freteCentavos += Number(p.freteCentavos) || 0;
     const online = pagoOnline(p);
     for (const parte of partesDoPagamento(p)) {
@@ -225,6 +228,7 @@ function calcularResumo(pedidos, estado) {
   r.entregasComTempo = tempoQtd;
   r.topProdutos = [...produtos.values()].sort((a, b) => b.qtd - a.qtd).slice(0, 15);
   r.totalCentavos -= r.consumoInternoCentavos || 0; // consumo interno/cortesia não é faturamento
+  r.totalCentavos -= r.taxaServicoCentavos || 0; // 10% do garçom é da equipe, não da loja
   r.ticketMedioCentavos = r.quantidade ? Math.round(r.totalCentavos / r.quantidade) : 0;
   r.fundoTrocoCentavos = Number(estado.fundoTrocoCentavos) || 0;
   const movs = Array.isArray(estado.movimentos) ? estado.movimentos : [];
