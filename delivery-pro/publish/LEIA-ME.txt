@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 3f329ab1d6d4cac4b9c26243aa31dcf31e9824c2f07a10fcef12e69697ac1126).
+worker.js = cópia EXATA do que está no ar (sha256 2831a335d3048abd6a49b86144e76cc2015adf57d3fdd56579b84587dd5f2149).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -703,3 +703,13 @@ v160 (07/12/2026) — Tela de 📊 Relatórios com visual novo (pedido do dono)
 - Opções em 2 grupos com ícone colorido e setinha: Vendas (Relatório de vendas, Carrinhos abandonados) e Clientes (Clientes, Avaliações). No computador os grupos ficam lado a lado. Etiqueta "PRO" no lugar do 🔒.
 - Mesmas opções e funções; gerente continua vendo só Indicadores e Carrinhos. Testado no navegador (celular e computador): abrir Clientes e Indicadores; sem rolagem para o lado.
 - sw.js: delivery-pro-v160.
+
+v161 (07/12/2026) — Tela de 📦 Estoque com visual novo (pedido do dono)
+- Cabeçalho no padrão novo ("Estoque de hoje · Perdas, reposição e contagem", ✕ redondo).
+- 3 quadrinhos no topo: ❌ Esgotados, ⚠️ Acabando (até 3 un.) e ✅ Com estoque; tocar filtra a lista (tocar de novo mostra todos).
+- Campo "🔎 Procurar produto" (aparece quando há 6 produtos ou mais).
+- Cada produto num cartão com faixa colorida (vermelha/amarela/verde), quantidade numa etiqueta e botões grandes "−1 perda", "+1" e "✏️ Definir". Tamanho/cor: uma linha por combinação com botões menores.
+- Janela "−1 perda" nova: motivos em lista com ícones coloridos (mesmos motivos de antes).
+- No computador: janela mais larga e cartões em 2 colunas.
+- Mesmas ações e mesma rota do servidor (/api/estoque). Testado no navegador (celular e computador): filtros, busca, −1 perda com motivo; sem rolagem para o lado e sem erros.
+- sw.js: delivery-pro-v161.

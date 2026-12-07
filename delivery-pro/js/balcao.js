@@ -1129,42 +1129,70 @@ async function abrirEstoqueRapido() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card gc-form" style="max-width:520px; width:100%; max-height:92vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>📦 Estoque de hoje</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+    <div class="card gc-form cfg-janela es2-janela">
+      ${cabecalhoCfg('📦', 'Estoque de hoje', 'Perdas, reposição e contagem')}
+      <div class="cfg-rolagem es2-rolagem">
+        <div class="es2-resumo" data-resumo hidden>
+          <button type="button" class="es2-r es2-r-esg" data-filtro="esg"><b>0</b>❌ Esgotados</button>
+          <button type="button" class="es2-r es2-r-aca" data-filtro="aca"><b>0</b>⚠️ Acabando</button>
+          <button type="button" class="es2-r es2-r-ok" data-filtro="ok"><b>0</b>✅ Com estoque</button>
+        </div>
+        <input type="search" class="es2-busca" data-busca placeholder="🔎 Procurar produto..." autocomplete="off" hidden />
+        <p class="es2-dica">Caiu ou estragou? <strong>−1 perda</strong>. Chegou mais? <strong>+1</strong> ou <strong>Definir</strong>. As vendas descontam sozinhas.</p>
+        <div data-lista class="es2-lista"><p class="gc-dica">Carregando...</p></div>
       </div>
-      <p class="gc-dica">Caiu, estragou, deu de brinde? Toque em <strong>−1 perda</strong>. Chegou mais? <strong>+1</strong> ou <strong>Definir</strong>. As vendas já descontam sozinhas.</p>
-      <div data-lista><p class="gc-dica">Carregando...</p></div>
     </div>`;
   document.body.appendChild(overlay);
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  overlay.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => overlay.remove(); });
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
   const lista = overlay.querySelector('[data-lista]');
+  const campoBusca = overlay.querySelector('[data-busca]');
   let produtos = [];
-  async function carregar() {
-    try {
-      const snap = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo'));
-      produtos = ((snap.exists() && snap.data().produtos) || []).filter(p => p.controlarEstoque || usaGrade(p));
-    } catch (err) { lista.innerHTML = '<p class="gc-dica">Não foi possível carregar.</p>'; return; }
-    if (!produtos.length) { lista.innerHTML = '<p class="gc-dica">Nenhum produto com controle de estoque. Ligue em ⚙ Configurações → Produtos e preços → produto → "Controlar estoque".</p>'; return; }
-    const cor = (q) => (q <= 0 ? 'var(--danger)' : q <= 3 ? 'var(--warning)' : 'inherit');
-    lista.innerHTML = produtos.map(p => {
+  let filtro = '';
+  // Situação: esgotado (0), acabando (até 3) ou com estoque
+  const situacao = (q) => (q <= 0 ? 'esg' : q <= 3 ? 'aca' : 'ok');
+  const qtdTexto = (q) => (q <= 0 ? 'Esgotado' : `${q} un.`);
+  const totalDe = (p) => (usaGrade(p) ? Object.values(p.estoqueGrade).reduce((a, q) => a + Math.max(0, Number(q) || 0), 0) : estoqueAtual(p, AppState.lojaDados));
+  const sitProduto = (p) => {
+    if (!usaGrade(p)) return situacao(totalDe(p));
+    const qs = Object.values(p.estoqueGrade).map(q => Number(q) || 0);
+    return totalDe(p) <= 0 ? 'esg' : qs.some(q => q <= 3) ? 'aca' : 'ok';
+  };
+  function desenhar() {
+    const termo = campoBusca.value.trim().toLowerCase();
+    const cont = { esg: 0, aca: 0, ok: 0 };
+    produtos.forEach(p => { cont[sitProduto(p)]++; });
+    overlay.querySelectorAll('[data-filtro]').forEach(b => {
+      b.querySelector('b').textContent = cont[b.dataset.filtro];
+      b.classList.toggle('ativo', filtro === b.dataset.filtro);
+    });
+    const vis = produtos.filter(p => (!filtro || sitProduto(p) === filtro) && (!termo || String(p.nome || '').toLowerCase().includes(termo)));
+    if (!vis.length) { lista.innerHTML = `<p class="gc-dica">Nenhum produto ${termo ? 'com esse nome' : 'nessa situação'}.${filtro ? ' Toque no quadrinho de novo para ver todos.' : ''}</p>`; return; }
+    lista.innerHTML = vis.map(p => {
+      const st = sitProduto(p);
       if (usaGrade(p)) {
         // Produto com tamanho/cor: uma linha para cada combinação
-        return `<div class="est-grade"><strong>${esc(p.nome)}</strong>${Object.entries(p.estoqueGrade).map(([k, q]) => `
-          <div class="mb-bag-linha" style="align-items:center; gap:6px; flex-wrap:wrap;">
-            <span style="flex:1; min-width:120px;">${esc(k.split('|').filter(x => x !== '-').join(' · '))} <small style="color:${cor(q)};">${q <= 0 ? 'esgotado' : q + ' un.'}</small></span>
-            <button type="button" class="btn-outline-sm" data-perda="${esc(p.id)}" data-var="${esc(k)}" ${q <= 0 ? 'disabled' : ''}>−1 perda</button>
-            <button type="button" class="btn-outline-sm" data-mais="${esc(p.id)}" data-var="${esc(k)}">+1</button>
-            <button type="button" class="btn-outline-sm" data-definir="${esc(p.id)}" data-var="${esc(k)}">Definir</button>
-          </div>`).join('')}</div>`;
+        return `<div class="es2-pr es2-${st}">
+          <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt">${qtdTexto(totalDe(p))}</span></div>
+          <div class="es2-sub">Por tamanho e cor</div>
+          <div class="es2-vars">${Object.entries(p.estoqueGrade).map(([k, q]) => `
+            <div class="es2-vl es2-${situacao(q)}">
+              <span class="es2-vn">${esc(k.split('|').filter(x => x !== '-').join(' · '))} <small>${q <= 0 ? 'esgotado' : q + ' un.'}</small></span>
+              <button type="button" class="es2-b es2-perda" data-perda="${esc(p.id)}" data-var="${esc(k)}" ${q <= 0 ? 'disabled' : ''} aria-label="Menos 1 (perda)">−1</button>
+              <button type="button" class="es2-b es2-mais" data-mais="${esc(p.id)}" data-var="${esc(k)}" aria-label="Mais 1">+1</button>
+              <button type="button" class="es2-b es2-def" data-definir="${esc(p.id)}" data-var="${esc(k)}" aria-label="Definir quantidade">✏️</button>
+            </div>`).join('')}</div>
+        </div>`;
       }
-      const q = estoqueAtual(p, AppState.lojaDados);
-      return `<div class="mb-bag-linha" style="align-items:center; gap:6px; flex-wrap:wrap;">
-        <span style="flex:1; min-width:140px;"><strong>${esc(p.nome)}</strong><br/><small style="color:${q <= 0 ? 'var(--danger)' : q <= 3 ? 'var(--warning)' : 'inherit'};">${q <= 0 ? 'Esgotado' : q + ' un.'}${Number(p.estoqueDiario) > 0 ? ` · repõe ${Number(p.estoqueDiario)} todo dia` : ''}</small></span>
-        <button type="button" class="btn-outline-sm" data-perda="${esc(p.id)}" ${q <= 0 ? 'disabled' : ''}>−1 perda</button>
-        <button type="button" class="btn-outline-sm" data-mais="${esc(p.id)}">+1</button>
-        <button type="button" class="btn-outline-sm" data-definir="${esc(p.id)}">Definir</button>
+      const q = totalDe(p);
+      return `<div class="es2-pr es2-${st}">
+        <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt">${qtdTexto(q)}</span></div>
+        ${Number(p.estoqueDiario) > 0 ? `<div class="es2-sub">repõe ${Number(p.estoqueDiario)} todo dia</div>` : ''}
+        <div class="es2-bts">
+          <button type="button" class="es2-b es2-perda" data-perda="${esc(p.id)}" ${q <= 0 ? 'disabled' : ''}>−1 perda</button>
+          <button type="button" class="es2-b es2-mais" data-mais="${esc(p.id)}">+1</button>
+          <button type="button" class="es2-b es2-def" data-definir="${esc(p.id)}">✏️ Definir</button>
+        </div>
       </div>`;
     }).join('');
     const comVar = (b) => (b.dataset.var ? { variacao: b.dataset.var } : {});
@@ -1180,21 +1208,33 @@ async function abrirEstoqueRapido() {
       mexer({ acao: 'definir', produtoId: p.id, valor, ...comVar(b) }, b);
     });
   }
+  overlay.querySelectorAll('[data-filtro]').forEach(b => { b.onclick = () => { filtro = filtro === b.dataset.filtro ? '' : b.dataset.filtro; desenhar(); }; });
+  campoBusca.oninput = desenhar;
+  async function carregar() {
+    try {
+      const snap = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo'));
+      produtos = ((snap.exists() && snap.data().produtos) || []).filter(p => p.controlarEstoque || usaGrade(p));
+    } catch (err) { lista.innerHTML = '<p class="gc-dica">Não foi possível carregar.</p>'; return; }
+    if (!produtos.length) { lista.innerHTML = '<p class="gc-dica">Nenhum produto com controle de estoque. Ligue em ⚙ Configurações → Produtos e preços → produto → "Controlar estoque".</p>'; return; }
+    overlay.querySelector('[data-resumo]').hidden = false;
+    campoBusca.hidden = produtos.length < 6;
+    desenhar();
+  }
   function escolherMotivo(produtoId, variacao) {
     const p = produtos.find(x => x.id === produtoId);
     const caixa = document.createElement('div');
     caixa.className = 'gc-overlay';
-    caixa.innerHTML = `<div class="card gc-form" style="max-width:340px; width:100%; margin:0;">
-      <h3>−1 ${esc(p.nome)}</h3><p class="gc-dica">O que aconteceu?</p>
-      <div style="display:grid; gap:6px;">
-        <button type="button" class="btn-outline-sm" data-m="quebra">💥 Caiu / quebrou / estragou</button>
-        <button type="button" class="btn-outline-sm" data-m="consumo">🍽 Consumo da equipe</button>
-        <button type="button" class="btn-outline-sm" data-m="brinde">🎁 Brinde / cortesia</button>
-        <button type="button" class="btn-outline-sm" data-m="acerto">🔢 Contagem errada</button>
-        <button type="button" class="btn-outline-sm" data-cancelar>Cancelar</button>
+    const motivos = [['quebra', '💥', 'Caiu, quebrou ou estragou', 'vermelho'], ['consumo', '🍽', 'Consumo da equipe', 'laranja'], ['brinde', '🎁', 'Brinde ou cortesia', 'rosa'], ['acerto', '🔢', 'Contagem errada', 'azul']];
+    caixa.innerHTML = `<div class="card gc-form cfg-janela es2-motivo">
+      ${cabecalhoCfg('➖', esc(`−1 ${p.nome}${variacao ? ` (${variacao.split('|').filter(x => x !== '-').join(' · ')})` : ''}`), 'O que aconteceu?')}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <div class="cfg2-lista">
+          ${motivos.map(([m, ic, nome, cor]) => `<button type="button" class="cfg-item cfg2-item es2-m-${cor}" data-m="${m}"><span class="cfg2-q" aria-hidden="true">${ic}</span><span class="cfg2-t"><strong>${nome}</strong></span><span class="cfg2-chev" aria-hidden="true">›</span></button>`).join('')}
+        </div>
       </div></div>`;
     document.body.appendChild(caixa);
-    caixa.querySelector('[data-cancelar]').onclick = () => caixa.remove();
+    caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => caixa.remove(); });
+    caixa.onclick = (e) => { if (e.target === caixa) caixa.remove(); };
     caixa.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { caixa.remove(); mexer({ produtoId, delta: -1, motivo: b.dataset.m, ...(variacao ? { variacao } : {}) }); });
   }
   async function mexer(corpo, botao) {

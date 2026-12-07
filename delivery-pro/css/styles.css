@@ -2737,3 +2737,54 @@ button.cx2-bt:hover { filter: brightness(.97); }
   .rl2-nums.cx2-n3 > div:last-child { grid-column: auto; }
 }
 @media (min-width: 761px) { .rl2-janela .cfg2-grupos { columns: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-items: start; } }
+
+/* ===== Estoque v2 (v161): resumo colorido, busca e cartões ===== */
+.cfg-janela.es2-janela { max-width: 560px; }
+.es2-rolagem { background: var(--bg); padding-top: 14px; }
+.es2-resumo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.es2-resumo[hidden] { display: none; }
+button.es2-r { border: 2px solid transparent; border-radius: 14px; padding: 8px 10px; text-align: left; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; line-height: 1.25; }
+button.es2-r b { display: block; font-size: 21px; }
+.es2-r-esg { background: #fee2e2; color: #b91c1c; }
+.es2-r-aca { background: #fef3c7; color: #92400e; }
+.es2-r-ok { background: #dcfce7; color: #166534; }
+button.es2-r.ativo { border-color: currentColor; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+input.es2-busca { width: 100%; margin: 10px 0 0; padding: 11px 14px; border-radius: 12px; font-size: 16px; }
+input.es2-busca[hidden] { display: none; }
+.es2-dica { font-size: 12.5px; color: var(--text-muted); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin: 10px 0; }
+.es2-lista { display: grid; gap: 8px; }
+.es2-pr { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid #16a34a; border-radius: 16px; padding: 10px 12px; min-width: 0; }
+.es2-pr.es2-esg { border-left-color: #dc2626; }
+.es2-pr.es2-aca { border-left-color: #f59e0b; }
+.es2-pl { display: flex; align-items: center; gap: 8px; }
+.es2-pl strong { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.es2-qt { font-size: 13px; font-weight: 800; border-radius: 99px; padding: 3px 10px; white-space: nowrap; background: rgba(22,163,74,.14); color: #166534; }
+.es2-esg > .es2-pl .es2-qt { background: rgba(220,38,38,.14); color: #b91c1c; }
+.es2-aca > .es2-pl .es2-qt { background: rgba(245,158,11,.2); color: #92400e; }
+.es2-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.es2-bts { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 6px; margin-top: 8px; }
+button.es2-b { min-height: 44px; border-radius: 10px; border: 1.5px solid transparent; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; padding: 4px 6px; }
+button.es2-b:disabled { opacity: .4; cursor: default; }
+button.es2-perda { background: transparent; border-color: rgba(220,38,38,.4); color: #dc2626; }
+button.es2-mais { background: rgba(22,163,74,.14); color: #166534; }
+button.es2-def { background: var(--bg); color: var(--text); }
+.es2-vars { border-top: 1px dashed var(--border); margin-top: 8px; padding-top: 4px; }
+.es2-vl { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 14px; }
+.es2-vn { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.es2-vn small { font-weight: 800; color: #166534; }
+.es2-vl.es2-esg .es2-vn small { color: #b91c1c; }
+.es2-vl.es2-aca .es2-vn small { color: #92400e; }
+.es2-vl button.es2-b { min-height: 38px; min-width: 42px; padding: 2px 8px; font-size: 13px; }
+.cfg-janela.es2-motivo { max-width: 420px; }
+.es2-m-vermelho .cfg2-q { background: #fee2e2; }
+.es2-m-laranja .cfg2-q { background: #ffedd5; }
+.es2-m-rosa .cfg2-q { background: #fce7f3; }
+.es2-m-azul .cfg2-q { background: #dbeafe; }
+:root[data-theme="dark"] .es2-qt, :root[data-theme="dark"] button.es2-mais, :root[data-theme="dark"] .es2-vn small { color: #86efac; }
+:root[data-theme="dark"] .es2-esg > .es2-pl .es2-qt, :root[data-theme="dark"] .es2-vl.es2-esg .es2-vn small { color: #fca5a5; }
+:root[data-theme="dark"] .es2-aca > .es2-pl .es2-qt, :root[data-theme="dark"] .es2-vl.es2-aca .es2-vn small { color: #fcd34d; }
+@media (min-width: 761px) {
+  .cfg-janela.es2-janela { max-width: 820px; }
+  .es2-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .es2-lista > p { grid-column: 1 / -1; }
+}
