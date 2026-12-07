@@ -2,6 +2,7 @@ export default {
   // Tarefa diária (agendada na Cloudflare): apaga os registros de auditoria cujo prazo de guarda acabou
   async scheduled(event, env, ctx) {
     ctx.waitUntil(limparAuditoriaVencida(env).then(r => console.log('limpeza auditoria', JSON.stringify(r))).catch(err => console.error('limpeza auditoria', err && err.stack || err)));
+    ctx.waitUntil(limparSuportesVencidos(env).catch(err => console.error('limpeza suporte', err && err.stack || err)));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -693,7 +694,7 @@ async function aceitarTermos(request, env) {
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     if (corpo.versao !== VERSAO_TERMOS) throw new ErroPedido('Atualize a página e tente de novo.', 409);
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+    const { fs, uid } = semSuporte(await usuarioDaEquipe(request, env, lojaId, ['dono']));
     await fs.atualizar(`lojas/${lojaId}`, { termosVersao: VERSAO_TERMOS, termosAceitoEm: new Date(), termosAceitoPor: uid });
     return jsonResponse({ ok: true });
   } catch (err) {
@@ -735,7 +736,7 @@ async function pagarAssinatura(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+    const { fs } = semSuporte(await usuarioDaEquipe(request, env, lojaId, ['dono']));
     const tokenSaas = await tokenDoSaas(env, fs);
 
     if (corpo.acao === 'verificar') {
@@ -841,7 +842,7 @@ async function configMercadoPago(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, authTime } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+    const { fs, authTime } = semSuporte(await usuarioDaEquipe(request, env, lojaId, ['dono']));
     const caminhoSeg = `lojas/${lojaId}/segredos/mercadopago`;
     // Antigolpe: trocar ou desligar a conta que recebe o Pix só com a senha digitada há pouco (até 5 min).
     // Assim, quem pegar o celular já logado (ou uma sessão roubada) não consegue desviar o dinheiro.
@@ -905,8 +906,11 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
   if (eu.foraDoLimite === true && papel !== 'dono') throw new ErroPedido(MSG_LIMITE, 403);
-  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0 };
+  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0, suporte: eu.suporte === true };
 }
+// 🆘 Suporte remoto: coisas que o suporte NÃO faz, mesmo entrando como dono (equipe, Pix, assinatura, termos, PIN)
+const MSG_SUPORTE_BLOQUEADO = '🔒 O suporte não pode fazer isso. Só o dono da loja.';
+function semSuporte(ctx) { if (ctx && ctx.suporte) throw new ErroPedido(MSG_SUPORTE_BLOQUEADO, 403); return ctx; }
 
 async function lojaPeloSlug(fs, slug) {
   slug = String(slug || '').toLowerCase();
@@ -1774,12 +1778,13 @@ async function pinDono(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid, papel } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs, uid, papel, suporte } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
     const caminho = `lojas/${lojaId}/segredos/pinDono`;
     const pin = String(corpo.pin || '');
     if (corpo.acao === 'status') return jsonResponse({ temPin: Boolean(await fs.ler(caminho)) });
     if (corpo.acao === 'definir') {
       if (papel !== 'dono') throw new ErroPedido('Só o dono pode criar o PIN.', 403);
+      if (suporte) throw new ErroPedido(MSG_SUPORTE_BLOQUEADO, 403);
       if (!/^\d{4}$/.test(pin)) throw new ErroPedido('O PIN precisa ter 4 números.');
       const sal = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
       await fs.gravarJuntos([{ caminho, dados: { sal, hash: await hashPin(sal, pin), criadoEm: new Date(), criadoPor: uid } }]);
@@ -3103,20 +3108,52 @@ async function avaliarPedido(request, env) {
 }
 
 // =====================================================================
-// 🆘 SUPORTE REMOTO (só ver): o dono toca em "Suporte" e vê um código de 6 números que muda a cada 60 segundos.
+// 🆘 SUPORTE REMOTO: o dono toca em "Suporte" e vê um código de 6 números que muda a cada 60 segundos.
 // Ele passa o código ao suporte; o Master digita e, se acertar, a sessão começa (dura o tempo escolhido pelo dono).
-// Durante a sessão o dono vê se o suporte está online e qual parte do painel ele está olhando.
-// suporte/{lojaId} = { codigo, codigoAteMs, duracaoMin, ateMs, masterUid, masterOnlineMs, masterAba, acessos } — só o servidor lê/grava.
+// Modo "mexer": o Master vira membro TEMPORÁRIO da equipe com papel de dono (equipe/{uid}.suporte = true, suporteAte).
+//   As regras do Firebase e o servidor ignoram esse acesso quando o tempo acaba; encerrar apaga o acesso na hora.
+//   Mesmo assim o suporte não mexe em equipe, Pix, assinatura, termos nem PIN do dono.
+// Modo "ver": só o visor de leitura do Painel Master.
+// Durante a sessão o dono vê se o suporte está online e em que tela ele está.
+// suporte/{lojaId} = { codigo, codigoAteMs, duracaoMin, modo, ateMs, masterUid, masterOnlineMs, masterAba, masterOnde, telas, acessos } — só o servidor.
 // =====================================================================
 const ABAS_SUPORTE = { resumo: 'Resumo da loja', pedidos: 'Pedidos', cardapio: 'Cardápio', caixa: 'Caixa e equipe' };
 const SUPORTE_ONLINE_MS = 40000;
+const NOME_SUPORTE = 'Suporte Delivery Pro';
+// Dá ou tira o acesso temporário de dono (só no modo "mexer"). Nunca mexe em quem já é da equipe de verdade.
+async function acessoSuporte(fs, lojaId, masterUid, ateMs) {
+  if (!masterUid) return;
+  const caminho = `lojas/${lojaId}/equipe/${masterUid}`;
+  const atual = await lerBruto(fs, caminho);
+  if (atual && atual.suporte !== true) return; // é da equipe de verdade: não toca
+  if (ateMs > Date.now()) await fs.gravarJuntos([{ caminho, dados: { papel: 'dono', nome: NOME_SUPORTE, suporte: true, suporteAte: new Date(ateMs), suporteAteMs: ateMs, criadoEm: new Date(), foraDoLimite: false } }]);
+  else if (atual) await fs.apagar([caminho]);
+}
+// Lê o documento mesmo com o suporte vencido (fs.ler normal esconde) — para conseguir apagar
+const lerBruto = (fs, caminho) => fs.ler(caminho, { bruto: true });
+// Telas por onde o suporte passou (vai para a auditoria quando a sessão acaba)
+const trilhaSuporte = (sup) => (Array.isArray(sup.telas) ? sup.telas : []).slice(-15);
+async function fimSuporte(fs, lojaId, sup, quem, evento) {
+  if (sup && sup.modo === 'mexer') { try { await acessoSuporte(fs, lojaId, sup.masterUid, 0); } catch (e) { console.error('suporte acesso', e && e.message); } }
+  try { await gravarLogPdv(fs, lojaId, { ...quem, acao: 'SUPORTE', detalhes: { evento, modo: (sup && sup.modo) || 'ver', telas: trilhaSuporte(sup || {}) } }); } catch (e) { console.error('log suporte', e && e.message); }
+}
+// Rede de segurança (cron): tira acessos temporários de suporte que venceram sem ninguém encerrar
+async function limparSuportesVencidos(env) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) return;
+  const fs = await firestore(env);
+  const agora = Date.now();
+  for (const x of await fs.listar('suporte')) {
+    if (x.modo !== 'mexer' || !x.masterUid || x.acessoLimpo || Number(x.ateMs) > agora) continue;
+    try { await acessoSuporte(fs, x.id, x.masterUid, 0); await fs.atualizar(`suporte/${x.id}`, { acessoLimpo: true }); } catch (e) { console.error('limpeza suporte', x.id, e && e.message); }
+  }
+}
 async function suporteLoja(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível no momento.', 503);
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid, nome } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+    const { fs, uid, nome, suporte } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
     const caminho = `suporte/${lojaId}`;
     const atual = (await fs.ler(caminho)) || {};
     const agora = Date.now();
@@ -3124,32 +3161,58 @@ async function suporteLoja(request, env) {
     const resposta = (d, extra = {}) => {
       const ativo = Number(d.ateMs) > Date.now();
       const online = ativo && Date.now() - (Number(d.masterOnlineMs) || 0) < SUPORTE_ONLINE_MS;
-      return jsonResponse({ ok: true, ativo, ateMs: ativo ? Number(d.ateMs) : 0, online, aba: online ? (ABAS_SUPORTE[d.masterAba] || null) : null,
-        vistoMs: Number(d.masterOnlineMs) || 0, acessos: (d.acessos || []).slice(-10).map(a => Number(a.emMs) || 0), ...extra });
+      return jsonResponse({ ok: true, ativo, modo: d.modo === 'ver' ? 'ver' : 'mexer', ateMs: ativo ? Number(d.ateMs) : 0, online,
+        aba: online ? (d.masterOnde ? String(d.masterOnde).slice(0, 60) : (ABAS_SUPORTE[d.masterAba] || null)) : null,
+        vistoMs: Number(d.masterOnlineMs) || 0, telas: ativo ? trilhaSuporte(d) : [], acessos: (d.acessos || []).slice(-10).map(a => Number(a.emMs) || 0), ...extra });
     };
+    // O próprio suporte (dentro do painel da loja): avisa onde está e pode sair
+    if (suporte) {
+      if (!(Number(atual.ateMs) > agora) || atual.masterUid !== uid) throw new ErroPedido('A sessão de suporte acabou.', 403);
+      if (corpo.acao === 'presenca') {
+        const onde = textoLimpo(corpo.onde, 60) || 'Painel da loja';
+        const telas = trilhaSuporte(atual);
+        if (telas[telas.length - 1] !== onde) telas.push(onde);
+        await fs.atualizar(caminho, { masterOnlineMs: corpo.saiu === true ? 0 : agora, masterOnde: onde, telas: telas.slice(-15) });
+        return jsonResponse({ ok: true, ateMs: Number(atual.ateMs) });
+      }
+      if (corpo.acao === 'sair') {
+        await fs.atualizar(caminho, { ateMs: 0, masterOnlineMs: 0, masterAba: null, masterOnde: null });
+        await fimSuporte(fs, lojaId, atual, { operadorId: uid, operadorNome: NOME_SUPORTE, papel: 'suporte' }, 'suporte_saiu');
+        return jsonResponse({ ok: true });
+      }
+      throw new ErroPedido(MSG_SUPORTE_BLOQUEADO, 403);
+    }
     const quem = { operadorId: uid, operadorNome: nome, papel: 'dono' };
+    // Sessão que venceu sozinha: tira o acesso que ficou para trás
+    if (atual.modo === 'mexer' && atual.masterUid && Number(atual.ateMs) && !(Number(atual.ateMs) > agora) && !atual.acessoLimpo) {
+      try { await acessoSuporte(fs, lojaId, atual.masterUid, 0); await fs.atualizar(caminho, { acessoLimpo: true }); } catch (e) { console.error('suporte limpeza', e && e.message); }
+    }
     if (corpo.acao === 'status') return resposta(atual);
     // Código novo (vale 60 segundos). Não mexe numa sessão que já está aberta.
     if (corpo.acao === 'codigo') {
       if (!dentroDoLimite(`supgera:${lojaId}`, 40)) throw new ErroPedido('Muitos códigos seguidos. Aguarde alguns minutos.', 429);
       const minutos = [30, 60, 120].includes(Number(corpo.minutos)) ? Number(corpo.minutos) : 60;
+      const modo = corpo.modo === 'ver' ? 'ver' : 'mexer';
       const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
       const codigo = String(n).padStart(6, '0');
-      const dados = { ...atual, lojaId, codigo, codigoAteMs: agora + 60000, duracaoMin: minutos, acessos };
+      const dados = { ...atual, lojaId, codigo, codigoAteMs: agora + 60000, duracaoMin: minutos, modoPedido: modo, acessos };
       await fs.gravarJuntos([{ caminho, dados }]);
-      return resposta(dados, { codigo, codigoAteMs: dados.codigoAteMs, duracaoMin: minutos });
+      return resposta(dados, { codigo, codigoAteMs: dados.codigoAteMs, duracaoMin: minutos, modoPedido: modo });
     }
     if (corpo.acao === 'cortar') {
       const tinha = Number(atual.ateMs) > agora;
-      const dados = { ...atual, lojaId, codigo: null, codigoAteMs: 0, ateMs: 0, masterOnlineMs: 0, masterAba: null, cortadoEmMs: agora, acessos };
+      const dados = { ...atual, lojaId, codigo: null, codigoAteMs: 0, ateMs: 0, masterOnlineMs: 0, masterAba: null, masterOnde: null, cortadoEmMs: agora, acessos };
       await fs.gravarJuntos([{ caminho, dados }]);
-      if (tinha) { try { await gravarLogPdv(fs, lojaId, { ...quem, acao: 'SUPORTE', detalhes: { evento: 'cortou' } }); } catch (e) { console.error('log suporte', e && e.message); } }
+      if (tinha) await fimSuporte(fs, lojaId, atual, quem, 'cortou');
+      else if (atual.modo === 'mexer') { try { await acessoSuporte(fs, lojaId, atual.masterUid, 0); } catch (_) {} }
       return resposta(dados);
     }
     if (corpo.acao === 'mais') {
       if (!(Number(atual.ateMs) > agora)) throw new ErroPedido('O suporte não está conectado agora.', 409);
-      const dados = { ...atual, ateMs: Math.min(Number(atual.ateMs) + 30 * 60000, agora + 120 * 60000) };
+      const ateMs = Math.min(Number(atual.ateMs) + 30 * 60000, agora + 120 * 60000);
+      const dados = { ...atual, ateMs };
       await fs.gravarJuntos([{ caminho, dados }]);
+      if (atual.modo === 'mexer') await acessoSuporte(fs, lojaId, atual.masterUid, ateMs);
       return resposta(dados);
     }
     throw new ErroPedido('Ação inválida.');
@@ -3565,11 +3628,14 @@ async function firestore(env) {
   const cabecalhos = async () => ({ Authorization: `Bearer ${await tokenGoogle(conta)}`, 'Content-Type': 'application/json' });
 
   return {
-    async ler(caminho) {
+    async ler(caminho, opcoes = {}) {
       const resp = await fetch(`${url}/${caminho}`, { headers: await cabecalhos() });
       if (resp.status === 404) return null;
       if (!resp.ok) throw new Error(`Firestore GET ${caminho}: ${resp.status} ${await resp.text()}`);
-      return deCampos((await resp.json()).fields || {});
+      const dados = deCampos((await resp.json()).fields || {});
+      // 🆘 Suporte remoto com o tempo vencido: para o servidor é como se não fosse da equipe
+      if (!opcoes.bruto && dados.suporte === true && /^lojas\/[^/]+\/equipe\/[^/]+$/.test(caminho) && !(Number(dados.suporteAteMs) > Date.now())) return null;
+      return dados;
     },
     // Atualiza só os campos informados de um documento existente
     async atualizar(caminho, dados) {
@@ -3592,6 +3658,7 @@ async function firestore(env) {
         if (!r.nextPageToken) break;
         pagina = r.nextPageToken;
       }
+      if (/\/equipe$/.test(colecao)) return docs.filter(x => !(x.suporte === true && !(Number(x.suporteAteMs) > Date.now())));
       return docs;
     },
     // Quantidade e soma dos pedidos de uma loja desde uma data (inclui cancelados)
@@ -3982,6 +4049,7 @@ async function gerenciarEquipe(request, env) {
     const fs = await firestore(env);
     const eu = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
     if (!eu || eu.papel !== 'dono') throw new ErroPedido('Só o dono da loja pode mexer na equipe.', 403);
+    if (eu.suporte === true) throw new ErroPedido(MSG_SUPORTE_BLOQUEADO, 403);
     const loja = await fs.ler(`lojas/${lojaId}`);
     if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
     // Endereço (slug) da loja: o gravado nela, ou o enviado pelo app se apontar para esta loja
@@ -4686,7 +4754,7 @@ async function aplicarLimites(fs, lojaId, loja) {
     }
     return ord.length;
   };
-  const equipe = await marcar(eq.filter(p => p.papel !== 'dono'), lim.equipe, 'equipe');
+  const equipe = await marcar(eq.filter(p => p.papel !== 'dono' && p.suporte !== true), lim.equipe, 'equipe');
   const motoboys = await marcar(ent, lim.motoboys, 'entregadores');
   return { limites: lim, uso: { equipe, motoboys } };
 }
@@ -4916,7 +4984,7 @@ async function painelMaster(request, env) {
     // Sessões abertas por este Master (para voltar a uma loja)
     if (corpo.acao === 'suportes') {
       const agora = Date.now();
-      const ativos = (await fs.listar('suporte')).filter(x => Number(x.ateMs) > agora && x.masterUid === usuario.sub).map(x => ({ lojaId: x.id, ateMs: Number(x.ateMs) }));
+      const ativos = (await fs.listar('suporte')).filter(x => Number(x.ateMs) > agora && x.masterUid === usuario.sub).map(x => ({ lojaId: x.id, ateMs: Number(x.ateMs), modo: x.modo === 'ver' ? 'ver' : 'mexer' }));
       return jsonResponse({ ativos });
     }
     // O Master digita o código que o dono está vendo (muda a cada 60 s). Acertou: a sessão começa.
@@ -4929,12 +4997,20 @@ async function painelMaster(request, env) {
       if (!alvo) throw new ErroPedido('Código errado ou vencido. Peça o número que está aparecendo agora (ele muda a cada 60 segundos).', 403);
       const lojaId = alvo.id;
       const minutos = [30, 60, 120].includes(Number(alvo.duracaoMin)) ? Number(alvo.duracaoMin) : 60;
+      let modo = alvo.modoPedido === 'ver' ? 'ver' : 'mexer';
+      const ateMs = agora + minutos * 60000;
       const acessos = Array.isArray(alvo.acessos) ? alvo.acessos : [];
       const { id: _id, ...resto } = alvo;
-      await fs.gravarJuntos([{ caminho: `suporte/${lojaId}`, dados: { ...resto, codigo: null, codigoAteMs: 0, ateMs: agora + minutos * 60000, masterUid: usuario.sub, masterOnlineMs: agora, masterAba: 'resumo', acessos: [...acessos, { emMs: agora }].slice(-20) } }]);
-      try { await gravarLogPdv(fs, lojaId, { acao: 'SUPORTE', operadorId: usuario.sub, operadorNome: 'Suporte Delivery Pro', papel: 'suporte', detalhes: { evento: 'suporte_entrou', minutos, somenteVer: true } }); } catch (e) { console.error('log suporte', e && e.message); }
+      // Quem já é da equipe desta loja de verdade não precisa (nem pode) de acesso temporário
+      const jaMembro = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
+      if (modo === 'mexer' && jaMembro && jaMembro.suporte !== true) throw new ErroPedido('Você já é da equipe desta loja: abra o painel dela normalmente.', 409);
+      // Sessão anterior de outro Master ainda com acesso: tira antes
+      if (resto.modo === 'mexer' && resto.masterUid && resto.masterUid !== usuario.sub) { try { await acessoSuporte(fs, lojaId, resto.masterUid, 0); } catch (_) {} }
+      await fs.gravarJuntos([{ caminho: `suporte/${lojaId}`, dados: { ...resto, codigo: null, codigoAteMs: 0, modo, ateMs, masterUid: usuario.sub, masterOnlineMs: agora, masterAba: 'resumo', masterOnde: modo === 'mexer' ? 'Entrando no painel' : null, telas: [], acessoLimpo: false, acessos: [...acessos, { emMs: agora }].slice(-20) } }]);
+      if (modo === 'mexer') await acessoSuporte(fs, lojaId, usuario.sub, ateMs);
+      try { await gravarLogPdv(fs, lojaId, { acao: 'SUPORTE', operadorId: usuario.sub, operadorNome: NOME_SUPORTE, papel: 'suporte', detalhes: { evento: 'suporte_entrou', minutos, modo, somenteVer: modo === 'ver' } }); } catch (e) { console.error('log suporte', e && e.message); }
       const loja = await fs.ler(`lojas/${lojaId}`);
-      return jsonResponse({ ok: true, lojaId, nome: (loja && loja.nome) || lojaId, ateMs: agora + minutos * 60000 });
+      return jsonResponse({ ok: true, lojaId, nome: (loja && loja.nome) || lojaId, slug: (loja && loja.slug) || null, modo, ateMs });
     }
     const sessaoSuporte = async (lojaId) => {
       if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
@@ -4953,14 +5029,14 @@ async function painelMaster(request, env) {
       const lojaId = String(corpo.lojaId || '');
       const sup = await sessaoSuporte(lojaId);
       const saiu = corpo.saiu === true;
-      await fs.atualizar(`suporte/${lojaId}`, { masterOnlineMs: saiu ? 0 : Date.now(), masterAba: ABAS_SUPORTE[corpo.aba] ? corpo.aba : (sup.masterAba || 'resumo') });
+      await fs.atualizar(`suporte/${lojaId}`, { masterOnlineMs: saiu ? 0 : Date.now(), masterAba: ABAS_SUPORTE[corpo.aba] ? corpo.aba : (sup.masterAba || 'resumo'), masterOnde: null });
       return jsonResponse({ ok: true, ateMs: Number(sup.ateMs) });
     }
     if (corpo.acao === 'suporteSair') {
       const lojaId = String(corpo.lojaId || '');
       const sup = await sessaoSuporte(lojaId);
-      await fs.atualizar(`suporte/${lojaId}`, { ateMs: 0, masterOnlineMs: 0, masterAba: null });
-      try { await gravarLogPdv(fs, lojaId, { acao: 'SUPORTE', operadorId: usuario.sub, operadorNome: 'Suporte Delivery Pro', papel: 'suporte', detalhes: { evento: 'suporte_saiu' } }); } catch (e) { console.error('log suporte', e && e.message); }
+      await fs.atualizar(`suporte/${lojaId}`, { ateMs: 0, masterOnlineMs: 0, masterAba: null, masterOnde: null });
+      await fimSuporte(fs, lojaId, sup, { operadorId: usuario.sub, operadorNome: NOME_SUPORTE, papel: 'suporte' }, 'suporte_saiu');
       return jsonResponse({ ok: true, ateMs: Number(sup.ateMs) });
     }
 

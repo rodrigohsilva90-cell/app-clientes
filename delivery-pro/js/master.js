@@ -11,6 +11,7 @@ let stats = {};
 let filtro = 'todas';
 let busca = '';
 let suportes = {}; // lojaId -> até quando o dono liberou o 🆘 Suporte remoto (ms)
+let modosSuporte = {}; // lojaId -> 'mexer' (abre o painel da loja) | 'ver' (visor só leitura)
 
 async function api(corpo) {
   const token = await auth.currentUser.getIdToken();
@@ -54,6 +55,7 @@ async function carregarSuportes() {
   try {
     const r = await api({ acao: 'suportes' });
     suportes = Object.fromEntries((r.ativos || []).map(x => [x.lojaId, x.ateMs]));
+    modosSuporte = Object.fromEntries((r.ativos || []).map(x => [x.lojaId, x.modo || 'ver']));
     render();
   } catch (err) { console.error('suportes', err); }
 }
@@ -115,12 +117,12 @@ function render() {
       const ativos = lojas.filter(l => suportes[l.id] > Date.now());
       return `<div class="card ms-suporte">
         <h3>🆘 Suporte remoto</h3>
-        <p class="gc-dica">Peça ao dono tocar em ⚙ Configurações → 🆘 Suporte remoto e te dizer o número que aparece (muda a cada 60 segundos).</p>
+        <p class="gc-dica">Peça ao dono tocar em ⚙ Configurações → 🆘 Suporte remoto, escolher <strong>🛠 Pode mexer</strong> (ou 👀 Só olhar) e te dizer o número que aparece (muda a cada 60 segundos).</p>
         <form class="ms-sup-entrar" data-sup-form>
           <input data-sup-codigo inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="Código do cliente" />
           <button class="btn-primary" type="submit" style="width:auto;">Entrar</button>
         </form>
-        ${ativos.map(l => `<div class="tr-linha"><span><strong>${esc(l.nome)}</strong> · sessão até ${new Date(suportes[l.id]).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><button class="btn-outline-sm" data-suporte="${esc(l.id)}">👀 Voltar à loja</button></div>`).join('')}
+        ${ativos.map(l => `<div class="tr-linha"><span><strong>${esc(l.nome)}</strong> · sessão até ${new Date(suportes[l.id]).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><button class="btn-outline-sm" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel da loja' : '👀 Voltar à loja'}</button></div>`).join('')}
       </div>`;
     })()}
     <div class="ms-lista">
@@ -144,7 +146,7 @@ function render() {
   root.querySelectorAll('[data-limites]').forEach(b => b.onclick = () => mudarLimites(b.dataset.limites));
   root.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => executar(b.dataset.loja, b.dataset.acao, b.dataset.dias, b.dataset.manter === '1'));
   root.querySelectorAll('[data-desbloquear]').forEach(b => b.onclick = () => desbloquear(b.dataset.desbloquear));
-  root.querySelectorAll('[data-suporte]').forEach(b => b.onclick = () => abrirSuporte(lojas.find(l => l.id === b.dataset.suporte)));
+  root.querySelectorAll('[data-suporte]').forEach(b => b.onclick = () => abrirSessaoSuporte(lojas.find(l => l.id === b.dataset.suporte)));
   const supForm = root.querySelector('[data-sup-form]');
   if (supForm) supForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -155,9 +157,12 @@ function render() {
     try {
       const r = await api({ acao: 'suporteEntrar', codigo });
       suportes[r.lojaId] = r.ateMs;
-      showToast(`🟢 Conectado à ${r.nome}. O dono vê que você está online.`, 5000);
+      modosSuporte[r.lojaId] = r.modo || 'ver';
+      const loja = lojas.find(l => l.id === r.lojaId) || { id: r.lojaId, nome: r.nome, slug: r.slug };
+      if (!loja.slug && r.slug) loja.slug = r.slug;
+      showToast(r.modo === 'mexer' ? `🛠 Conectado à ${r.nome}. Abrindo o painel da loja...` : `🟢 Conectado à ${r.nome}. O dono vê que você está online.`, 5000);
       render();
-      abrirSuporte(lojas.find(l => l.id === r.lojaId) || { id: r.lojaId, nome: r.nome });
+      abrirSessaoSuporte(loja);
     } catch (err) { btn.disabled = false; showToast(err.message, 6000); campo.select(); }
   };
 }
@@ -189,7 +194,7 @@ function cartao({ l, ass, st, parada, vencendo }) {
       ${parada ? '<div class="pedido-aviso">⚠ Loja pagante parada há 5 dias ou mais — ligue para o dono antes que ele cancele.</div>' : ''}
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
       <div class="ms-acoes">
-        ${suportes[l.id] > Date.now() ? `<button class="btn-primary" style="width:auto; font-size:13px; padding:6px 12px;" data-suporte="${esc(l.id)}">🆘 Voltar à sessão de suporte</button>` : ''}
+        ${suportes[l.id] > Date.now() ? `<button class="btn-primary" style="width:auto; font-size:13px; padding:6px 12px;" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel (suporte)' : '🆘 Voltar à sessão de suporte'}</button>` : ''}
         ${zap ? `<a class="btn-outline-sm" href="https://wa.me/55${esc(zap.replace(/^55/, ''))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
         ${l.slug ? `<a class="btn-outline-sm" href="/demo?loja=${esc(l.slug)}" target="_blank" rel="noopener" title="Simular uma entrega saindo desta loja">🎬 Simular entrega</a>` : ''}
         ${l.demo ? `<a class="btn-outline-sm" href="/${esc(l.slug || '')}/painel" target="_blank" rel="noopener">🛠 Montar loja</a><button class="btn-primary" style="width:auto; font-size:13px; padding:6px 12px;" data-transferir="${esc(l.id)}">🤝 Entregar ao cliente</button><button class="btn-outline-sm" data-fotos="${esc(l.id)}">📷 Colocar fotos</button>` : ''}
@@ -682,6 +687,12 @@ const NOME_STATUS = { aguardando_pagamento: '⏳ Aguardando Pix', novo: '🆕 No
 const NOME_PAPEL = { dono: 'Dono', balcao: 'Balcão', cozinha: 'Cozinha', garcom: 'Garçom' };
 const NOME_FRETE = { fixo: 'Taxa fixa', faixas: 'Por distância (faixas)', km: 'Por km', bairro: 'Por bairro', gratis: 'Grátis', texto: 'Texto livre', nenhum: '⚠ Não configurado' };
 
+// Modo "Pode mexer": abre o painel de verdade da loja (o acesso temporário de dono já foi dado pelo servidor)
+function abrirSessaoSuporte(loja) {
+  if (!loja) return;
+  if (modosSuporte[loja.id] === 'mexer' && loja.slug) { location.href = `/${encodeURIComponent(loja.slug)}/painel`; return; }
+  abrirSuporte(loja);
+}
 async function abrirSuporte(loja) {
   if (!loja) return;
   const ov = document.createElement('div');

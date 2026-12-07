@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 2b260b4bbbce490b4d65e905a2247a7b7197790592c3bb3ca8502202791a9a19).
+worker.js = cópia EXATA do que está no ar (sha256 22c5bc581d981b3698df0977c8740930ad672549de4045acd16db41e6d0e7816).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -602,3 +602,12 @@ v147 (07/12/2026) — "Como usar" dentro das Configurações, com pesquisa (pedi
 - Equipe (balcão/caixa, que não tem Configurações): o botão "📘 Como usar" continua na barra.
 - Guia: campo "🔎 O que você procura?". Mostra só os assuntos com a palavra, do mais certeiro para o menos (abre os mais certeiros), marca a palavra em amarelo, ignora acento e maiúsculas e entende palavras parecidas (entregador→motoboy, funcionário→equipe, cupom→nota fiscal, fechar→fechamento...). Sem resultado: aviso + botão "Limpar a pesquisa".
 - sw.js: delivery-pro-v147.
+
+v148 (07/12/2026) — 🆘 Suporte remoto que MEXE (pedido do dono)
+- Dono: ⚙ Configurações → 🆘 Suporte remoto → escolhe "🛠 Pode mexer" (padrão) ou "👀 Só olhar", o tempo (30 min/1 h/2 h) e passa o código de 6 números (muda a cada 60 s).
+- Master: digita o código no Painel Master. No "Pode mexer" o app abre o painel de verdade da loja (/slug/painel) com faixa laranja "🆘 Suporte na loja X · faltam N min · Sair do suporte".
+- Como funciona por dentro: o servidor cria lojas/{id}/equipe/{uidMaster} = { papel:'dono', nome:'Suporte Delivery Pro', suporte:true, suporteAte (hora), suporteAteMs }. Encerrar / sair / tempo acabar apaga esse documento (também no cron diário e quando o dono abre o painel). Quem já é da equipe de verdade nunca é alterado.
+- O suporte NÃO pode: chave Pix da loja (regra do Firebase), Pix automático/Mercado Pago, equipe, PIN do dono, assinatura, aceitar termos (servidor), backup (tela). Não conta no limite de funcionários.
+- O dono vê "🟢 Suporte online · mexendo em: <tela>" e a lista das telas que o suporte abriu; vai para a auditoria quando a sessão acaba.
+- Regras do Firebase (aprovado pelo dono, 07/12/2026): ehEquipe passa a exigir que o acesso de suporte esteja no prazo (suporteAte > agora); suporte não muda pixLoja. Testado no emulador (15 novos + todos os antigos) e publicado com o Firebase CLI; conferido no ar.
+- sw.js: delivery-pro-v148.

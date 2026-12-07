@@ -143,7 +143,11 @@ function linhaLog(l) {
 function resumoDetalhes(acao, d) {
   const v = (k) => (Number.isFinite(Number(d[k])) && d[k] !== null ? reais(Number(d[k])) : '');
   const partes = [];
-  if (acao === 'SUPORTE') return { suporte_entrou: `Suporte entrou com o código do dono (só ver, ${Number(d.minutos) >= 60 ? `${Number(d.minutos) / 60} hora(s)` : `${Number(d.minutos) || ''} minutos`})`, suporte_saiu: 'Suporte saiu', cortou: 'Dono encerrou o suporte' }[d.evento] || '';
+  if (acao === 'SUPORTE') {
+    const tempo = Number(d.minutos) >= 60 ? `${Number(d.minutos) / 60} hora(s)` : `${Number(d.minutos) || ''} minutos`;
+    const telas = Array.isArray(d.telas) && d.telas.length ? ` · telas: ${d.telas.join(' → ')}` : '';
+    return { suporte_entrou: `Suporte entrou com o código do dono (${d.modo === 'mexer' ? 'pode mexer' : 'só ver'}, ${tempo})`, suporte_saiu: `Suporte saiu${telas}`, cortou: `Dono encerrou o suporte${telas}` }[d.evento] || '';
+  }
   if (d.codigoRecibo) partes.push(d.codigoRecibo);
   if (d.totalCentavos != null) partes.push(v('totalCentavos'));
   if (d.valorCentavos != null) partes.push(v('valorCentavos'));

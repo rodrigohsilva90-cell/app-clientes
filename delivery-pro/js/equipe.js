@@ -91,8 +91,10 @@ export function abrirEquipe() {
         getDocs(collection(db, 'lojas', AppState.lojaId, 'equipe')),
         getDocs(collection(db, 'lojas', AppState.lojaId, 'entregadores'))
       ]);
+      // 🆘 Suporte remoto (acesso temporário): aparece à parte, não conta no limite e some quando o tempo acaba
+      const suporteAtivo = eq.docs.map(d => d.data()).find(x => x.suporte === true && Number(x.suporteAteMs) > Date.now());
       const pessoas = [
-        ...eq.docs.map(d => ({ uid: d.id, tipo: 'equipe', papel: d.data().papel || 'balcao', ...d.data() })),
+        ...eq.docs.filter(d => d.data().suporte !== true).map(d => ({ uid: d.id, tipo: 'equipe', papel: d.data().papel || 'balcao', ...d.data() })),
         ...ent.docs.map(d => ({ uid: d.id, tipo: 'entregadores', papel: 'entregador', ...d.data() }))
       ];
       // Uso do plano: funcionários (sem o dono) e motoboys
@@ -105,7 +107,8 @@ export function abrirEquipe() {
           <span>🛵 Motoboys: <strong>${nMoto} de ${lim.motoboys}</strong>${cheio(nMoto, lim.motoboys)}</span>
           <small>Plano ${temPro(AppState.lojaDados) ? 'Pro' : 'Essencial'}. O dono não conta no limite.${!temPro(AppState.lojaDados) ? ' Para cadastrar mais pessoas, mude para o plano Pro.' : ''}</small>
         </div>`;
-      lista.innerHTML = resumo + (pessoas.length ? pessoas.map(p => {
+      const linhaSuporte = suporteAtivo ? `<div class="eq-pessoa"><div><strong>🆘 Suporte Delivery Pro</strong> <small>(temporário)</small><div class="gc-dica" style="margin:2px 0 0;">Acesso de suporte até ${new Date(Number(suporteAtivo.suporteAteMs)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Para encerrar: ⚙ Configurações → 🆘 Suporte remoto.</div></div></div>` : '';
+      lista.innerHTML = resumo + linhaSuporte + (pessoas.length ? pessoas.map(p => {
         const f = FUNCOES[p.papel] || FUNCOES.balcao;
         const souEu = p.uid === auth.currentUser?.uid;
         return `

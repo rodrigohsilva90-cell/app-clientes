@@ -63,9 +63,19 @@ export async function iniciarBalcao(opcoes = {}) {
       const papelDe = (s) => (s.exists() ? (s.data().papel || 'balcao') : null);
       let papelLocal;
       const snap = await lerRapido(doc(db, 'lojas', AppState.lojaId, 'equipe', auth.currentUser.uid), (novo) => {
-        Promise.resolve().then(() => { if (papelDe(novo) !== papelLocal) location.reload(); });
+        Promise.resolve().then(() => {
+          if (papelDe(novo) !== papelLocal) return location.reload();
+          // 🆘 Suporte remoto: o dono deu mais tempo
+          if (AppState.suporteSessao && novo.exists() && Number(novo.data().suporteAteMs)) AppState.suporteSessao.ateMs = Number(novo.data().suporteAteMs);
+        });
       });
       papel = papelLocal = papelDe(snap);
+      // 🆘 Suporte remoto (acesso temporário de dono): passou da hora = fora
+      AppState.suporteSessao = null;
+      if (snap.exists() && snap.data().suporte === true) {
+        if (Number(snap.data().suporteAteMs) > Date.now()) AppState.suporteSessao = { ateMs: Number(snap.data().suporteAteMs) };
+        else papel = null;
+      }
       AppState.papelLoja = papel;
       meuNome = snap.exists() ? (snap.data().nome || '') : '';
       souGerente = snap.exists() && (snap.data().papel || 'balcao') === 'balcao' && snap.data().gerente === true;
@@ -275,7 +285,7 @@ export async function iniciarBalcao(opcoes = {}) {
   document.getElementById('btn-troco-motoboy').onclick = () => abrirTrocoMotoboy({ turnoId: estadoCaixa && estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null, terminalId: (estadoCaixa && estadoCaixa.terminalId) || null });
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
   // 🆘 Suporte remoto em andamento (lembrete neste aparelho): mostra a faixa "Suporte online" no topo
-  if (ehDono) { try { if (Number(localStorage.getItem(`dp_suporte_${AppState.lojaId}`)) > Date.now()) import('./suporte.js').then(m => m.atualizarFaixa()).catch(() => {}); } catch (_) {} }
+  if (ehDono && !AppState.suporteSessao) { try { if (Number(localStorage.getItem(`dp_suporte_${AppState.lojaId}`)) > Date.now()) import('./suporte.js').then(m => m.atualizarFaixa()).catch(() => {}); } catch (_) {} }
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;
   const btnAjuda = document.getElementById('btn-ajuda');
   if (btnAjuda) btnAjuda.onclick = () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.'));
@@ -329,7 +339,8 @@ export async function iniciarBalcao(opcoes = {}) {
   });
 
   bannerAssinatura(assinatura).then(html => { if (html) root.insertAdjacentHTML('afterbegin', html); });
-  if (ehDono && !AppState.lojaDados.demo) pedirAceiteTermos(); // loja de demonstração: o cliente aceita ao receber
+  if (ehDono && !AppState.lojaDados.demo && !AppState.suporteSessao) pedirAceiteTermos(); // loja de demonstração: o cliente aceita ao receber
+  if (AppState.suporteSessao) import('./suporte.js').then(m => m.iniciarModoSuporte()).catch(() => {});
   escutarPedidosEmTempoReal();
   iniciarCaoDeGuarda();
 }
@@ -1138,6 +1149,9 @@ async function abrirPainelPdv(aba, opcoes = {}) {
   catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
 }
 
+// 🆘 O suporte remoto entra como dono, mas não mexe em dinheiro, pessoas nem dados de clientes
+const BLOQUEADOS_SUPORTE = ['Chave Pix da loja', 'Pix automático', 'PIN do dono', 'Equipe e entregadores', 'Baixar backup da loja', 'Suporte remoto'];
+const bloqueadoSuporte = (it) => BLOQUEADOS_SUPORTE.some(n => String(it.nome || '').startsWith(n));
 function abrirMenuConfig() {
   const MENU_CONFIG = menuConfig();
   // Aviso único (por aparelho) da mudança de lugar dos relatórios
@@ -1166,7 +1180,7 @@ function abrirMenuConfig() {
       ${MENU_CONFIG.map((g, gi) => `
         <h4 class="gc-subtitulo" data-grupo="${gi}">${textoLoja(g.titulo, AppState.lojaDados)}</h4>
         <div class="cfg-grade" data-grupo="${gi}">
-          ${g.itens.map((it, ii) => `<button type="button" class="cfg-item" data-g="${gi}" data-i="${ii}"><span class="cfg-icone">${textoLoja(it.icone, AppState.lojaDados)}</span><span><strong>${esc(textoLoja(it.nome, AppState.lojaDados))}</strong><small>${esc(textoLoja(it.dica, AppState.lojaDados))}</small></span></button>`).join('')}
+          ${g.itens.map((it, ii) => `<button type="button" class="cfg-item" data-g="${gi}" data-i="${ii}"><span class="cfg-icone">${textoLoja(it.icone, AppState.lojaDados)}</span><span><strong>${esc(textoLoja(it.nome, AppState.lojaDados))}${AppState.suporteSessao && bloqueadoSuporte(it) ? ' 🔒' : ''}</strong><small>${esc(textoLoja(it.dica, AppState.lojaDados))}</small></span></button>`).join('')}
         </div>`).join('')}
     </div>`;
   document.body.appendChild(overlay);
@@ -1177,7 +1191,11 @@ function abrirMenuConfig() {
     try { await navigator.clipboard.writeText(linkLoja); showToast('Link copiado!'); } catch (_) { showToast(linkLoja, 6000); }
   };
   overlay.querySelectorAll('.cfg-item').forEach(b => {
-    b.onclick = () => { fechar(); MENU_CONFIG[b.dataset.g].itens[b.dataset.i].abrir(); };
+    b.onclick = () => {
+      const it = MENU_CONFIG[b.dataset.g].itens[b.dataset.i];
+      if (AppState.suporteSessao && bloqueadoSuporte(it)) { showToast('🔒 O suporte não pode mexer nisto. Só o dono da loja.', 5000); return; }
+      fechar(); it.abrir();
+    };
   });
   // 🔎 Pesquisar: filtra pelo nome, pela explicação e por palavras do dia a dia (sem ligar para acento)
   const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
