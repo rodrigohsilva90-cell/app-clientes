@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 22c5bc581d981b3698df0977c8740930ad672549de4045acd16db41e6d0e7816).
+worker.js = cópia EXATA do que está no ar (sha256 6fa7b44504e2938bf6d2eb7a9a8f9315c5fc03894560d679b19846db0dc73d22).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -611,3 +611,11 @@ v148 (07/12/2026) — 🆘 Suporte remoto que MEXE (pedido do dono)
 - O dono vê "🟢 Suporte online · mexendo em: <tela>" e a lista das telas que o suporte abriu; vai para a auditoria quando a sessão acaba.
 - Regras do Firebase (aprovado pelo dono, 07/12/2026): ehEquipe passa a exigir que o acesso de suporte esteja no prazo (suporteAte > agora); suporte não muda pixLoja. Testado no emulador (15 novos + todos os antigos) e publicado com o Firebase CLI; conferido no ar.
 - sw.js: delivery-pro-v148.
+
+v149 (07/12/2026) — 📲 Resumo do pedido no WhatsApp do cliente ao aceitar (pedido do dono)
+- Balcão: ao tocar em "Aceitar", o WhatsApp do aparelho abre na conversa do cliente com o resumo pronto (nº do pedido, loja, cliente, telefone, pagamento, tipo de entrega, tempo estimado, endereço, itens com preço, taxa, total e o link de acompanhamento). O atendente só toca em enviar. Grátis (link wa.me, sem API da Meta).
+- "Ver detalhes" do pedido (preparo/rota): botão "📲 Reenviar resumo do pedido no WhatsApp" (serve também para pedido aceito pela tela da Cozinha).
+- Tempo: entrega usa o "Tempo de entrega" da Aparência; retirada usa tempoPreparo (padrão 15-25 min).
+- Liga/desliga: ⚙ Configurações › Aparência › "📲 Mandar o resumo no WhatsApp do cliente ao aceitar" (campo lojas.whatsResumoAceite; vem ligado). Sem WhatsApp do cliente: aceita normal, sem abrir nada.
+- Arquivo novo js/whats-pedido.js (entrou em publish/build.mjs e no STATIC_ASSETS do sw.js). Guia "Como usar" explica.
+- sw.js: delivery-pro-v149.

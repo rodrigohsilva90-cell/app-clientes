@@ -53,6 +53,7 @@ const SECOES = [
       <tr><td>Feitos</td><td>Entregues e ocorrências do dia</td><td>Conferir os avisos</td></tr>
     </tbody></table>
     <ul>
+      <li><b>Resumo no WhatsApp</b>: ao tocar em <b>Aceitar</b>, o WhatsApp abre na conversa do cliente com o número do pedido, itens, total, tempo de entrega e o link para acompanhar. É só tocar em enviar. Se fechar sem querer, abra "Ver detalhes" › <b>Reenviar resumo</b>. Para desligar: Configurações › Aparência.</li>
       <li><b>Ativar campainha</b>: toca um som a cada pedido novo.</li>
       <li><b>Pausar pedidos</b>: para de receber pedidos pelo site por um tempo.</li>
       <li><b>Entrega + Retirada / Só retirada / Entrega própria</b>: como a loja está atendendo agora.</li>

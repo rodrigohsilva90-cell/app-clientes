@@ -21,6 +21,7 @@ import { pedirAceiteTermos } from './termos.js';
 import { abrirRelatorios } from './relatorios.js';
 import { abrirClientes, abrirConfigFidelidade } from './clientes.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
+import { linkResumoWhats, resumoAoAceitarLigado } from './whats-pedido.js';
 import { bannerAssinatura, telaBloqueio, exigirPro, cadeadoPro, lojaTemPro } from './assinatura.js';
 import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
@@ -709,6 +710,7 @@ function criarCardPedidoBalcao(p) {
   }
   if (p.status === 'entrega' && !naBagNaLoja && linkAvisoWhats(p)) secundarios += `<a class="btn-outline-sm btn-whats" data-avisar="1" href="${esc(linkAvisoWhats(p))}" target="_blank" rel="noopener">${p.avisoWhatsEm ? '✓ Cliente avisado · avisar de novo' : '📲 Avisar cliente no WhatsApp'}</a>`;
   if (p.tipoEntrega === 'retirada' && p.status === 'preparo' && linkProntoWhats(p)) secundarios += `<a class="btn-outline-sm btn-whats" href="${esc(linkProntoWhats(p))}" target="_blank" rel="noopener">📲 Avisar: pronto para retirada</a>`;
+  if (['preparo', 'entrega'].includes(p.status) && linkResumoWhats(p)) secundarios += `<a class="btn-outline-sm btn-whats" href="${esc(linkResumoWhats(p))}" target="_blank" rel="noopener">📲 Reenviar resumo do pedido no WhatsApp</a>`;
   secundarios += `<button class="btn-outline-sm" type="button" data-print="1">🖨️ ${textoLoja('Imprimir Comanda', AppState.lojaDados)}</button>`;
   if (p.tipoEntrega === 'entrega' && ['preparo', 'entrega'].includes(p.status)) secundarios += '<button class="btn-outline-sm" type="button" data-resumo>📋 Copiar resumo para motoboy avulso</button>';
   if (p.tipoEntrega === 'entrega' && ['novo', 'preparo'].includes(p.status)) secundarios += '<button class="btn-outline-sm" type="button" data-converter>🔄 Sem entregador? Converter para retirada</button>';
@@ -825,6 +827,9 @@ function criarCardPedidoBalcao(p) {
       const novoStatus = btnNext.dataset.next;
       try { navigator.vibrate && navigator.vibrate(40); } catch (_) {}
       if (novoStatus === 'entrega') return despacharParaEntregador(p);
+      // Aceitou: abre o WhatsApp do cliente com o resumo pronto (antes de esperar o servidor, senão o celular bloqueia a janela)
+      const zapResumo = p.status === 'novo' && novoStatus === 'preparo' && resumoAoAceitarLigado() ? linkResumoWhats(p) : null;
+      if (zapResumo) { try { window.open(zapResumo, '_blank'); } catch (_) {} }
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
         status: novoStatus,
         atualizadoEm: serverTimestamp(),

@@ -69,6 +69,7 @@ export function abrirConfigAparencia() {
       <label style="${rotulo}">WhatsApp da loja (com DDD)</label>
       <input name="whatsapp" type="tel" inputmode="numeric" maxlength="20" placeholder="(11) 98765-4321" value="${esc(String(l.whatsapp || '').replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3'))}" style="${campo}" />
       <p class="gc-dica" style="margin:2px 0 8px;">O cliente usa este número quando precisa de ajuda com o pedido (na página de acompanhamento).</p>
+      <label class="chk-lembrar"><input type="checkbox" name="resumoaceite" ${l.whatsResumoAceite !== false ? 'checked' : ''} /> <span>📲 Mandar o resumo no WhatsApp do cliente ao aceitar <small>Ao tocar em "Aceitar", o WhatsApp abre com o número do pedido, itens, total, tempo de entrega e o link para acompanhar. É só tocar em enviar.</small></span></label>
 
       <label style="${rotulo}">Instagram da loja (opcional)</label>
       <input name="instagram" maxlength="40" placeholder="@sualoja" value="${esc(l.instagram ? '@' + l.instagram : '')}" style="${campo}" />
@@ -172,6 +173,7 @@ export function abrirConfigAparencia() {
       bannerUrl: form.banner.value.trim() || null,
       layoutVitrine: form.layout.value === 'varejo' ? 'varejo' : 'gastronomia',
       modoEscuro: form.escuro.checked,
+      whatsResumoAceite: form.resumoaceite.checked,
       avisoTopo: form.aviso.value.trim().slice(0, 80) || null,
       instagram: form.instagram.value.trim().replace(/^@/, '').replace(/[^A-Za-z0-9._]/g, '').slice(0, 30) || null,
       temaVersao: Date.now()

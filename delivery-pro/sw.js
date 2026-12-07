@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-pro-v148';
+const CACHE_NAME = 'delivery-pro-v149';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -43,6 +43,7 @@ const STATIC_ASSETS = [
   '/js/master.js',
   '/js/avaliacoes.js',
   '/js/suporte.js',
+  '/js/whats-pedido.js',
   '/js/fotos.js',
   '/js/notificar.js',
   '/js/carrinhos.js',
