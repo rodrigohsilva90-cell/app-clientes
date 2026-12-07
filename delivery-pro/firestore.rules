@@ -49,12 +49,13 @@ service cloud.firestore {
       allow get: if true;
       allow list: if false;
       // O dono edita a loja (nome, cores, horários, frete...), mas NUNCA os campos do sistema:
-      // plano, vencimento, teste grátis, bloqueio, dono, termos e Pix automático só mudam pelo servidor (Worker/Master).
+      // plano, vencimento, teste grátis, bloqueio, dono, termos, Pix automático e as estrelas (avaliações) só mudam pelo servidor (Worker/Master).
       allow update: if ehDono(lojaId)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
              'plano', 'pagoAte', 'trialAte', 'planoAntesDoBloqueio', 'bloqueadaEm', 'ativo', 'demo',
              'donoUid', 'transferidaEm', 'slug', 'criadoEm', 'origemParceiro',
-             'termosVersao', 'termosAceitoEm', 'termosAceitoPor', 'pixOnline']);
+             'termosVersao', 'termosAceitoEm', 'termosAceitoPor', 'pixOnline',
+             'avaliacoesSoma', 'avaliacoesQtd', 'avaliacoesN1', 'avaliacoesN2', 'avaliacoesN3', 'avaliacoesN4', 'avaliacoesN5']);
       allow create, delete: if false;
 
       // Cardápio consolidado (vitrine)

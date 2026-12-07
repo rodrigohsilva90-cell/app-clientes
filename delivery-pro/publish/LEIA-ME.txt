@@ -583,3 +583,5 @@ v145 (07/12/2026) — Estrelas da loja no cardápio (pedido do dono)
 - Servidor (/api/avaliar): além de avaliacoesSoma/avaliacoesQtd, soma avaliacoesN1..avaliacoesN5.
 - Firestore: recontagem feita uma vez a partir dos pedidos avaliados (Farma+: 14 avaliações, soma 60; La dolce massa: 1; Churros da Jhe: 0).
 - sw.js: delivery-pro-v145.
+
+Regras do Firebase (07/12/2026, aprovado pelo dono): os campos das estrelas (avaliacoesSoma, avaliacoesQtd, avaliacoesN1..N5) entraram na lista de campos que o dono NÃO muda pelo app; só o servidor (/api/avaliar). Testado no emulador (12 + 24 testes ok) e publicado com o Firebase CLI; conferido no ar.
