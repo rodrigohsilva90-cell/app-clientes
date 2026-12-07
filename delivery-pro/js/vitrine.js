@@ -116,19 +116,20 @@ export async function iniciarVitrine() {
   const banner = urlSegura(loja.bannerUrl);
   const logo = urlSegura(loja.logoUrl);
   const iniciais = esc((loja.nome || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase());
-  const chips = [
-    modoOperacaoAtual(loja) === 'retirada' ? '🛍️ Retirada no balcão' : loja.taxaEntregaTexto ? `🛵 ${esc(loja.taxaEntregaTexto)}`
+  // Informações da loja em quadrinhos: [valor em destaque, legenda]
+  const infos = [
+    modoOperacaoAtual(loja) === 'retirada' ? [`pronto em ${esc(loja.tempoPreparo || '15-25 min')}`, '⏱️ retirada'] : [esc(tempoEstimado), '⏱️ entrega'],
+    modoOperacaoAtual(loja) === 'retirada' ? ['Retirada', '🛍️ no balcão'] : loja.taxaEntregaTexto ? [esc(loja.taxaEntregaTexto), '🛵 entrega']
       : (loja.frete && coordsValidas(loja.localizacao) ? (() => {
           const fr = loja.frete;
           const menor = (fr.modo === 'faixas' ? Math.min(...(fr.faixas || []).map(x => Number(x.centavos) || 0), Infinity) : valorFreteKm(fr, 0));
           const v = (Number.isFinite(menor) ? menor : 0) + adicionaisAgora(loja).centavos;
-          return !v ? '🛵 Entrega grátis' : fr.modo === 'fixo' ? `🛵 Entrega ${formatarCentavos(v)}` : `🛵 Entrega a partir de ${formatarCentavos(v)}`;
-        })() : ''),
-    modoOperacaoAtual(loja) !== 'retirada' && loja.frete && Number(loja.frete.gratisAcimaCentavos) > 0 && loja.frete.modo !== 'gratis' ? `🎁 Entrega grátis acima de ${formatarCentavos(loja.frete.gratisAcimaCentavos)}` : '',
-    modoOperacaoAtual(loja) === 'retirada' ? `⏱️ pronto em ${esc(loja.tempoPreparo || '15-25 min')}` : `⏱️ ${esc(tempoEstimado)}`,
-    loja.pedidoMinimoCentavos ? `💲 Mín. ${formatarCentavos(loja.pedidoMinimoCentavos)}` : '',
-    loja.fidelidade && loja.fidelidade.ativo ? `🎁 A cada ${esc(loja.fidelidade.meta || 10)} pedidos, ${formatarCentavos(loja.fidelidade.premioCentavos || 0)} de desconto` : ''
+          return !v ? ['Grátis', '🛵 entrega'] : fr.modo === 'fixo' ? [formatarCentavos(v), '🛵 entrega'] : [formatarCentavos(v), '🛵 entrega desde'];
+        })() : null),
+    loja.pedidoMinimoCentavos ? [formatarCentavos(loja.pedidoMinimoCentavos), '💲 pedido mín.'] : null,
+    modoOperacaoAtual(loja) !== 'retirada' && loja.frete && Number(loja.frete.gratisAcimaCentavos) > 0 && loja.frete.modo !== 'gratis' ? [formatarCentavos(loja.frete.gratisAcimaCentavos), '🎁 entrega grátis acima'] : null
   ].filter(Boolean);
+  const fidelidadeTexto = loja.fidelidade && loja.fidelidade.ativo ? `🎁 A cada ${esc(loja.fidelidade.meta || 10)} pedidos, ${formatarCentavos(loja.fidelidade.premioCentavos || 0)} de desconto` : '';
   const modoOp = modoOperacaoAtual(loja);
   const soRetirada = modoOp === 'retirada';
   const podeSimular = !soRetirada && Boolean(loja.frete && coordsValidas(loja.localizacao));
@@ -136,21 +137,27 @@ export async function iniciarVitrine() {
   root.innerHTML = `
     ${loja.avisoTopo ? `<div class="vt-aviso-topo">${esc(String(loja.avisoTopo).slice(0, 80))}</div>` : ''}
     <section class="vt-capa" style="${banner ? `background-image:url('${banner}');` : ''}"></section>
-    <div class="vt-loja">
+    <div class="vt-loja vt2-loja">
       <div class="vt-logo">${logo ? `<img src="${logo}" alt="" />` : `<span>${iniciais}</span>`}</div>
       <div class="vt-loja-info">
         <h1>${esc(loja.nome)}</h1>
-        <span class="vt-aberto${situacao.aberta ? '' : ' fechado'}">● ${esc(situacao.aberta && situacao.semHorario ? 'Aberto' : situacao.texto)}</span>
-        ${seloEstrelas(loja)}
-        <div class="vt-chips">${chips.map(c => `<span class="vt-chip">${c}</span>`).join('')}</div>
-        ${loja.mostrarEndereco && loja.enderecoTexto ? `<a class="vt-endereco" href="https://www.google.com/maps/search/?api=1&query=${coordsValidas(loja.localizacao) ? `${loja.localizacao.lat},${loja.localizacao.lng}` : encodeURIComponent(loja.enderecoTexto)}" target="_blank" rel="noopener">📍 ${esc(loja.enderecoTexto)} <span>· ver no mapa</span></a>` : ''}
-        ${loja.instagram ? `<a class="vt-insta" href="https://instagram.com/${esc(loja.instagram)}" target="_blank" rel="noopener">📸 @${esc(loja.instagram)}</a>` : ''}
+        ${loja.descricao ? `<p class="vt2-desc">${esc(String(loja.descricao).slice(0, 160))}</p>` : ''}
+        <div class="vt2-st">
+          <span class="vt-aberto${situacao.aberta ? '' : ' fechado'}">● ${esc(situacao.aberta && situacao.semHorario ? 'Aberto' : situacao.texto)}</span>
+          ${seloEstrelas(loja)}
+          ${fidelidadeTexto ? `<span class="vt2-fid">${fidelidadeTexto}</span>` : ''}
+        </div>
+        ${infos.length ? `<div class="vt2-infos">${infos.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('')}</div>` : ''}
+        ${(loja.mostrarEndereco && loja.enderecoTexto) || loja.instagram ? `<div class="vt2-links">
+          ${loja.mostrarEndereco && loja.enderecoTexto ? `<a class="vt-endereco" href="https://www.google.com/maps/search/?api=1&query=${coordsValidas(loja.localizacao) ? `${loja.localizacao.lat},${loja.localizacao.lng}` : encodeURIComponent(loja.enderecoTexto)}" target="_blank" rel="noopener">📍 ${esc(loja.enderecoTexto)} <span>· ver no mapa</span></a>` : ''}
+          ${loja.instagram ? `<a class="vt-insta" href="https://instagram.com/${esc(loja.instagram)}" target="_blank" rel="noopener">📸 @${esc(loja.instagram)}</a>` : ''}
+        </div>` : ''}
       </div>
     </div>
     ${soRetirada ? '<div class="vt-modo-retirada">🛍️ <strong>Hoje só retirada no balcão</strong> — peça pelo celular e retire sem fila.</div>' : ''}
     ${podeSimular ? `
       <div class="vt-simular">
-        <span>🛵 Quanto fica a entrega para você?</span>
+        <span>🛵 Quanto fica a entrega?</span>
         <form id="vt-simular-form" class="vt-simular-form">
           <input id="vt-simular-cep" type="tel" inputmode="numeric" maxlength="9" placeholder="Seu CEP" aria-label="Seu CEP" />
           <button class="btn-outline-sm" type="submit">Calcular</button>
@@ -189,8 +196,9 @@ export async function iniciarVitrine() {
 
     <!-- Barra Flutuante do Carrinho -->
     <div id="barra-carrinho" class="vt-carrinho hidden">
-      <span id="carrinho-resumo">0 itens</span>
-      <strong id="carrinho-total">R$ 0,00 — Ver Sacola</strong>
+      <span class="vt2-qtd" id="carrinho-resumo">0</span>
+      <span class="vt2-ver">🛍️ Ver sacola</span>
+      <strong id="carrinho-total">R$ 0,00</strong>
     </div>
 
     <!-- Modal de Montagem de Produto (Meio a Meio / Adicionais) -->
@@ -307,16 +315,16 @@ function renderizarProdutos(dados, modoLayout) {
           const oferta = ofertaDoDia(prod, AppState.lojaDados);
           const preco = temOpcoes ? precoMinimo(prod) : (oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0);
           return `
-            <button class="vt-produto${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`.toLowerCase())}" ${esgotado ? 'disabled' : ''}>
-              <div class="vt-foto">${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : '<span>🍽️</span>'}</div>
+            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`.toLowerCase())}" ${esgotado ? 'disabled' : ''}>
+              <div class="vt-foto${foto ? '' : ' sem-foto'}">${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : '<span>🍽️</span>'}${esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
               <div class="vt-produto-info">
+                ${oferta && !esgotado ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
                 <strong>${esc(prod.nome)}</strong>${comSub && prod.subcategoriaNome ? `<small class="vt-sub-tag">${esc(prod.subcategoriaNome)}</small>` : ''}
                 ${prod.descricao ? `<p>${esc(prod.descricao)}</p>` : ''}
                 ${(() => { const t = (prod.grupos || []).find(g => g.tipo === 'tamanho'); return t ? `<span class="vt-tamanhos">${t.opcoes.map(o => `${esc(o.nome)} <b>${formatarCentavos(o.precoCentavos)}</b>`).join(' · ')}</span>` : ''; })()}
-                ${oferta && !esgotado ? `<span class="vt-oferta">🔥 Oferta do dia</span>` : ''}
-                <span class="vt-preco">${esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>A partir de</small> ' : ''}${oferta ? `<s>${formatarCentavos(oferta.deCentavos)}</s> ` : ''}${formatarCentavos(preco)}`}</span>
+                <span class="vt-preco${oferta && !esgotado ? ' vt2-of' : ''}">${esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>a partir de</small> ' : ''}${formatarCentavos(preco)}${oferta ? ` <s>${formatarCentavos(oferta.deCentavos)}</s>` : ''}`}</span>
               </div>
-              ${esgotado ? '' : (modoLayout === 'varejo' ? `<span class="vt-add">${temOpcoes ? 'Escolher' : '+ Adicionar'}</span>` : '<span class="vt-mais">+</span>')}
+              ${esgotado || modoLayout !== 'varejo' ? '' : `<span class="vt-add">${temOpcoes ? 'Escolher' : '+ Adicionar'}</span>`}
             </button>
           `;
   };
@@ -337,7 +345,7 @@ function renderizarProdutos(dados, modoLayout) {
 
   container.innerHTML = secoes.map(s => `
     <section class="vt-secao" id="sec-${esc(s.id)}">
-      <h2 class="vt-secao-titulo">${esc(s.nome)}</h2>
+      <h2 class="vt-secao-titulo">${esc(s.nome)} <small class="vt2-cont">${s.itens.length}</small></h2>
       ${conteudoDaSecao(s)}
     </section>
   `).join('') + '<p class="vt-vazio hidden" id="vt-vazio">Nenhum produto encontrado.</p>'
@@ -417,32 +425,31 @@ function abrirModalProduto(prod) {
   const modal = document.getElementById('modal-produto');
   const content = document.getElementById('modal-produto-conteudo');
 
+  const fotosProd = (Array.isArray(prod.fotos) && prod.fotos.length ? prod.fotos : [prod.imagemUrl]).filter(u => typeof u === 'string' && /^https:\/\//i.test(u)).slice(0, 5);
+  const lupa = AppState.lojaDados.layoutVitrine === 'varejo';
+  const ofertaProd = ofertaDoDia(prod, AppState.lojaDados);
+  const precoBase = ofertaProd ? ofertaProd.porCentavos : Number(prod.precoCentavos) || 0;
+  content.classList.toggle('vt2-com-foto', fotosProd.length > 0);
+  content.classList.toggle('vt2-varejo', lupa);
   content.innerHTML = `
     <div class="vt-gaveta-alca" aria-hidden="true"></div>
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <h3>${esc(prod.nome)}</h3>
-      <span style="display:flex; gap:6px; flex:0 0 auto;">
-        <button class="btn-outline-sm" id="compartilhar-prod" type="button" aria-label="Compartilhar este produto" title="Compartilhar">📤</button>
-        <button class="btn-outline-sm" id="fechar-modal-prod" aria-label="Fechar">✕</button>
-      </span>
+    <div class="vt2-gtopo">
+      ${fotosProd.length ? `<div class="vt-galeria-moldura vt2-gfoto"><div class="vt-galeria" id="vt-galeria">${fotosProd.map((u, i) => `<img src="${esc(u)}" alt="Foto ${i + 1} de ${esc(prod.nome)}" loading="${i ? 'lazy' : 'eager'}"${lupa ? ` data-zoom="${i}"` : ''} />`).join('')}</div>${lupa ? '<span class="vt-lupa" aria-hidden="true">🔍</span>' : ''}</div>
+        ${fotosProd.length > 1 ? `<div class="vt-galeria-pontos" id="vt-galeria-pontos">${fotosProd.map((_, i) => `<span class="${i ? '' : 'ativo'}"></span>`).join('')}</div>` : ''}` : ''}
+      <button class="vt2-gbt vt2-gx" id="fechar-modal-prod" type="button" aria-label="Fechar">✕</button>
+      <button class="vt2-gbt vt2-gsh" id="compartilhar-prod" type="button" aria-label="Compartilhar este produto" title="Compartilhar">📤</button>
     </div>
-    ${(() => {
-      const fotos = (Array.isArray(prod.fotos) && prod.fotos.length ? prod.fotos : [prod.imagemUrl]).filter(u => typeof u === 'string' && /^https:\/\//i.test(u)).slice(0, 5);
-      if (!fotos.length || (fotos.length === 1 && AppState.lojaDados.layoutVitrine !== 'varejo')) return '';
-      const lupa = AppState.lojaDados.layoutVitrine === 'varejo';
-      return `<div class="vt-galeria-moldura"><div class="vt-galeria" id="vt-galeria">${fotos.map((u, i) => `<img src="${esc(u)}" alt="Foto ${i + 1} de ${esc(prod.nome)}" loading="${i ? 'lazy' : 'eager'}"${lupa ? ` data-zoom="${i}"` : ''} />`).join('')}</div>${lupa ? '<span class="vt-lupa" aria-hidden="true">🔍</span>' : ''}</div>
-        ${fotos.length > 1 ? `<div class="vt-galeria-pontos" id="vt-galeria-pontos">${fotos.map((_, i) => `<span class="${i ? '' : 'ativo'}"></span>`).join('')}</div>` : ''}`;
-    })()}
-    ${prod.descricao ? `<p class="gc-dica" style="margin:-6px 0 10px;">${esc(prod.descricao)}</p>` : ''}
+    <h3 class="vt2-gnome">${esc(prod.nome)}</h3>
+    ${prod.descricao ? `<p class="vt2-gdesc">${esc(prod.descricao)}</p>` : ''}
+    ${precoBase && !(prod.grupos || []).some(g => g.tipo === 'tamanho') ? `<div class="vt2-gpreco${ofertaProd ? ' vt2-of' : ''}">${formatarCentavos(precoBase)}${ofertaProd ? ` <s>${formatarCentavos(ofertaProd.deCentavos)}</s>` : ''}</div>` : ''}
     ${(prod.grupos || []).map((grp, idx) => {
       const unico = Number(grp.maximo || 1) === 1;
       const tamanho = grp.tipo === 'tamanho';
-      const regra = unico ? (Number(grp.minimo) > 0 ? 'Escolha 1 · obrigatório' : 'Escolha 1 (opcional)')
+      const regra = unico ? 'Escolha 1'
         : `Escolha ${Number(grp.minimo) > 0 ? `de ${grp.minimo} ` : ''}até ${grp.maximo}${grp.regraDePreco === 'MAIOR_VALOR' ? ' · cobra o de maior valor' : grp.regraDePreco === 'MEDIA' ? ' · cobra a média' : ''}`;
       return `
       <div class="vt-grupo-opcoes${tamanho || grp.tipo === 'cor' ? ' tamanhos' : ''}">
-        <strong>${esc(grp.titulo)}</strong>
-        <small class="vt-grupo-regra">${regra}</small>
+        <div class="vt2-gr"><span><strong>${esc(grp.titulo)}</strong><small class="vt-grupo-regra">${regra}</small></span><em class="${Number(grp.minimo) > 0 ? 'obrig' : ''}">${Number(grp.minimo) > 0 ? 'Obrigatório' : 'Opcional'}</em></div>
         ${(grp.opcoes || []).map((op, opIdx) => `
           <label class="vt-opcao">
             <span>
@@ -699,8 +706,10 @@ function atualizarBarraCarrinho() {
   }
   const totalCentavos = carrinho.reduce((acc, i) => acc + i.unitarioCentavos * i.quantidade, 0);
   const qtd = carrinho.reduce((acc, i) => acc + i.quantidade, 0);
-  document.getElementById('carrinho-resumo').textContent = `${qtd} ${qtd === 1 ? 'item' : 'itens'}`;
-  document.getElementById('carrinho-total').textContent = `${formatarCentavos(totalCentavos)} — Finalizar`;
+  const resumo = document.getElementById('carrinho-resumo');
+  resumo.textContent = qtd;
+  resumo.setAttribute('aria-label', `${qtd} ${qtd === 1 ? 'item' : 'itens'}`);
+  document.getElementById('carrinho-total').textContent = formatarCentavos(totalCentavos);
   barra.classList.remove('hidden');
 }
 

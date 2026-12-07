@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 cc827afafb828baa6d840e7df2d5c0d73d42a82bac7008ba032d0fb02037526d).
+worker.js = cópia EXATA do que está no ar (sha256 379ee7cc991619f6a91f008694ccecab5a2538eeb716881a8c37a28e66115b37).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -723,3 +723,14 @@ v162 (07/12/2026) — Tela de 📇 Clientes com visual novo (pedido do dono)
 - No computador: cartões em 2 colunas.
 - Mesmas ações e mesma rota do servidor (/api/clientes). Testado no navegador (celular e computador): filtros, busca por nome e telefone, Liberar, LGPD; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v162.
+
+v163 (07/12/2026) — 🍔 Cardápio do cliente com visual novo (pedido do dono)
+- Topo da loja: logo quadradinha sobre a capa, nome, descrição da loja, etiquetas "● Aberto" e estrelas, faixa rosa do cartão fidelidade.
+- Tempo, entrega, pedido mínimo e "entrega grátis acima" em quadrinhos (no celular deslizam para o lado); endereço e Instagram como links.
+- "Quanto fica a entrega?" mais compacto.
+- Categorias em botões arredondados (a atual pintada com a cor da loja); títulos sem MAIÚSCULAS e com a quantidade de produtos.
+- Cartões de produto (comida): foto à direita com o botão + no canto, nome em letra normal, etiqueta "🔥 Oferta" com preço novo em verde e antigo riscado, esgotado com faixa "Esgotado" na foto. Lojas de roupa (varejo) mantêm o cartão em pé, com os mesmos detalhes.
+- Janela do produto: foto grande no topo com ✕ e compartilhar por cima, grupos de opções numa faixa com "Obrigatório"/"Opcional".
+- Barra da sacola: quantidade, "🛍️ Ver sacola" e total.
+- Mesmos preços, opções, estoque, frete e finalização. Testado no navegador (celular e computador, comida e varejo): busca, adicionar à sacola, abrir produto, abrir finalizar; sem rolagem para o lado e sem erros.
+- sw.js: delivery-pro-v163.
