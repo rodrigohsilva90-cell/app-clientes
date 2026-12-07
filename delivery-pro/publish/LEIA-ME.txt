@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 600295cc05321d1b7515e9110b3308c8bfc4307c3094cd27f84b46aba1e12e36).
+worker.js = cópia EXATA do que está no ar (sha256 3f329ab1d6d4cac4b9c26243aa31dcf31e9824c2f07a10fcef12e69697ac1126).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -696,3 +696,10 @@ v159 (07/12/2026) — Tela do 💰 Caixa (Central do caixa) com visual novo (ped
 - No computador: janela mais larga, grupos em 2 colunas.
 - Mesmas opções e funções de antes. Testado no navegador (celular e computador): abrir, fechar, abrir Despesa; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v159.
+
+v160 (07/12/2026) — Tela de 📊 Relatórios com visual novo (pedido do dono)
+- Cabeçalho no padrão novo ("Relatórios · Como a sua loja está indo", ✕ redondo).
+- Cartão azul "Hoje até agora": vendido, pedidos e ticket médio dos pedidos concluídos hoje (o valor respeita o 👁️), com o botão grande "📈 Ver como está a loja" (Indicadores, PRO).
+- Opções em 2 grupos com ícone colorido e setinha: Vendas (Relatório de vendas, Carrinhos abandonados) e Clientes (Clientes, Avaliações). No computador os grupos ficam lado a lado. Etiqueta "PRO" no lugar do 🔒.
+- Mesmas opções e funções; gerente continua vendo só Indicadores e Carrinhos. Testado no navegador (celular e computador): abrir Clientes e Indicadores; sem rolagem para o lado.
+- sw.js: delivery-pro-v160.

@@ -213,31 +213,57 @@ export async function iniciarBalcao(opcoes = {}) {
   };
   // 📊 Relatórios: um botão só, com os Indicadores e os outros relatórios dentro
   const abrirMenuRelatorios = () => {
-    const itens = [
-      { icone: '📈', nome: cadeadoPro('Como está a loja (Indicadores)'), dica: 'Vendas, lucro estimado, tempo de entrega e mais vendidos', abrir: () => exigirPro('Indicadores da loja') && abrirTelaIndicadores() },
-      ...(ehDono ? [
-        { icone: '🧾', nome: cadeadoPro('Relatório de vendas'), dica: 'Pedidos por dia, forma de pagamento e produtos', abrir: () => exigirPro('O relatório de vendas') && abrirRelatorios() },
-        { icone: '📇', nome: 'Clientes', dica: 'Quem compra mais e quem sumiu', abrir: () => abrirClientes() },
-        { icone: '⭐', nome: 'Avaliações', dica: 'O que os clientes acharam dos pedidos', abrir: () => abrirAvaliacoes() }
-      ] : []),
-      { icone: '🛒', nome: 'Carrinhos abandonados', dica: 'Quem montou o pedido e não finalizou', abrir: () => abrirCarrinhos() }
-    ];
+    // Nome com " 🔒" (cadeadoPro) vira a etiqueta PRO
+    const comPro = (nome) => nome.endsWith(' 🔒') ? `${esc(nome.slice(0, -3))} <em class="cfg2-pro" title="Do plano Pro">PRO</em>` : esc(nome);
+    const indicadores = { nome: cadeadoPro('Ver como está a loja'), abrir: () => exigirPro('Indicadores da loja') && abrirTelaIndicadores() };
+    const grupos = [
+      { titulo: 'Vendas', cor: 'azul', itens: [
+        ...(ehDono ? [{ icone: '🧾', nome: comPro(cadeadoPro('Relatório de vendas')), dica: 'Pedidos por dia, forma de pagamento e produtos', abrir: () => exigirPro('O relatório de vendas') && abrirRelatorios() }] : []),
+        { icone: '🛒', nome: esc('Carrinhos abandonados'), dica: 'Quem montou o pedido e não finalizou', abrir: () => abrirCarrinhos() }
+      ] },
+      { titulo: 'Clientes', cor: 'rosa', itens: ehDono ? [
+        { icone: '📇', nome: esc('Clientes'), dica: 'Quem compra mais e quem sumiu', abrir: () => abrirClientes() },
+        { icone: '⭐', nome: esc('Avaliações'), dica: 'O que os clientes acharam dos pedidos', abrir: () => abrirAvaliacoes() }
+      ] : [] }
+    ].filter(g => g.itens.length);
+    const lista = grupos.flatMap(g => g.itens);
+    // Resumo de hoje (pedidos concluídos); respeita o 👁️ que esconde o valor
+    const feitos = concluidosHoje.filter(p => p.status === 'concluido');
+    const totalHoje = feitos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
+    let oculto = false;
+    try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
+    const din = (c) => (oculto ? 'R$ ••••' : formatarCentavos(c));
     const overlay = document.createElement('div');
     overlay.className = 'gc-overlay';
     overlay.innerHTML = `
-      <div class="card gc-form cfg-menu" style="max-width:520px; width:100%; margin:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h3>📊 Relatórios</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button>
-        </div>
-        <div class="cfg-grade">
-          ${itens.map((it, i) => `<button type="button" class="cfg-item" data-i="${i}"><span class="cfg-icone">${it.icone}</span><span><strong>${esc(it.nome)}</strong><small>${esc(it.dica)}</small></span></button>`).join('')}
+      <div class="card gc-form cfg-janela cfg2-menu cx2-janela rl2-janela">
+        ${cabecalhoCfg('📊', 'Relatórios', 'Como a sua loja está indo')}
+        <div class="cfg-rolagem cfg2-rolagem">
+          <div class="cx2-status rl2-hoje">
+            <div class="cx2-l1">📅 Hoje até agora</div>
+            <div class="cx2-nums cx2-n3 rl2-nums">
+              <div><span>Vendido</span><b>${din(totalHoje)}</b></div>
+              <div><span>Pedidos</span><b>${feitos.length}</b></div>
+              <div><span>Ticket médio</span><b>${feitos.length ? din(Math.round(totalHoje / feitos.length)) : '—'}</b></div>
+            </div>
+            <button type="button" class="cx2-bt" data-indicadores>📈 ${comPro(indicadores.nome)}</button>
+          </div>
+          <div class="cfg2-grupos">
+            ${grupos.map(g => `<section class="cfg2-grupo cfg2-cor-${g.cor}">
+              <h4 class="cfg2-gt">${g.titulo}</h4>
+              <div class="cfg2-lista">
+                ${g.itens.map(it => `<button type="button" class="cfg-item cfg2-item" data-i="${lista.indexOf(it)}"><span class="cfg2-q" aria-hidden="true">${it.icone}</span><span class="cfg2-t"><strong>${it.nome}</strong><small>${esc(it.dica)}</small></span><span class="cfg2-chev" aria-hidden="true">›</span></button>`).join('')}
+              </div>
+            </section>`).join('')}
+          </div>
         </div>
       </div>`;
     document.body.appendChild(overlay);
     const fechar = () => overlay.remove();
-    overlay.querySelector('[data-fechar]').onclick = fechar;
+    overlay.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
     overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
-    overlay.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { fechar(); telaCheiaNaProxima(); itens[b.dataset.i].abrir(); });
+    overlay.querySelector('[data-indicadores]').onclick = () => { fechar(); telaCheiaNaProxima(); indicadores.abrir(); };
+    overlay.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { fechar(); telaCheiaNaProxima(); lista[b.dataset.i].abrir(); });
   };
   // O relatório aberto pelo menu ocupa a tela toda (marca a próxima janela que aparecer)
   const telaCheiaNaProxima = () => {

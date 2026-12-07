@@ -2726,3 +2726,14 @@ button.cx2-bt:hover { filter: brightness(.97); }
   .cx2-nums.cx2-n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cx2-nums.cx2-n3 > div:last-child { grid-column: auto; }
 }
+/* Relatórios v2 (v160): cartão "Hoje até agora" */
+.cx2-status.rl2-hoje { background: linear-gradient(135deg, #2563eb, #7c3aed); box-shadow: 0 6px 18px rgba(79,70,229,.25); }
+.rl2-hoje button.cx2-bt { color: #4338ca; }
+.rl2-hoje .cfg2-pro { vertical-align: 1px; }
+.rl2-janela.cfg2-menu { max-width: 560px; }
+@media (min-width: 761px) { .rl2-janela.cfg2-menu { max-width: 780px; } }
+@media (max-width: 760px) {
+  .rl2-nums.cx2-n3 > div:first-child { grid-column: 1 / -1; }
+  .rl2-nums.cx2-n3 > div:last-child { grid-column: auto; }
+}
+@media (min-width: 761px) { .rl2-janela .cfg2-grupos { columns: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-items: start; } }
