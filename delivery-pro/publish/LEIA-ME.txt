@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 f50a20b51e6ab75ddac26da3219d1884f7f212d52c994cb6a526c4ca5a889394).
+worker.js = cópia EXATA do que está no ar (sha256 a90b6da58f33b95cfc8e378d3950d44262c8331304440e7777448795e613b168).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -576,3 +576,10 @@ v144 (07/12/2026) — PIN do supervisor para mexer no dinheiro da gaveta (pedido
 - O acerto do motoboy continua no caixa aberto e já pedia o PIN (sem mudança).
 - Troco ao motoboy continua sem PIN (volta no acerto).
 - sw.js: delivery-pro-v144.
+
+v145 (07/12/2026) — Estrelas da loja no cardápio (pedido do dono)
+- Topo do cardápio: selo "⭐ 4,3 (14 avaliações)" a partir de 3 avaliações; antes disso "🆕 Loja nova". Tocar abre a janela com a média e as barras 5→1 (só números, nunca nomes).
+- O dono pode esconder: Relatórios → Avaliações (caixa "Mostrar as estrelas da loja no cardápio") ou ⚙ Configurações → ⭐ Estrelas no cardápio. Campo da loja: mostrarAvaliacoes (false esconde).
+- Servidor (/api/avaliar): além de avaliacoesSoma/avaliacoesQtd, soma avaliacoesN1..avaliacoesN5.
+- Firestore: recontagem feita uma vez a partir dos pedidos avaliados (Farma+: 14 avaliações, soma 60; La dolce massa: 1; Churros da Jhe: 0).
+- sw.js: delivery-pro-v145.

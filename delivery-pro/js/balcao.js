@@ -1101,6 +1101,7 @@ const menuConfig = () => [
   ] },
   { titulo: '🏪 Página da loja', itens: [
     { icone: '🎨', busca: 'logo capa cor cores tema descricao whatsapp nome foto banner', nome: 'Aparência', dica: 'Logo, capa, cores, descrição e WhatsApp da loja', abrir: () => abrirConfigAparencia() },
+    { icone: '⭐', busca: 'estrela estrelas avaliacao avaliacoes nota classificacao selo loja nova', nome: 'Estrelas no cardápio', dica: 'Mostrar a nota que os clientes deram à loja', abrir: () => abrirAvaliacoes() },
     { icone: '🕒', busca: 'horario abrir fechar aberto fechado dia feriado funcionamento', nome: 'Horários', dica: 'Dias e horas de funcionamento', abrir: () => abrirConfigHorarios() },
     { icone: '🛵', busca: 'taxa entrega frete bairro km distancia raio area endereco motoboy retirada pedido minimo', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
     { icone: '🍽', busca: 'salao mesa mesas garcom garcons 10% dez por cento servico gorjeta comanda cozinha', nome: cadeadoPro('Salão e mesas (garçom)'), dica: 'Mesas, 10% do garçom, PIN dos garçons e prioridade na cozinha', abrir: () => exigirPro('O salão com mesas') && import('./config-salao.js').then(m => m.abrirConfigSalao()) },

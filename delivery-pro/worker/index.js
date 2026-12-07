@@ -3089,8 +3089,8 @@ async function avaliarPedido(request, env) {
       if (metros > LIMITE_PINO_M) dados.alertaPinoMetros = metros;
     }
     await fs.atualizar(caminho, dados);
-    // Média de estrelas da loja (aparece no Guia de Lojas quando tiver 3 ou mais avaliações)
-    try { await fs.incrementar(`lojas/${slugDoc.lojaId}`, { avaliacoesSoma: nota, avaliacoesQtd: 1 }); } catch (e) { console.error('avaliacoesLoja', e && e.message); }
+    // Média de estrelas da loja (aparece no cardápio e no Guia de Lojas a partir de 3 avaliações) + quantas de cada nota
+    try { await fs.incrementar(`lojas/${slugDoc.lojaId}`, { avaliacoesSoma: nota, avaliacoesQtd: 1, [`avaliacoesN${nota}`]: 1 }); } catch (e) { console.error('avaliacoesLoja', e && e.message); }
     return jsonResponse({ ok: true });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);

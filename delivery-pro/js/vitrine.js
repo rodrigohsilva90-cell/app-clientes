@@ -141,6 +141,7 @@ export async function iniciarVitrine() {
       <div class="vt-loja-info">
         <h1>${esc(loja.nome)}</h1>
         <span class="vt-aberto${situacao.aberta ? '' : ' fechado'}">● ${esc(situacao.aberta && situacao.semHorario ? 'Aberto' : situacao.texto)}</span>
+        ${seloEstrelas(loja)}
         <div class="vt-chips">${chips.map(c => `<span class="vt-chip">${c}</span>`).join('')}</div>
         ${loja.mostrarEndereco && loja.enderecoTexto ? `<a class="vt-endereco" href="https://www.google.com/maps/search/?api=1&query=${coordsValidas(loja.localizacao) ? `${loja.localizacao.lat},${loja.localizacao.lng}` : encodeURIComponent(loja.enderecoTexto)}" target="_blank" rel="noopener">📍 ${esc(loja.enderecoTexto)} <span>· ver no mapa</span></a>` : ''}
         ${loja.instagram ? `<a class="vt-insta" href="https://instagram.com/${esc(loja.instagram)}" target="_blank" rel="noopener">📸 @${esc(loja.instagram)}</a>` : ''}
@@ -203,6 +204,8 @@ export async function iniciarVitrine() {
     </div>
   `;
 
+  const btnEstrelas = root.querySelector('[data-estrelas]');
+  if (btnEstrelas) btnEstrelas.onclick = () => abrirEstrelas(loja);
   renderizarProdutos(dadosCardapio, modoLayout);
   destacarItemDaUrl();
   atualizarBarraCarrinho();
@@ -1629,4 +1632,39 @@ function abrirModalCheckout() {
       btn.textContent = textoBotao();
     }
   };
+}
+
+// ⭐ Nota da loja no topo do cardápio: média a partir de 3 avaliações; antes disso, "Loja nova".
+// O dono pode esconder (Relatórios → Avaliações). Só números: nada de nome de cliente ou pedido.
+const MIN_AVALIACOES = 3;
+function notaDaLoja(loja) {
+  const qtd = Number(loja.avaliacoesQtd) || 0;
+  return qtd >= MIN_AVALIACOES ? { qtd, media: Math.min(5, Math.max(1, (Number(loja.avaliacoesSoma) || 0) / qtd)) } : null;
+}
+function seloEstrelas(loja) {
+  if (loja.mostrarAvaliacoes === false) return '';
+  const n = notaDaLoja(loja);
+  if (!n) return '<span class="vt-estrelas novo">🆕 Loja nova</span>';
+  return `<button type="button" class="vt-estrelas" data-estrelas aria-label="Nota ${n.media.toFixed(1).replace('.', ',')} de 5, ${n.qtd} avaliações">⭐ <b>${n.media.toFixed(1).replace('.', ',')}</b> <small>(${n.qtd} ${n.qtd === 1 ? 'avaliação' : 'avaliações'})</small></button>`;
+}
+function abrirEstrelas(loja) {
+  const n = notaDaLoja(loja);
+  if (!n) return;
+  const cont = [5, 4, 3, 2, 1].map(e => ({ e, q: Math.max(0, Number(loja[`avaliacoesN${e}`]) || 0) }));
+  const totalDist = cont.reduce((a, c) => a + c.q, 0);
+  const cheias = Math.round(n.media);
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.innerHTML = `
+    <div class="card vt-estrelas-card" role="dialog" aria-modal="true">
+      <div style="display:flex; justify-content:space-between; align-items:center;"><h3>⭐ Avaliações da loja</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
+      <div class="vt-estrelas-media"><strong>${n.media.toFixed(1).replace('.', ',')}</strong><span class="vt-estrelas-fila">${'★'.repeat(cheias)}${'☆'.repeat(5 - cheias)}</span><small>${n.qtd} ${n.qtd === 1 ? 'avaliação' : 'avaliações'} de clientes que receberam o pedido</small></div>
+      ${totalDist ? cont.map(c => `
+        <div class="vt-estrelas-barra"><span>${c.e} ★</span><div><i style="width:${Math.round(c.q / totalDist * 100)}%"></i></div><small>${c.q}</small></div>`).join('') : ''}
+      <p class="gc-dica">Só quem fez um pedido e recebeu pode dar a nota, uma vez por pedido.</p>
+    </div>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  ov.querySelector('[data-fechar]').onclick = fechar;
+  ov.onclick = (e) => { if (e.target === ov) fechar(); };
 }

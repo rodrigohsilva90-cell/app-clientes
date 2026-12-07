@@ -86,6 +86,19 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .vt-loja-info h1 { font-size: 24px; line-height: 1.2; }
 .vt-aberto { color: var(--success); font-weight: 700; font-size: 14px; }
 .vt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vt-estrelas { display: inline-flex; align-items: center; gap: 4px; margin: 4px 0 0 8px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg); color: inherit; font: inherit; font-size: 13px; cursor: pointer; vertical-align: middle; }
+.vt-estrelas b { font-size: 14px; }
+.vt-estrelas small { color: var(--text-muted); }
+.vt-estrelas.novo { cursor: default; font-weight: 600; }
+.vt-estrelas-card { max-width: 380px; width: 100%; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.vt-estrelas-media { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; }
+.vt-estrelas-media strong { font-size: 36px; line-height: 1; }
+.vt-estrelas-fila { color: #f5a623; font-size: 20px; letter-spacing: 2px; }
+.vt-estrelas-media small { color: var(--text-muted); text-align: center; }
+.vt-estrelas-barra { display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; gap: 8px; font-size: 13px; }
+.vt-estrelas-barra div { height: 8px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.vt-estrelas-barra i { display: block; height: 100%; background: #f5a623; border-radius: 99px; }
+.vt-estrelas-barra small { text-align: right; color: var(--text-muted); }
 .vt-chip { border: 1px solid var(--border); border-radius: 99px; padding: 4px 10px; font-size: 13px; font-weight: 600; background: var(--bg); }
 
 .vt-barra {

@@ -1,8 +1,8 @@
 // Painel do dono: notas que os clientes deram (1 toque) e alertas de pino de endereço errado.
 // O alerta aparece quando o motoboy deu baixa longe (mais de 150 m) do pino marcado pelo cliente.
-import { db, esc } from './config.js';
+import { db, esc, showToast } from './config.js';
 import { AppState } from './router.js';
-import { collection, query, where, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, getDocs, doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const ms = (v) => (v && v.toMillis ? v.toMillis() : (Date.parse(v) || 0));
 
@@ -20,6 +20,22 @@ export async function abrirAvaliacoes() {
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
   const box = overlay.querySelector('#av-conteudo');
+  // Selo de estrelas no topo do cardápio (vem ligado; o dono pode esconder)
+  const ld = AppState.lojaDados || {};
+  const qtdLoja = Number(ld.avaliacoesQtd) || 0;
+  const opcao = document.createElement('label');
+  opcao.className = 'gc-check';
+  opcao.style.margin = '4px 0 10px';
+  opcao.innerHTML = `<input type="checkbox" ${ld.mostrarAvaliacoes === false ? '' : 'checked'} /> <span>Mostrar as estrelas da loja no cardápio <small>${qtdLoja >= 3 ? `Hoje aparece: ⭐ ${(ld.avaliacoesSoma / qtdLoja).toFixed(1).replace('.', ',')} (${qtdLoja} avaliações).` : 'Com menos de 3 avaliações aparece "🆕 Loja nova".'} Os clientes veem só a média e quantas notas de cada; nunca nomes.</small></span>`;
+  box.before(opcao);
+  const chk = opcao.querySelector('input');
+  chk.onchange = async () => {
+    try {
+      await updateDoc(doc(db, 'lojas', AppState.lojaId), { mostrarAvaliacoes: chk.checked });
+      AppState.lojaDados = { ...AppState.lojaDados, mostrarAvaliacoes: chk.checked };
+      showToast(chk.checked ? '⭐ As estrelas aparecem no cardápio.' : 'Estrelas escondidas do cardápio.');
+    } catch (err) { console.error(err); chk.checked = !chk.checked; showToast('Não foi possível salvar agora.'); }
+  };
 
   let lista = [];
   try {
