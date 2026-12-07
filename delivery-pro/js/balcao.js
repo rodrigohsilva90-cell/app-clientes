@@ -116,7 +116,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-troco-motoboy" class="btn-outline-sm" hidden>💵 Enviar Troco ao Motoboy</button>
         ${veIndicadores ? '<button id="btn-relatorios" class="btn-outline-sm">📊 Relatórios</button>' : ''}
         ${ehDono ? '<button id="btn-config" class="btn-outline-sm btn-config-loja">⚙ Configurações</button>' : '<button id="btn-carrinhos" class="btn-outline-sm">🛒 Carrinhos abandonados</button>'}
-        <button id="btn-ajuda" class="btn-outline-sm">📘 Como usar</button>
+        ${ehDono ? '' : '<button id="btn-ajuda" class="btn-outline-sm">📘 Como usar</button>'}
       </div>
     </div>
 
@@ -277,7 +277,8 @@ export async function iniciarBalcao(opcoes = {}) {
   // 🆘 Suporte remoto em andamento (lembrete neste aparelho): mostra a faixa "Suporte online" no topo
   if (ehDono) { try { if (Number(localStorage.getItem(`dp_suporte_${AppState.lojaId}`)) > Date.now()) import('./suporte.js').then(m => m.atualizarFaixa()).catch(() => {}); } catch (_) {} }
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;
-  document.getElementById('btn-ajuda').onclick = () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.'));
+  const btnAjuda = document.getElementById('btn-ajuda');
+  if (btnAjuda) btnAjuda.onclick = () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.'));
 
   document.getElementById('btn-pausa').onclick = () => pausarPedidos(!estadoCaixa.pausada);
   document.addEventListener('loja-atualizada', atualizarStatusLoja);
@@ -1097,6 +1098,9 @@ async function abrirEstoqueRapido() {
 // ===================== Menu único de configurações do dono =====================
 // Tudo o que é ajuste da loja fica aqui, separado por assunto, para o painel ter poucos botões.
 const menuConfig = () => [
+  { titulo: '📘 Ajuda', itens: [
+    { icone: '📘', busca: 'ajuda guia manual tutorial como usar duvida aprender passo a passo explicacao', nome: 'Como usar o sistema', dica: 'Guia com pesquisa por palavra: pix, caixa, motoboy...', abrir: () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.')) }
+  ] },
   { titulo: '🍕 Cardápio', itens: [
     { icone: '🍕', busca: 'cardapio produto preco foto oferta promocao estoque item adicional sabor tamanho', nome: 'Produtos e preços', dica: 'Adicionar, editar, fotos, ofertas e estoque', abrir: () => abrirGestaoCardapio() },
     { icone: '📥', busca: 'planilha modelo excel copiar ramo', nome: 'Importar cardápio', dica: 'Modelo pronto do seu ramo ou planilha', abrir: () => abrirImportarCardapio() }

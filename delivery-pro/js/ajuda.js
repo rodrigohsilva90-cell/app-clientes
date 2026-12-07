@@ -147,15 +147,31 @@ const SECOES = [
     <p>Uma vez por semana, baixe o backup em <b>Configurações → Baixar backup da loja</b>.</p>` }
 ];
 
+// Palavras parecidas: quem digita a palavra da esquerda também acha as da direita
+const SINONIMOS = {
+  entregador: 'motoboy', entregadores: 'motoboy', moto: 'motoboy', corrida: 'motoboy', acerto: 'acerto',
+  funcionario: 'equipe', funcionarios: 'equipe', atendente: 'equipe', gerente: 'gerente', senha: 'pin', acesso: 'equipe',
+  sangria: 'sangria', gaveta: 'gaveta', troco: 'troco', fechar: 'fechamento', turno: 'turno', venda: 'pdv',
+  cupom: 'nota fiscal', fiscal: 'nfc', cnpj: 'cpf', nfce: 'nfc',
+  preco: 'produto', foto: 'produto', frete: 'taxa', bairro: 'frete', comprar: 'cliente',
+  cartao: 'maquininha', assinatura: 'plano', vendas: 'relatorio', faturamento: 'relatorio', cozinha: 'preparo'
+};
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 export function abrirAjuda(secaoInicial) {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay dp-tela-cheia aj-overlay';
   overlay.innerHTML = `
     <div class="card aj-janela" role="dialog" aria-label="Como usar o sistema">
       <div class="aj-cabeca">
-        <div><h3>📘 Como usar</h3><small>Toque num assunto para abrir</small></div>
+        <div><h3>📘 Como usar</h3><small>Pesquise uma palavra ou toque num assunto</small></div>
         <button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕ Fechar</button>
       </div>
+      <div class="aj-busca">
+        <input type="text" data-busca placeholder="🔎 O que você procura? Ex.: pix, fechar caixa, motoboy" aria-label="Pesquisar no guia" autocomplete="off" enterkeyhint="search" />
+        <button type="button" class="btn-outline-sm" data-limpar hidden aria-label="Limpar a pesquisa">✕</button>
+      </div>
+      <p class="aj-nada" data-nada hidden>Não achei nada com essa palavra. Tente outra, como <b>caixa</b> ou <b>pedido</b>. <button type="button" class="btn-outline-sm" data-limpar2>Limpar a pesquisa</button></p>
       <div class="aj-indice">${SECOES.map(s => `<button type="button" data-ir="${s.id}">${s.icone} ${s.titulo}</button>`).join('')}</div>
       ${SECOES.map(s => `<details class="aj-secao" id="aj-${s.id}"${s.id === secaoInicial ? ' open' : ''}><summary>${s.icone} ${s.titulo}</summary><div class="aj-corpo">${s.html}</div></details>`).join('')}
     </div>`;
@@ -169,5 +185,71 @@ export function abrirAjuda(secaoInicial) {
     d.open = true;
     d.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+  // ---- Pesquisa por palavra-chave ----
+  const campo = overlay.querySelector('[data-busca]');
+  const nada = overlay.querySelector('[data-nada]');
+  const limpar = overlay.querySelector('[data-limpar]');
+  const indice = overlay.querySelector('.aj-indice');
+  const secoes = [...overlay.querySelectorAll('.aj-secao')].map(el => {
+    const corpo = el.querySelector('.aj-corpo');
+    return { el, corpo, original: corpo.innerHTML, texto: semAcento(el.querySelector('summary').textContent + ' ' + corpo.textContent) };
+  });
+  // Marca em amarelo cada palavra achada (só no texto, sem mexer nas tags)
+  const marcar = (raiz, termos) => {
+    const andar = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+    const nos = []; while (andar.nextNode()) nos.push(andar.currentNode);
+    for (const no of nos) {
+      const t = no.nodeValue; const base = semAcento(t); // mesma quantidade de letras (só tira acentos de letras simples)
+      if (base.length !== t.length) continue;
+      const trechos = [];
+      for (const termo of termos) { let i = base.indexOf(termo); while (i >= 0) { trechos.push([i, i + termo.length]); i = base.indexOf(termo, i + termo.length); } }
+      if (!trechos.length) continue;
+      trechos.sort((a, b) => a[0] - b[0]);
+      const frag = document.createDocumentFragment(); let pos = 0;
+      for (const [a, b] of trechos) { if (a < pos) continue; frag.append(t.slice(pos, a)); const m = document.createElement('mark'); m.textContent = t.slice(a, b); frag.append(m); pos = b; }
+      frag.append(t.slice(pos)); no.replaceWith(frag);
+    }
+  };
+  const pesquisar = () => {
+    const palavras = semAcento(campo.value).split(/\s+/).filter(w => w.length >= 2);
+    limpar.hidden = !campo.value;
+    secoes.forEach(s => { s.corpo.innerHTML = s.original; });
+    if (!palavras.length) {
+      secoes.forEach(s => { s.el.hidden = false; s.el.open = s.el.id === `aj-${secaoInicial}`; s.el.querySelector('.aj-qtd')?.remove(); s.el.parentNode.appendChild(s.el); });
+      indice.hidden = false; nada.hidden = true; return;
+    }
+    // Cada palavra digitada precisa aparecer (ela mesma ou uma parecida). Nota: no título vale mais.
+    const grupos = palavras.map(w => [w, ...Object.entries(SINONIMOS).filter(([k]) => w.length >= 3 && (k.startsWith(w) || w.startsWith(k))).flatMap(([, v]) => v.split(' '))]);
+    const conta = (txt, t) => { let n = 0, i = txt.indexOf(t); while (i >= 0) { n++; i = txt.indexOf(t, i + t.length); } return n; };
+    const notas = secoes.map(s => {
+      const titulo = semAcento(s.el.querySelector('summary').textContent);
+      let nota = 0;
+      for (const g of grupos) {
+        const n = g.reduce((acc, t) => acc + conta(s.texto, t) + (titulo.includes(t) ? 10 : 0), 0);
+        if (!n) return { s, nota: 0 };
+        nota += n;
+      }
+      return { s, nota };
+    });
+    const melhor = Math.max(0, ...notas.map(x => x.nota));
+    let achou = 0;
+    // Mostra do mais certeiro para o menos; abre só os mais certeiros (os outros ficam fechados, com o número de vezes)
+    notas.sort((x, y) => y.nota - x.nota).forEach(({ s, nota }) => {
+      s.el.hidden = !nota;
+      s.el.parentNode.appendChild(s.el);
+      const sum = s.el.querySelector('summary');
+      sum.querySelector('.aj-qtd')?.remove();
+      if (!nota) return;
+      achou++;
+      s.el.open = nota >= melhor * 0.4;
+      if (!s.el.open) { const q = document.createElement('small'); q.className = 'aj-qtd'; q.textContent = ` · aparece aqui também`; sum.appendChild(q); }
+      marcar(s.corpo, [...new Set(grupos.flat())].filter(t => t.length >= 2));
+    });
+    indice.hidden = true; nada.hidden = achou > 0;
+  };
+  campo.addEventListener('input', pesquisar);
+  const zerar = () => { campo.value = ''; pesquisar(); campo.focus(); };
+  limpar.onclick = zerar;
+  overlay.querySelector('[data-limpar2]').onclick = zerar;
   if (secaoInicial) setTimeout(() => overlay.querySelector(`#aj-${secaoInicial}`)?.scrollIntoView({ block: 'start' }), 50);
 }
