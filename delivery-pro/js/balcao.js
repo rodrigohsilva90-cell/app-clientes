@@ -104,45 +104,38 @@ export async function iniciarBalcao(opcoes = {}) {
     ${ehDono ? '<div id="dp-onboarding" class="card"></div>' : ''}
     <!-- Dono/gerente: divergências (passagem de caixa, entrega concluída longe do endereço) com o caminho para ver -->
     <div id="dp-avisos-dono" class="dp-avisos-dono hidden" role="alert"></div>
-    <div class="card painel-topo">
+    <div class="card painel-topo pt2">
       <div class="pt-cabeca">
         <div class="pt-ident">
-          ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
           <div class="pt-loja">${esc(AppState.lojaDados.nome)}</div>
-          <div class="pt-chips">
-            <div id="status-loja" class="pt-chip">⏳ Verificando loja...</div>
-            <div id="status-caixa" class="pt-chip">⏳ Verificando caixa...</div>
-            <div id="status-rede" class="pt-chip"></div>
-            <button id="status-som" type="button" class="pt-chip pt-chip-alerta">🔇 Campainha desligada · toque para ligar</button>
-          </div>
+          ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
         </div>
+        <div class="pt-chips">
+          <div id="status-loja" class="pt-chip">⏳ Verificando loja...</div>
+          <div id="status-caixa" class="pt-chip">⏳ Verificando caixa...</div>
+          <div id="status-rede" class="pt-chip"></div>
+          <button id="status-som" type="button" class="pt-chip pt-chip-alerta">🔇 Campainha desligada · toque para ligar</button>
+        </div>
+        <div class="pt2-venda" data-num="hoje"><span>💰 Vendido hoje</span><b>0</b><button type="button" class="pt-olho" data-olho hidden title="Esconder o valor" aria-label="Esconder o valor">👁️</button></div>
         <button id="btn-pedido-manual" class="pt-cta" type="button"><span class="pt-cta-ico">🧾</span><span>Novo pedido<small>Balcão / Telefone</small></span></button>
       </div>
-      <div class="pt-nums" id="pt-nums">
-        <div class="pt-num" data-num="novo"><b>0</b><span>🔔 Novos esperando</span></div>
-        <div class="pt-num" data-num="preparo"><b>0</b><span>🍳 Em preparo</span></div>
-        <div class="pt-num" data-num="entrega"><b>0</b><span>🛵 Na rota</span></div>
-        <div class="pt-num" data-num="hoje"><button type="button" class="pt-olho" data-olho hidden title="Esconder o valor" aria-label="Esconder o valor">👁️</button><b>0</b><span>💰 Vendido hoje</span></div>
-      </div>
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
-      <div class="pt-grupo">Caixa</div>
-      <div class="painel-botoes pt-grade">
-        <button id="btn-caixa" class="pt-tile" type="button" disabled><i>💰</i><span>Caixa</span></button>
-        ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>💰</i><span>Central do caixa</span></button>' : ''}
-        <button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>
-        <button id="btn-troco-motoboy" class="pt-tile" type="button" hidden><i>💵</i><span>Troco ao motoboy</span></button>
-        <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
-      </div>
-      <div class="pt-grupo">Loja</div>
-      <div class="painel-botoes pt-grade">
-        <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
-        <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
-        <a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>
-        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
-        ${veIndicadores ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
-        ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
-        ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
-      </div>
+    </div>
+
+    <!-- Atalhos numa faixa só (no celular desliza para o lado) -->
+    <div class="pt2-atalhos" id="pt-atalhos">
+      <button id="btn-caixa" class="pt2-at" type="button" disabled><i>💰</i><span>Caixa</span></button>
+      ${veIndicadores ? '<button id="btn-central-caixa" class="pt2-at" type="button"><i>💰</i><span>Central do caixa</span></button>' : ''}
+      <button id="btn-despesa" class="pt2-at" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>
+      <button id="btn-troco-motoboy" class="pt2-at" type="button" hidden><i>💵</i><span>Troco motoboy</span></button>
+      <button id="btn-pausa" class="pt2-at" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
+      <button id="btn-estoque" class="pt2-at" type="button"><i>📦</i><span>Estoque</span></button>
+      <button id="btn-frota" class="pt2-at" type="button"><i>🗺️</i><span>Motoboys</span></button>
+      <a id="btn-cozinha" class="pt2-at" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>
+      ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="pt2-at" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
+      ${veIndicadores ? '<button id="btn-relatorios" class="pt2-at" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
+      ${ehDono ? '<button id="btn-config" class="pt2-at" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt2-at" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
+      ${ehDono ? '' : '<button id="btn-ajuda" class="pt2-at" type="button"><i>📘</i><span>Como usar</span></button>'}
     </div>
 
     <!-- Pix gerado e ainda não confirmado (o pedido só entra na fila depois de pago) -->
@@ -152,27 +145,27 @@ export async function iniciarBalcao(opcoes = {}) {
     <div id="chegadas-motoboy" class="chegadas-motoboy hidden" role="alert"></div>
 
     <!-- Kanban de Pedidos (no celular vira abas com contador) -->
-    <nav class="bc-abas" id="bc-abas">
-      <button type="button" class="ativa" data-aba="novo">🔔 Novos <b data-cont="novo">0</b></button>
-      <button type="button" data-aba="preparo">${AppState.lojaDados.layoutVitrine === 'varejo' ? '📦 Separação' : '🔥 Preparo'} <b data-cont="preparo">0</b></button>
-      <button type="button" data-aba="entrega">🛵 Rota <b data-cont="entrega">0</b></button>
-      <button type="button" data-aba="concluido">✅ Feitos <b data-cont="concluido">0</b></button>
+    <nav class="bc-abas pt2-abas" id="bc-abas">
+      <button type="button" class="ativa" data-aba="novo" data-num="novo"><b data-cont="novo">0</b><span>🔔 Novos</span></button>
+      <button type="button" data-aba="preparo" data-num="preparo"><b data-cont="preparo">0</b><span>${AppState.lojaDados.layoutVitrine === 'varejo' ? '📦 Separação' : '🔥 Preparo'}</span></button>
+      <button type="button" data-aba="entrega" data-num="entrega"><b data-cont="entrega">0</b><span>🛵 Rota</span></button>
+      <button type="button" data-aba="concluido"><b data-cont="concluido">0</b><span>✅ Feitos</span></button>
     </nav>
-    <div class="kanban" id="kanban">
+    <div class="kanban pt2-quadro" id="kanban">
       <div class="ativa" data-coluna="novo">
-        <h3 style="margin-bottom:8px;">🔔 Novos Pedidos</h3>
+        <h3 class="pt2-colh">🔔 Novos <i class="pt2-c-novo" data-cont="novo">0</i></h3>
         <div id="col-novo"></div>
       </div>
       <div data-coluna="preparo">
-        <h3 style="margin-bottom:8px;">${AppState.lojaDados.layoutVitrine === 'varejo' ? '📦 Em Separação' : '🔥 Em Preparo'}</h3>
+        <h3 class="pt2-colh">${AppState.lojaDados.layoutVitrine === 'varejo' ? '📦 Em separação' : '🔥 Em preparo'} <i class="pt2-c-preparo" data-cont="preparo">0</i></h3>
         <div id="col-preparo"></div>
       </div>
       <div data-coluna="entrega">
-        <h3 style="margin-bottom:8px;">🛵 Saiu para Entrega</h3>
+        <h3 class="pt2-colh">🛵 Na rota <i class="pt2-c-entrega" data-cont="entrega">0</i></h3>
         <div id="col-entrega"></div>
       </div>
       <div data-coluna="concluido">
-        <h3 style="margin-bottom:8px;">✅ Concluídos hoje</h3>
+        <h3 class="pt2-colh">✅ Feitos hoje <i class="pt2-c-concluido" data-cont="concluido">0</i></h3>
         <div id="col-concluido"></div>
       </div>
     </div>
@@ -292,7 +285,7 @@ export async function iniciarBalcao(opcoes = {}) {
   };
   // Sem endereço da loja, o cliente não vê mapa nem cálculo de entrega: avisa o dono
   if (ehDono && !coordsValidas(AppState.lojaDados.localizacao)) {
-    document.querySelector('.painel-topo').insertAdjacentHTML('afterend', `<div class="card aviso-endereco">⚠ <span><strong>A loja ainda não tem endereço.</strong> Sem ele, o cliente não vê o mapa nem o valor da entrega.</span><button class="btn-primary" type="button" id="btn-por-endereco" style="width:auto;">📍 Colocar endereço</button></div>`);
+    (document.getElementById('pt-atalhos') || document.querySelector('.painel-topo')).insertAdjacentHTML('afterend', `<div class="card aviso-endereco">⚠ <span><strong>A loja ainda não tem endereço.</strong> Sem ele, o cliente não vê o mapa nem o valor da entrega.</span><button class="btn-primary" type="button" id="btn-por-endereco" style="width:auto;">📍 Colocar endereço</button></div>`);
     document.getElementById('btn-por-endereco').onclick = () => abrirConfigEntrega();
   }
   escutarPedidosDeAjuda();
@@ -510,16 +503,16 @@ function chipStatus(el, tipo, texto) {
   el.className = `pt-chip pt-chip-${tipo}`;
   el.innerHTML = `${tipo === 'ok' ? '<span class="pt-ponto"></span>' : ''}${esc(texto)}`;
 }
-// Topo do painel: quadrado com ícone grande
+// Atalho do painel: botãozinho com ícone (faixa de atalhos)
 function tile(btn, icone, texto, extra) {
   if (!btn) return;
-  btn.className = `pt-tile${extra ? ' ' + extra : ''}`;
+  btn.className = `pt2-at${extra ? ' ' + extra : ''}`;
   btn.innerHTML = `<i>${icone}</i><span>${esc(texto)}</span>`;
 }
 // Contadores ao vivo do topo: novos, em preparo, na rota e vendido hoje (valor só para dono/gerente)
 function desenharNumeros() {
-  const box = document.getElementById('pt-nums');
-  if (!box) return;
+  if (!document.getElementById('bc-abas')) return;
+  const box = document;
   const conta = (st) => ultimosPedidos.filter(p => p.status === st).length;
   const pinta = (chave, valor, texto) => {
     const c = box.querySelector(`[data-num="${chave}"]`);
@@ -576,8 +569,8 @@ function renderizarColunas() {
   });
   desenharNumeros();
   for (const st of ['novo', 'preparo', 'entrega']) {
-    const b = document.querySelector(`#bc-abas [data-cont="${st}"]`);
-    if (b) { const n = ultimosPedidos.filter(p => p.status === st).length; b.textContent = n; b.classList.toggle('tem', n > 0); }
+    const n = ultimosPedidos.filter(p => p.status === st).length;
+    document.querySelectorAll(`[data-cont="${st}"]`).forEach(b => { b.textContent = n; b.classList.toggle('tem', n > 0); });
   }
 }
 
@@ -674,8 +667,7 @@ function renderizarConcluidos() {
   if (!col) return;
   const ok = concluidosHoje.filter(p => p.status === 'concluido');
   const total = ok.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
-  const contConc = document.querySelector('#bc-abas [data-cont="concluido"]');
-  if (contConc) contConc.textContent = concluidosHoje.length;
+  document.querySelectorAll('[data-cont="concluido"]').forEach(c => { c.textContent = concluidosHoje.length; });
   col.innerHTML = `
     <div class="card conc-resumo"><span>${ok.length} pedido(s) hoje</span>${papel === 'dono' ? `<strong>${formatarCentavos(total)}</strong>` : ''}</div>
     ${concluidosHoje.slice(0, 30).map(p => `
@@ -728,9 +720,8 @@ function criarCardPedidoBalcao(p) {
   // Tempo desde o pedido: verde até 25 min, amarelo até 35, vermelho pulsante depois
   const sla = !emAberto || !p.criadoEm?.toMillis ? '' : minutos >= 35 ? ' sla-vermelho' : minutos >= 25 ? ' sla-amarelo' : ' sla-verde';
   const chegou = p.tipoEntrega === 'retirada' && p.clienteChegouEm && emAberto;
-  div.className = `card${p.status === 'novo' && minutos >= MIN_ALERTA ? ' pedido-atrasado' : ''}${sla}${chegou ? ' cliente-chegou' : ''}`;
+  div.className = `card pc2 pc2-${p.status}${p.status === 'novo' && minutos >= MIN_ALERTA ? ' pedido-atrasado' : ''}${sla}${chegou ? ' cliente-chegou' : ''}`;
   if (chegou && !clientesChegaramAvisados.has(p.id)) { clientesChegaramAvisados.add(p.id); tocarAvisoChegada(); }
-  div.style.borderLeft = p.status === 'novo' ? '4px solid var(--danger)' : '4px solid var(--primary)';
 
   // Cartão enxuto: na frente só o essencial e o botão principal; o resto fica em "Ver detalhes"
   const naBagNaLoja = p.status === 'entrega' && p.motoboyCoords && p.motoboyCoords.naLoja;
@@ -742,7 +733,7 @@ function criarCardPedidoBalcao(p) {
   let principal = '';
   let secundarios = '';
   if (p.status === 'novo') {
-    principal = `<div class="pc-acoes"><button class="btn-primary" data-next="preparo">Aceitar</button><button class="btn-outline-sm gc-perigo" data-recusar="1">Recusar</button></div>`;
+    principal = `<div class="pc-acoes"><button class="btn-primary pc2-aceitar" data-next="preparo">✓ Aceitar</button><button class="btn-outline-sm gc-perigo" data-recusar="1">Recusar</button></div>`;
   } else if (p.status === 'preparo') {
     if (p.tipoEntrega === 'retirada') principal = `<button class="btn-primary" data-next="concluido">✅ Cliente retirou</button>`;
     else if (p.liberadoEm) {
@@ -777,21 +768,41 @@ function criarCardPedidoBalcao(p) {
     : p.status === 'preparo' && p.pronto ? `<div class="pedido-pronto">✅ ${textoLoja('Cozinha', AppState.lojaDados)}: pronto</div>`
     : p.status === 'preparo' ? `<div class="pedido-na-cozinha">🍳 ${textoLoja('Cozinha', AppState.lojaDados)}: preparando</div>` : '';
 
+  // Cartão: faixa colorida, nº, nome, tempo; etiquetas; valor com a forma de pagamento
+  const atrasoNovo = p.status === 'novo' && minutos >= MIN_ALERTA;
+  const corTempo = atrasoNovo || minutos >= 35 ? 'vermelho' : minutos >= 25 ? 'amarelo' : 'verde';
+  const trocoCent = p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0;
+  const nomePlat = p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : '';
+  const pg = pagoOk ? ['pago', `✅ PAGO${nomePlat || (p.formaPagamento === 'pix' ? ' no Pix' : '')}`]
+    : p.formaPagamento === 'dinheiro' ? ['din', `💵 Dinheiro${trocoCent ? ` · troco ${formatarCentavos(trocoCent)}` : ''}`]
+    : ['cartao', 'cartao_entrega'].includes(p.formaPagamento) ? ['car', `💳 Cartão${p.formaPagamento === 'cartao_entrega' || p.tipoEntrega !== 'retirada' ? ' na entrega' : ''}`]
+    : p.formaPagamento === 'pix' ? ['pix', '💠 Pix']
+    : ['outro', esc(p.formaPagamento || '')];
+  const obsCurta = p.observacao ? String(p.observacao).trim() : '';
+  const previa = (p.itens || []).map(i => `${i.quantidade}x ${i.nome}`).join(', ');
   div.innerHTML = `
-    <div class="pc-topo">
-      <strong>#${esc(p.numeroPedido || p.id.slice(0, 4))} · ${esc(primeiroNome)}${p.clienteVip ? ' <span class="badge-vip" title="Cliente fiel">⭐</span>' : ''}</strong>
-      ${p.criadoEm?.toMillis ? `<span class="pedido-idade${(p.status === 'novo' && minutos >= MIN_ALERTA) || (emAberto && minutos >= 35) ? ' alerta' : ''}">⏱ ${minutos} min</span>` : ''}
+    <div class="pc2-faixa"></div>
+    <div class="pc-topo pc2-topo">
+      <span class="pc2-num">#${esc(p.numeroPedido || p.id.slice(0, 4))}</span>
+      <strong class="pc2-nome">${esc(primeiroNome)}${p.clienteVip ? ' <span class="badge-vip" title="Cliente fiel">⭐</span>' : ''}</strong>
+      ${p.criadoEm?.toMillis ? `<span class="pedido-idade pc2-tempo pc2-t-${emAberto ? corTempo : 'neutro'}${atrasoNovo || (emAberto && minutos >= 35) ? ' alerta' : ''}">⏱ ${minutos} min</span>` : ''}
     </div>
-    <div class="pc-linha pc-resumo">
-      <span>${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`} · ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}${p.fiscal ? ' · <span title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}${p.observacao ? ' · <span title="O cliente deixou uma observação">📝 Obs.</span>' : ''}${p.origem === 'guia' ? ' · <span title="O cliente achou a loja pelo Guia de Lojas">🗺️ Guia</span>' : ''}</span>
-      <span><strong>${formatarCentavos(p.totalCentavos)}</strong> ${pagoOk ? `<strong class="pago-ok">✅ PAGO${p.plataforma && p.plataforma.nome ? ` NO ${esc(String(p.plataforma.nome).toUpperCase())}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : ''}</strong>` : esc(({ dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', pix: 'Pix' })[p.formaPagamento] || p.formaPagamento || '')}</span>
+    <div class="pc2-tags">
+      <span class="pc2-tag">${p.tipoEntrega === 'retirada' ? '🏪 Retirada' : `🛵 ${esc(bairro || 'Entrega')}`}</span>
+      <span class="pc2-tag">${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}</span>
+      ${obsCurta ? `<span class="pc2-tag pc2-tag-obs" title="Observação do cliente">📝 ${esc(obsCurta.length > 40 ? obsCurta.slice(0, 38) + '…' : obsCurta)}</span>` : ''}
+      ${p.fiscal ? '<span class="pc2-tag" title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}
+      ${p.origem === 'guia' ? '<span class="pc2-tag" title="O cliente achou a loja pelo Guia de Lojas">🗺️ Guia</span>' : ''}
+    </div>
+    <div class="pc2-valor">
+      <b>${formatarCentavos(p.totalCentavos)}</b>
+      <span class="pc2-pg pc2-pg-${pg[0]}${pagoOk ? ' pago-ok' : ''}">${pg[1]}</span>
     </div>
     ${p.formaPagamento === 'pix' && !pagoOk && !['concluido', 'cancelado'].includes(p.status) ? `<div class="pc-troco">🛡️ Pix combinado: só conte como pago quando o dinheiro aparecer no extrato da sua conta. Print de comprovante não vale.${pixLoja() ? ' <button type="button" class="btn-outline-sm" data-pix-qr>💠 QR Pix</button>' : ''}</div>` : ''}
-    ${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? `<div class="pc-troco">💵 Troco: ${formatarCentavos(p.trocoParaCentavos - p.totalCentavos)}</div>` : ''}
     ${situacao}
-    ${principal}
-    <details class="pc-detalhes" data-detalhes${cardsAbertos.has(p.id) ? ' open' : ''}>
-      <summary>Ver detalhes</summary>
+    ${principal ? `<div class="pc2-acao">${principal}</div>` : ''}
+    <details class="pc-detalhes pc2-det" data-detalhes${cardsAbertos.has(p.id) ? ' open' : ''}>
+      <summary><span class="pc2-previa">${esc(previa || 'Ver o pedido')}</span><span class="pc2-ver">Ver detalhes</span></summary>
       <p class="pc-linha"><strong>${esc(p.clienteNome)}</strong> ${p.clienteWhatsapp ? `· ${esc(p.clienteWhatsapp)}` : ''}</p>
       ${p.clienteVip ? `<p class="gc-dica">⭐ Cliente fiel (${esc(p.clientePedidosAntes)} pedidos): que tal um mimo ou prioridade no preparo?</p>` : ''}
       ${p.recebedorNome ? `<p class="pc-linha">👤 Quem recebe: <strong>${esc(p.recebedorNome)}</strong>${p.recebedorWhats ? ` (${esc(p.recebedorWhats)})` : ''}</p>` : ''}
@@ -1613,7 +1624,7 @@ function telaSoEquipe(root, motivo, cozinha) {
 // Alerta vermelho no topo do painel, com som, até alguém marcar como resolvido.
 let ajudasVistas = null;
 function escutarPedidosDeAjuda() {
-  if (!document.getElementById('bc-ajudas')) document.querySelector('.painel-topo')?.insertAdjacentHTML('afterend', '<div id="bc-ajudas"></div>');
+  if (!document.getElementById('bc-ajudas')) (document.getElementById('pt-atalhos') || document.querySelector('.painel-topo'))?.insertAdjacentHTML('afterend', '<div id="bc-ajudas"></div>');
   onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('ajudaAberta', '==', true)), (snap) => {
     const lista = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     const novos = ajudasVistas ? lista.filter(p => !ajudasVistas.has(p.id)) : [];
