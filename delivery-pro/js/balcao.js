@@ -120,22 +120,24 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-pedido-manual" class="pt-cta" type="button"><span class="pt-cta-ico">🧾</span><span>Novo pedido<small>Balcão / Telefone</small></span></button>
       </div>
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
-    </div>
-
-    <!-- Atalhos numa faixa só (no celular desliza para o lado) -->
-    <div class="pt2-atalhos" id="pt-atalhos">
-      <button id="btn-caixa" class="pt2-at" type="button" disabled><i>💰</i><span>Caixa</span></button>
-      ${veIndicadores ? '<button id="btn-central-caixa" class="pt2-at" type="button"><i>💰</i><span>Central do caixa</span></button>' : ''}
-      <button id="btn-despesa" class="pt2-at" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>
-      <button id="btn-troco-motoboy" class="pt2-at" type="button" hidden><i>💵</i><span>Troco motoboy</span></button>
-      <button id="btn-pausa" class="pt2-at" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
-      <button id="btn-estoque" class="pt2-at" type="button"><i>📦</i><span>Estoque</span></button>
-      <button id="btn-frota" class="pt2-at" type="button"><i>🗺️</i><span>Motoboys</span></button>
-      <a id="btn-cozinha" class="pt2-at" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>
-      ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="pt2-at" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
-      ${veIndicadores ? '<button id="btn-relatorios" class="pt2-at" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
-      ${ehDono ? '<button id="btn-config" class="pt2-at" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt2-at" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
-      ${ehDono ? '' : '<button id="btn-ajuda" class="pt2-at" type="button"><i>📘</i><span>Como usar</span></button>'}
+      <div class="pt-grupo">Caixa</div>
+      <div class="painel-botoes pt-grade">
+        <button id="btn-caixa" class="pt-tile" type="button" disabled><i>💰</i><span>Caixa</span></button>
+        ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>💰</i><span>Central do caixa</span></button>' : ''}
+        <button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>
+        <button id="btn-troco-motoboy" class="pt-tile" type="button" hidden><i>💵</i><span>Troco ao motoboy</span></button>
+        <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
+      </div>
+      <div class="pt-grupo">Loja</div>
+      <div class="painel-botoes pt-grade">
+        <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
+        <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
+        <a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>
+        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
+        ${veIndicadores ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
+        ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
+        ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
+      </div>
     </div>
 
     <!-- Pix gerado e ainda não confirmado (o pedido só entra na fila depois de pago) -->
@@ -503,10 +505,10 @@ function chipStatus(el, tipo, texto) {
   el.className = `pt-chip pt-chip-${tipo}`;
   el.innerHTML = `${tipo === 'ok' ? '<span class="pt-ponto"></span>' : ''}${esc(texto)}`;
 }
-// Atalho do painel: botãozinho com ícone (faixa de atalhos)
+// Topo do painel: quadrado com ícone grande
 function tile(btn, icone, texto, extra) {
   if (!btn) return;
-  btn.className = `pt2-at${extra ? ' ' + extra : ''}`;
+  btn.className = `pt-tile${extra ? ' ' + extra : ''}`;
   btn.innerHTML = `<i>${icone}</i><span>${esc(texto)}</span>`;
 }
 // Contadores ao vivo do topo: novos, em preparo, na rota e vendido hoje (valor só para dono/gerente)

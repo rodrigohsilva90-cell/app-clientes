@@ -2701,3 +2701,5 @@ textarea.ap-campo { resize: vertical; }
 .pc2-acao .pc-acoes > button { margin: 0; }
 .pc2-acao .btn-primary[data-next], .pc2-acao .btn-primary[data-liberar] { margin-top: 0; min-height: 48px; }
 .pc2-acao .pc-acoes > .btn-outline-sm { min-height: 48px; }
+/* v158: atalhos de volta em quadrados grandes dentro do topo */
+.pt2 .pt-grupo { margin-top: 14px; }

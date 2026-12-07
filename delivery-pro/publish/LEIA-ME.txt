@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 8932a73e685573eee46a0f85ba17a246feaf37b4b69030d8c24ec5e6657b1bbe).
+worker.js = cópia EXATA do que está no ar (sha256 6f76f87fcbda5d3ab0b68763e778d410728c5da2d545ac70ce92ba3b9a32ce93).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -683,3 +683,8 @@ v157 (07/12/2026) — Tela de Pedidos com visual novo (pedido do dono)
 - Cartão do pedido: faixa colorida no topo (vermelha = novo, laranja = preparo, azul = rota), nº em destaque, tempo colorido (verde até 25 min, amarelo até 35, vermelho depois), etiquetas (Retirada/bairro, itens, observação escrita, CPF, Guia), valor grande com a forma de pagamento colorida (PAGO, Dinheiro com troco, Cartão, Pix), "✓ Aceitar" verde, e a lista dos itens ao lado de "Ver detalhes".
 - Só aparência: mesmos botões, avisos e detalhes. Testado no navegador (celular, tablet e computador): abas, aceitar, ver detalhes; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v157.
+
+v158 (07/12/2026) — Botões da tela principal de volta em quadrados grandes (pedido do dono)
+- Os atalhos (Caixa, Central do caixa, Despesa/Sangria, Troco ao motoboy, Pausar pedidos, Estoque, Motoboys, Cozinha, Mesas, Relatórios, Configurações) voltaram a ser quadrados grandes com ícone, separados em "Caixa" e "Loja", dentro do cartão do topo, como antes da v157.
+- O resto da v157 continua (topo compacto, abas com números, cartões de pedido novos).
+- sw.js: delivery-pro-v158.
