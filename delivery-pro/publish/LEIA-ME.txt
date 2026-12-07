@@ -541,4 +541,5 @@ Privacidade do entregador + chat da entrega (sw v91):
   tirar os 10%. Cada pagamento vira venda origem 'mesa' com taxaServicoCentavos à parte.
 - Fechamento do caixa: linha "🍽 10% dos garçons" separada do faturamento (turno.js tira a taxa do total).
 - firestore.rules: blocos novos de mesas/cozinha/presença; garçom não lê pedidos (testado no emulador, 24/24).
+  Publicadas no Firebase (delivery-pro-38f75) em 07/12/2026 com o ok do dono (firebase deploy --only firestore:rules).
 - Publicação desta versão usou o KV temporário "delivery-pro-publicacao-temp" (pode ser apagado com o ok do dono).
