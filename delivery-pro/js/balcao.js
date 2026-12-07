@@ -274,6 +274,8 @@ export async function iniciarBalcao(opcoes = {}) {
   document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono });
   document.getElementById('btn-troco-motoboy').onclick = () => abrirTrocoMotoboy({ turnoId: estadoCaixa && estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null, terminalId: (estadoCaixa && estadoCaixa.terminalId) || null });
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
+  // 🆘 Suporte remoto em andamento (lembrete neste aparelho): mostra a faixa "Suporte online" no topo
+  if (ehDono) { try { if (Number(localStorage.getItem(`dp_suporte_${AppState.lojaId}`)) > Date.now()) import('./suporte.js').then(m => m.atualizarFaixa()).catch(() => {}); } catch (_) {} }
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;
   document.getElementById('btn-ajuda').onclick = () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.'));
 
@@ -1114,6 +1116,7 @@ const menuConfig = () => [
   { titulo: '💰 Caixa', itens: [
     { icone: '💰', busca: 'caixa taxa maquininha cartao debito credito troco fundo meta', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },
     { icone: '⚙', busca: 'caixa caixas pdv terminal gaveta pin tirar item', nome: limitesLoja(AppState.lojaDados).caixas > 1 ? `Configurar caixas (até ${limitesLoja(AppState.lojaDados).caixas})` : 'Configurar o caixa', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
+    { icone: '🆘', busca: 'suporte ajuda remoto assistencia acesso ver problema atendimento socorro', nome: 'Suporte remoto', dica: 'Código para o suporte ver o seu painel (sem mudar nada)', abrir: () => import('./suporte.js').then(m => m.abrirSuporteRemoto()).catch(() => showToast('Não foi possível abrir agora.')) },
     { icone: '🔐', busca: 'pin senha cancelar cancelamento reabrir estorno estornar supervisor autorizar', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() },
     { icone: '🧾', busca: 'nota fiscal nfce nfc-e cpf cnpj cupom sefaz paulista', nome: cadeadoPro('Nota fiscal (CPF e NFC-e)'), dica: 'CPF/CNPJ na nota e emissão da Nota Fiscal Paulista', abrir: () => exigirPro('A nota fiscal') && import('./config-fiscal.js').then(m => m.abrirConfigFiscal()) }
   ] },

@@ -10,6 +10,7 @@ let lojas = [];
 let stats = {};
 let filtro = 'todas';
 let busca = '';
+let suportes = {}; // lojaId -> até quando o dono liberou o 🆘 Suporte remoto (ms)
 
 async function api(corpo) {
   const token = await auth.currentUser.getIdToken();
@@ -45,7 +46,16 @@ export async function iniciarMaster() {
     return;
   }
   render();
+  carregarSuportes();
   carregarEstatisticas();
+}
+
+async function carregarSuportes() {
+  try {
+    const r = await api({ acao: 'suportes' });
+    suportes = Object.fromEntries((r.ativos || []).map(x => [x.lojaId, x.ateMs]));
+    render();
+  } catch (err) { console.error('suportes', err); }
 }
 
 async function carregarEstatisticas() {
@@ -101,6 +111,18 @@ function render() {
       <a class="btn-outline-sm" href="/demo" target="_blank" rel="noopener" style="text-decoration:none;">🛵 Simulador de rota</a>
       <button class="btn-outline-sm" id="ms-config">⚙ Configurações</button>
     </div>
+    ${(() => {
+      const ativos = lojas.filter(l => suportes[l.id] > Date.now());
+      return `<div class="card ms-suporte">
+        <h3>🆘 Suporte remoto</h3>
+        <p class="gc-dica">Peça ao dono tocar em ⚙ Configurações → 🆘 Suporte remoto e te dizer o número que aparece (muda a cada 60 segundos).</p>
+        <form class="ms-sup-entrar" data-sup-form>
+          <input data-sup-codigo inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="Código do cliente" />
+          <button class="btn-primary" type="submit" style="width:auto;">Entrar</button>
+        </form>
+        ${ativos.map(l => `<div class="tr-linha"><span><strong>${esc(l.nome)}</strong> · sessão até ${new Date(suportes[l.id]).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><button class="btn-outline-sm" data-suporte="${esc(l.id)}">👀 Voltar à loja</button></div>`).join('')}
+      </div>`;
+    })()}
     <div class="ms-lista">
       ${visiveis.length ? visiveis.map(cartao).join('') : '<div class="card"><p class="gc-dica">Nenhuma loja neste filtro.</p></div>'}
     </div>
@@ -122,6 +144,22 @@ function render() {
   root.querySelectorAll('[data-limites]').forEach(b => b.onclick = () => mudarLimites(b.dataset.limites));
   root.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => executar(b.dataset.loja, b.dataset.acao, b.dataset.dias, b.dataset.manter === '1'));
   root.querySelectorAll('[data-desbloquear]').forEach(b => b.onclick = () => desbloquear(b.dataset.desbloquear));
+  root.querySelectorAll('[data-suporte]').forEach(b => b.onclick = () => abrirSuporte(lojas.find(l => l.id === b.dataset.suporte)));
+  const supForm = root.querySelector('[data-sup-form]');
+  if (supForm) supForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const campo = supForm.querySelector('[data-sup-codigo]');
+    const codigo = campo.value.replace(/\D/g, '');
+    if (codigo.length !== 6) { showToast('Digite os 6 números do código do cliente.'); return; }
+    const btn = supForm.querySelector('button'); btn.disabled = true;
+    try {
+      const r = await api({ acao: 'suporteEntrar', codigo });
+      suportes[r.lojaId] = r.ateMs;
+      showToast(`🟢 Conectado à ${r.nome}. O dono vê que você está online.`, 5000);
+      render();
+      abrirSuporte(lojas.find(l => l.id === r.lojaId) || { id: r.lojaId, nome: r.nome });
+    } catch (err) { btn.disabled = false; showToast(err.message, 6000); campo.select(); }
+  };
 }
 
 function cartao({ l, ass, st, parada, vencendo }) {
@@ -151,6 +189,7 @@ function cartao({ l, ass, st, parada, vencendo }) {
       ${parada ? '<div class="pedido-aviso">⚠ Loja pagante parada há 5 dias ou mais — ligue para o dono antes que ele cancele.</div>' : ''}
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
       <div class="ms-acoes">
+        ${suportes[l.id] > Date.now() ? `<button class="btn-primary" style="width:auto; font-size:13px; padding:6px 12px;" data-suporte="${esc(l.id)}">🆘 Voltar à sessão de suporte</button>` : ''}
         ${zap ? `<a class="btn-outline-sm" href="https://wa.me/55${esc(zap.replace(/^55/, ''))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
         ${l.slug ? `<a class="btn-outline-sm" href="/demo?loja=${esc(l.slug)}" target="_blank" rel="noopener" title="Simular uma entrega saindo desta loja">🎬 Simular entrega</a>` : ''}
         ${l.demo ? `<a class="btn-outline-sm" href="/${esc(l.slug || '')}/painel" target="_blank" rel="noopener">🛠 Montar loja</a><button class="btn-primary" style="width:auto; font-size:13px; padding:6px 12px;" data-transferir="${esc(l.id)}">🤝 Entregar ao cliente</button><button class="btn-outline-sm" data-fotos="${esc(l.id)}">📷 Colocar fotos</button>` : ''}
@@ -636,4 +675,120 @@ function abrirExcluir(loja) {
       render();
     } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = 'Excluir de vez'; }
   };
+}
+
+// ===================== 🆘 Suporte remoto: ver o painel da loja (só leitura) =====================
+const NOME_STATUS = { aguardando_pagamento: '⏳ Aguardando Pix', novo: '🆕 Novo', preparo: '👨‍🍳 Em preparo', pronto: '✅ Pronto', entrega: '🛵 Em rota', concluido: '✔ Concluído', cancelado: '✖ Cancelado', ocorrencia: '⚠ Ocorrência' };
+const NOME_PAPEL = { dono: 'Dono', balcao: 'Balcão', cozinha: 'Cozinha', garcom: 'Garçom' };
+const NOME_FRETE = { fixo: 'Taxa fixa', faixas: 'Por distância (faixas)', km: 'Por km', bairro: 'Por bairro', gratis: 'Grátis', texto: 'Texto livre', nenhum: '⚠ Não configurado' };
+
+async function abrirSuporte(loja) {
+  if (!loja) return;
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.innerHTML = `
+    <div class="card ms-sup-card" role="dialog" aria-modal="true">
+      <div class="ms-sup-topo">
+        <div><h3>👀 ${esc(loja.nome)}</h3><small class="gc-dica" data-ate>Só ver: você não consegue mudar nada.</small></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;"><button class="btn-outline-sm" type="button" data-recarregar>↻</button><button class="btn-outline-sm gc-perigo" type="button" data-encerrar>Encerrar suporte</button><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
+      </div>
+      <div class="rl-periodos ms-sup-abas">
+        <button type="button" class="rl-chip ativo" data-aba="resumo">📋 Resumo</button>
+        <button type="button" class="rl-chip" data-aba="pedidos">📦 Pedidos</button>
+        <button type="button" class="rl-chip" data-aba="cardapio">🍔 Cardápio</button>
+        <button type="button" class="rl-chip" data-aba="caixa">💰 Caixa e equipe</button>
+      </div>
+      <div data-corpo><p class="gc-dica">Carregando...</p></div>
+    </div>`;
+  document.body.appendChild(ov);
+  const corpo = ov.querySelector('[data-corpo]');
+  let d = null, aba = 'resumo';
+  // Presença: o dono vê que você está online e em qual aba (a cada 15 s e ao trocar de aba)
+  const presenca = (extra = {}) => api({ acao: 'suportePresenca', lojaId: loja.id, aba, ...extra }).catch(err => { if (err.status === 403) { clearInterval(batida); corpo.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; delete suportes[loja.id]; render(); } });
+  const batida = setInterval(() => { if (!ov.isConnected) return clearInterval(batida); if (!document.hidden) presenca(); }, 15000);
+  ov.querySelector('[data-fechar]').onclick = () => { clearInterval(batida); presenca({ saiu: true }); ov.remove(); };
+  ov.querySelector('[data-encerrar]').onclick = async () => {
+    clearInterval(batida);
+    try { await api({ acao: 'suporteSair', lojaId: loja.id }); } catch (_) {}
+    delete suportes[loja.id]; ov.remove(); render(); showToast('Sessão de suporte encerrada.');
+  };
+  const reais = (c) => formatarCentavos(Number(c) || 0);
+  const horaMs = (ms) => (ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+  const sim = (b) => (b ? '✅ Sim' : '— Não');
+  const linha = (rot, val) => `<div class="tr-linha"><span>${rot}</span><strong>${val}</strong></div>`;
+
+  const telas = {
+    resumo() {
+      const l = d.loja;
+      const avisos = [];
+      if (!l.assinaturaAtiva) avisos.push('🔴 Assinatura vencida ou bloqueada: a loja não recebe pedidos online.');
+      if (l.aberta === false) avisos.push(`🔒 A loja aparece fechada para os clientes (${esc(l.situacaoTexto || 'fechada')}).`);
+      if (l.pausada) avisos.push('⏸ Os pedidos estão pausados.');
+      if (!l.temHorarios) avisos.push('🕒 Sem horários cadastrados.');
+      if (l.frete === 'nenhum') avisos.push('🛵 Taxa de entrega não configurada.');
+      if (!l.temLocalizacao) avisos.push('📍 Endereço da loja não marcado no mapa (frete por distância não funciona).');
+      if (!d.cardapio.produtos.length) avisos.push('🍔 Cardápio vazio.');
+      if (d.cardapio.produtos.some(p => p.incompleto)) avisos.push('🧾 Há produtos com cadastro incompleto.');
+      if (!l.caixaAberto) avisos.push('💰 O caixa está fechado.');
+      if (!d.entregadores.length && l.modoOperacao !== 'retirada') avisos.push('🛵 Nenhum entregador cadastrado.');
+      return `
+        ${avisos.length ? `<div class="ms-sup-avisos"><strong>Pontos para olhar</strong><ul>${avisos.map(a => `<li>${a}</li>`).join('')}</ul></div>` : '<p class="gc-dica">✅ Nada fora do normal à primeira vista.</p>'}
+        ${linha('Plano', `${esc(l.plano || '—')}${l.emTeste ? ' (teste)' : ''}${l.vence ? ` · vence ${new Date(l.vence).toLocaleDateString('pt-BR')}` : ''}`)}
+        ${linha('Situação para o cliente', l.aberta == null ? '—' : l.aberta ? '🟢 Aberta' : `🔴 ${esc(l.situacaoTexto || 'Fechada')}`)}
+        ${linha('Modo de hoje', esc(l.modoOperacao === 'retirada' ? 'Só retirada' : l.modoOperacao || 'Entrega e retirada'))}
+        ${linha('Taxa de entrega', esc(NOME_FRETE[l.frete] || l.frete))}
+        ${linha('Pedido mínimo', l.pedidoMinimoCentavos ? reais(l.pedidoMinimoCentavos) : '—')}
+        ${linha('Tempo de preparo', esc(l.tempoPreparo || '—'))}
+        ${linha('Pix automático', sim(l.pixAutomatico))}
+        ${linha('Salão e mesas', l.salao ? `✅ ${l.mesas} mesa(s)` : '— Não')}
+        ${linha('Cartão fidelidade', sim(l.fidelidade))}
+        ${linha('Guia de Lojas', sim(l.guia))}
+        ${linha('Estrelas', l.estrelas ? `⭐ ${String(l.estrelas).replace('.', ',')} (${l.avaliacoes})` : `🆕 ${l.avaliacoes} avaliação(ões)`)}
+        ${l.slug ? `<p style="margin-top:10px;"><a class="btn-outline-sm" href="/${esc(l.slug)}" target="_blank" rel="noopener" style="text-decoration:none;">🔗 Abrir o cardápio da loja</a></p>` : ''}`;
+    },
+    pedidos() {
+      if (!d.pedidos.length) return '<p class="gc-dica">Nenhum pedido nas últimas 48 horas.</p>';
+      const abertos = d.pedidos.filter(p => ['aguardando_pagamento', 'novo', 'preparo', 'pronto', 'entrega'].includes(p.status));
+      return `<p class="gc-dica">Últimas 48 horas: ${d.pedidos.length} pedido(s), ${abertos.length} em andamento. Só o primeiro nome do cliente.</p>
+        <div class="ms-sup-tabela">${d.pedidos.map(p => `
+          <div class="ms-sup-ped">
+            <strong>#${esc(String(p.numero || '—'))}</strong>
+            <span>${esc(NOME_STATUS[p.status] || p.status || '—')}</span>
+            <span>${reais(p.totalCentavos)} · ${esc(p.forma || '—')}${p.pagamentoStatus ? ` (${esc(p.pagamentoStatus)})` : ''}</span>
+            <small>${horaMs(p.criadoEmMs)} · ${esc(p.mesa ? `Mesa ${p.mesa}` : p.tipoEntrega || p.origem || '—')}${p.temMotoboy ? ' · 🛵 com motoboy' : ''}${p.cliente ? ` · ${esc(p.cliente)}` : ''}</small>
+          </div>`).join('')}</div>`;
+    },
+    cardapio() {
+      const { categorias, produtos } = d.cardapio;
+      if (!produtos.length) return '<p class="gc-dica">Cardápio vazio.</p>';
+      const grupos = [...categorias.map(c => ({ nome: c.nome, itens: produtos.filter(p => p.categoriaId === c.id) })), { nome: 'Sem categoria', itens: produtos.filter(p => !categorias.some(c => c.id === p.categoriaId)) }].filter(g => g.itens.length);
+      return `<p class="gc-dica">${produtos.length} produto(s) em ${categorias.length} categoria(s). Sem foto: ${produtos.filter(p => !p.foto).length}.</p>
+        ${grupos.map(g => `<h4 class="gc-subtitulo">${esc(g.nome)} <small>(${g.itens.length})</small></h4>${g.itens.map(p => `
+          <div class="tr-linha"><span>${p.foto ? '' : '🚫📷 '}${esc(p.nome)}${p.incompleto ? ' <small>(incompleto)</small>' : ''}${p.controlarEstoque ? ` <small>· estoque ${p.estoque}</small>` : ''}</span><strong>${reais(p.precoCentavos)}</strong></div>`).join('')}`).join('')}`;
+    },
+    caixa() {
+      return `<h4 class="gc-subtitulo">💰 Caixas abertos</h4>
+        ${d.turnos.length ? d.turnos.map(t => `<div class="tr-linha"><span>${esc(t.caixa)}${t.numeroTurno ? ` · turno #${t.numeroTurno}` : ''} · ${esc(t.operador || '—')}<br/><small>aberto ${horaMs(t.abertoEmMs)} · ${t.movimentos} movimento(s)</small></span><strong>fundo ${reais(t.fundoTrocoCentavos)}</strong></div>`).join('') : '<p class="gc-dica">Nenhum caixa aberto.</p>'}
+        <h4 class="gc-subtitulo">👥 Equipe</h4>
+        ${d.equipe.length ? d.equipe.map(e => `<div class="tr-linha"><span>${esc(e.nome || '—')}</span><strong>${esc(NOME_PAPEL[e.papel] || e.papel)}${e.gerente ? ' (gerente)' : ''}</strong></div>`).join('') : '<p class="gc-dica">—</p>'}
+        <h4 class="gc-subtitulo">🛵 Entregadores</h4>
+        ${d.entregadores.length ? d.entregadores.map(e => `<div class="tr-linha"><span>${esc(e.nome || '—')}</span></div>`).join('') : '<p class="gc-dica">Nenhum entregador cadastrado.</p>'}`;
+    }
+  };
+  const desenhar = () => { corpo.innerHTML = d ? telas[aba]() : '<p class="gc-dica">Carregando...</p>'; };
+  ov.querySelectorAll('[data-aba]').forEach(b => { b.onclick = () => { aba = b.dataset.aba; ov.querySelectorAll('[data-aba]').forEach(x => x.classList.toggle('ativo', x === b)); desenhar(); presenca(); }; });
+  const carregar = async () => {
+    corpo.innerHTML = '<p class="gc-dica">Carregando...</p>';
+    try {
+      d = await api({ acao: 'suporteVer', lojaId: loja.id, aba });
+      suportes[loja.id] = d.ateMs;
+      ov.querySelector('[data-ate]').textContent = `Só ver · o dono vê que você está aqui · sessão até ${new Date(d.ateMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+      desenhar();
+    } catch (err) {
+      corpo.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`;
+      if (err.status === 403) { clearInterval(batida); delete suportes[loja.id]; render(); }
+    }
+  };
+  ov.querySelector('[data-recarregar]').onclick = carregar;
+  carregar();
 }

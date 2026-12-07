@@ -155,6 +155,9 @@ export default {
       if (url.pathname === '/api/foto' && request.method === 'POST') {
         return receberFoto(request, env, url);
       }
+      if (url.pathname === '/api/suporte' && request.method === 'POST') {
+        return suporteLoja(request, env);
+      }
       if (url.pathname === '/api/avaliar' && request.method === 'POST') {
         return avaliarPedido(request, env);
       }
@@ -1820,13 +1823,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -3097,6 +3100,119 @@ async function avaliarPedido(request, env) {
     console.error('avaliarPedido', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível enviar agora.' }, 500);
   }
+}
+
+// =====================================================================
+// 🆘 SUPORTE REMOTO (só ver): o dono toca em "Suporte" e vê um código de 6 números que muda a cada 60 segundos.
+// Ele passa o código ao suporte; o Master digita e, se acertar, a sessão começa (dura o tempo escolhido pelo dono).
+// Durante a sessão o dono vê se o suporte está online e qual parte do painel ele está olhando.
+// suporte/{lojaId} = { codigo, codigoAteMs, duracaoMin, ateMs, masterUid, masterOnlineMs, masterAba, acessos } — só o servidor lê/grava.
+// =====================================================================
+const ABAS_SUPORTE = { resumo: 'Resumo da loja', pedidos: 'Pedidos', cardapio: 'Cardápio', caixa: 'Caixa e equipe' };
+const SUPORTE_ONLINE_MS = 40000;
+async function suporteLoja(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível no momento.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const { fs, uid, nome } = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+    const caminho = `suporte/${lojaId}`;
+    const atual = (await fs.ler(caminho)) || {};
+    const agora = Date.now();
+    const acessos = Array.isArray(atual.acessos) ? atual.acessos.slice(-20) : [];
+    const resposta = (d, extra = {}) => {
+      const ativo = Number(d.ateMs) > Date.now();
+      const online = ativo && Date.now() - (Number(d.masterOnlineMs) || 0) < SUPORTE_ONLINE_MS;
+      return jsonResponse({ ok: true, ativo, ateMs: ativo ? Number(d.ateMs) : 0, online, aba: online ? (ABAS_SUPORTE[d.masterAba] || null) : null,
+        vistoMs: Number(d.masterOnlineMs) || 0, acessos: (d.acessos || []).slice(-10).map(a => Number(a.emMs) || 0), ...extra });
+    };
+    const quem = { operadorId: uid, operadorNome: nome, papel: 'dono' };
+    if (corpo.acao === 'status') return resposta(atual);
+    // Código novo (vale 60 segundos). Não mexe numa sessão que já está aberta.
+    if (corpo.acao === 'codigo') {
+      if (!dentroDoLimite(`supgera:${lojaId}`, 40)) throw new ErroPedido('Muitos códigos seguidos. Aguarde alguns minutos.', 429);
+      const minutos = [30, 60, 120].includes(Number(corpo.minutos)) ? Number(corpo.minutos) : 60;
+      const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+      const codigo = String(n).padStart(6, '0');
+      const dados = { ...atual, lojaId, codigo, codigoAteMs: agora + 60000, duracaoMin: minutos, acessos };
+      await fs.gravarJuntos([{ caminho, dados }]);
+      return resposta(dados, { codigo, codigoAteMs: dados.codigoAteMs, duracaoMin: minutos });
+    }
+    if (corpo.acao === 'cortar') {
+      const tinha = Number(atual.ateMs) > agora;
+      const dados = { ...atual, lojaId, codigo: null, codigoAteMs: 0, ateMs: 0, masterOnlineMs: 0, masterAba: null, cortadoEmMs: agora, acessos };
+      await fs.gravarJuntos([{ caminho, dados }]);
+      if (tinha) { try { await gravarLogPdv(fs, lojaId, { ...quem, acao: 'SUPORTE', detalhes: { evento: 'cortou' } }); } catch (e) { console.error('log suporte', e && e.message); } }
+      return resposta(dados);
+    }
+    if (corpo.acao === 'mais') {
+      if (!(Number(atual.ateMs) > agora)) throw new ErroPedido('O suporte não está conectado agora.', 409);
+      const dados = { ...atual, ateMs: Math.min(Number(atual.ateMs) + 30 * 60000, agora + 120 * 60000) };
+      await fs.gravarJuntos([{ caminho, dados }]);
+      return resposta(dados);
+    }
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('suporteLoja', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível agora. Tente de novo.' }, 500);
+  }
+}
+
+// Resumo do painel da loja para o suporte: só leitura, sem senhas, chaves, e-mails, telefones ou endereços de clientes
+async function dadosSuporte(fs, lojaId) {
+  const base = `lojas/${lojaId}`;
+  const primeiro = (n) => String(n || '').trim().split(/\s+/)[0].slice(0, 30) || null;
+  const ms = (v) => (v ? (Date.parse(v) || 0) : 0);
+  const pegar = async (f) => { try { return await f(); } catch (e) { console.error('suporte leitura', e && e.message); return null; } };
+  const [loja, estado, cardapio, equipe, entregadores, pedidos, turnos] = await Promise.all([
+    fs.ler(base),
+    pegar(() => fs.ler(`${base}/publico/estado`)),
+    pegar(() => fs.ler(`${base}/publico/cardapio_completo`)),
+    pegar(() => fs.listar(`${base}/equipe`)),
+    pegar(() => fs.listar(`${base}/entregadores`)),
+    pegar(() => fs.consultarMaiorIgual(base, 'pedidos', 'criadoEm', new Date(Date.now() - 2 * DIA_MS), 60)),
+    pegar(() => fs.consultarIgual(base, 'turnos', 'status', 'aberto', 10))
+  ]);
+  if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+  let situacao = null;
+  try { situacao = situacaoLoja(loja, estado); } catch (_) {}
+  const ass = statusAssinatura(loja);
+  const qtdAv = Number(loja.avaliacoesQtd) || 0;
+  return {
+    loja: {
+      nome: loja.nome || lojaId, slug: loja.slug || null, ramo: loja.ramo || null,
+      plano: ass.plano, assinaturaAtiva: Boolean(ass.ativa), emTeste: Boolean(ass.emTeste), vence: ass.fim || null,
+      aberta: situacao ? Boolean(situacao.aberta) : null, situacaoTexto: situacao ? situacao.texto : null, pausada: Boolean(estado && estado.pausada),
+      caixaAberto: Boolean(estado && estado.caixaAberto), temHorarios: Boolean(loja.horarios),
+      modoOperacao: (() => { try { return modoOperacaoAtual(loja); } catch (_) { return null; } })(),
+      frete: loja.frete && loja.frete.modo ? loja.frete.modo : (loja.taxaEntregaTexto ? 'texto' : 'nenhum'),
+      temLocalizacao: Boolean(loja.localizacao && Number(loja.localizacao.lat)),
+      pedidoMinimoCentavos: Number(loja.pedidoMinimoCentavos) || 0, tempoPreparo: loja.tempoPreparo || null,
+      pixAutomatico: Boolean(loja.pixOnline), salao: Boolean(loja.salao && loja.salao.ativo), mesas: loja.salao ? Number(loja.salao.mesas) || 0 : 0,
+      fidelidade: Boolean(loja.fidelidade && loja.fidelidade.ativo), guia: Boolean(loja.guia && loja.guia.ativo),
+      estrelas: qtdAv >= 3 ? Math.round((Number(loja.avaliacoesSoma) || 0) / qtdAv * 10) / 10 : null, avaliacoes: qtdAv
+    },
+    equipe: (equipe || []).map(e => ({ papel: e.papel || 'balcao', nome: primeiro(e.nome), gerente: e.gerente === true })),
+    entregadores: (entregadores || []).map(e => ({ nome: primeiro(e.nome) })),
+    pedidos: (pedidos || []).slice(0, 60).map(p => ({
+      numero: p.numeroPedido || p.codigoRecibo || null, status: p.status || null, tipoEntrega: p.tipoEntrega || null, origem: p.origem || p.canal || null,
+      forma: p.formaPagamento || null, pagamentoStatus: p.pagamentoStatus || null, totalCentavos: Number(p.totalCentavos) || 0,
+      criadoEmMs: ms(p.criadoEm), temMotoboy: Boolean(p.motoboyId), mesa: p.mesa || null, cliente: primeiro(p.clienteNome)
+    })),
+    cardapio: {
+      categorias: ((cardapio && cardapio.categorias) || []).slice(0, 100).map(c => ({ id: c.id, nome: String(c.nome || '').slice(0, 60) })),
+      produtos: ((cardapio && cardapio.produtos) || []).filter(p => !p.excluido).slice(0, 400).map(p => ({
+        nome: String(p.nome || '').slice(0, 80), categoriaId: p.categoriaId || null, precoCentavos: Number(p.precoCentavos) || 0,
+        foto: Boolean(p.imagemUrl), controlarEstoque: Boolean(p.controlarEstoque), estoque: p.controlarEstoque ? Number(p.estoque) || 0 : null, incompleto: p.cadastroIncompleto === true
+      }))
+    },
+    turnos: (turnos || []).map(t => ({
+      caixa: t.terminalNome || t.terminalId || 'Caixa', operador: primeiro(t.operadorNome), abertoEmMs: ms(t.abertoEm),
+      numeroTurno: Number(t.numeroTurno) || null, fundoTrocoCentavos: Number(t.fundoTrocoCentavos) || 0, movimentos: Array.isArray(t.movimentos) ? t.movimentos.length : 0
+    }))
+  };
 }
 
 // Mesmas regras de preço da vitrine (js/cardapio.js), usando os índices das opções escolhidas
@@ -4794,6 +4910,58 @@ async function painelMaster(request, env) {
       }
       lojas.sort((a, b) => String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
       return jsonResponse({ lojas });
+    }
+
+    // 🆘 Suporte remoto (só ver)
+    // Sessões abertas por este Master (para voltar a uma loja)
+    if (corpo.acao === 'suportes') {
+      const agora = Date.now();
+      const ativos = (await fs.listar('suporte')).filter(x => Number(x.ateMs) > agora && x.masterUid === usuario.sub).map(x => ({ lojaId: x.id, ateMs: Number(x.ateMs) }));
+      return jsonResponse({ ativos });
+    }
+    // O Master digita o código que o dono está vendo (muda a cada 60 s). Acertou: a sessão começa.
+    if (corpo.acao === 'suporteEntrar') {
+      const codigo = String(corpo.codigo || '').replace(/\D/g, '');
+      if (codigo.length !== 6) throw new ErroPedido('Digite os 6 números que aparecem na tela do cliente.');
+      if (!dentroDoLimite(`supcod:${usuario.sub}`, 10)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos.', 429);
+      const agora = Date.now();
+      const alvo = (await fs.listar('suporte')).find(x => x.codigo && String(x.codigo) === codigo && Number(x.codigoAteMs) > agora);
+      if (!alvo) throw new ErroPedido('Código errado ou vencido. Peça o número que está aparecendo agora (ele muda a cada 60 segundos).', 403);
+      const lojaId = alvo.id;
+      const minutos = [30, 60, 120].includes(Number(alvo.duracaoMin)) ? Number(alvo.duracaoMin) : 60;
+      const acessos = Array.isArray(alvo.acessos) ? alvo.acessos : [];
+      const { id: _id, ...resto } = alvo;
+      await fs.gravarJuntos([{ caminho: `suporte/${lojaId}`, dados: { ...resto, codigo: null, codigoAteMs: 0, ateMs: agora + minutos * 60000, masterUid: usuario.sub, masterOnlineMs: agora, masterAba: 'resumo', acessos: [...acessos, { emMs: agora }].slice(-20) } }]);
+      try { await gravarLogPdv(fs, lojaId, { acao: 'SUPORTE', operadorId: usuario.sub, operadorNome: 'Suporte Delivery Pro', papel: 'suporte', detalhes: { evento: 'suporte_entrou', minutos, somenteVer: true } }); } catch (e) { console.error('log suporte', e && e.message); }
+      const loja = await fs.ler(`lojas/${lojaId}`);
+      return jsonResponse({ ok: true, lojaId, nome: (loja && loja.nome) || lojaId, ateMs: agora + minutos * 60000 });
+    }
+    const sessaoSuporte = async (lojaId) => {
+      if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
+      const sup = await fs.ler(`suporte/${lojaId}`);
+      if (!sup || !(Number(sup.ateMs) > Date.now()) || sup.masterUid !== usuario.sub) throw new ErroPedido('A sessão de suporte desta loja acabou ou foi cortada pelo dono. Peça um código novo.', 403);
+      return sup;
+    };
+    if (corpo.acao === 'suporteVer') {
+      const lojaId = String(corpo.lojaId || '');
+      const sup = await sessaoSuporte(lojaId);
+      await fs.atualizar(`suporte/${lojaId}`, { masterOnlineMs: Date.now(), masterAba: ABAS_SUPORTE[corpo.aba] ? corpo.aba : (sup.masterAba || 'resumo') });
+      return jsonResponse({ ok: true, ateMs: Number(sup.ateMs), ...(await dadosSuporte(fs, lojaId)) });
+    }
+    // "Estou aqui": a cada ~15 s e ao trocar de aba (o dono vê online e onde o suporte está olhando)
+    if (corpo.acao === 'suportePresenca') {
+      const lojaId = String(corpo.lojaId || '');
+      const sup = await sessaoSuporte(lojaId);
+      const saiu = corpo.saiu === true;
+      await fs.atualizar(`suporte/${lojaId}`, { masterOnlineMs: saiu ? 0 : Date.now(), masterAba: ABAS_SUPORTE[corpo.aba] ? corpo.aba : (sup.masterAba || 'resumo') });
+      return jsonResponse({ ok: true, ateMs: Number(sup.ateMs) });
+    }
+    if (corpo.acao === 'suporteSair') {
+      const lojaId = String(corpo.lojaId || '');
+      const sup = await sessaoSuporte(lojaId);
+      await fs.atualizar(`suporte/${lojaId}`, { ateMs: 0, masterOnlineMs: 0, masterAba: null });
+      try { await gravarLogPdv(fs, lojaId, { acao: 'SUPORTE', operadorId: usuario.sub, operadorNome: 'Suporte Delivery Pro', papel: 'suporte', detalhes: { evento: 'suporte_saiu' } }); } catch (e) { console.error('log suporte', e && e.message); }
+      return jsonResponse({ ok: true, ateMs: Number(sup.ateMs) });
     }
 
     if (corpo.acao === 'estatisticas') {

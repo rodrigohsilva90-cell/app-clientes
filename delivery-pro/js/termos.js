@@ -75,6 +75,7 @@ function termosHtml(cfg) {
 
     <h2>9. Dados pessoais</h2>
     <p>O tratamento de dados pessoais está descrito na <a href="/privacidade">Política de Privacidade</a>. Em relação aos dados dos clientes da loja, o Lojista é o <strong>controlador</strong> e a Plataforma atua como <strong>operadora</strong>, tratando os dados apenas para fazer o sistema funcionar.</p>
+    <p><strong>Suporte remoto:</strong> quando o Lojista passar à equipe de suporte o código temporário mostrado em ⚙ Configurações → 🆘 Suporte remoto (ele muda a cada 60 segundos), a equipe de suporte da Plataforma pode <strong>ver, sem alterar</strong>, um resumo do painel da loja (pedidos das últimas 48 horas com o primeiro nome do cliente, cardápio, caixa aberto, equipe e configurações), apenas para ajudar. Telefones, endereços, e-mails, senhas e chaves Pix não são mostrados. Enquanto o suporte está conectado, o Lojista vê que ele está online e qual parte do painel está olhando. O acesso dura o tempo escolhido pelo Lojista (até 2 horas), pode ser encerrado a qualquer momento e fica registrado na auditoria da loja.</p>
 
     <h2>10. Encerramento e exclusão</h2>
     <p>O Lojista pode pedir o encerramento da conta e a exclusão dos dados da loja a qualquer momento pelo contato abaixo. Os dados são apagados em até 30 dias, exceto os que a lei obrigar a guardar.</p>
@@ -132,6 +133,7 @@ function privacidadeHtml(cfg) {
     <h2>5. Com quem compartilhamos</h2>
     <ul>
       <li>Com a <strong>loja</strong> do pedido (e a equipe dela).</li>
+      <li>Com a <strong>equipe de suporte</strong> do Delivery Pro, só quando a loja passar o código do Suporte remoto e por tempo limitado: ela vê o pedido com o primeiro nome do cliente, sem telefone nem endereço.</li>
       <li>Com fornecedores que fazem o sistema funcionar: <strong>Google Firebase</strong> (banco de dados e login, com dados guardados em São Paulo), <strong>Cloudflare</strong> (hospedagem, fotos e proteção anti-trote), <strong>Mercado Pago</strong> (quando o pagamento é por Pix automático), <strong>OpenStreetMap</strong> (mapas e busca do endereço no mapa: só o endereço é enviado), <strong>ViaCEP</strong> (preencher o endereço pelo CEP) e os serviços de notificação do navegador (Google, Apple, Mozilla, Microsoft). Alguns desses fornecedores podem processar dados fora do Brasil, com as garantias previstas na LGPD.</li>
       <li>Com autoridades, quando a lei ou uma ordem judicial exigir.</li>
     </ul>

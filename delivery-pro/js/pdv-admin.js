@@ -8,7 +8,7 @@ import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https:
 
 const reais = (c) => formatarCentavos(c);
 const NOME_ACAO = {
-  LOGIN: 'Entrou', ABERTURA_TURNO: 'Abriu o caixa', VENDA: 'Venda', SANGRIA: 'Sangria', SUPRIMENTO: 'Suprimento', DESPESA: 'Despesa',
+  LOGIN: 'Entrou', SUPORTE: 'Suporte remoto', ABERTURA_TURNO: 'Abriu o caixa', VENDA: 'Venda', SANGRIA: 'Sangria', SUPRIMENTO: 'Suprimento', DESPESA: 'Despesa',
   CANCELAMENTO_ITEM: 'Tirou item / cancelou venda', DESCONTO: 'Desconto', CADASTRO_RELAMPAGO: 'Cadastro relâmpago', ENTRADA_ESTOQUE: 'Entrada de estoque',
   DEVOLUCAO_TROCA: 'Devolução / troca', SAIDA_TELA_CHEIA: 'Saiu da tela cheia', FECHAMENTO_TURNO: 'Fechou o caixa', ESTORNO: 'Estorno',
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
@@ -143,6 +143,7 @@ function linhaLog(l) {
 function resumoDetalhes(acao, d) {
   const v = (k) => (Number.isFinite(Number(d[k])) && d[k] !== null ? reais(Number(d[k])) : '');
   const partes = [];
+  if (acao === 'SUPORTE') return { suporte_entrou: `Suporte entrou com o código do dono (só ver, ${Number(d.minutos) >= 60 ? `${Number(d.minutos) / 60} hora(s)` : `${Number(d.minutos) || ''} minutos`})`, suporte_saiu: 'Suporte saiu', cortou: 'Dono encerrou o suporte' }[d.evento] || '';
   if (d.codigoRecibo) partes.push(d.codigoRecibo);
   if (d.totalCentavos != null) partes.push(v('totalCentavos'));
   if (d.valorCentavos != null) partes.push(v('valorCentavos'));

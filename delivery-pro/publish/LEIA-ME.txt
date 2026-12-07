@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 a90b6da58f33b95cfc8e378d3950d44262c8331304440e7777448795e613b168).
+worker.js = cópia EXATA do que está no ar (sha256 14e2a6482ff23732e119c025de7618ffef09fd2b2ebb842ffcdc2f8f78f2752b).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -585,3 +585,14 @@ v145 (07/12/2026) — Estrelas da loja no cardápio (pedido do dono)
 - sw.js: delivery-pro-v145.
 
 Regras do Firebase (07/12/2026, aprovado pelo dono): os campos das estrelas (avaliacoesSoma, avaliacoesQtd, avaliacoesN1..N5) entraram na lista de campos que o dono NÃO muda pelo app; só o servidor (/api/avaliar). Testado no emulador (12 + 24 testes ok) e publicado com o Firebase CLI; conferido no ar.
+
+v146 (07/12/2026) — 🆘 Suporte remoto, só para ver (pedido do dono)
+- Dono da loja: ⚙ Configurações → 🆘 Suporte remoto. Aparece um código de 6 números que muda a cada 60 segundos. Ele escolhe quanto tempo o suporte pode ficar (30 min, 1 h ou 2 h).
+- Master: no Painel Master, cartão "🆘 Suporte remoto", digita o código. Se estiver certo, abre o visor da loja (Resumo com "Pontos para olhar", Pedidos das últimas 48 h, Cardápio, Caixa e equipe). Não dá para mudar nada.
+- O dono vê "🟢 Suporte online agora · olhando: Pedidos" (ou "⚪ conectado, mas não está olhando") na janela e numa faixa no topo do painel. Pode encerrar na hora ou dar mais 30 minutos.
+- Não aparecem: telefone, endereço e sobrenome dos clientes, senhas, chave Pix, e-mails.
+- Servidor: rota /api/suporte (status, codigo, cortar, mais; só o dono) e, no painel Master, suportes, suporteEntrar, suporteVer, suportePresenca, suporteSair. Coleção suporte/{lojaId}: só o servidor lê e grava (sem regra no Firebase). Limite: 10 tentativas por Master a cada 10 minutos.
+- Auditoria (SUPORTE): suporte entrou, suporte saiu, dono encerrou.
+- Termos: cláusula do suporte remoto e item na privacidade.
+- publish/build.mjs: incluído js/suporte.js.
+- sw.js: delivery-pro-v146.
