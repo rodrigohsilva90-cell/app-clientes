@@ -13,6 +13,8 @@ const FUNCOES = {
   dono: { nome: 'Dono', icone: '👑', dica: 'Acesso completo' }
 };
 
+const salaoLigado = () => Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo);
+
 async function chamarApi(corpo) {
   const token = await auth.currentUser.getIdToken();
   const resp = await fetch('/api/equipe', {
@@ -42,10 +44,14 @@ export function abrirEquipe() {
       <form id="eq-form" novalidate>
         <label style="${rotulo}">Função</label>
         <div class="eq-funcoes">
-          ${['balcao', 'cozinha', ...(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo ? ['garcom'] : []), 'entregador'].map((f, i) => `
+          ${['balcao', 'cozinha', 'garcom', 'entregador'].map((f, i) => `
             <label><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} />
-              <span>${FUNCOES[f].icone} <strong>${FUNCOES[f].nome}</strong><small>${FUNCOES[f].dica}</small></span>
+              <span>${FUNCOES[f].icone} <strong>${FUNCOES[f].nome}</strong><small>${FUNCOES[f].dica}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}</small></span>
             </label>`).join('')}
+        </div>
+        <div class="eq-aviso-salao" data-aviso-salao hidden>
+          <p>🍽 <strong>Para ter garçom, ligue primeiro o Salão e mesas.</strong> É lá que você escolhe quantas mesas tem e se cobra os 10%. Depois volte aqui e cadastre o garçom.</p>
+          <button type="button" class="btn-primary" data-ligar-salao style="width:auto;">Ligar agora</button>
         </div>
         <label style="${rotulo}">Nome</label>
         <input name="nome" maxlength="60" placeholder="Ex: Maria" style="${campo}" />
@@ -61,6 +67,22 @@ export function abrirEquipe() {
   document.body.appendChild(overlay);
   const $ = (s) => overlay.querySelector(s);
   $('[data-fechar]').onclick = () => overlay.remove();
+
+  // Garçom com o salão desligado: avisa e leva para ligar (não cadastra um garçom que não teria tela para usar)
+  const avisoSalao = $('[data-aviso-salao]');
+  const conferirGarcom = () => {
+    const escolheuGarcom = $('#eq-form').papel.value === 'garcom';
+    avisoSalao.hidden = !(escolheuGarcom && !salaoLigado());
+    $('#eq-form button[type="submit"]').disabled = escolheuGarcom && !salaoLigado();
+    if (!avisoSalao.hidden) avisoSalao.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  overlay.querySelectorAll('input[name="papel"]').forEach(r => r.addEventListener('change', conferirGarcom));
+  $('[data-ligar-salao]').onclick = async () => {
+    const { exigirPro } = await import('./assinatura.js');
+    if (!exigirPro('O salão com mesas (garçom)')) return;
+    overlay.remove();
+    (await import('./config-salao.js')).abrirConfigSalao();
+  };
 
   async function carregarLista() {
     const lista = $('#eq-lista');
@@ -137,6 +159,7 @@ export function abrirEquipe() {
       email: form.email.value.trim().toLowerCase(),
       senha: form.senha.value
     };
+    if (dados.papel === 'garcom' && !salaoLigado()) return showToast('Ligue primeiro o Salão e mesas (botão "Ligar agora").');
     if (dados.nome.length < 2) return showToast('Informe o nome.');
     if (!/^\S+@\S+\.\S+$/.test(dados.email)) return showToast('Informe um e-mail válido.');
     if (dados.senha.length < 6) return showToast('A senha inicial precisa ter pelo menos 6 caracteres.');

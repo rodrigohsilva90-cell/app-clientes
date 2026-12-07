@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 ce15db71637e77bfa5f9b348a65831f8a79bf4cf0d5e576ec23a4c07d9e898af).
+worker.js = cópia EXATA do que está no ar (sha256 c83d53e4fcdeb7db40124e5976778b97348fdadd4d7675e9dd117c87bd35b14c).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -554,3 +554,8 @@ Privacidade do entregador + chat da entrega (sw v91):
   O botão "+7 dias de teste" do Master continua fixo em 7 (prazo extra manual).
 - Lojas que já estavam em teste em 07/12/2026 (opção "b" do dono): trialAte = cadastro + 30 dias.
   Churros da Jhe: 14/12/2026 → 06/01/2027. Farma+ (demonstração) já tinha 30 dias, não mudou.
+
+== Equipe: Garçom aparece sempre (sw v141) ==
+- ⚙ Equipe → Adicionar pessoa: "🍽 Garçom" fica sempre na lista (antes só aparecia com o Salão ligado e o dono não achava).
+  Com o salão desligado, escolher Garçom mostra o aviso "Para ter garçom, ligue primeiro o Salão e mesas", trava o
+  "Adicionar" e o botão "Ligar agora" abre a tela do Salão e mesas (no Essencial, mostra o aviso do Pro).

@@ -254,6 +254,9 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .eq-funcoes { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; }
 .eq-funcoes label { border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; display: flex; gap: 8px; align-items: flex-start; }
 .eq-funcoes label:has(input:checked) { border-color: var(--primary); background: #f0fdf4; }
+.eq-aviso-salao { border: 1px solid #F59E0B; background: #FFFBEB; color: #78350F; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
+.eq-aviso-salao p { margin: 0 0 8px; }
+.eq-aviso-salao[hidden] { display: none; }
 .eq-funcoes small { display: block; color: var(--text-muted); font-size: 12px; }
 .eq-ok { background: #dcfce7; color: #14532d; border-radius: 10px; padding: 12px; margin-top: 12px; font-size: 14px; }
 
