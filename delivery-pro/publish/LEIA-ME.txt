@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 4d40b186f4240dc46d7f9ce6915b043cf663b99860bca8308149243a20eb633c).
+worker.js = cópia EXATA do que está no ar (sha256 421fc98c3c0f9b88b6ae6397ec602c6bb5c99930d5cacd87a811745de9c2e2a2).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -629,3 +629,7 @@ v150 (07/12/2026) — ✨ Topo do painel novo, mais vivo (pedido do dono)
 - Funciona no modo escuro e no celular (contadores 2x2, quadrados em 3 colunas). Testado em navegador (PC dono, celular dono, PC balcão): sem erros, sem rolagem lateral.
 - Guia "Como usar" atualizado (topo do painel e campainha).
 - sw.js: delivery-pro-v150.
+
+v151 (07/12/2026) — 👁️ Olhinho no "Vendido hoje" (pedido do dono)
+- Dono/gerente: botão 👁️ no canto do contador "Vendido hoje" esconde o valor (mostra "R$ ••••" e o ícone vira 🙈); tocar de novo mostra. Fica lembrado no aparelho (localStorage dp_ocultar_vendido). A quantidade de pedidos continua aparecendo.
+- sw.js: delivery-pro-v151.

@@ -121,7 +121,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <div class="pt-num" data-num="novo"><b>0</b><span>🔔 Novos esperando</span></div>
         <div class="pt-num" data-num="preparo"><b>0</b><span>🍳 Em preparo</span></div>
         <div class="pt-num" data-num="entrega"><b>0</b><span>🛵 Na rota</span></div>
-        <div class="pt-num" data-num="hoje"><b>0</b><span>💰 Vendido hoje</span></div>
+        <div class="pt-num" data-num="hoje"><button type="button" class="pt-olho" data-olho hidden title="Esconder o valor" aria-label="Esconder o valor">👁️</button><b>0</b><span>💰 Vendido hoje</span></div>
       </div>
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
       <div class="pt-grupo">Caixa</div>
@@ -533,8 +533,20 @@ function desenharNumeros() {
   pinta('entrega', conta('entrega'));
   const feitos = concluidosHoje.filter(p => p.status === 'concluido');
   const qtd = feitos.length;
-  if (papel === 'dono' || AppState.gerenteLoja) pinta('hoje', formatarCentavos(feitos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0)), `💰 Vendido hoje · ${qtd} ${qtd === 1 ? 'pedido' : 'pedidos'}`);
-  else pinta('hoje', qtd, `✅ ${qtd === 1 ? 'Pedido feito' : 'Pedidos feitos'} hoje`);
+  const olho = box.querySelector('[data-olho]');
+  if (papel === 'dono' || AppState.gerenteLoja) {
+    // 👁️ Olhinho: esconde o valor vendido (fica lembrado neste aparelho)
+    let oculto = false;
+    try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
+    const valor = formatarCentavos(feitos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0));
+    pinta('hoje', oculto ? 'R$ ••••' : valor, `💰 Vendido hoje · ${qtd} ${qtd === 1 ? 'pedido' : 'pedidos'}`);
+    if (olho) {
+      olho.hidden = false;
+      olho.textContent = oculto ? '🙈' : '👁️';
+      olho.title = olho.ariaLabel = oculto ? 'Mostrar o valor' : 'Esconder o valor';
+      olho.onclick = () => { try { localStorage.setItem('dp_ocultar_vendido', oculto ? '0' : '1'); } catch (_) {} desenharNumeros(); };
+    }
+  } else pinta('hoje', qtd, `✅ ${qtd === 1 ? 'Pedido feito' : 'Pedidos feitos'} hoje`);
 }
 
 // Mostra se a loja está aceitando pedidos online agora (horário + pausa)

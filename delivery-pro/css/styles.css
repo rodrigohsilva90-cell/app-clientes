@@ -2247,3 +2247,7 @@ button.pt-chip-alerta { cursor: pointer; animation: ptPulso 1.6s ease-in-out inf
   .painel-topo .modo-op-btn { flex: 1; padding: 8px 6px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { button.pt-chip-alerta { animation: none; } .pt-tile, .pt-cta { transition: none; } }
+.pt-num[data-num="hoje"] { position: relative; }
+.pt-olho { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border: none; border-radius: 10px; background: transparent; font-size: 18px; cursor: pointer; line-height: 1; }
+.pt-olho:hover { background: var(--border); }
+.pt-olho[hidden] { display: none; }
