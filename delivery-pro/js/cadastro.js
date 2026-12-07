@@ -1,9 +1,10 @@
-// Cadastro do dono da loja (teste grátis de 7 dias).
+// Cadastro do dono da loja (teste grátis de DIAS_TESTE dias, em plano.js).
 // 1) cria o login (e-mail e senha escolhidos pelo dono) no Firebase Auth
 // 2) o Worker confere o login e cria loja, link (slug), equipe e perfil de uma vez só
 import { auth, showToast, esc } from './config.js';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { VERSAO_TERMOS } from './termos.js';
+import { DIAS_TESTE } from './plano.js';
 
 // "Pizzaria do Zé!" -> "pizzaria-do-ze"
 export function sugerirSlug(texto) {
@@ -41,7 +42,7 @@ export function abrirCadastroLoja() {
         <h3>🚀 Criar minha loja</h3>
         <button class="btn-outline-sm" type="button" data-fechar>✕</button>
       </div>
-      <p class="gc-dica" style="margin-bottom:12px;">7 dias grátis com tudo liberado. Sem cartão de crédito.</p>
+      <p class="gc-dica" style="margin-bottom:12px;">${DIAS_TESTE} dias grátis com tudo liberado. Sem cartão de crédito.</p>
 
       <label style="${rotulo}">Seu nome</label>
       <input name="nomeDono" maxlength="60" required placeholder="Ex: José da Silva" style="${campo}" />

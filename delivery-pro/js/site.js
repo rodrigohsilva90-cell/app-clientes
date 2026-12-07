@@ -1,7 +1,7 @@
 // Site de vendas do Delivery Pro (página inicial, sem loja na URL).
 // Preços e WhatsApp vêm da configuração do Master (/api/saas).
 import { esc, formatarCentavos } from './config.js';
-import { LIMITES_PLANO } from './plano.js';
+import { LIMITES_PLANO, DIAS_TESTE } from './plano.js';
 
 const RECURSOS = [
   ['🛍️', 'Cardápio com a sua marca', 'Link próprio e QR Code para Instagram, WhatsApp e mesa. Fotos, tamanhos, adicionais e ofertas do dia.', 'vermelho'],
@@ -26,7 +26,7 @@ const RECURSOS = [
 const NUMEROS = [
   ['0%', 'de comissão por pedido'],
   ['2 min', 'para criar a sua loja'],
-  ['7 dias', 'grátis, sem cartão'],
+  [`${DIAS_TESTE} dias`, 'grátis, sem cartão'],
   ['100%', 'no celular ou no computador']
 ];
 
@@ -50,7 +50,7 @@ const FAQ = [
   ['Quantas pessoas posso cadastrar?', `No Essencial: ${LIMITES_PLANO.essencial.equipe} funcionário, ${LIMITES_PLANO.essencial.motoboys} motoboys e ${LIMITES_PLANO.essencial.caixas} caixa. No Pro: ${LIMITES_PLANO.pro.equipe} funcionários, ${LIMITES_PLANO.pro.motoboys} motoboys e ${LIMITES_PLANO.pro.caixas} caixas. O dono não conta. Precisa de mais? Fale com a gente que liberamos um limite maior para a sua loja.`],
   ['Dá para colocar CPF na nota e emitir Nota Fiscal Paulista?', 'O CPF na nota já dá, no plano Pro: você liga a pergunta "CPF ou CNPJ na nota?" e ela aparece no cardápio online e no caixa. O número sai no comprovante e no pedido, para você emitir a nota no sistema fiscal que já usa. A emissão da NFC-e direto pelo Delivery Pro chega em breve. Para usar, a loja vai precisar de Inscrição Estadual, certificado digital e o código CSC da Secretaria da Fazenda (o seu contador ajuda). O comprovante do sistema sozinho não é nota fiscal.'],
   ['Posso mudar de plano depois?', 'Pode, quando quiser. Ao mudar, os dias que você já pagou não se perdem: eles são somados ao novo período.'],
-  ['E se eu não gostar?', 'Você testa grátis por 7 dias, sem cartão. Se não fizer sentido, é só não assinar.']
+  ['E se eu não gostar?', `Você testa grátis por ${DIAS_TESTE} dias, sem cartão. Se não fizer sentido, é só não assinar.`]
 ];
 
 export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
@@ -72,7 +72,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
           <h1>Seu delivery próprio, com a sua marca e o <span class="st-destaque">motoboy no mapa ao vivo</span></h1>
           <p>Cardápio online, Pix automático, caixa com leitor de código de barras, cozinha e app do motoboy com rota inteligente. Tudo no celular, por uma mensalidade fixa.</p>
           <div class="st-acoes" id="st-acoes">
-            <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis por 7 dias</button>
+            <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis por ${DIAS_TESTE} dias</button>
             <button class="st-btn st-btn-sec" type="button" data-entrar>Já tenho conta — Entrar</button>
           </div>
           <ul class="st-garantias"><li>✔ Sem cartão de crédito</li><li>✔ Pronto em minutos</li><li>✔ Funciona no celular</li></ul>
@@ -222,7 +222,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       <section class="st-final">
         <h2>Seu delivery, suas regras, seu lucro.</h2>
         <p>Crie sua loja agora e receba o primeiro pedido ainda hoje.</p>
-        <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis por 7 dias</button>
+        <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis por ${DIAS_TESTE} dias</button>
         <div id="st-whats"></div>
       </section>
 

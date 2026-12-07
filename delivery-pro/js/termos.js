@@ -2,6 +2,7 @@
 // Ao mudar o texto de forma importante, suba VERSAO_TERMOS (aqui e no Worker): os donos aceitam de novo.
 import { auth, esc, showToast } from './config.js';
 import { AppState } from './router.js';
+import { DIAS_TESTE } from './plano.js';
 
 export const VERSAO_TERMOS = '2026-11-25';
 const DATA_TEXTO = '25 de novembro de 2026';
@@ -42,7 +43,7 @@ function termosHtml(cfg) {
 
     <h2>3. Teste grátis, planos e pagamento</h2>
     <ul>
-      <li>Toda loja nova tem <strong>7 dias de teste grátis</strong>, sem cartão de crédito.</li>
+      <li>Toda loja nova tem <strong>${DIAS_TESTE} dias de teste grátis</strong>, sem cartão de crédito.</li>
       <li>Depois do teste, o uso continua mediante pagamento do plano escolhido (Essencial ou Pro), pelos valores mostrados no painel. Cada pagamento libera 30 dias de uso.</li>
       <li>Não há fidelidade nem multa: o Lojista pode simplesmente não renovar. Se o pagamento vencer, há tolerância de 48 horas; depois disso, o cardápio fica pausado até a renovação, <strong>sem apagar os dados</strong>.</li>
       <li>Os valores pagos referem-se a períodos de uso já liberados e não são devolvidos de forma proporcional, salvo quando a lei exigir.</li>

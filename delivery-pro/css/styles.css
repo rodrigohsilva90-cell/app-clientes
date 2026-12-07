@@ -452,6 +452,9 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .cfg-link > span { font-size: 13px; color: var(--text-muted); }
 .cfg-link a:not(.btn-outline-sm) { font-weight: 700; word-break: break-all; }
 .cfg-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.cfg-busca { width: 100%; box-sizing: border-box; padding: 12px; font-size: 16px; border: 1px solid var(--border); border-radius: 12px; margin: 10px 0 4px; background: var(--surface, #fff); color: inherit; }
+.cfg-item[hidden], .cfg-grade[hidden], .cfg-menu .gc-subtitulo[hidden], .cfg-migracao[hidden] { display: none !important; }
+.cfg-nada { margin: 8px 0; }
 .cfg-item { display: flex; gap: 10px; align-items: center; text-align: left; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff); font: inherit; color: inherit; cursor: pointer; min-height: 64px; }
 .cfg-item:hover, .cfg-item:focus-visible { border-color: var(--primary); }
 .cfg-icone { font-size: 24px; flex-shrink: 0; }

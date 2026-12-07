@@ -1096,32 +1096,32 @@ async function abrirEstoqueRapido() {
 // Tudo o que é ajuste da loja fica aqui, separado por assunto, para o painel ter poucos botões.
 const menuConfig = () => [
   { titulo: '🍕 Cardápio', itens: [
-    { icone: '🍕', nome: 'Produtos e preços', dica: 'Adicionar, editar, fotos, ofertas e estoque', abrir: () => abrirGestaoCardapio() },
-    { icone: '📥', nome: 'Importar cardápio', dica: 'Modelo pronto do seu ramo ou planilha', abrir: () => abrirImportarCardapio() }
+    { icone: '🍕', busca: 'cardapio produto preco foto oferta promocao estoque item adicional sabor tamanho', nome: 'Produtos e preços', dica: 'Adicionar, editar, fotos, ofertas e estoque', abrir: () => abrirGestaoCardapio() },
+    { icone: '📥', busca: 'planilha modelo excel copiar ramo', nome: 'Importar cardápio', dica: 'Modelo pronto do seu ramo ou planilha', abrir: () => abrirImportarCardapio() }
   ] },
   { titulo: '🏪 Página da loja', itens: [
-    { icone: '🎨', nome: 'Aparência', dica: 'Logo, capa, cores, descrição e WhatsApp da loja', abrir: () => abrirConfigAparencia() },
-    { icone: '🕒', nome: 'Horários', dica: 'Dias e horas de funcionamento', abrir: () => abrirConfigHorarios() },
-    { icone: '🛵', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
-    { icone: '🍽', nome: cadeadoPro('Salão e mesas (garçom)'), dica: 'Mesas, 10% do garçom, PIN dos garçons e prioridade na cozinha', abrir: () => exigirPro('O salão com mesas') && import('./config-salao.js').then(m => m.abrirConfigSalao()) },
-    { icone: '🔳', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },
-    { icone: '💠', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
-    { icone: '💳', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() },
-    { icone: '🎁', nome: 'Cartão fidelidade', dica: 'A cada X pedidos o cliente ganha desconto', abrir: () => abrirConfigFidelidade() },
-    { icone: '🗺️', nome: 'Guia de Lojas', dica: 'Aparecer na página com as lojas da região (sem comissão)', abrir: () => import('./config-guia.js').then(m => m.abrirConfigGuia()) }
+    { icone: '🎨', busca: 'logo capa cor cores tema descricao whatsapp nome foto banner', nome: 'Aparência', dica: 'Logo, capa, cores, descrição e WhatsApp da loja', abrir: () => abrirConfigAparencia() },
+    { icone: '🕒', busca: 'horario abrir fechar aberto fechado dia feriado funcionamento', nome: 'Horários', dica: 'Dias e horas de funcionamento', abrir: () => abrirConfigHorarios() },
+    { icone: '🛵', busca: 'taxa entrega frete bairro km distancia raio area endereco motoboy retirada pedido minimo', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
+    { icone: '🍽', busca: 'salao mesa mesas garcom garcons 10% dez por cento servico gorjeta comanda cozinha', nome: cadeadoPro('Salão e mesas (garçom)'), dica: 'Mesas, 10% do garçom, PIN dos garçons e prioridade na cozinha', abrir: () => exigirPro('O salão com mesas') && import('./config-salao.js').then(m => m.abrirConfigSalao()) },
+    { icone: '🔳', busca: 'qr qrcode cartaz imprimir mesa link', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },
+    { icone: '💠', busca: 'pix chave qr pagamento', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
+    { icone: '💳', busca: 'pix mercado pago automatico online pagamento cartao', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() },
+    { icone: '🎁', busca: 'fidelidade cartao desconto premio cliente fiel selo', nome: 'Cartão fidelidade', dica: 'A cada X pedidos o cliente ganha desconto', abrir: () => abrirConfigFidelidade() },
+    { icone: '🗺️', busca: 'guia lojas regiao aparecer divulgar vitrine', nome: 'Guia de Lojas', dica: 'Aparecer na página com as lojas da região (sem comissão)', abrir: () => import('./config-guia.js').then(m => m.abrirConfigGuia()) }
   ] },
   { titulo: '💰 Caixa', itens: [
-    { icone: '💰', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },
-    { icone: '⚙', nome: limitesLoja(AppState.lojaDados).caixas > 1 ? `Configurar caixas (até ${limitesLoja(AppState.lojaDados).caixas})` : 'Configurar o caixa', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
-    { icone: '🔐', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() },
-    { icone: '🧾', nome: cadeadoPro('Nota fiscal (CPF e NFC-e)'), dica: 'CPF/CNPJ na nota e emissão da Nota Fiscal Paulista', abrir: () => exigirPro('A nota fiscal') && import('./config-fiscal.js').then(m => m.abrirConfigFiscal()) }
+    { icone: '💰', busca: 'caixa taxa maquininha cartao debito credito troco fundo meta', nome: 'Caixa e taxas', dica: 'Taxa % de pagamento, fundo de troco padrão, meta de entrega', abrir: () => import('./config-caixa.js').then(m => m.abrirConfigCaixa()) },
+    { icone: '⚙', busca: 'caixa caixas pdv terminal gaveta pin tirar item', nome: limitesLoja(AppState.lojaDados).caixas > 1 ? `Configurar caixas (até ${limitesLoja(AppState.lojaDados).caixas})` : 'Configurar o caixa', dica: 'Nome, gaveta de dinheiro e PIN para tirar item', abrir: () => abrirPainelPdv('terminais') },
+    { icone: '🔐', busca: 'pin senha cancelar cancelamento reabrir estorno estornar supervisor autorizar', nome: 'PIN do dono', dica: 'Funcionário só cancela, reabre ou corrige com seu PIN', abrir: () => abrirConfigPin() },
+    { icone: '🧾', busca: 'nota fiscal nfce nfc-e cpf cnpj cupom sefaz paulista', nome: cadeadoPro('Nota fiscal (CPF e NFC-e)'), dica: 'CPF/CNPJ na nota e emissão da Nota Fiscal Paulista', abrir: () => exigirPro('A nota fiscal') && import('./config-fiscal.js').then(m => m.abrirConfigFiscal()) }
   ] },
   { titulo: '👥 Equipe', itens: [
-    { icone: '👥', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha, garçom e motoboys', abrir: () => abrirEquipe() },
-    { icone: '🛵', nome: cadeadoPro('Repasse dos motoboys'), dica: 'Diária, valor por entrega, chuva e meta', abrir: () => exigirPro('O repasse dos motoboys') && abrirConfigRepasse() }
+    { icone: '👥', busca: 'equipe funcionario funcionarios balcao gerente cozinha garcom motoboy entregador login acesso usuario', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha, garçom e motoboys', abrir: () => abrirEquipe() },
+    { icone: '🛵', busca: 'repasse motoboy entregador diaria pagamento chuva meta acerto', nome: cadeadoPro('Repasse dos motoboys'), dica: 'Diária, valor por entrega, chuva e meta', abrir: () => exigirPro('O repasse dos motoboys') && abrirConfigRepasse() }
   ] },
   { titulo: '🔒 Segurança', itens: [
-    { icone: '📦', nome: 'Baixar backup da loja', dica: 'Arquivo com cardápio, pedidos, clientes e acertos', abrir: () => baixarBackupLoja() }
+    { icone: '📦', busca: 'backup copia baixar seguranca dados exportar arquivo', nome: 'Baixar backup da loja', dica: 'Arquivo com cardápio, pedidos, clientes e acertos', abrir: () => baixarBackupLoja() }
   ] }
 ];
 
@@ -1152,10 +1152,12 @@ function abrirMenuConfig() {
           <a class="btn-outline-sm" href="${esc(linkLoja)}" target="_blank" rel="noopener" style="text-decoration:none; color:inherit;">👀 Ver como o cliente vê</a>
         </div>
       </div>
+      <input type="search" class="cfg-busca" data-busca placeholder="🔎 O que você quer ajustar? (ex.: horário, senha, taxa)" aria-label="Pesquisar nas configurações" autocomplete="off" />
+      <p class="gc-dica cfg-nada" data-nada hidden>Nada encontrado. Tente outra palavra (ex.: frete, logo, PIN).</p>
       ${avisoMigracao ? `<div class="cfg-migracao" data-migracao><span>📈 <strong>Novidade:</strong> os relatórios e indicadores agora ficam no botão <strong>📊 Relatórios</strong>. O caixa (histórico, auditoria e acertos) fica na aba <strong>Caixa</strong>.</span><button class="btn-primary" type="button" data-ir-indicadores style="width:auto;">Abrir Relatórios</button></div>` : ''}
       ${MENU_CONFIG.map((g, gi) => `
-        <h4 class="gc-subtitulo">${textoLoja(g.titulo, AppState.lojaDados)}</h4>
-        <div class="cfg-grade">
+        <h4 class="gc-subtitulo" data-grupo="${gi}">${textoLoja(g.titulo, AppState.lojaDados)}</h4>
+        <div class="cfg-grade" data-grupo="${gi}">
           ${g.itens.map((it, ii) => `<button type="button" class="cfg-item" data-g="${gi}" data-i="${ii}"><span class="cfg-icone">${textoLoja(it.icone, AppState.lojaDados)}</span><span><strong>${esc(textoLoja(it.nome, AppState.lojaDados))}</strong><small>${esc(textoLoja(it.dica, AppState.lojaDados))}</small></span></button>`).join('')}
         </div>`).join('')}
     </div>`;
@@ -1169,6 +1171,32 @@ function abrirMenuConfig() {
   overlay.querySelectorAll('.cfg-item').forEach(b => {
     b.onclick = () => { fechar(); MENU_CONFIG[b.dataset.g].itens[b.dataset.i].abrir(); };
   });
+  // 🔎 Pesquisar: filtra pelo nome, pela explicação e por palavras do dia a dia (sem ligar para acento)
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const textoItem = (it) => semAcento(`${textoLoja(it.nome, AppState.lojaDados)} ${textoLoja(it.dica, AppState.lojaDados)} ${it.busca || ''}`);
+  const campoBusca = overlay.querySelector('[data-busca]');
+  campoBusca.oninput = () => {
+    const palavras = semAcento(campoBusca.value).split(/\s+/).filter(Boolean);
+    let achou = 0;
+    MENU_CONFIG.forEach((g, gi) => {
+      let doGrupo = 0;
+      g.itens.forEach((it, ii) => {
+        const ok = !palavras.length || palavras.every(p => textoItem(it).includes(p));
+        overlay.querySelector(`.cfg-item[data-g="${gi}"][data-i="${ii}"]`).hidden = !ok;
+        if (ok) doGrupo++;
+      });
+      overlay.querySelectorAll(`[data-grupo="${gi}"]`).forEach(el => { el.hidden = !doGrupo; });
+      achou += doGrupo;
+    });
+    overlay.querySelector('[data-nada]').hidden = achou > 0;
+    const mig = overlay.querySelector('[data-migracao]');
+    if (mig) mig.hidden = palavras.length > 0;
+  };
+  campoBusca.onkeydown = (e) => {
+    if (e.key === 'Enter') { const primeiro = overlay.querySelector('.cfg-item:not([hidden])'); if (primeiro) primeiro.click(); }
+    if (e.key === 'Escape' && campoBusca.value) { e.stopPropagation(); campoBusca.value = ''; campoBusca.oninput(); }
+  };
+  if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) setTimeout(() => campoBusca.focus(), 50);
   const irInd = overlay.querySelector('[data-ir-indicadores]');
   if (irInd) irInd.onclick = () => { fechar(); const b = document.getElementById('btn-relatorios'); if (b) b.click(); };
 }

@@ -1,7 +1,7 @@
 // Painel Master do SaaS (/master): lojas, planos, testes, alerta de loja parada, parceiros e configuração.
 // Tudo passa pelo Worker (/api/master), que confere se o login é de um Master.
 import { auth, db, formatarCentavos, showToast, esc } from './config.js';
-import { statusAssinatura, limitesLoja } from './plano.js';
+import { statusAssinatura, limitesLoja, DIAS_TESTE } from './plano.js';
 import { RAMOS, cardapioDoRamo, buscasDosModelos, BUSCA_FOTO, BUSCA_RAMO } from './importar-cardapio.js';
 import { doc, setDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -460,7 +460,7 @@ function abrirTransferir(loja) {
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <h3>🤝 Entregar "${esc(loja.nome)}"</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
       </div>
-      <p class="gc-dica">O cliente vira o dono da loja e os <strong>7 dias de teste grátis começam agora</strong>. Se ele ainda não tem login, o sistema cria um com senha provisória. Você sai da equipe da loja.</p>
+      <p class="gc-dica">O cliente vira o dono da loja e os <strong>${DIAS_TESTE} dias de teste grátis começam agora</strong>. Se ele ainda não tem login, o sistema cria um com senha provisória. Você sai da equipe da loja.</p>
       <label>Nome do dono</label>
       <input name="nome" maxlength="60" placeholder="Ex: Paulo Souza" />
       <label>E-mail do dono (será o login dele)</label>
@@ -479,7 +479,7 @@ function abrirTransferir(loja) {
     try {
       const r = await api({ acao: 'transferirLoja', lojaId: loja.id, email: f.email.value.trim(), nomeDono: f.nome.value.trim() });
       const painel = `${window.location.origin}/${r.slug || loja.slug}/painel`;
-      const texto = `Olá${f.nome.value.trim() ? `, ${f.nome.value.trim().split(/\s+/)[0]}` : ''}! Sua loja "${loja.nome}" está pronta 🎉\nCardápio para os clientes: ${window.location.origin}/${r.slug || loja.slug}\nSeu painel: ${painel}\nLogin: ${r.email}${r.senhaProvisoria ? `\nSenha provisória: ${r.senhaProvisoria}\n(Troque em "Entrar" → "Esqueci minha senha".)` : '\nEntre com a senha que você já usa.'}\nSão 7 dias grátis com tudo liberado!`;
+      const texto = `Olá${f.nome.value.trim() ? `, ${f.nome.value.trim().split(/\s+/)[0]}` : ''}! Sua loja "${loja.nome}" está pronta 🎉\nCardápio para os clientes: ${window.location.origin}/${r.slug || loja.slug}\nSeu painel: ${painel}\nLogin: ${r.email}${r.senhaProvisoria ? `\nSenha provisória: ${r.senhaProvisoria}\n(Troque em "Entrar" → "Esqueci minha senha".)` : '\nEntre com a senha que você já usa.'}\nSão ${DIAS_TESTE} dias grátis com tudo liberado!`;
       const zap = String(loja.whatsapp || '').replace(/\D/g, '');
       f.innerHTML = `
         <h3>✅ Loja entregue!</h3>

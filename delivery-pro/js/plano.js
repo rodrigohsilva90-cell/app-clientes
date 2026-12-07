@@ -2,6 +2,8 @@
 // loja.plano: 'teste' (até loja.trialAte) | 'essencial' | 'pro' (até loja.pagoAte + 48h de tolerância) | 'bloqueada'
 // Lojas sem o campo "plano" (antigas) ficam liberadas.
 export const CARENCIA_MS = 48 * 60 * 60 * 1000;
+// Dias de teste grátis de loja nova. O Worker tem o MESMO número (DIAS_TESTE em worker/index.js): mude os dois juntos.
+export const DIAS_TESTE = 30;
 const DIA_MS = 24 * 60 * 60 * 1000;
 
 const emMs = (v) => {

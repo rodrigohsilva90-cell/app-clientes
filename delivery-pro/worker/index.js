@@ -3774,7 +3774,7 @@ async function criarLoja(request, env) {
     if (await fs.ler(`slugs/${slug}`)) { const e = new ErroPedido('Esse endereço já está em uso. Escolha outro.', 409); e.campo = 'slug'; throw e; }
 
     const lojaId = 'l_' + [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(16).padStart(2, '0')).join('');
-    const trialAte = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const trialAte = new Date(Date.now() + DIAS_TESTE * DIA_MS);
     const ok = await fs.gravarJuntos([
       { caminho: `slugs/${slug}`, dados: { lojaId, ativo: true }, novo: true },
       {
@@ -4380,6 +4380,8 @@ function iconeSvg(nome, cor) {
 // =====================================================================
 const CARENCIA_MS = 48 * 60 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
+// Dias de teste grátis de loja nova (cadastro e loja entregue pelo Master). O app tem o MESMO número em js/plano.js.
+const DIAS_TESTE = 30;
 const emMs = (v) => {
   if (!v) return null;
   if (typeof v.toMillis === 'function') return v.toMillis();
@@ -5003,7 +5005,7 @@ async function painelMaster(request, env) {
     }
 
     // Entrega a loja de demonstração ao cliente: cria (ou usa) o login dele, passa a ser o dono
-    // e o teste grátis de 7 dias começa agora. O Master sai da equipe da loja.
+    // e o teste grátis (DIAS_TESTE dias) começa agora. O Master sai da equipe da loja.
     if (corpo.acao === 'transferirLoja') {
       const lojaId = String(corpo.lojaId || '');
       if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
@@ -5029,7 +5031,7 @@ async function painelMaster(request, env) {
       // Perfil do cliente aponta para esta loja (se ele ainda não tiver outra)
       if (!perfil || !perfil.lojaId) itens.push({ caminho: `usuarios/${uid}`, horaServidor: ['criadoEm'], dados: { nome: nomeDono, email, lojaId, slug: loja.slug || null, roles: ['balcao', 'cliente'] } });
       await fs.gravarJuntos(itens);
-      await fs.atualizar(`lojas/${lojaId}`, { donoUid: uid, demo: false, plano: 'teste', trialAte: new Date(Date.now() + 7 * DIA_MS), transferidaEm: new Date() });
+      await fs.atualizar(`lojas/${lojaId}`, { donoUid: uid, demo: false, plano: 'teste', trialAte: new Date(Date.now() + DIAS_TESTE * DIA_MS), transferidaEm: new Date() });
       if (usuario.sub !== uid) await fs.apagar([`lojas/${lojaId}/equipe/${usuario.sub}`]);
       cacheLojas.clear();
       return jsonResponse({ ok: true, email, senhaProvisoria, jaTinhaLogin: !senhaProvisoria, slug: loja.slug || null });
