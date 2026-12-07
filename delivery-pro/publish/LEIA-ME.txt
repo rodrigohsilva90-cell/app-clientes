@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 c83d53e4fcdeb7db40124e5976778b97348fdadd4d7675e9dd117c87bd35b14c).
+worker.js = cópia EXATA do que está no ar (sha256 487363f23778e96d962f1a4db9e714598b6bc65de8dbb14a95e115ac9164f081).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -559,3 +559,8 @@ Privacidade do entregador + chat da entrega (sw v91):
 - ⚙ Equipe → Adicionar pessoa: "🍽 Garçom" fica sempre na lista (antes só aparecia com o Salão ligado e o dono não achava).
   Com o salão desligado, escolher Garçom mostra o aviso "Para ter garçom, ligue primeiro o Salão e mesas", trava o
   "Adicionar" e o botão "Ligar agora" abre a tela do Salão e mesas (no Essencial, mostra o aviso do Pro).
+
+v142 (07/12/2026) — Modo Garçom no seletor do topo
+- Com "Salão e mesas" ligado, o dono e o balcão veem "Modo Garçom" na lista de modos do topo (junto de Balcão, Cozinha e Entregador). Escolher abre /<loja>/garcom (as mesas).
+- O seletor é montado de novo depois que os dados da loja carregam, para a opção aparecer.
+- sw.js: delivery-pro-v142.

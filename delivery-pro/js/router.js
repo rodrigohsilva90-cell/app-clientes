@@ -203,6 +203,8 @@ async function resolverRota() {
       return;
     }
     AppState.lojaDados = { id: AppState.lojaId, ...lojaSnap.data() };
+    // O alternador de modo pode ter sido montado antes de a loja carregar: monta de novo (para incluir o Modo Garçom)
+    if (AppState.userProfile && auth.currentUser) { const sw = document.getElementById('profile-switcher'); if (sw) configurarAlternadorPerfil(sw, AppState.userProfile); }
 
     // Aplica White-Label (cor com texto de contraste automático; modo escuro só nas telas do cliente)
     const telaDoCliente = !['painel', 'cozinha', 'motoboy', 'pdv', 'garcom'].includes(subRota);
@@ -320,6 +322,8 @@ function configurarAlternadorPerfil(selectEl, profile) {
   // Dono/balcão também pode abrir a tela do entregador (e precisa conseguir voltar dela)
   if (papeis.includes('balcao') && !papeis.includes('cozinha')) papeis.push('cozinha');
   if (papeis.includes('balcao') && !papeis.includes('motoboy')) papeis.push('motoboy');
+  // Salão ligado: dono/balcão também abrem as mesas (Modo Garçom)
+  if (papeis.includes('balcao') && !papeis.includes('garcom') && AppState.lojaDados && AppState.lojaDados.salao && AppState.lojaDados.salao.ativo) papeis.push('garcom');
   const partes = window.location.pathname.split('/').filter(Boolean);
   const slugLoja = AppState.slug || (partes[0] && !['master', 'demo', 'termos', 'privacidade', 'lojas'].includes(partes[0]) ? partes[0].toLowerCase() : null);
   if (!slugLoja) return; // fora de uma loja não há para onde trocar
