@@ -336,7 +336,8 @@ function tecla(t) {
     if (!estado.caixaAberto) return showToast('Abra o caixa primeiro.');
     lancarMovimento(estado, {
       aoLancar: (tipo, valorCentavos, descricao) => registrarLog(tipo === 'sangria' ? 'SANGRIA' : tipo === 'suprimento' ? 'SUPRIMENTO' : 'DESPESA', { valorCentavos, descricao }),
-      aoTransferir: terminal && terminal.possuiGavetaDinheiro ? abrirTransferencia : null
+      aoTransferir: terminal && terminal.possuiGavetaDinheiro ? abrirTransferencia : null,
+      pedirPin: pedirSupervisor
     });
   }
   else if (t === 'reimprimir') reimprimir();

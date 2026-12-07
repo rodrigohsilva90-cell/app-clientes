@@ -234,7 +234,7 @@ export async function iniciarBalcao(opcoes = {}) {
       (await import('./indicadores.js')).abrirCentralCaixa({
         dono: ehDono, caixaAberto: Boolean(estadoCaixa.caixaAberto),
         abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
-        despesa: () => lancarMovimento(estadoCaixa),
+        despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono }),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
         semPro: !lojaTemPro(),
         painelCaixas: (aba) => (aba === 'auditoria' && !exigirPro('A auditoria')) || abrirPainelPdv(aba, { gerente: !ehDono })
@@ -271,7 +271,7 @@ export async function iniciarBalcao(opcoes = {}) {
     document.getElementById('btn-por-endereco').onclick = () => abrirConfigEntrega();
   }
   escutarPedidosDeAjuda();
-  document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa);
+  document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono });
   document.getElementById('btn-troco-motoboy').onclick = () => abrirTrocoMotoboy({ turnoId: estadoCaixa && estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null, terminalId: (estadoCaixa && estadoCaixa.terminalId) || null });
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;

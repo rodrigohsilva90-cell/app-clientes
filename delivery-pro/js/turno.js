@@ -90,7 +90,8 @@ export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null,
 }
 
 // Despesa (gás, gelo, troco pago a fornecedor...) ou sangria (dinheiro retirado da gaveta) no turno aberto
-export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null } = {}) {
+// pedirPin(acao): PIN do supervisor para tirar/colocar dinheiro na gaveta (o dono logado não digita)
+export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null, pedirPin = null } = {}) {
   if (!estado?.caixaAberto || !estado.turnoId) { showToast('Abra o caixa primeiro.'); return; }
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
@@ -131,6 +132,11 @@ export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null }
     if (!valorCentavos) { showToast('Informe o valor. Ex.: 25,00'); return; }
     if (!descricao) { showToast('Escreva o que foi.'); return; }
     e.target.disabled = true;
+    const daGaveta = tipo !== 'despesa' || $('[data-origem]').value !== 'conta_pix';
+    if (pedirPin && daGaveta) {
+      const ok = await pedirPin(tipo === 'suprimento' ? 'colocar dinheiro no caixa (suprimento)' : tipo === 'sangria' ? 'tirar dinheiro do caixa (sangria)' : 'pagar uma despesa com o dinheiro do caixa');
+      if (!ok) { e.target.disabled = false; return; }
+    }
     try {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), {
         movimentos: arrayUnion({ tipo, valorCentavos, descricao, em: Timestamp.now(), por: auth.currentUser?.uid || null,
