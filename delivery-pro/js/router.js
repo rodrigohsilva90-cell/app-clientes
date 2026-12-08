@@ -352,28 +352,39 @@ function configurarAlternadorPerfil(selectEl, profile) {
   };
 }
 
-// Login simples (e-mail e senha) para equipe da loja e entregadores
+// Login da equipe da loja e dos entregadores: conta Google ou e-mail e senha
 function abrirModalLogin() {
   const modal = document.createElement('div');
-  modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:1000; display:flex; align-items:center; justify-content:center; padding:16px;';
+  modal.className = 'gc-overlay lc-overlay';
   modal.innerHTML = `
-    <form class="card" style="max-width:360px; width:100%;">
-      <h3 style="margin-bottom:12px;">Entrar</h3>
-      <input name="email" type="email" placeholder="E-mail" required autocomplete="username" style="width:100%; padding:10px; margin-bottom:8px; border:1px solid var(--border); border-radius:8px;" />
-      <input name="senha" type="password" placeholder="Senha" required autocomplete="current-password" style="width:100%; padding:10px; margin-bottom:12px; border:1px solid var(--border); border-radius:8px;" />
-      <button class="btn-primary" type="submit">Entrar</button>
-      <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar</button>
-      <p style="text-align:center; font-size:14px; margin-top:12px;"><a href="#" data-esqueci style="color:var(--text-muted);">Esqueci minha senha</a></p>
-      <p style="text-align:center; font-size:14px; margin-top:8px;">Ainda não tem loja? <a href="#" data-criar style="color:var(--primary); font-weight:700;">Criar conta grátis</a></p>
+    <form class="lc-janela" novalidate role="dialog" aria-modal="true" aria-labelledby="lc-tit-login">
+      <div class="lc-cab">
+        <span class="lc-ic" aria-hidden="true">🛵</span>
+        <div><h3 id="lc-tit-login">Entrar</h3><small>Painel da loja, caixa, cozinha e motoboy</small></div>
+        <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
+      </div>
+      <button class="lc-google" type="button" data-google><span data-g-ic></span><span>Entrar com Google</span></button>
+      <div class="lc-ou">ou com e-mail</div>
+      <label class="lc-rot" for="lc-l-email">E-mail</label>
+      <div class="lc-campo"><span aria-hidden="true">✉️</span><input id="lc-l-email" name="email" type="email" required autocomplete="username" placeholder="voce@email.com" /></div>
+      <label class="lc-rot" for="lc-l-senha">Senha</label>
+      <div class="lc-campo"><span aria-hidden="true">🔒</span><input id="lc-l-senha" name="senha" type="password" required autocomplete="current-password" placeholder="Sua senha" /></div>
+      <a href="#" class="lc-esqueci" data-esqueci>Esqueci minha senha</a>
+      <button class="lc-btn" type="submit">Entrar</button>
+      <p class="lc-rodape">Ainda não tem loja? <a href="#" data-criar>Criar conta grátis →</a></p>
     </form>
   `;
   document.body.appendChild(modal);
-  modal.querySelector('[data-fechar]').onclick = () => modal.remove();
-  modal.querySelector('[data-criar]').onclick = (e) => { e.preventDefault(); modal.remove(); abrirCadastroLoja(); };
+  const form = modal.querySelector('form');
+  const fechar = () => modal.remove();
+  modal.querySelector('[data-fechar]').onclick = fechar;
+  modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
+  telas.cadastro().then(m => { const s = modal.querySelector('[data-g-ic]'); if (s) s.innerHTML = m.ICONE_GOOGLE; }).catch(() => {});
+  modal.querySelector('[data-criar]').onclick = (e) => { e.preventDefault(); fechar(); abrirCadastroLoja(); };
   modal.querySelector('[data-esqueci]').onclick = async (e) => {
     e.preventDefault();
-    const email = modal.querySelector('input[name="email"]').value.trim() || prompt('Digite seu e-mail para receber o link de nova senha:') || '';
-    if (!/^\S+@\S+\.\S+$/.test(email)) { showToast('Digite seu e-mail no campo acima.'); return; }
+    const email = form.email.value.trim() || prompt('Digite seu e-mail para receber o link de nova senha:') || '';
+    if (!/^\S+@\S+\.\S+$/.test(email)) { showToast('Digite seu e-mail no campo acima.'); form.email.focus(); return; }
     try {
       auth.languageCode = 'pt-BR';
       await sendPasswordResetEmail(auth, email);
@@ -382,33 +393,56 @@ function abrirModalLogin() {
       showToast('Não foi possível enviar. Confira o e-mail digitado.');
     }
   };
-  modal.querySelector('form').onsubmit = async (e) => {
+  // Depois de entrar (por qualquer jeito): na página inicial, cada um vai para a sua tela
+  const depoisDeEntrar = async (user, google) => {
+    try { sessionStorage.setItem('dp_login_recente', '1'); } catch (_) {} // abre o caixa sozinho no painel
+    let perfil = null;
+    try { const p = await getDoc(doc(db, 'usuarios', user.uid)); perfil = p.exists() ? p.data() : null; } catch (_) {}
+    if (window.location.pathname === '/') {
+      if (perfil && perfil.slug) {
+        window.location.href = `/${perfil.slug}/${['motoboy', 'garcom'].includes(perfil.inicio) ? perfil.inicio : 'painel'}`;
+        return;
+      }
+      // Sem loja: se for a conta do administrador, vai para o Painel Master
+      if (await ehMaster()) { window.location.href = '/master'; return; }
+    }
+    // Conta Google nova, sem loja: já abre o cadastro da loja com essa conta
+    if (google && !perfil && !(await ehMaster())) {
+      fechar();
+      showToast('Essa conta Google ainda não tem loja. Vamos criar a sua?', 5000);
+      abrirCadastroLoja();
+      return;
+    }
+    window.location.reload();
+  };
+  modal.querySelector('[data-google]').onclick = async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      const m = await telas.cadastro();
+      const user = await m.entrarComGoogle();
+      if (user) await depoisDeEntrar(user, true);
+    } catch (err) {
+      showToast(err.message || 'Não foi possível entrar com o Google.', 6000);
+    } finally { b.disabled = false; }
+  };
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    const btn = e.target.querySelector('button[type="submit"]');
+    const btn = form.querySelector('button[type="submit"]');
+    if (!/^\S+@\S+\.\S+$/.test(form.email.value.trim())) { showToast('Digite seu e-mail.'); form.email.focus(); return; }
+    if (!form.senha.value) { showToast('Digite sua senha.'); form.senha.focus(); return; }
     btn.disabled = true;
     btn.textContent = 'Entrando...';
     try {
-      const cred = await signInWithEmailAndPassword(auth, e.target.email.value.trim(), e.target.senha.value);
-      try { sessionStorage.setItem('dp_login_recente', '1'); } catch (_) {} // abre o caixa sozinho no painel
-      // Na página inicial, o dono vai direto para o painel da loja dele
-      if (window.location.pathname === '/') {
-        try {
-          const perfil = await getDoc(doc(db, 'usuarios', cred.user.uid));
-          if (perfil.exists() && perfil.data().slug) {
-            window.location.href = `/${perfil.data().slug}/${['motoboy', 'garcom'].includes(perfil.data().inicio) ? perfil.data().inicio : 'painel'}`;
-            return;
-          }
-          // Sem loja: se for a conta do administrador, vai para o Painel Master
-          if (await ehMaster()) { window.location.href = '/master'; return; }
-        } catch (_) {}
-      }
-      window.location.reload();
+      const cred = await signInWithEmailAndPassword(auth, form.email.value.trim(), form.senha.value);
+      await depoisDeEntrar(cred.user, false);
     } catch (err) {
       showToast('E-mail ou senha incorretos.');
       btn.disabled = false;
       btn.textContent = 'Entrar';
     }
   };
+  form.email.focus();
 }
 
 // Espera o Firebase dizer se há alguém logado antes de abrir a tela (o motoboy precisa disso)
