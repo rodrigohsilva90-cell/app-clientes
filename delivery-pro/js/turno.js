@@ -191,7 +191,7 @@ function calcularResumo(pedidos, estado) {
     if (['novo', 'preparo', 'entrega'].includes(p.status)) r.emAberto++;
     r.quantidade++;
     r.totalCentavos += Number(p.totalCentavos) || 0;
-    // 🍽 10% do garçom (mesas): entra na gaveta/maquininha, mas é da equipe (fica à parte do faturamento)
+    // 🍽 10% do garçom (mesas): entra na gaveta/maquininha e fica lá; é da equipe (fica à parte do faturamento) e vai para 💰 Equipe: a pagar
     if (Number(p.taxaServicoCentavos) > 0) r.taxaServicoCentavos = (r.taxaServicoCentavos || 0) + Number(p.taxaServicoCentavos);
     if (p.origem === 'mesa') r.vendasMesa = (r.vendasMesa || 0) + 1;
     r.freteCentavos += Number(p.freteCentavos) || 0;
@@ -259,8 +259,10 @@ function calcularResumo(pedidos, estado) {
   // Dinheiro passado de um caixa para outro (troco)
   r.transferidoEntradaCentavos = soma('transferencia_entrada');
   r.transferidoSaidaCentavos = soma('transferencia_saida');
+  // Pagamentos da equipe feitos com dinheiro desta gaveta (10% dos garçons, ganho dos motoboys) — 💰 Equipe: a pagar
+  r.pagamentosEquipeCentavos = soma('pagamento_equipe');
   r.dinheiroEsperadoCentavos = r.fundoTrocoCentavos + r.dinheiroBalcaoCentavos - r.despesasGavetaCentavos - r.sangriasCentavos + r.suprimentosCentavos
-    + r.motoboyEntradaCentavos - r.motoboySaidaCentavos - r.trocoTransitoCentavos + r.transferidoEntradaCentavos - r.transferidoSaidaCentavos;
+    + r.motoboyEntradaCentavos - r.motoboySaidaCentavos - r.trocoTransitoCentavos + r.transferidoEntradaCentavos - r.transferidoSaidaCentavos - r.pagamentosEquipeCentavos;
   // Linhas da conferência da gaveta (mesma conta acima, agrupada para leitura rápida)
   r.vendasDinheiroBrutoCentavos = r.dinheiroBalcaoCentavos + r.estornosDinheiroCentavos;
   r.reforcosCentavos = r.suprimentosCentavos;

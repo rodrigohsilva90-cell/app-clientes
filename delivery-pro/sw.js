@@ -62,6 +62,7 @@ const STATIC_ASSETS = [
   '/js/tema.js',
   '/js/qr.js',
   '/js/repasse.js',
+  '/js/equipe-pagar.js',
   '/js/backup.js',
   '/js/frota.js',
   '/js/site.js'

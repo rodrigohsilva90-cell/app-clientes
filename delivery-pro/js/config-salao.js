@@ -19,7 +19,8 @@ export async function apiMesa(corpo) {
 export function salaoDaLoja(loja) {
   const s = (loja && loja.salao) || {};
   const n = (v, d, min, max) => { const x = Math.round(Number(v)); return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : d; };
-  return { ativo: s.ativo === true, mesas: n(s.mesas, 10, 1, 99), taxaServico: s.taxaServico !== false, taxaPct: n(s.taxaPct, 10, 0, 20), prioridadeMin: n(s.prioridadeMin ?? 10, 10, 0, 15) };
+  return { ativo: s.ativo === true, mesas: n(s.mesas, 10, 1, 99), taxaServico: s.taxaServico !== false, taxaPct: n(s.taxaPct, 10, 0, 20), prioridadeMin: n(s.prioridadeMin ?? 10, 10, 0, 15),
+    divisaoTaxa: s.divisaoTaxa === 'caixinha' ? 'caixinha' : 'por_garcom' };
 }
 
 export function abrirConfigSalao() {
@@ -33,7 +34,15 @@ export function abrirConfigSalao() {
         ${chaveCfg('ativo', s.ativo, 'Tenho salão com mesas', 'Mostra o botão 🍽 Mesas no painel.')}
         <div data-detalhes ${s.ativo ? '' : 'hidden'}>
           <label>Quantas mesas<input name="mesas" type="number" min="1" max="99" inputmode="numeric" value="${s.mesas}" /></label>
-          ${chaveCfg('taxa', s.taxaServico, 'Cobrar 10% de serviço (garçom)', 'Os 10% aparecem separados no fechamento do caixa, para você pagar a equipe. O caixa pode tirar os 10% de uma mesa se o cliente pedir.')}
+          ${chaveCfg('taxa', s.taxaServico, 'Cobrar 10% de serviço (garçom)', 'O dinheiro dos 10% fica na gaveta e vai para 💰 Equipe: a pagar. Sai do caixa só quando você pagar o garçom. O caixa pode tirar os 10% de uma mesa se o cliente pedir.')}
+          <div data-divisao ${s.taxaServico ? '' : 'hidden'}>
+            <p class="cfg-secao">🍽 Como dividir os 10%</p>
+            <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Como dividir os 10%">
+              <label class="cfg-opcao"><input type="radio" name="divisaoTaxa" value="por_garcom" ${s.divisaoTaxa !== 'caixinha' ? 'checked' : ''} /><span>🧑 Cada garçom recebe o das suas mesas<small>Se dois garçons atenderam a mesma mesa, o 10% é dividido pelo que cada um lançou.</small></span></label>
+              <label class="cfg-opcao"><input type="radio" name="divisaoTaxa" value="caixinha" ${s.divisaoTaxa === 'caixinha' ? 'checked' : ''} /><span>🫙 Caixinha para todos<small>O 10% de todas as mesas vai para uma caixinha, dividida em partes iguais entre os garçons no dia do pagamento.</small></span></label>
+            </div>
+            <p class="cfg-ajuda">A troca vale para as próximas contas. O que já foi guardado continua com quem estava.</p>
+          </div>
           <label>Vantagem da mesa na fila da cozinha (minutos)<input name="prioridade" type="number" min="0" max="15" inputmode="numeric" value="${s.prioridadeMin}" /></label>
           <p class="cfg-ajuda">Ex.: 10 = uma rodada da mesa entra na fila como se tivesse chegado 10 minutos antes (o cliente está esperando sentado). 0 = sem vantagem.</p>
           <p class="cfg-secao">🧑‍🍳 Garçons do tablet</p>
@@ -55,6 +64,7 @@ export function abrirConfigSalao() {
   const cfg = ligarCfg(overlay);
   const fechar = () => cfg.fechar(true);
   f.ativo.onchange = () => { overlay.querySelector('[data-detalhes]').hidden = !f.ativo.checked; };
+  f.taxa.addEventListener('change', () => { overlay.querySelector('[data-divisao]').hidden = !f.taxa.checked; });
 
   const caixaGarcons = overlay.querySelector('[data-garcons]');
   const carregarGarcons = async () => {
@@ -108,7 +118,7 @@ export function abrirConfigSalao() {
       const maior = abertas.length ? Math.max(...abertas) : 0;
       if (!ativo && abertas.length) { btn.disabled = false; return showToast(`Ainda tem ${abertas.length} mesa(s) aberta(s). Feche as contas antes de desligar o salão.`, 6000); }
       if (ativo && maior > mesas) { btn.disabled = false; return showToast(`A mesa ${String(maior).padStart(2, '0')} está aberta. Use pelo menos ${maior} mesas ou feche essa conta antes.`, 6000); }
-      const salao = { ...(AppState.lojaDados.salao || {}), ativo, ...(ativo ? { mesas, taxaServico: f.taxa.checked, taxaPct: 10, prioridadeMin: prioridade } : {}) };
+      const salao = { ...(AppState.lojaDados.salao || {}), ativo, ...(ativo ? { mesas, taxaServico: f.taxa.checked, taxaPct: 10, prioridadeMin: prioridade, divisaoTaxa: f.divisaoTaxa.value === 'caixinha' ? 'caixinha' : 'por_garcom' } : {}) };
       const mudouLigado = Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo) !== ativo;
       await updateDoc(doc(db, 'lojas', AppState.lojaId), { salao });
       AppState.lojaDados.salao = salao;

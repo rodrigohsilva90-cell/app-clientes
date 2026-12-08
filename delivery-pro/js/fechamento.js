@@ -334,6 +334,7 @@ export function telaRevisao(dados) {
             ${r.saidasGavetaCentavos ? `<div class="fc-linha"><span>− Sangrias / despesas pagas em dinheiro</span><b>${reais(r.saidasGavetaCentavos)}</b></div>` : ''}
             ${r.estornosDinheiroCentavos ? `<div class="fc-linha"><span>− Estornos devolvidos em dinheiro</span><b>${reais(r.estornosDinheiroCentavos)}</b></div>` : ''}
             ${r.motoboyLiquidoCentavos ? `<div class="fc-linha"><span>${r.motoboyLiquidoCentavos > 0 ? '+' : '−'} Motoboys (acertos, troco e pagamentos)</span><b>${reais(Math.abs(r.motoboyLiquidoCentavos))}</b></div>` : ''}
+            ${r.pagamentosEquipeCentavos ? `<div class="fc-linha"><span>− Pagamentos da equipe (garçons e motoboys)</span><b>${reais(r.pagamentosEquipeCentavos)}</b></div>` : ''}
             ${r.trocoTransitoCentavos ? `<div class="fc-linha"><span>− Em trânsito (vale-troco c/ motoboys, volta no acerto)</span><b>${reais(r.trocoTransitoCentavos)}</b></div>` : ''}
             ${r.transferidoLiquidoCentavos ? `<div class="fc-linha"><span>${r.transferidoLiquidoCentavos > 0 ? '+ Veio de outro caixa' : '− Foi para outro caixa'}</span><b>${reais(Math.abs(r.transferidoLiquidoCentavos))}</b></div>` : ''}
             <div class="fc-linha fc-total"><span>= Deveria ter na gaveta</span><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
@@ -378,7 +379,7 @@ export function telaRevisao(dados) {
             </div>
             ${r.suprimentosCentavos || r.sangriasCentavos ? `<div class="fc-pilulas">${pilula(`➕ Suprimento: ${reais(r.suprimentosCentavos)}`)}${pilula(`💵 Sangria: ${reais(r.sangriasCentavos)}`)}</div>` : ''}
             <div class="fc-linha ${r.consumoInternoCentavos ? 'fc-consumo' : ''}"><span>${r.consumoInternoCentavos ? '⚠️ ' : ''}Consumo interno (preço cardápio)</span><b>${reais(r.consumoInternoCentavos || 0)}</b></div>
-            ${r.taxaServicoCentavos ? `<div class="fc-linha fc-taxa-garcom"><span>🍽 10% dos garçons (${r.vendasMesa || 0} pagamento(s) de mesa) <small>já está somado no dinheiro/cartão/Pix acima; separe para pagar a equipe</small></span><b>${reais(r.taxaServicoCentavos)}</b></div>` : ''}
+            ${r.taxaServicoCentavos ? `<div class="fc-linha fc-taxa-garcom"><span>🍽 10% dos garçons (${r.vendasMesa || 0} pagamento(s) de mesa) <small>fica na gaveta e vai para 💰 Equipe: a pagar (sai só quando você pagar o garçom)</small></span><b>${reais(r.taxaServicoCentavos)}</b></div>` : ''}
             ${dados.ocorrencias.length ? `<ul class="fc-lista fc-ocorr">${dados.ocorrencias.map(o => `<li>📝 ${esc(o)}</li>`).join('')}</ul>` : ''}
           </section>
 
@@ -419,7 +420,8 @@ export function telaRevisao(dados) {
       const a = [];
       if (diferenca !== 0) a.push(`Diferença na gaveta: ${sinal(diferenca)}`);
       if (r.consumoInternoCentavos) a.push(`Consumo interno: ${reais(r.consumoInternoCentavos)}`);
-      if (r.taxaServicoCentavos) a.push(`10% dos garçons para separar: ${reais(r.taxaServicoCentavos)}`);
+      if (r.taxaServicoCentavos) a.push(`10% dos garçons guardado em "A pagar": ${reais(r.taxaServicoCentavos)}`);
+      if (r.pagamentosEquipeCentavos) a.push(`Pago à equipe nesta gaveta: ${reais(r.pagamentosEquipeCentavos)}`);
       if (r.ocorrencias) a.push(`${r.ocorrencias} pedido(s) com ocorrência`);
       if (r.trocoTransitoCentavos) a.push(`Troco com motoboys: ${reais(r.trocoTransitoCentavos)}`);
       dados.ocorrencias.forEach(o => a.push(o));
@@ -506,6 +508,7 @@ export function telaRevisao(dados) {
         ${r.reforcosCentavos ? l('+ Reforços', reais(r.reforcosCentavos)) : ''}${r.saidasGavetaCentavos ? l('- Sangrias/despesas', reais(r.saidasGavetaCentavos)) : ''}
         ${r.estornosDinheiroCentavos ? l('- Estornos dinheiro', reais(r.estornosDinheiroCentavos)) : ''}
         ${r.motoboyLiquidoCentavos ? l('Motoboys', sinal(r.motoboyLiquidoCentavos)) : ''}${r.transferidoLiquidoCentavos ? l('Outros caixas', sinal(r.transferidoLiquidoCentavos)) : ''}
+        ${r.pagamentosEquipeCentavos ? l('- Pagamentos equipe', reais(r.pagamentosEquipeCentavos)) : ''}
         ${r.trocoTransitoCentavos ? l('- Troco c/ motoboys', reais(r.trocoTransitoCentavos)) : ''}
         ${l('= Esperado', reais(r.dinheiroEsperadoCentavos))}${l('Diferença', diferenca === 0 ? 'R$ 0,00 OK' : sinal(diferenca))}
         <div class="pr-sep"></div>
@@ -515,7 +518,7 @@ export function telaRevisao(dados) {
         ${c.presencial.outros ? l('Outros', reais(c.presencial.outros)) : ''}
         ${Object.entries(c.apps || {}).map(([app, v]) => l(`📱 ${esc(app)}`, reais(v))).join('')}
         ${l('Pedidos', r.quantidade)}${l('Cancelados', r.cancelados)}${r.consumoInternoCentavos ? l('Consumo interno', reais(r.consumoInternoCentavos)) : ''}
-        ${r.taxaServicoCentavos ? l('10% dos garçons', reais(r.taxaServicoCentavos)) : ''}
+        ${r.taxaServicoCentavos ? l('10% garçons (a pagar)', reais(r.taxaServicoCentavos)) : ''}
         ${just && just.value.trim() ? `<div class="pr-sep"></div>Justificativa: ${esc(just.value.trim())}` : ''}
         ${dados.ocorrencias.length ? `<div class="pr-sep"></div>${dados.ocorrencias.map(o => esc(o)).join('<br/>')}` : ''}
         <div class="pr-assina">______________________________<br/>Assinatura do operador</div>`;

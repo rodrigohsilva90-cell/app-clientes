@@ -3744,3 +3744,37 @@ a.lc-btn { text-decoration: none; box-sizing: border-box; }
 }
 :root.tema-escuro .st2 .st-linha .nao, :root[data-theme="dark"] .st2 .st-linha .nao { color: #FCA5A5; }
 :root.tema-escuro .st2 .st-linha .sim, :root[data-theme="dark"] .st2 .st-linha .sim { color: #4ADE80; }
+
+/* ========== 💰 Equipe: a pagar (10% dos garçons e ganho dos motoboys) ========== */
+.ep-janela { max-width: 600px; width: 100%; margin: 0; max-height: 92vh; overflow-y: auto; }
+.ep-pagar { max-width: 440px; width: 100%; margin: 0; max-height: 92vh; overflow-y: auto; }
+.ep-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ep-topo h3 { margin: 0; }
+.ep-total { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: center; background: #ECFDF5; color: #047857; border-radius: 12px; padding: 10px 14px; margin: 10px 0; font-weight: 600; }
+.ep-total strong { font-size: 1.15rem; }
+.ep-pessoa { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin: 10px 0; background: var(--surface, #fff); }
+.ep-pessoa.ep-vence { border-color: #FDBA74; box-shadow: 0 0 0 2px #FFEDD5; }
+.ep-linha1 { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.ep-linha1 small { display: block; color: var(--text-muted); font-size: .82rem; }
+.ep-valor { font-size: 1.25rem; font-weight: 800; color: #C2410C; white-space: nowrap; }
+.ep-linha2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: .88rem; }
+.gc-form label.ep-freq { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .88rem; }
+.ep-freq select { width: auto; padding: 4px 8px; margin: 0; font-size: .88rem; }
+.ep-tag { font-size: .78rem; border-radius: 99px; padding: 2px 9px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+.ep-tag.ep-ok { background: #DCFCE7; color: #166534; }
+.ep-tag.ep-hoje { background: #FEF3C7; color: #92400E; font-weight: 700; }
+.ep-tag.ep-atraso { background: #FEE2E2; color: #991B1B; font-weight: 700; }
+.ep-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+.ep-acoes .btn-primary { width: auto; background: #F97316; border-color: #F97316; }
+.ep-lanc { margin-top: 8px; max-height: 240px; overflow-y: auto; border-top: 1px dashed var(--border); padding-top: 6px; }
+.ep-atalho { display: block; width: 100%; margin: 6px 0 10px; }
+.ac-gaveta { background: #F0F9FF; color: #075985; border-radius: 10px; padding: 8px 12px; margin: 8px 0; font-size: .92rem; }
+.mb-guardado { display: block; font-size: .75rem; opacity: .85; margin-top: 2px; }
+:root[data-theme="dark"] .ep-total { background: #064E3B; color: #A7F3D0; }
+:root[data-theme="dark"] .ep-valor { color: #FDBA74; }
+:root[data-theme="dark"] .ep-tag { background: #374151; color: #E5E7EB; }
+:root[data-theme="dark"] .ep-tag.ep-ok { background: #14532D; color: #BBF7D0; }
+:root[data-theme="dark"] .ep-tag.ep-hoje { background: #78350F; color: #FDE68A; }
+:root[data-theme="dark"] .ep-tag.ep-atraso { background: #7F1D1D; color: #FECACA; }
+:root[data-theme="dark"] .ep-pessoa.ep-vence { box-shadow: 0 0 0 2px #7C2D12; }
+:root[data-theme="dark"] .ac-gaveta { background: #0C4A6E; color: #E0F2FE; }

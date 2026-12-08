@@ -1476,7 +1476,7 @@ function desenharPlacar() {
   const rua = Number(e.dinheiroRecebidoCentavos) || 0;
   box.innerHTML = `
     <div class="mb-placar-topo">
-      <div><small>A receber agora</small><strong>${val(e.receberCentavos)}</strong></div>
+      <div><small>A receber agora</small><strong>${val((Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0))}</strong>${e.aPagarCentavos ? `<small class="mb-guardado">${val(e.aPagarCentavos)} já acertado, guardado para o dia do pagamento${e.freqPagamento ? ` (${({ dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' })[e.freqPagamento] || ''})` : ''}</small>` : ''}</div>
       <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar' : '🙈 Esconder'}</button>
     </div>
     <div class="mb-ganhos mb-ganhos-3">
@@ -1531,16 +1531,18 @@ function desenharPlacar() {
   };
 }
 
+// No acerto: ele devolve todo o dinheiro dos clientes + o troco; o ganho fica guardado até o dia combinado (ou a loja paga na hora)
 function comprovanteHtml(e) {
-  const saldo = e.saldoCentavos;
+  const devolver = (Number(e.dinheiroRecebidoCentavos) || 0) + (Number(e.fundoTrocoCentavos) || 0);
   return `
     <div class="mb-comprovante">
       <div class="mb-bag-total"><span>Diária</span><strong>${formatarCentavos(e.diariaCentavos)}</strong></div>
       <div class="mb-bag-total"><span>Corridas (${e.entregas})</span><strong>${formatarCentavos(e.somaCorridasCentavos)}</strong></div>
       ${e.bonusCentavos ? `<div class="mb-bag-total"><span>Bônus da meta</span><strong>${formatarCentavos(e.bonusCentavos)}</strong></div>` : ''}
-      <div class="mb-bag-total"><span><strong>Total a receber</strong></span><strong>${formatarCentavos(e.receberCentavos)}</strong></div>
-      <div class="mb-bag-total"><span>Dinheiro recebido dos clientes</span><strong>− ${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong></div>
-      ${e.fundoTrocoCentavos ? `<div class="mb-bag-total"><span>Troco levado (volta para a loja)</span><strong>− ${formatarCentavos(e.fundoTrocoCentavos)}</strong></div>` : ''}
-      <div class="mb-saldo ${saldo >= 0 ? 'positivo' : 'negativo'}">${saldo >= 0 ? `A loja te paga <strong>${formatarCentavos(saldo)}</strong>` : `Você devolve à loja <strong>${formatarCentavos(-saldo)}</strong>`}</div>
+      <div class="mb-bag-total"><span><strong>Seu ganho</strong></span><strong>${formatarCentavos(e.receberCentavos)}</strong></div>
+      <div class="mb-bag-total"><span>Dinheiro recebido dos clientes</span><strong>${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong></div>
+      ${e.fundoTrocoCentavos ? `<div class="mb-bag-total"><span>+ Troco levado (volta para a loja)</span><strong>${formatarCentavos(e.fundoTrocoCentavos)}</strong></div>` : ''}
+      <div class="mb-saldo negativo">Você devolve no caixa <strong>${formatarCentavos(devolver)}</strong></div>
+      <p class="gc-dica">Seu ganho é pago no dia combinado com a loja${e.aPagarCentavos ? ` (já guardado: ${formatarCentavos(e.aPagarCentavos)})` : ''}. Se a loja pagar na hora, ela te avisa no acerto.</p>
     </div>`;
 }

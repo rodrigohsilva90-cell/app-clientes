@@ -112,7 +112,7 @@ function cartaoTurno(t, lista) {
   const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
   const dinheiroMotoboy = validos.filter(p => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   const esperado = (Number(t.fundoTrocoCentavos) || 0) + (porForma.dinheiro || 0) - dinheiroMotoboy - soma('sangria') - soma('despesa') + soma('suprimento')
-    + soma('entrada_motoboy') + soma('troco_motoboy_volta') - soma('saida_motoboy') - soma('troco_motoboy') + soma('transferencia_entrada') - soma('transferencia_saida');
+    + soma('entrada_motoboy') + soma('troco_motoboy_volta') - soma('saida_motoboy') - soma('troco_motoboy') + soma('transferencia_entrada') - soma('transferencia_saida') - soma('pagamento_equipe');
   const desde = t.abertoEm?.toDate ? t.abertoEm.toDate() : null;
   const minutos = desde ? Math.max(0, Math.round((Date.now() - desde.getTime()) / 60000)) : null;
   const ultima = validos.reduce((a, p) => Math.max(a, p.criadoEm?.toMillis ? p.criadoEm.toMillis() : 0), 0);
@@ -218,7 +218,7 @@ function fechamentoGeral(box) {
           caixa: id === '_sem' ? 'Sem turno' : (t.terminalId || 'Painel'), operador: String(t.operadorNome || '').split(/\s+/)[0] || '—',
           turno: t.numeroTurno ? `#${String(t.numeroTurno).padStart(2, '0')}` : '', status: t.status || '',
           dinheiro: f.dinheiro || 0, pix: f.pix || 0, debito: f.debito || 0, credito: f.credito || 0, cartao: f.cartao || 0, outros: (f.vale || 0) + (f.consumo || 0),
-          sangrias: soma('sangria', 'despesa'), motoboy: soma('saida_motoboy', 'troco_motoboy'), transf: soma('transferencia_entrada') - soma('transferencia_saida'),
+          sangrias: soma('sangria', 'despesa'), motoboy: soma('saida_motoboy', 'troco_motoboy', 'pagamento_equipe'), transf: soma('transferencia_entrada') - soma('transferencia_saida'),
           diferenca: r && t.status === 'fechado' ? Number(r.diferencaDinheiroCentavos) || 0 : null,
           retirada: t.status === 'fechado' && t.resumoFechamento ? Number(t.resumoFechamento.retiradaCentavos) || 0 : null,
           revisado: Number(t.versao) > 1, versao: Number(t.versao) || 1, snapshotId: t.snapshotId || '', id, reaberto: t.status === 'aberto' && Boolean(t.reaberto)

@@ -27,6 +27,7 @@ import { bannerAssinatura, telaBloqueio, exigirPro, cadeadoPro, lojaTemPro } fro
 import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
+import { abrirEquipeAPagar } from './equipe-pagar.js';
 import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
 import { montarOnboarding } from './onboarding.js';
@@ -292,6 +293,7 @@ export async function iniciarBalcao(opcoes = {}) {
         abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
         despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono }),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
+        equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar(),
         semPro: !lojaTemPro(),
         painelCaixas: (aba) => (aba === 'auditoria' && !exigirPro('A auditoria')) || abrirPainelPdv(aba, { gerente: !ehDono })
       });
