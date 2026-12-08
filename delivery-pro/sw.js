@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-pro-v173';
+const CACHE_NAME = 'delivery-pro-v174';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -58,6 +58,7 @@ const STATIC_ASSETS = [
   '/js/config-guia.js',
   '/js/importar-cardapio.js',
   '/js/relatorios.js',
+  '/js/relatorios-hub.js',
   '/js/clientes.js',
   '/js/tema.js',
   '/js/qr.js',

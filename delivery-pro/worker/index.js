@@ -1983,9 +1983,9 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
@@ -2104,7 +2104,7 @@ async function pdvApi(request, env) {
     // Plano: quantos caixas a loja pode usar; auditoria só no Pro
     const lojaPlano = await fs.ler(base);
     const limCaixas = limitesLoja(lojaPlano).caixas || 1;
-    if (!temPro(lojaPlano) && acao === 'logs') throw new ErroPedido(MSG_PRO, 403);
+    if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro')) throw new ErroPedido(MSG_PRO, 403);
 
     // ---------- Terminal: na primeira vez cria o Caixa 01 (com gaveta). Cada aparelho guarda o seu ID. ----------
     if (acao === 'terminal') {
@@ -2303,6 +2303,63 @@ async function pdvApi(request, env) {
       try { await fs.adicionarNaLista(`${base}/pedidos/${pedidoId}`, 'trocasPagamento', [{ de, para: nova, por: uid, porNome: nome, motivo, em: new Date() }]); } catch (_) {}
       await gravarLogPdv(fs, lojaId, { ...quem, turnoId: p.turnoId, autorizadoPor: autorizado, acao: 'AJUSTE_PAGAMENTO', detalhes: { pedido: p.numeroPedido || pedidoId.slice(0, 8), de, para: nova, valor: Number(p.totalCentavos) || 0, motivo } });
       return jsonResponse({ ok: true });
+    }
+
+    // ---------- 📊 Relatórios → 💰 Dinheiro: quanto entrou por dia (mês) ou por mês (ano), lido dos fechamentos selados ----------
+    if (acao === 'dinheiro') {
+      if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente veem os relatórios.', 403);
+      const ano = Math.round(Number(corpo.ano));
+      const mes = corpo.mes == null ? null : Math.round(Number(corpo.mes));
+      if (!(ano >= 2024 && ano <= 2100) || (mes !== null && !(mes >= 1 && mes <= 12))) throw new ErroPedido('Período inválido.');
+      const loja = lojaPlano || {};
+      // Dia do caixa = dia em que ele abriu (um caixa que fecha depois da meia-noite conta no dia em que trabalhou)
+      const diaDe = (s) => diaDaLoja(loja, new Date(Number(s.abertoEmMs) || Number(s.fechadoEmMs) || 0));
+      const ini = mes === null ? Date.UTC(ano, 0, 1) : Date.UTC(ano, mes - 1, 1);
+      const fimPer = mes === null ? Date.UTC(ano + 1, 0, 1) : Date.UTC(ano, mes, 1);
+      // Mês: também o mês anterior (para comparar no mesmo período)
+      const iniBusca = (mes === null ? ini : Date.UTC(ano, mes - 2, 1)) - 2 * 86400000;
+      const lista = (await fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', iniBusca, fimPer + 3 * 86400000, 5000))
+        .filter(s => s.status !== 'reaberto');
+      const n = (v) => Number(v) || 0;
+      const vazio = () => ({ pix: 0, cartao: 0, dinheiro: 0, apps: 0, outros: 0, total: 0, pedidos: 0, caixas: 0, despesas: 0, sangrias: 0, equipe: 0, diferenca: 0, taxaServico: 0 });
+      const somar = (a, s) => {
+        const cn = s.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
+        a.pix += n(on.pix) + n(pr.pix); a.cartao += n(on.cartao) + n(pr.cartao); a.dinheiro += n(pr.dinheiro); a.outros += n(pr.outros);
+        if (cn.apps && typeof cn.apps === 'object') for (const v of Object.values(cn.apps)) a.apps += n(v);
+        a.total += n(s.faturamentoCentavos); a.pedidos += n(s.quantidade); a.caixas++;
+        a.despesas += n(s.despesasCentavos); a.sangrias += n(s.sangriasCentavos); a.equipe += n(s.pagamentosEquipeCentavos);
+        a.diferenca += n(s.diferencaCentavos); a.taxaServico += n(s.taxaServicoCentavos);
+        return a;
+      };
+      const pref = mes === null ? String(ano) : `${ano}-${String(mes).padStart(2, '0')}`;
+      const grupos = {};
+      const total = vazio();
+      for (const s of lista) {
+        const d = diaDe(s);
+        if (!d.startsWith(pref)) continue;
+        const k = mes === null ? d.slice(0, 7) : d;
+        somar(grupos[k] = grupos[k] || vazio(), s);
+        somar(total, s);
+      }
+      let anterior = null;
+      if (mes !== null) {
+        // Mesmo período do mês anterior (até o mesmo dia de hoje, se for o mês corrente)
+        const hoje = diaDaLoja(loja);
+        const ate = hoje.startsWith(pref) ? Number(hoje.slice(8, 10)) : 31;
+        const dAnt = new Date(Date.UTC(ano, mes - 2, 1));
+        const prefAnt = `${dAnt.getUTCFullYear()}-${String(dAnt.getUTCMonth() + 1).padStart(2, '0')}`;
+        anterior = vazio();
+        for (const s of lista) { const d = diaDe(s); if (d.startsWith(prefAnt) && Number(d.slice(8, 10)) <= ate) somar(anterior, s); }
+      }
+      const maisAntigo = lista.reduce((m, s) => Math.min(m, n(s.abertoEmMs) || n(s.fechadoEmMs) || m), Infinity);
+      // Caixas do dia pedido (para o detalhe ao tocar num dia)
+      let caixasDoDia = null;
+      if (corpo.dia && /^\d{4}-\d{2}-\d{2}$/.test(corpo.dia)) {
+        caixasDoDia = lista.filter(s => diaDe(s) === corpo.dia).sort((a, b) => n(a.fechadoEmMs) - n(b.fechadoEmMs)).map(s => ({
+          id: s.id, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null, abriu: s.abriu || null, fechou: s.fechou || s.fechadoPorNome || null,
+          abertoEmMs: n(s.abertoEmMs) || null, fechadoEmMs: n(s.fechadoEmMs), total: n(s.faturamentoCentavos), diferenca: n(s.diferencaCentavos), pedidos: n(s.quantidade) }));
+      }
+      return jsonResponse({ grupos, total, anterior, caixasDoDia, maisAntigoMs: maisAntigo === Infinity ? null : maisAntigo, hoje: diaDaLoja(loja) });
     }
 
     // ---------- Indicadores do dono/gerente: lidos dos fechamentos selados (poucas leituras). Gerente não recebe o financeiro líquido. ----------
@@ -3995,10 +4052,11 @@ async function firestore(env) {
         body: JSON.stringify({ structuredQuery: { from: [{ collectionId: colecao }], where: { compositeFilter: { op: 'AND', filters: [
           { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: ref(deId) } },
           { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: ref(ateId) } }
-        ] } }, orderBy: [{ field: { fieldPath: '__name__' }, direction: 'DESCENDING' }], limit: limite } })
+        ] } }, orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }], limit: limite } })
       });
       if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
-      return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));
+      // Ordem crescente pelo ID (a decrescente exige um índice extra no Firebase); devolve do mais novo para o mais velho
+      return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) })).reverse();
     },
     // IDs dos documentos de uma subcoleção com campo < valor (índice simples, automático). Só os IDs, sem os dados.
     async consultarMenorQue(pai, colecao, campo, valor, limite = 500) {
@@ -4016,6 +4074,18 @@ async function firestore(env) {
         method: 'POST',
         headers: await cabecalhos(),
         body: JSON.stringify({ structuredQuery: { from: [{ collectionId: colecao }], where: { fieldFilter: { field: { fieldPath: campo }, op: 'GREATER_THAN_OR_EQUAL', value: paraValor(valor) } }, orderBy: [{ field: { fieldPath: campo }, direction: 'DESCENDING' }], limit: limite } })
+      });
+      if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
+      return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));
+    },
+    // Documentos com campo entre [de, ate) (o mesmo campo nos dois filtros: índice simples, automático)
+    async consultarEntre(pai, colecao, campo, de, ate, limite = 500) {
+      const resp = await fetch(`${url}/${pai}:runQuery`, {
+        method: 'POST',
+        headers: await cabecalhos(),
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: colecao }], where: { compositeFilter: { op: 'AND', filters: [
+          { fieldFilter: { field: { fieldPath: campo }, op: 'GREATER_THAN_OR_EQUAL', value: paraValor(de) } },
+          { fieldFilter: { field: { fieldPath: campo }, op: 'LESS_THAN', value: paraValor(ate) } }] } }, limit: limite } })
       });
       if (!resp.ok) throw new Error(`Firestore query ${colecao}: ${resp.status} ${await resp.text()}`);
       return (await resp.json()).filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));

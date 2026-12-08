@@ -560,6 +560,8 @@ export function telaRevisao(dados) {
         fundoInicialCentavos: r.fundoTrocoCentavos, fundoMantidoCentavos: Math.min(fundoManter, contado), retiradaCentavos: retirada(),
         faturamentoCentavos: r.totalCentavos, canais: c, consumoInternoCentavos: r.consumoInternoCentavos || 0, taxaServicoCentavos: r.taxaServicoCentavos || 0,
         trocoTransitoCentavos: r.trocoTransitoCentavos || 0, saidasContaCentavos: r.despesasContaCentavos || 0,
+        // Saídas do turno (📊 Relatórios → Dinheiro mostra por dia)
+        despesasCentavos: r.despesasCentavos || 0, sangriasCentavos: r.sangriasCentavos || 0, suprimentosCentavos: r.suprimentosCentavos || 0, pagamentosEquipeCentavos: r.pagamentosEquipeCentavos || 0,
         acertosPendentes: Boolean(dados.acertosPendentes), ocorrencias: dados.ocorrencias, justificativa: justificativa || null,
         tentativasContagem: dados.tentativas || 1, cedulas: dados.cedulas || null, checklist: true,
         // Operação (alimenta a aba Indicadores sem reler os pedidos)

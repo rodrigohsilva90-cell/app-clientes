@@ -131,24 +131,20 @@ function baixarCsv(pedidos, nomeArquivo) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// Abre o relatório de vendas sozinho (atalhos antigos): vai para 📊 Relatórios na aba Vendas
 export function abrirRelatorios() {
-  const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  import('./relatorios-hub.js').then(m => m.abrirRelatoriosHub('vendas'));
+}
+
+// Relatório de vendas dentro de um quadro (📊 Relatórios → 🛍 Vendas)
+export function montarRelatorioVendas(overlay) {
   overlay.innerHTML = `
-    <div class="card gc-form rl-caixa" style="max-width:760px; width:100%; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <h3>📊 Relatórios</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
       <div class="rl-periodos">
         ${[['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7d', '7 dias'], ['30d', '30 dias'], ['mes', 'Este mês'], ['mespassado', 'Mês passado']]
           .map(([id, n]) => `<button type="button" class="rl-chip${id === '7d' ? ' ativo' : ''}" data-periodo="${id}">${n}</button>`).join('')}
       </div>
-      <div id="rl-corpo"><p class="gc-dica">Carregando...</p></div>
-    </div>`;
-  document.body.appendChild(overlay);
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
-  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
-  const corpo = overlay.querySelector('#rl-corpo');
+      <div class="rl-corpo"><p class="gc-dica">Carregando...</p></div>`;
+  const corpo = overlay.querySelector('.rl-corpo');
 
   async function carregar(id) {
     overlay.querySelectorAll('[data-periodo]').forEach(b => b.classList.toggle('ativo', b.dataset.periodo === id));
