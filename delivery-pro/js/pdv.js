@@ -19,7 +19,7 @@ import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
 import { lojaPedeCpf, lojaEmiteNfce, lerDocumento, ligarMascaraDocumento, mascaraDigitando, blocoFiscal, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
-import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FORMAS = [
   { id: 'dinheiro', nome: 'Dinheiro', tecla: '1', icone: '💵' },
@@ -1060,6 +1060,11 @@ function pedirPagamento(valorTotal, iniciais = []) {
     let autorizadoConsumo = null;
     const pago = () => linhas.reduce((a, l) => a + l.valorCentavos, 0);
     const falta = () => Math.max(0, valorTotal - pago());
+    // Troco × gaveta: o saldo da gaveta é buscado ao abrir (sem internet, segue sem conferir)
+    const saldoAntes = gaveta && estado.turnoId && navigator.onLine
+      ? apiPdv({ acao: 'saldoGaveta' }).then(d => (d && Number.isFinite(d.saldoCentavos) ? d.saldoCentavos : null)).catch(() => null)
+      : Promise.resolve(null);
+    let reforcado = 0, conferindo = false;
     const m = abrirModal(`
       <h3>💰 Pagamento</h3>
       <div class="pdv-pag-total"><span>Total</span><strong>${reais(valorTotal)}</strong></div>
@@ -1121,11 +1126,28 @@ function pedirPagamento(valorTotal, iniciais = []) {
     };
     const campoCpf = el.querySelector('[data-cpf]');
     ligarMascaraDocumento(campoCpf);
-    const confirmar = () => {
+    const confirmar = async () => {
+      if (conferindo) return;
       const docNota = campoCpf ? lerDocumento(campoCpf.value) : { ok: true, vazio: true };
       if (!docNota.ok) { showToast(`${docNota.erro} Ou deixe em branco.`, 5000); campoCpf.focus(); return; }
       if (falta() && !lancar()) return;
       if (falta()) return;
+      // Troco maior que o dinheiro que havia na gaveta antes da venda: a nota do cliente não vira troco
+      const troco = linhas.reduce((a, l) => a + (l.trocoCentavos || 0), 0);
+      if (troco > 0) {
+        conferindo = true;
+        const saldo = await Promise.race([saldoAntes, new Promise(r => setTimeout(() => r(null), 3000))]);
+        if (saldo !== null && troco > saldo + reforcado) {
+          const escolha = await avisoTrocoSemGaveta(troco, Math.max(0, saldo + reforcado));
+          conferindo = false;
+          if (!el.isConnected) return;
+          if (escolha === 'exato') { linhas.forEach(l => { if (l.trocoCentavos) { l.recebidoCentavos = l.valorCentavos; l.trocoCentavos = 0; } }); render(); }
+          else if (typeof escolha === 'number' && escolha > 0) reforcado += escolha;
+          else { render(); return; }
+        }
+        conferindo = false;
+        if (!el.isConnected) return;
+      }
       m.fechar(true);
       resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null, docNota });
     };
@@ -1145,6 +1167,53 @@ function pedirPagamento(valorTotal, iniciais = []) {
       }
     };
     escolher(forma);
+  });
+}
+
+// Troco sem dinheiro na gaveta: reforço (suprimento), cliente deu o valor certo, ou voltar
+// Devolve o valor do reforço (número), 'exato' ou null (voltar)
+function avisoTrocoSemGaveta(troco, saldo) {
+  return new Promise((resolver) => {
+    const m = abrirModal(`
+      <h3>⚠️ Troco sem dinheiro na gaveta</h3>
+      <div class="pdv-pag-total"><span>Troco</span><strong>${reais(troco)}</strong></div>
+      <p class="pdv-aviso pdv-aviso-troco">A gaveta está com <b>${reais(saldo)}</b>. A nota do cliente não serve de troco. De onde vai sair o troco de <b>${reais(troco)}</b>?</p>
+      <div class="pdv-troco-ops">
+        <button type="button" class="pdv-finalizar" data-reforco>➕ Coloquei dinheiro na gaveta (reforço)</button>
+        <form class="pdv-troco-ref hidden" data-form-ref novalidate>
+          <label>Quanto você colocou na gaveta? (R$)<input data-ref inputmode="decimal" autocomplete="off" value="${((troco - saldo) / 100).toFixed(2).replace('.', ',')}" /></label>
+          <button type="submit" class="btn-primary">Lançar reforço e concluir</button>
+        </form>
+        <button type="button" class="btn-outline-sm" data-exato>O cliente deu o valor certo (sem troco)</button>
+        <button type="button" class="btn-outline-sm" data-voltar>Voltar</button>
+      </div>
+      <p class="pdv-erro" data-erro></p>`, () => resolver(null));
+    const $m = (q) => m.el.querySelector(q);
+    $m('[data-voltar]').onclick = () => m.fechar();
+    $m('[data-exato]').onclick = () => { m.fechar(true); resolver('exato'); };
+    $m('[data-reforco]').onclick = () => { $m('[data-form-ref]').classList.remove('hidden'); $m('[data-reforco]').classList.add('hidden'); const i = $m('[data-ref]'); i.focus(); i.select(); };
+    $m('[data-form-ref]').onsubmit = async (e) => {
+      e.preventDefault();
+      const v = paraCentavos($m('[data-ref]').value) || 0;
+      if (v < troco - saldo) { $m('[data-erro]').textContent = `Para dar o troco, coloque pelo menos ${reais(troco - saldo)}.`; return; }
+      const btn = e.submitter || $m('[data-form-ref] button');
+      btn.disabled = true;
+      try {
+        await Promise.race([
+          updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), {
+            movimentos: arrayUnion({ tipo: 'suprimento', valorCentavos: v, descricao: 'Reforço de troco (venda no caixa)', em: Timestamp.now(), por: auth.currentUser?.uid || null })
+          }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('tempo')), 6000))
+        ]);
+        registrarLog('SUPRIMENTO', { valorCentavos: v, descricao: 'Reforço de troco (venda no caixa)' });
+        showToast(`Reforço de ${reais(v)} lançado.`);
+        m.fechar(true); resolver(v);
+      } catch (err) {
+        console.error(err);
+        btn.disabled = false;
+        $m('[data-erro]').textContent = 'Não foi possível lançar o reforço agora. Confira a internet.';
+      }
+    };
   });
 }
 

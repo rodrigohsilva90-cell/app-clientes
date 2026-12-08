@@ -167,6 +167,51 @@ export function baixaLonge(p) {
   return { pedidoId: p.id || null, numero: String(p.numeroPedido || String(p.id || '').slice(0, 6)), motoboy: String(p.motoboyNome || 'Motoboy').slice(0, 40), metros, motivo: String(p.justificativaBaixa).slice(0, 140), emMs };
 }
 
+// 🛵 Um resumo por motoboy do turno: troco levado, dinheiro de clientes (na gaveta ou ainda com ele), ganho e se já acertou
+function resumoMotoboys(pedidos, movs, dinheiroComMotoboy) {
+  const mapa = new Map();
+  const pegar = (id, nome) => {
+    if (!mapa.has(id)) mapa.set(id, { id, nome: '', entregas: 0, onlineCentavos: 0, cartaoCentavos: 0, dinheiroAcertadoCentavos: 0, dinheiroNaRuaCentavos: 0,
+      trocoLevadoCentavos: 0, trocoNaRuaCentavos: 0, trocoVoltouCentavos: 0, devolveuCentavos: 0, pagoGavetaCentavos: 0, ganhoPagoComo: null, semAcerto: 0, acertou: false });
+    const m = mapa.get(id);
+    if (nome && !m.nome) m.nome = String(nome).slice(0, 40);
+    return m;
+  };
+  for (const p of pedidos) {
+    if (!p.motoboyId || ['aguardando_pagamento', 'cancelado', 'ocorrencia'].includes(p.status)) continue;
+    const m = pegar(p.motoboyId, p.motoboyNome);
+    m.entregas++;
+    if (p.status === 'concluido' && !p.acertoId) m.semAcerto++;
+    if (p.acertoId) m.acertou = true;
+    if (dinheiroComMotoboy(p)) {
+      if (p.acertoId) m.dinheiroAcertadoCentavos += Number(p.totalCentavos) || 0;
+      else m.dinheiroNaRuaCentavos += Number(p.totalCentavos) || 0;
+      continue;
+    }
+    const online = pagoOnline(p);
+    for (const parte of partesDoPagamento(p)) {
+      if (parte.forma === 'consumo') continue;
+      if (parte.forma === 'dinheiro') { if (p.acertoId) m.dinheiroAcertadoCentavos += parte.valorCentavos; else m.dinheiroNaRuaCentavos += parte.valorCentavos; }
+      else if (!online && FORMAS_CARTAO.has(parte.forma)) m.cartaoCentavos += parte.valorCentavos;
+      else m.onlineCentavos += parte.valorCentavos; // Pix (site ou na entrega), cartão online, app: não passa na gaveta
+    }
+  }
+  for (const mv of movs) {
+    if (!mv.motoboyId) continue;
+    const v = Number(mv.valorCentavos) || 0;
+    if (!['troco_motoboy', 'troco_motoboy_volta', 'entrada_motoboy', 'saida_motoboy'].includes(mv.tipo) && !(mv.tipo === 'pagamento_equipe' && (mv.tipoPessoa === 'motoboy' || mv.acertoId))) continue;
+    const m = pegar(mv.motoboyId, mv.motoboyNome);
+    if (mv.tipo === 'troco_motoboy') { m.trocoLevadoCentavos += v; if (mv.status === 'em_transito') m.trocoNaRuaCentavos += v; }
+    else if (mv.tipo === 'troco_motoboy_volta') m.trocoVoltouCentavos += v;
+    else if (mv.tipo === 'entrada_motoboy') m.devolveuCentavos += v;
+    else m.pagoGavetaCentavos += v; // saida_motoboy (acerto antigo) ou pagamento_equipe
+    if (mv.acertoId) { m.acertou = true; if (mv.pagoComo) m.ganhoPagoComo = mv.pagoComo; }
+    if (mv.tipo === 'pagamento_equipe' || mv.tipo === 'saida_motoboy') m.ganhoPagoComo = 'dinheiro';
+  }
+  return [...mapa.values()].map(m => ({ ...m, nome: m.nome || 'Motoboy', pendente: m.semAcerto > 0 || m.trocoNaRuaCentavos > 0 || m.dinheiroNaRuaCentavos > 0 }))
+    .sort((a, b) => (b.pendente - a.pendente) || a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
 function calcularResumo(pedidos, estado) {
   const r = {
     quantidade: 0, totalCentavos: 0, freteCentavos: 0,
@@ -269,6 +314,13 @@ function calcularResumo(pedidos, estado) {
   r.saidasGavetaCentavos = r.sangriasCentavos + r.despesasGavetaCentavos;
   r.motoboyLiquidoCentavos = r.motoboyEntradaCentavos - r.motoboySaidaCentavos; // o troco em trânsito tem linha própria
   r.transferidoLiquidoCentavos = r.transferidoEntradaCentavos - r.transferidoSaidaCentavos;
+  // 🛵 Linhas dos motoboys na conta da gaveta (somadas dão r.motoboyLiquidoCentavos)
+  r.motoboyClientesCentavos = soma('entrada_motoboy');
+  r.trocoVoltouCentavos = soma('troco_motoboy_volta');
+  r.trocoDevolvidoSaidaCentavos = soma('troco_motoboy') - r.trocoTransitoCentavos;
+  r.motoboyPagoAntigoCentavos = soma('saida_motoboy');
+  r.motoboys = resumoMotoboys(pedidos, movs, dinheiroComMotoboy);
+  r.motoboysPedidos = r.motoboys.reduce((a, m) => ({ online: a.online + m.onlineCentavos, cartao: a.cartao + m.cartaoCentavos, acertado: a.acertado + m.dinheiroAcertadoCentavos, naRua: a.naRua + m.dinheiroNaRuaCentavos }), { online: 0, cartao: 0, acertado: 0, naRua: 0 });
   // Repasse das corridas dos motoboys deste turno (o que a loja paga por entrega)
   const rep = AppState.lojaDados && AppState.lojaDados.repasse;
   r.corridasMotoboyCentavos = pedidos.filter(p => p.motoboyId && p.status === 'concluido')
@@ -367,7 +419,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
   const emAndamento = pedidos.filter(p => NOME_STATUS[p.status]).map(p => ({ numero: p.numeroPedido || p.id.slice(0, 6), status: NOME_STATUS[p.status] }));
   const trocos = (estado.movimentos || []).filter(m => m.tipo === 'troco_motoboy' && m.status === 'em_transito').map(m => ({ motoboyId: m.motoboyId || null, nome: m.motoboyNome, valorCentavos: Number(m.valorCentavos) || 0 }));
   const semAcerto = new Set(pedidos.filter(p => p.motoboyId && p.status === 'concluido' && !p.acertoId).map(p => p.motoboyId)).size;
-  const guarda = await guardaPendencias({ emAndamento, trocos, acertosPendentes: aoPendencias ? 0 : semAcerto });
+  const guarda = await guardaPendencias({ emAndamento, trocos, acertosPendentes: aoPendencias ? 0 : semAcerto, motoboysPendentes: (r.motoboys || []).filter(m => m.pendente) });
   if (!guarda) return false;
   const ocorrencias = [...guarda.ocorrencias];
   if (aoPendencias && semAcerto) ocorrencias.push(`Fechado com ${semAcerto} motoboy(s) sem acerto (liberado no caixa)`);

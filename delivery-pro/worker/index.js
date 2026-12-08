@@ -1514,6 +1514,12 @@ async function acertosMotoboy(request, env) {
       const [t0, ent] = await Promise.all([fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`), fs.ler(`lojas/${lojaId}/entregadores/${uid}`)]);
       const t = t0 || {};
       const turnoUsado = turnoPdv || await caixaAberto(fs, lojaId);
+      // Mais troco para o motoboy: sai da gaveta, então a gaveta precisa ter esse dinheiro
+      const aMais = v - (Number(t.fundoTrocoCentavos) || 0);
+      if (aMais > 0 && turnoUsado) {
+        const saldo = await saldoGaveta(fs, lojaId, turnoUsado);
+        if (saldo !== null && saldo < aMais) throw new ErroPedido(`A gaveta tem só ${(Math.max(0, saldo) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}. Não dá para tirar ${(aMais / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} de troco. Faça um reforço primeiro.`, 409);
+      }
       const trocoTurnos = [...new Set([...(Array.isArray(t.trocoTurnos) ? t.trocoTurnos : []), ...(turnoUsado ? [turnoUsado] : [])])].slice(-20);
       await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, dados: { ...t, fundoTrocoCentavos: v, status: t.status || 'aberto', trocoTurnos } }]);
       // O troco sai da gaveta do caixa (ou volta, se diminuiu)
@@ -1662,7 +1668,7 @@ async function acertosMotoboy(request, env) {
         }
       }
       let noCaixa = false;
-      for (const m of movs) noCaixa = (await lancarNoCaixa(fs, lojaId, { ...m, por: quem, acertoId, motoboyId: uid, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono' }, turnoId)) || noCaixa;
+      for (const m of movs) noCaixa = (await lancarNoCaixa(fs, lojaId, { motoboyNome: nome, ...m, pagoComo, por: quem, acertoId, motoboyId: uid, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono' }, turnoId)) || noCaixa;
       if (!movs.length) noCaixa = Boolean(turnoId);
       await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId, turnoId, acao: 'QUITACAO_MOTOBOY', autorizadoPor: autorizado,
         detalhes: { acertoId, nome, motoboyId: uid, entregas: ext.entregas, valorCentavos: ext.receberCentavos, pagoComo, periodo, naGavetaCentavos: naGaveta } });
@@ -2445,6 +2451,15 @@ async function pdvApi(request, env) {
     }
 
     // ---------- Transferência de dinheiro (troco) entre caixas: sai de um, entra no outro no mesmo envio ----------
+    // Quanto há na gaveta deste turno agora (o PDV confere antes de dar troco)
+    if (acao === 'saldoGaveta') {
+      const tid = String(corpo.turnoId || '');
+      if (!/^[A-Za-z0-9]{6,40}$/.test(tid)) throw new ErroPedido('Turno inválido.');
+      const tu = await fs.ler(`${base}/turnos/${tid}`);
+      if (!tu || tu.status !== 'aberto') return jsonResponse({ saldoCentavos: null });
+      const saldo = await saldoGaveta(fs, lojaId, tid);
+      return jsonResponse({ saldoCentavos: saldo === null ? null : Math.max(0, saldo) });
+    }
     if (acao === 'transferencia') {
       const origemId = String(corpo.terminalId || ''), destinoId = String(corpo.destinoTerminalId || '');
       if (!TERMINAL_OK.test(origemId) || !TERMINAL_OK.test(destinoId) || origemId === destinoId) throw new ErroPedido('Escolha o caixa de destino.');

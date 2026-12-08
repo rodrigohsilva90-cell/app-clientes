@@ -3778,6 +3778,36 @@ a.lc-btn { text-decoration: none; box-sizing: border-box; }
 :root[data-theme="dark"] .ep-tag.ep-atraso { background: #7F1D1D; color: #FECACA; }
 :root[data-theme="dark"] .ep-pessoa.ep-vence { box-shadow: 0 0 0 2px #7C2D12; }
 :root[data-theme="dark"] .ac-gaveta { background: #0C4A6E; color: #E0F2FE; }
+/* ========== 🛵 Motoboys no fechamento (v175) ========== */
+.fc-mb-bloco { background: #FFF7ED; border-radius: 10px; padding: 0 10px; margin: 4px 0; }
+.fc-mb-bloco .fc-linha:last-child { border-bottom: 0; }
+.fc-linha.fc-mb small, .fc-motoboys .fc-linha small, .fc-linha.fc-eq small { display: block; font-size: 12px; color: var(--text-muted, #64748b); font-weight: 500; }
+.fc-mb-info { background: #EFF6FF; color: #1E40AF; border-radius: 10px; padding: 9px 11px; font-size: 13px; margin-top: 8px; line-height: 1.4; }
+.fc-mb-aviso { background: #FEF3C7; border: 1px solid #FCD34D; color: #78350F; border-radius: 10px; padding: 10px; font-size: 13.5px; margin: 0 0 10px; line-height: 1.4; }
+.fc-mb-lista { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.fc-mb-p { border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; background: var(--surface); }
+.fc-mb-p.fc-mb-pend { border-color: #FCD34D; }
+.fc-mb-p summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; font-weight: 700; cursor: pointer; list-style: none; }
+.fc-mb-p summary::-webkit-details-marker { display: none; }
+.fc-mb-p summary small { font-weight: 500; color: var(--text-muted, #64748b); font-size: 12px; margin-left: 4px; }
+.fc-mb-p[open] summary { border-bottom: 1px dashed var(--border); }
+.fc-mb-r { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 13.5px; }
+.fc-mb-r span:last-child { text-align: right; }
+.fc-mb-p[open] { padding-bottom: 6px; }
+.fc-mb-ok { color: #15803D; white-space: nowrap; font-size: 13px; }
+.fc-mb-esp { color: #B45309; white-space: nowrap; font-size: 13px; }
+:root[data-theme="dark"] .fc-mb-bloco { background: #3B2410; }
+:root[data-theme="dark"] .fc-mb-info { background: #172554; color: #BFDBFE; }
+:root[data-theme="dark"] .fc-mb-aviso { background: #422006; border-color: #92400E; color: #FDE68A; }
+:root[data-theme="dark"] .fc-mb-p.fc-mb-pend { border-color: #92400E; }
+:root[data-theme="dark"] .fc-mb-ok { color: #86EFAC; }
+:root[data-theme="dark"] .fc-mb-esp { color: #FCD34D; }
+.pdv-aviso.pdv-aviso-troco { background: #FEF3C7; border: 1px solid #FCD34D; border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.45; color: #78350F; }
+.pdv-troco-ops { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.pdv-troco-ops > button, .pdv-troco-ref button { width: 100%; }
+.pdv-troco-ref { display: flex; flex-direction: column; gap: 8px; }
+:root[data-theme="dark"] .pdv-aviso.pdv-aviso-troco { background: #422006; border-color: #92400E; color: #FDE68A; }
+
 /* ========== 📊 Relatórios num lugar só (v174) ========== */
 .rh-janela { display: flex; flex-direction: column; }
 .rh-abas { display: flex; gap: 6px; overflow-x: auto; padding: 10px 16px 6px; scrollbar-width: none; max-width: 760px; width: 100%; margin: 0 auto; box-sizing: border-box; }

@@ -32,7 +32,9 @@ const CEDULAS = [20000, 10000, 5000, 2000, 1000, 500, 200];
 
 // ---------- Passo 1: pendências (pedidos em andamento, troco na rua, acerto de motoboy) ----------
 // Devolve { ocorrencias, acertosPendentes, pedidosTransferidos, pendenciasTroco } ou null (voltou para resolver).
-export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendentes = 0 }) {
+export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendentes = 0, motoboysPendentes = [] }) {
+  const quemFalta = motoboysPendentes.filter(m => m.semAcerto > 0 || m.dinheiroNaRuaCentavos > 0).slice(0, 12);
+  const descFalta = (m) => `${String(m.nome || 'Motoboy').split(/\s+/)[0]}${m.dinheiroNaRuaCentavos ? ` ${reais(m.dinheiroNaRuaCentavos)} de clientes` : ''}${m.trocoNaRuaCentavos ? ` + ${reais(m.trocoNaRuaCentavos)} de troco` : ''}`;
   if (!emAndamento.length && !trocos.length && !acertosPendentes) return Promise.resolve({ ocorrencias: [], acertosPendentes: false, pedidosTransferidos: [], pendenciasTroco: [] });
   return new Promise((resolver) => {
     const overlay = document.createElement('div');
@@ -66,7 +68,8 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
         ${acertosPendentes ? `
           <div class="fc-al fc-al-amar">
             <strong>🛵 ${acertosPendentes === 1 ? '1 motoboy com acerto pendente' : `${acertosPendentes} motoboys com acerto pendente`} neste turno</strong>
-            <p class="fc-al-sub">O acerto é feito pelo dono ou gerente depois (🗺️ Motoboys → 💰 Hoje e acerto). Pode fechar normalmente: as corridas acumuladas entram como provisão de custo no saldo do turno.</p>
+            ${quemFalta.length ? `<p class="fc-al-sub">${quemFalta.map(m => `🛵 ${esc(descFalta(m))}`).join(' &nbsp;·&nbsp; ')}</p>` : ''}
+            <p class="fc-al-sub">O melhor é acertar antes de fechar (🗺️ Motoboys → 💰 Hoje e acerto). Se fechar mesmo assim, fica anotado no fechamento, e o dinheiro entra no caixa de quem fizer o acerto depois.</p>
           </div>` : ''}
         <p class="pdv-erro" data-erro></p>
         <button class="fc-btn fc-btn-lar" type="button" data-seguir>${acertosPendentes && !emAndamento.length && !trocos.length ? 'Entendi, continuar ➜' : 'Seguir para a contagem ➜'}</button>
@@ -90,7 +93,7 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
       const ocorrencias = [];
       if (emAndamento.length) ocorrencias.push(`${emAndamento.length} pedido(s) em aberto transferidos para o próximo turno: ${emAndamento.slice(0, 20).map(p => '#' + p.numero).join(', ')}`);
       if (trocos.length) ocorrencias.push(`Vale-troco convertido em pendência do motoboy: ${trocos.map(t => `${t.nome || 'motoboy'} ${reais(t.valorCentavos)}`).join(', ')}`);
-      if (acertosPendentes) ocorrencias.push(`Fechado com ${acertosPendentes} motoboy(s) sem acerto (corridas provisionadas)`);
+      if (acertosPendentes) ocorrencias.push(`Fechado com ${acertosPendentes} motoboy(s) sem acerto (corridas provisionadas)${quemFalta.length ? `: ${quemFalta.map(descFalta).join(', ')}` : ''}`);
       fim({ ocorrencias, acertosPendentes: acertosPendentes > 0,
         pedidosTransferidos: emAndamento.slice(0, 50).map(p => ({ numero: String(p.numero), status: p.status })),
         pendenciasTroco: trocos.map(t => ({ motoboyId: t.motoboyId || null, nome: t.nome || null, valorCentavos: t.valorCentavos })) });
@@ -274,6 +277,60 @@ export function contagemCega({ turnoId, esperado }) {
 }
 
 // ---------- Passo 3: revisão (formato recibo), checklist e selagem ----------
+// ---------- 🛵 Motoboys no fechamento ----------
+// Conta da gaveta: o que voltou no acerto, o troco que saiu e voltou, o troco ainda na rua (somam r.motoboyLiquidoCentavos − troco na rua)
+function linhasMotoboyGaveta(r) {
+  const l = (txt, sub, v) => `<div class="fc-linha fc-mb"><span>🛵 ${txt}${sub ? ` <small>${sub}</small>` : ''}</span><b>${v}</b></div>`;
+  const out = [];
+  if (r.motoboyClientesCentavos) out.push(l('+ Dinheiro de clientes que voltou no acerto', '', reais(r.motoboyClientesCentavos)));
+  const saiu = r.trocoDevolvidoSaidaCentavos || 0, voltou = r.trocoVoltouCentavos || 0;
+  if (saiu || voltou) {
+    const liq = voltou - saiu;
+    out.push(l(`Troco dos motoboys que já voltou`, `saiu ${reais(saiu)} · voltou ${reais(voltou)}`, liq ? sinal(liq) : `${reais(0)} ✓`));
+  }
+  if (r.motoboyPagoAntigoCentavos) out.push(l('− Ganho pago no acerto (desconto no dinheiro)', '', reais(r.motoboyPagoAntigoCentavos)));
+  if (r.trocoTransitoCentavos) out.push(l('− Troco ainda na rua', 'volta quando o motoboy acertar', reais(r.trocoTransitoCentavos)));
+  // Sem os campos novos (resumo antigo): uma linha só, como antes
+  if (!out.length && r.motoboyLiquidoCentavos) out.push(l(`${r.motoboyLiquidoCentavos > 0 ? '+' : '−'} Motoboys (acertos, troco e pagamentos)`, '', reais(Math.abs(r.motoboyLiquidoCentavos))));
+  return out.length ? `<div class="fc-mb-bloco">${out.join('')}</div>` : '';
+}
+const GANHO = { dinheiro: '💵 pago da gaveta', pix: '📲 pago por Pix', a_pagar: '💰 guardado em “A pagar”' };
+function cartaoMotoboy(m) {
+  const linha = (a, b) => `<div class="fc-mb-r"><span>${a}</span><span>${b}</span></div>`;
+  const troco = m.trocoLevadoCentavos || m.trocoVoltouCentavos
+    ? linha('Troco levado', `${reais(m.trocoLevadoCentavos || m.trocoVoltouCentavos)} · ${m.trocoNaRuaCentavos ? (m.trocoNaRuaCentavos < m.trocoLevadoCentavos ? `${reais(m.trocoNaRuaCentavos)} na rua` : 'na rua') : 'voltou'}`) : '';
+  const din = m.dinheiroNaRuaCentavos + m.dinheiroAcertadoCentavos;
+  const clientes = linha('Dinheiro de clientes', din
+    ? [m.dinheiroAcertadoCentavos ? `${reais(m.dinheiroAcertadoCentavos)} na gaveta` : '', m.dinheiroNaRuaCentavos ? `${reais(m.dinheiroNaRuaCentavos)} com ele` : ''].filter(Boolean).join(' · ')
+    : `${reais(0)} · ${m.onlineCentavos || m.cartaoCentavos ? 'sem dinheiro' : '—'}`);
+  const outros = m.onlineCentavos || m.cartaoCentavos ? linha('Online / Pix / cartão', `${reais(m.onlineCentavos + m.cartaoCentavos)} · fora da gaveta`) : '';
+  const devolveu = m.devolveuCentavos ? linha('Entregou no acerto', reais(m.devolveuCentavos)) : '';
+  const ganho = m.ganhoPagoComo ? linha(`Ganho${m.pagoGavetaCentavos ? ` (${reais(m.pagoGavetaCentavos)})` : ''}`, GANHO[m.ganhoPagoComo] || '') : '';
+  return `<details class="fc-mb-p ${m.pendente ? 'fc-mb-pend' : ''}">
+    <summary><span>🛵 ${esc(m.nome)} <small>${m.entregas} entrega${m.entregas === 1 ? '' : 's'}</small></span><span class="${m.pendente ? 'fc-mb-esp' : 'fc-mb-ok'}">${m.pendente ? '⏳ Falta acertar' : m.acertou ? '✅ Acertado' : '✅ Nada a acertar'}</span></summary>
+    ${troco}${clientes}${outros}${devolveu}${ganho}
+  </details>`;
+}
+function secaoMotoboys(r) {
+  const lista = r.motoboys || [];
+  if (!lista.length) return '';
+  const pend = lista.filter(m => m.pendente);
+  const din = pend.reduce((a, m) => a + m.dinheiroNaRuaCentavos, 0);
+  const tr = pend.reduce((a, m) => a + m.trocoNaRuaCentavos, 0);
+  const p = r.motoboysPedidos || { online: 0, cartao: 0, acertado: 0, naRua: 0 };
+  const l = (a, sub, v) => `<div class="fc-linha"><span>${a} <small>${sub}</small></span><b>${reais(v)}</b></div>`;
+  return `<section class="fc-card fc-motoboys">
+    <h4><span class="fc-n" aria-hidden="true">🛵</span>Motoboys deste turno <small>(toque para abrir)</small></h4>
+    ${pend.length ? `<div class="fc-mb-aviso">⚠️ <b>${pend.length === 1 ? `${esc(pend[0].nome.split(/\s+/)[0])} ainda não acertou` : `${pend.length} motoboys ainda não acertaram`}</b>${din || tr ? ` (${[din ? `${reais(din)} de clientes` : '', tr ? `${reais(tr)} de troco` : ''].filter(Boolean).join(' + ')})` : ''}. O melhor é acertar antes de fechar. Se fechar mesmo assim, fica anotado no fechamento e o dinheiro entra no caixa de quem fizer o acerto.</div>` : ''}
+    <div class="fc-mb-lista">${lista.map(cartaoMotoboy).join('')}</div>
+    <div class="fc-sub">PEDIDOS DOS MOTOBOYS NESTE TURNO</div>
+    ${p.online ? l('✅ Online / Pix', 'não passa na gaveta', p.online) : ''}
+    ${p.cartao ? l('💳 Cartão na maquininha', 'não passa na gaveta', p.cartao) : ''}
+    ${l('💵 Dinheiro já acertado', 'já está na gaveta', p.acertado)}
+    ${p.naRua ? l('💵 Dinheiro ainda na rua', 'falta acertar', p.naRua) : ''}
+  </section>`;
+}
+
 // dados: { r, estado, contado, cedulas, tentativas, ocorrencias, acertosPendentes, podeVerGerencial, liberarGerencial(), calcularLucro(), media(), operadorFechou, aoSelar(snapshot) }
 export function telaRevisao(dados) {
   const { r, estado, contado } = dados;
@@ -333,12 +390,11 @@ export function telaRevisao(dados) {
             ${r.reforcosCentavos ? `<div class="fc-linha"><span>+ Reforços de caixa</span><b>${reais(r.reforcosCentavos)}</b></div>` : ''}
             ${r.saidasGavetaCentavos ? `<div class="fc-linha"><span>− Sangrias / despesas pagas em dinheiro</span><b>${reais(r.saidasGavetaCentavos)}</b></div>` : ''}
             ${r.estornosDinheiroCentavos ? `<div class="fc-linha"><span>− Estornos devolvidos em dinheiro</span><b>${reais(r.estornosDinheiroCentavos)}</b></div>` : ''}
-            ${r.motoboyLiquidoCentavos ? `<div class="fc-linha"><span>${r.motoboyLiquidoCentavos > 0 ? '+' : '−'} Motoboys (acertos, troco e pagamentos)</span><b>${reais(Math.abs(r.motoboyLiquidoCentavos))}</b></div>` : ''}
-            ${r.pagamentosEquipeCentavos ? `<div class="fc-linha"><span>− Pagamentos da equipe (garçons e motoboys)</span><b>${reais(r.pagamentosEquipeCentavos)}</b></div>` : ''}
-            ${r.trocoTransitoCentavos ? `<div class="fc-linha"><span>− Em trânsito (vale-troco c/ motoboys, volta no acerto)</span><b>${reais(r.trocoTransitoCentavos)}</b></div>` : ''}
+            ${linhasMotoboyGaveta(r)}
+            ${r.pagamentosEquipeCentavos ? `<div class="fc-linha fc-eq"><span>− Pagamentos da equipe em dinheiro <small>garçons e motoboys</small></span><b>${reais(r.pagamentosEquipeCentavos)}</b></div>` : ''}
             ${r.transferidoLiquidoCentavos ? `<div class="fc-linha"><span>${r.transferidoLiquidoCentavos > 0 ? '+ Veio de outro caixa' : '− Foi para outro caixa'}</span><b>${reais(Math.abs(r.transferidoLiquidoCentavos))}</b></div>` : ''}
             <div class="fc-linha fc-total"><span>= Deveria ter na gaveta</span><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
-            ${r.dinheiroPendenteMotoboyCentavos ? `<div class="fc-linha fc-info"><span>Dinheiro de clientes ainda com motoboys</span><b>${reais(r.dinheiroPendenteMotoboyCentavos)}</b></div>` : ''}
+            ${r.dinheiroPendenteMotoboyCentavos ? `<div class="fc-mb-info">ℹ️ <b>Dinheiro de clientes ainda com motoboys: ${reais(r.dinheiroPendenteMotoboyCentavos)}</b><br>Ainda não entrou na gaveta, por isso <b>não</b> entra nesta conta. Entra no acerto de cada um.</div>` : ''}
           </section>
          </div>
          <div class="fc-colB">
@@ -364,6 +420,8 @@ export function telaRevisao(dados) {
               <div class="fc-canais">${Object.entries(c.apps).map(([app, v]) => `<div class="fc-canal"><i aria-hidden="true">📱</i><div><small>${esc(app)}</small><b>${reais(v)}</b></div></div>`).join('')}</div>` : ''}
             ${dados.corrigirPagamento ? '<button type="button" class="fc-link-btn no-print" data-corrigir>✏️ Corrigir forma de pagamento de um pedido</button>' : ''}
           </section>
+
+          ${secaoMotoboys(r)}
 
           <section class="fc-card" data-bloco3>
             <h4><span class="fc-n">3</span>Apuração do turno <small class="fc-chip">🔒 gerente</small></h4>
@@ -507,7 +565,7 @@ export function telaRevisao(dados) {
         ${l('Fundo inicial', reais(r.fundoTrocoCentavos))}${l('+ Vendas dinheiro', reais(r.vendasDinheiroBrutoCentavos))}
         ${r.reforcosCentavos ? l('+ Reforços', reais(r.reforcosCentavos)) : ''}${r.saidasGavetaCentavos ? l('- Sangrias/despesas', reais(r.saidasGavetaCentavos)) : ''}
         ${r.estornosDinheiroCentavos ? l('- Estornos dinheiro', reais(r.estornosDinheiroCentavos)) : ''}
-        ${r.motoboyLiquidoCentavos ? l('Motoboys', sinal(r.motoboyLiquidoCentavos)) : ''}${r.transferidoLiquidoCentavos ? l('Outros caixas', sinal(r.transferidoLiquidoCentavos)) : ''}
+        ${r.motoboyClientesCentavos != null ? `${r.motoboyClientesCentavos ? l('+ Motoboys (clientes)', reais(r.motoboyClientesCentavos)) : ''}${(r.trocoVoltouCentavos || 0) - (r.trocoDevolvidoSaidaCentavos || 0) ? l('Troco motoboys', sinal(r.trocoVoltouCentavos - r.trocoDevolvidoSaidaCentavos)) : ''}${r.motoboyPagoAntigoCentavos ? l('- Pago a motoboys', reais(r.motoboyPagoAntigoCentavos)) : ''}` : r.motoboyLiquidoCentavos ? l('Motoboys', sinal(r.motoboyLiquidoCentavos)) : ''}${r.transferidoLiquidoCentavos ? l('Outros caixas', sinal(r.transferidoLiquidoCentavos)) : ''}
         ${r.pagamentosEquipeCentavos ? l('- Pagamentos equipe', reais(r.pagamentosEquipeCentavos)) : ''}
         ${r.trocoTransitoCentavos ? l('- Troco c/ motoboys', reais(r.trocoTransitoCentavos)) : ''}
         ${l('= Esperado', reais(r.dinheiroEsperadoCentavos))}${l('Diferença', diferenca === 0 ? 'R$ 0,00 OK' : sinal(diferenca))}
