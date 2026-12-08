@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 d768d0891fc29305a3ce56606115256e8049663e012cc9f7bf8222eb80d90c7b).
+worker.js = cópia EXATA do que está no ar (sha256 bc6c8681de3e82cf6a05090a0456c59878b39201cc7346d2dac1e57ddeeaaea3).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -832,3 +832,12 @@ v174 (08/12/2026) — 📊 Relatórios num lugar só + auditoria consertada (ped
 - Fechamento passa a guardar despesas, sangrias, suprimentos e pagamentos da equipe (para o relatório). Gerente vê Dinheiro, Caixas e Mais.
 - Servidor: ação nova "dinheiro" (só dono e gerente; Pro). Testes do servidor (30 + 15) e das telas (celular e computador, claro e escuro): passaram; sem erros.
 - sw.js: delivery-pro-v174.
+
+v175 (08/12/2026) — 🛵 Motoboys no fechamento + troco com a gaveta vazia (pedido do dono)
+- Fechamento, conta da gaveta: a linha única "Motoboys" virou linhas próprias (dinheiro de clientes que voltou no acerto; troco que saiu e voltou; troco ainda na rua). "Dinheiro de clientes ainda com motoboys" fica num quadro azul, fora da conta (nunca entrou na gaveta).
+- Fechamento, parte nova "🛵 Motoboys deste turno": um cartão por motoboy (✅ Acertado / ⏳ Falta acertar) com troco levado, dinheiro de clientes (na gaveta ou com ele), online/cartão e como o ganho foi pago (gaveta, Pix ou "A pagar"); resumo dos pedidos dos motoboys por forma de pagamento.
+- Aviso antes de fechar mostra quem falta acertar e quanto; não trava. Se fechar assim, nomes e valores ficam anotados no fechamento.
+- PDV: troco maior que o dinheiro que havia na gaveta antes da venda → aviso com "Coloquei dinheiro na gaveta (reforço)" (lança suprimento), "O cliente deu o valor certo" ou "Voltar". Sem internet, segue sem conferir.
+- Acerto do motoboy: "💵 Troco para levar" agora confere o saldo da gaveta (como o outro botão de troco).
+- Servidor: ação "saldoGaveta" no /api/pdv; fundoTroco confere a gaveta; movimentos do acerto levam o nome do motoboy e como o ganho foi pago. Testes do servidor (30 + 15 + 9) e das telas (celular e computador, claro e escuro): passaram; sem erros.
+- sw.js: delivery-pro-v175.
