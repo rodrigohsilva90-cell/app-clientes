@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 fe380fcfb9328aa62d9a65ddb77d5d28b62af64a0b61a61efe96af9cbd556cf6).
+worker.js = cópia EXATA do que está no ar (sha256 59c704d6168b432aade7cab623e9217b94f81bff90748004f259b71166093648).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -753,3 +753,12 @@ v165 (07/12/2026) — 📦 Tela "Acompanhar pedido" (do cliente) com visual novo
 - No computador, a tela fica centralizada (até 640 px).
 - Pix, mapa ao vivo, código de retirada, "Cheguei", cancelamento, ajuda e avisos: iguais. Testado (celular e computador): em preparo, saiu (com parada), entregue, retirada, cancelado e novo; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v165.
+
+v166 (08/12/2026) — 🍽️ Tela do garçom com visual novo (pedido do dono)
+- Topo branco: ícone, nome da loja, "Mesas · nome do garçom", etiqueta "● Online" (amarela quando sem internet ou com rodada guardada) e "Sair".
+- Resumo no topo do mapa: quantas mesas Livres, Ocupadas e com conta pedida (substitui a legenda).
+- Mesas em cartões brancos com etiqueta: Livre (verde), Ocupada (borda e etiqueta azuis, com valor e tempo), Conta (borda e etiqueta amarelas).
+- Janela da mesa: ícone de cadeira, ✕ redondo, "Lançar"/"Extrato" lado a lado; produtos em cartões com + redondo na cor da loja (os escolhidos ganham borda); "Vai para a cozinha" em cartão; barra "[qtd] 🍳 Mandar p/ Cozinha … total".
+- Extrato: cada rodada em cartão; "+1 igual" e "Estornar" em botões arredondados; "Conta" em cartão com total maior.
+- Mesmas regras: PIN do tablet, rodada guardada sem internet, +1 igual, estorno, fechamento, transferir/juntar. Testes das mesas (garçom, tablet com PIN, cozinha e caixa): todos passaram; sem rolagem para o lado e sem erros.
+- sw.js: delivery-pro-v166.

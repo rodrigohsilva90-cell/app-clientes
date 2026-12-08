@@ -83,7 +83,7 @@ function desenharRede() {
   if (!el) return;
   const n = lerFila().length;
   const off = navigator.onLine === false;
-  el.textContent = n ? `📵 ${n} rodada(s) guardada(s)` : off ? '● Sem internet' : '●';
+  el.textContent = n ? `📵 ${n} rodada(s) guardada(s)` : off ? '● Sem internet' : '● Online';
   el.classList.toggle('gm-rede-off', off || n > 0);
   el.title = n ? 'Sobem sozinhas quando a internet voltar' : off ? 'Sem internet' : 'Online';
 }
@@ -119,15 +119,15 @@ export async function iniciarGarcom(nome = '', { voltar = false, papel = 'garcom
   root.innerHTML = `
     <div class="gm-tela">
       <header class="gm-barra">
-        <strong class="gm-loja">${esc(AppState.lojaDados.nome)}</strong>
-        <span class="gm-selo">🍽 Mesas</span>
+        <span class="gm-ic" aria-hidden="true">🍽️</span>
+        <span class="gm-tit"><strong class="gm-loja">${esc(AppState.lojaDados.nome)}</strong><small class="gm-selo">Mesas${meuNome ? ` · ${esc(meuNome)}` : ''}</small></span>
         <span class="gm-espaco"></span>
         <button type="button" id="gm-quem" class="gm-quem" hidden></button>
         <span id="gm-rede" class="gm-rede" role="status">●</span>
         ${voltar ? `<a class="gm-btn-topo" href="/${encodeURIComponent(AppState.slug)}/painel" title="Voltar ao painel" aria-label="Voltar ao painel">←</a>` : ''}
         <button type="button" id="gm-sair" class="gm-btn-topo">Sair</button>
       </header>
-      <div class="gm-legenda"><span class="gm-l-livre">Livre</span><span class="gm-l-ocupada">Ocupada</span><span class="gm-l-fechando">Pediu a conta</span></div>
+      <div class="gm-resumo" id="gm-resumo" aria-live="polite"></div>
       <div class="gm-mapa" id="gm-mapa"><p class="gc-dica">Carregando as mesas...</p></div>
     </div>`;
   document.getElementById('gm-sair').onclick = () => { if (confirm('Sair da conta neste aparelho?')) document.getElementById('btn-auth-action')?.click(); };
@@ -274,13 +274,21 @@ function desenharMapa() {
     const classe = !m ? 'gm-livre' : m.status === 'fechando' ? 'gm-fechando' : 'gm-ocupada';
     html.push(`<button type="button" class="gm-mesa ${classe}" data-mesa="${n}" aria-label="Mesa ${n}${m ? ', ocupada' : ', livre'}">
       <span class="gm-mesa-num">${n}</span>
-      ${m ? `<span class="gm-mesa-valor">${formatarCentavos(contaDe(m).total)}</span><span class="gm-mesa-tempo">⏱ ${tempoTexto(minutosDesde(m.abertaEmMs))}</span>` : '<span class="gm-mesa-valor">Livre</span>'}
-      ${m && m.status === 'fechando' ? '<span class="gm-mesa-tag">🧾 conta</span>' : ''}
+      <span class="gm-mesa-tag">${!m ? 'Livre' : m.status === 'fechando' ? '🧾 Conta' : 'Ocupada'}</span>
+      ${m ? `<span class="gm-mesa-valor">${formatarCentavos(contaDe(m).total)}</span><span class="gm-mesa-tempo">⏱ ${tempoTexto(minutosDesde(m.abertaEmMs))}</span>` : ''}
       ${pronto ? '<span class="gm-mesa-pronto">🔔 pronto</span>' : ''}
       ${vendo.length ? `<span class="gm-mesa-vendo">👀 ${esc(vendo[0])} vendo...</span>` : ''}
     </button>`);
   }
   mapa.innerHTML = html.join('');
+  const resumo = document.getElementById('gm-resumo');
+  if (resumo) {
+    const ocup = Object.values(mesas).filter(m => m.status !== 'fechando').length;
+    const conta = Object.values(mesas).filter(m => m.status === 'fechando').length;
+    const livres = Math.max(0, salao.mesas - ocup - conta);
+    resumo.innerHTML = [[livres, 'Livres', 'gm-r-livre'], [ocup, ocup === 1 ? 'Ocupada' : 'Ocupadas', 'gm-r-ocupada'], [conta, 'Pediu conta', 'gm-r-fechando']]
+      .map(([n, t, c]) => `<div class="${c}"><b>${n}</b><small><i aria-hidden="true"></i>${t}</small></div>`).join('');
+  }
   mapa.querySelectorAll('[data-mesa]').forEach(b => b.onclick = () => abrirMesa(b.dataset.mesa));
 }
 
@@ -312,8 +320,9 @@ function desenharFolha() {
   const vendo = quemVendo(aberta);
   caixa.innerHTML = `
     <div class="gm-folha-topo">
-      <strong>Mesa ${aberta}</strong>
-      ${m ? `<span class="gm-status gm-st-${m.status}">${m.status === 'fechando' ? '🧾 Pediu a conta' : `⏱ ${tempoTexto(minutosDesde(m.abertaEmMs))}`}</span>` : '<span class="gm-status gm-st-livre">Livre</span>'}
+      <span class="gm-folha-ic" aria-hidden="true">🪑</span>
+      <span class="gm-folha-tit"><strong>Mesa ${aberta}</strong>
+      ${m ? `<span class="gm-status gm-st-${m.status}">${m.status === 'fechando' ? '🧾 Pediu a conta' : `⏱ ${tempoTexto(minutosDesde(m.abertaEmMs))}`}</span>` : '<span class="gm-status gm-st-livre">Livre</span>'}</span>
       <span class="gm-espaco"></span>
       <button type="button" class="gm-x" data-fechar aria-label="Fechar">✕</button>
     </div>
@@ -356,7 +365,7 @@ function htmlLancar() {
   };
   return `
     <input type="search" class="gm-busca" placeholder="🔎 Buscar no cardápio..." value="${esc(busca)}" autocomplete="off" />
-    ${carrinho.length ? `<div class="gm-carrinho"><h4>Vai para a cozinha:</h4>${carrinho.map((c, i) => `
+    ${carrinho.length ? `<div class="gm-carrinho"><div class="gm-bt"><span class="gm-n gm-la" aria-hidden="true">👨‍🍳</span><span><b>Vai para a cozinha</b><small>${carrinho.reduce((a, c) => a + c.quantidade, 0)} ${carrinho.reduce((a, c) => a + c.quantidade, 0) === 1 ? 'item' : 'itens'}</small></span></div>${carrinho.map((c, i) => `
       <div class="gm-car-linha"><span><b>${c.quantidade}x</b> ${esc(c.nome)}${c.detalhes.length ? `<small>${esc(c.detalhes.join(' • '))}</small>` : ''}${c.obs ? `<small class="gm-obs">📝 ${esc(c.obs)}</small>` : ''}</span>
         <span class="gm-car-acoes"><button type="button" data-obs="${i}" title="Observação">📝</button><button type="button" data-cmenos="${i}" aria-label="Tirar um">−</button><button type="button" data-cmais="${i}" aria-label="Mais um">+</button></span></div>`).join('')}</div>` : ''}
     <div class="gm-prods">${porCat.length ? porCat.map(({ c, itens }) => `<h4 class="gm-cat">${esc(c.nome)}</h4>${itens.map(linha).join('')}`).join('') : '<p class="gc-dica">Nada encontrado.</p>'}</div>`;
@@ -364,7 +373,8 @@ function htmlLancar() {
 function htmlBarraEnviar() {
   const qtd = carrinho.reduce((a, c) => a + c.quantidade, 0);
   const total = carrinho.reduce((a, c) => a + c.unitarioCentavos * c.quantidade, 0);
-  return `<div class="gm-barra-enviar"><button type="button" class="btn-primary" data-enviar ${qtd ? '' : 'disabled'}>🍳 Mandar p/ Cozinha${qtd ? ` · ${qtd} ${qtd === 1 ? 'item' : 'itens'} · ${formatarCentavos(total)}` : ''}</button></div>`;
+  const rotulo = `Mandar p/ Cozinha${qtd ? ` · ${qtd} ${qtd === 1 ? 'item' : 'itens'} · ${formatarCentavos(total)}` : ''}`;
+  return `<div class="gm-barra-enviar"><button type="button" class="btn-primary" data-enviar aria-label="${rotulo}" ${qtd ? '' : 'disabled'}>${qtd ? `<span class="gm-env-q" aria-hidden="true">${qtd}</span>` : ''}<span class="gm-env-t">🍳 Mandar p/ Cozinha</span>${qtd ? `<span class="gm-env-v">${formatarCentavos(total)}</span>` : ''}</button></div>`;
 }
 function ligarLancar(caixa) {
   const inp = caixa.querySelector('.gm-busca');
@@ -486,7 +496,7 @@ function htmlExtrato(m) {
     ${m.status === 'fechando' ? `<div class="gm-aviso-conta">🧾 ${esc(m.solicitadoPorNome || 'Alguém')} pediu a conta às ${m.solicitadoEmMs ? hora(m.solicitadoEmMs) : '--'}. O caixa já foi avisado.</div>` : ''}
     ${Object.keys(rodadas).sort((a, b) => Number(b) - Number(a)).map(r => {
       const itens = rodadas[r];
-      return `<div class="gm-rodada"><div class="gm-rod-topo"><strong>Rodada ${esc(r)}</strong> <small>${esc(itens[0].porNome || '')} · ${hora(itens[0].em)}</small> ${estadoCozinha(itens)}</div>
+      return `<div class="gm-rodada"><div class="gm-rod-topo"><span class="gm-n gm-az" aria-hidden="true">🔁</span><strong>Rodada ${esc(r)}</strong> <small>${esc(itens[0].porNome || '')} · ${hora(itens[0].em)}</small> ${estadoCozinha(itens)}</div>
         ${itens.map(i => `<div class="gm-item ${i.cancelado ? 'gm-item-cancelado' : ''}">
           <span class="gm-item-txt"><b>${i.quantidade}x</b> ${esc(i.nome)} <span class="gm-item-valor">${formatarCentavos(i.unitarioCentavos * i.quantidade)}</span>
             ${(i.detalhes || []).length ? `<small>${esc(i.detalhes.join(' • '))}</small>` : ''}
@@ -496,6 +506,7 @@ function htmlExtrato(m) {
         </div>`).join('')}</div>`;
     }).join('')}
     <div class="gm-totais">
+      <div class="gm-bt"><span class="gm-n gm-ve" aria-hidden="true">🧮</span><span><b>Conta</b></span></div>
       <div><span>Subtotal</span><b>${formatarCentavos(c.subtotal)}</b></div>
       ${c.comTaxa ? `<div><span>Serviço (${c.pct}%)</span><b>${formatarCentavos(c.taxa)}</b></div>` : m.semTaxa ? '<div><span>Serviço</span><b>sem 10%</b></div>' : ''}
       <div class="gm-total"><span>Total</span><b>${formatarCentavos(c.total)}</b></div>
