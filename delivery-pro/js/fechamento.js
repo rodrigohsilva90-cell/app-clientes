@@ -39,43 +39,49 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
     overlay.className = 'gc-overlay';
     overlay.innerHTML = `
       <div class="card fc-modal" role="dialog" aria-modal="true">
-        <h3>${emAndamento.length || trocos.length ? '⛔ Antes de fechar' : '⚠️ Atenção'}</h3>
+        <div class="fc-cab">
+          <span class="fc-ic ${emAndamento.length || trocos.length ? 'fc-ic-verm' : 'fc-ic-amar'}" aria-hidden="true">${emAndamento.length || trocos.length ? '⛔' : '⚠️'}</span>
+          <div><h3>${emAndamento.length || trocos.length ? 'Antes de fechar' : 'Atenção'}</h3>
+          <small>${(() => { const n = (emAndamento.length ? 1 : 0) + (trocos.length ? 1 : 0); return n ? `Resolva ${n === 1 ? 'este ponto' : 'estes 2 pontos'}` : 'Leia antes de continuar'; })()}</small></div>
+          <button type="button" class="fc-xr" data-voltar-x aria-label="Voltar">✕</button>
+        </div>
         ${emAndamento.length ? `
-          <div class="fc-bloco-alerta fc-vermelho">
-            <strong>📦 ${emAndamento.length} pedido(s) ainda em aberto</strong>
-            <ul class="fc-lista">${emAndamento.slice(0, 12).map(p => `<li>#${esc(p.numero)} - ${esc(p.status)}</li>`).join('')}${emAndamento.length > 12 ? `<li>… e mais ${emAndamento.length - 12}</li>` : ''}</ul>
+          <div class="fc-al fc-al-verm">
+            <strong>📦 ${emAndamento.length === 1 ? '1 pedido ainda em aberto' : `${emAndamento.length} pedidos ainda em aberto`}</strong>
+            <p class="fc-al-sub">${emAndamento.slice(0, 12).map(p => `#${esc(p.numero)} · ${esc(p.status)}`).join(' &nbsp;·&nbsp; ')}${emAndamento.length > 12 ? ` … e mais ${emAndamento.length - 12}` : ''}</p>
             <div class="fc-escolhas">
-              <button type="button" class="btn-outline-sm" data-finalizar>✅ Finalizar pedidos agora</button>
-              <button type="button" class="btn-outline-sm" data-passar>➡️ Transferir pedidos abertos para o próximo turno</button>
+              <button type="button" class="fc-opc" data-finalizar><i aria-hidden="true"></i>✅ Finalizar pedidos agora</button>
+              <button type="button" class="fc-opc" data-passar aria-pressed="false"><i aria-hidden="true"></i>➡️ Passar para o próximo turno</button>
             </div>
           </div>` : ''}
         ${trocos.length ? `
-          <div class="fc-bloco-alerta fc-vermelho">
-            <strong>🛵 Vale-troco com motoboy ainda não devolvido</strong>
-            <ul class="fc-lista">${trocos.map(t => `<li>${esc(t.nome || 'Motoboy')} · ${reais(t.valorCentavos)}</li>`).join('')}</ul>
+          <div class="fc-al fc-al-amar">
+            <strong>🛵 Troco com motoboy não devolvido</strong>
+            <p class="fc-al-sub">${trocos.map(t => `${esc(t.nome || 'Motoboy')} · ${reais(t.valorCentavos)}`).join(' &nbsp;·&nbsp; ')}</p>
             <div class="fc-escolhas">
-              <button type="button" class="btn-outline-sm" data-devolver>↩️ Receber o troco de volta (acerto do motoboy)</button>
-              <button type="button" class="btn-outline-sm" data-troco>🧾 Converter em pendência no nome do motoboy</button>
+              <button type="button" class="fc-opc" data-devolver><i aria-hidden="true"></i>↩️ Receber o troco de volta</button>
+              <button type="button" class="fc-opc" data-troco aria-pressed="false"><i aria-hidden="true"></i>🧾 Deixar como pendência ${trocos.length === 1 && trocos[0].nome ? `do ${esc(String(trocos[0].nome).split(/\s+/)[0])}` : 'do motoboy'}</button>
             </div>
           </div>` : ''}
         ${acertosPendentes ? `
-          <div class="fc-bloco-alerta fc-amarelo">
-            <strong>Há ${acertosPendentes} motoboy(s) com acerto pendente neste turno.</strong>
-            <p>O acerto é feito pelo dono ou gerente depois (🗺️ Motoboys → 💰 Hoje e acerto). Pode fechar normalmente: as corridas acumuladas entram como provisão de custo no saldo do turno.</p>
+          <div class="fc-al fc-al-amar">
+            <strong>🛵 ${acertosPendentes === 1 ? '1 motoboy com acerto pendente' : `${acertosPendentes} motoboys com acerto pendente`} neste turno</strong>
+            <p class="fc-al-sub">O acerto é feito pelo dono ou gerente depois (🗺️ Motoboys → 💰 Hoje e acerto). Pode fechar normalmente: as corridas acumuladas entram como provisão de custo no saldo do turno.</p>
           </div>` : ''}
         <p class="pdv-erro" data-erro></p>
-        <button class="btn-primary" type="button" data-seguir style="width:100%;">${acertosPendentes && !emAndamento.length && !trocos.length ? 'Entendi, continuar ➜' : 'Seguir para a contagem ➜'}</button>
-        <button class="btn-outline-sm" type="button" data-voltar style="width:100%; margin-top:8px;">Voltar e resolver agora</button>
+        <button class="fc-btn fc-btn-lar" type="button" data-seguir>${acertosPendentes && !emAndamento.length && !trocos.length ? 'Entendi, continuar ➜' : 'Seguir para a contagem ➜'}</button>
+        <button class="fc-btn fc-btn-cl" type="button" data-voltar>Voltar e resolver agora</button>
       </div>`;
     document.body.appendChild(overlay);
     const $ = (q) => overlay.querySelector(q);
     let passar = false, trocoPendente = false;
     const fim = (v) => { overlay.remove(); resolver(v); };
     $('[data-voltar]').onclick = () => fim(null);
+    $('[data-voltar-x]').onclick = () => fim(null);
     if ($('[data-finalizar]')) $('[data-finalizar]').onclick = () => { showToast('Finalize os pedidos na tela de pedidos e depois feche o caixa de novo.', 5000); fim(null); };
     if ($('[data-devolver]')) $('[data-devolver]').onclick = () => { showToast('Faça o acerto do motoboy (🗺️ Motoboys → 💰 Hoje e acerto): o troco volta para a gaveta. Depois feche o caixa.', 6000); fim(null); };
-    if ($('[data-passar]')) $('[data-passar]').onclick = (e) => { passar = !passar; e.currentTarget.classList.toggle('fc-escolhido', passar); $('[data-erro]').textContent = ''; };
-    if ($('[data-troco]')) $('[data-troco]').onclick = (e) => { trocoPendente = !trocoPendente; e.currentTarget.classList.toggle('fc-escolhido', trocoPendente); $('[data-erro]').textContent = ''; };
+    if ($('[data-passar]')) $('[data-passar]').onclick = (e) => { passar = !passar; e.currentTarget.classList.toggle('fc-escolhido', passar); e.currentTarget.setAttribute('aria-pressed', String(passar)); $('[data-erro]').textContent = ''; };
+    if ($('[data-troco]')) $('[data-troco]').onclick = (e) => { trocoPendente = !trocoPendente; e.currentTarget.classList.toggle('fc-escolhido', trocoPendente); e.currentTarget.setAttribute('aria-pressed', String(trocoPendente)); $('[data-erro]').textContent = ''; };
     overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } });
     $('[data-seguir]').onclick = () => {
       const erro = $('[data-erro]');
@@ -105,8 +111,8 @@ export function pedirPinServidor(motivo, ehDono = false) {
         <h3>🔐 PIN do supervisor</h3>
         <p class="gc-dica" style="margin:6px 0 10px;">Para ${esc(motivo)}, peça ao dono ou supervisor digitar o PIN.</p>
         <input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" />
-        <button class="btn-primary" type="submit" style="width:100%; margin-top:10px;">Confirmar</button>
-        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar</button>
+        <button class="fc-btn fc-btn-verde" type="submit">Confirmar</button>
+        <button class="fc-btn fc-btn-cl" type="button" data-fechar>Cancelar</button>
       </form>`;
     document.body.appendChild(overlay);
     const f = overlay.querySelector('form');
@@ -139,9 +145,9 @@ export function corrigirPagamento({ pedidos = [], ehDono = false, api }) {
           <label>Motivo<input name="motivo" maxlength="200" placeholder="Ex.: cliente pagou no Pix, lançado errado" /></label>
           ${ehDono ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" /></label>'}
           <p class="pdv-erro" data-erro></p>
-          <button class="btn-primary" type="submit" style="width:100%;">Salvar correção</button>`
+          <button class="fc-btn fc-btn-verde" type="submit">Salvar correção</button>`
         : '<p class="gc-dica">Nenhum pedido deste turno pode ser corrigido aqui (pagos online, divididos ou já acertados com o motoboy ficam de fora).</p>'}
-        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Voltar</button>
+        <button class="fc-btn fc-btn-cl" type="button" data-fechar>Voltar</button>
       </form>`;
     document.body.appendChild(overlay);
     const f = overlay.querySelector('form');
@@ -181,20 +187,24 @@ export function contagemCega({ turnoId, esperado }) {
     overlay.className = 'gc-overlay';
     overlay.innerHTML = `
       <form class="card fc-modal" novalidate role="dialog" aria-modal="true">
-        <h3>🔒 Fechar caixa · contagem</h3>
-        <p class="gc-dica">Conte <strong>todo</strong> o dinheiro da gaveta (notas e moedas, incluindo o troco). O sistema só mostra quanto deveria ter depois da contagem.</p>
-        <div class="fc-contagem">
-          <label>Dinheiro contado na gaveta (R$)<input name="valor" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" class="fc-valor-grande" /></label>
-          <button type="button" class="btn-outline-sm" data-cedulas>🧮 Contar por cédulas</button>
+        <div class="fc-cab">
+          <span class="fc-ic" aria-hidden="true">🔒</span>
+          <div><h3>Contar a gaveta</h3><small>Contagem às cegas</small></div>
+          <button type="button" class="fc-xr" data-fechar-x aria-label="Cancelar">✕</button>
         </div>
-        <div class="fc-cedulas hidden" data-painel-cedulas>
-          ${CEDULAS.map(c => `<label>${reais(c).replace(',00', '')}<input type="number" min="0" step="1" inputmode="numeric" data-ced="${c}" placeholder="0" /></label>`).join('')}
-          <label>Moedas (R$)<input type="text" inputmode="decimal" data-moedas placeholder="0,00" /></label>
-          <p class="fc-cedulas-total">Total: <strong data-total-ced>R$ 0,00</strong></p>
+        <p class="fc-dica2">Conte <strong>todo</strong> o dinheiro da gaveta (notas, moedas e troco). O sistema só mostra quanto deveria ter <strong>depois</strong> da contagem.</p>
+        <label class="fc-rot" for="fc-valor">Dinheiro contado na gaveta</label>
+        <div class="fc-grande"><span aria-hidden="true">R$</span><input id="fc-valor" name="valor" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" class="fc-valor-grande" /></div>
+        <div class="fc-rot">Ou conte por notas</div>
+        <div class="fc-cedulas" data-painel-cedulas>
+          ${CEDULAS.map(c => `<div class="fc-ced"><span class="fc-nota fc-nota-${c / 100}" aria-hidden="true">${c / 100}</span>
+            <div class="fc-q"><button type="button" data-menos-ced="${c}" aria-label="Menos uma nota de ${c / 100}">−</button><input type="number" min="0" step="1" inputmode="numeric" data-ced="${c}" placeholder="0" aria-label="Notas de ${c / 100} reais" /><button type="button" data-mais-ced="${c}" aria-label="Mais uma nota de ${c / 100}">+</button></div></div>`).join('')}
+          <div class="fc-ced"><span class="fc-nota fc-nota-moeda" aria-hidden="true">🪙</span><input type="text" inputmode="decimal" data-moedas placeholder="0,00" aria-label="Moedas (R$)" class="fc-moedas" /></div>
         </div>
+        <p class="fc-cedulas-total"><span>Soma das notas e moedas</span><strong data-total-ced>R$ 0,00</strong></p>
         <div class="fc-bloco-alerta fc-amarelo hidden" data-aviso></div>
-        <button class="btn-primary" type="submit" style="margin-top:10px; width:100%;">Conferir ➜</button>
-        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar (a contagem fica guardada)</button>
+        <button class="fc-btn fc-btn-verde" type="submit">Conferir ➜</button>
+        <button class="fc-btn fc-btn-cl" type="button" data-fechar>Cancelar (a contagem fica guardada)</button>
       </form>`;
     document.body.appendChild(overlay);
     const f = overlay.querySelector('form');
@@ -211,7 +221,6 @@ export function contagemCega({ turnoId, esperado }) {
     // Volta o rascunho
     if (rasc.valor) f.valor.value = rasc.valor;
     if (rasc.cedulas && Object.keys(rasc.cedulas).length) {
-      painel.classList.remove('hidden');
       for (const [k, q] of Object.entries(rasc.cedulas)) {
         if (k === 'moedas') painel.querySelector('[data-moedas]').value = paraTexto(q);
         else { const i = painel.querySelector(`[data-ced="${k}"]`); if (i) i.value = q; }
@@ -219,7 +228,15 @@ export function contagemCega({ turnoId, esperado }) {
       overlay.querySelector('[data-total-ced]').textContent = reais(totalCedulas(rasc.cedulas));
     }
     if (rasc.valor) showToast('Contagem anterior recuperada deste aparelho.');
-    overlay.querySelector('[data-cedulas]').onclick = () => { painel.classList.toggle('hidden'); (painel.classList.contains('hidden') ? f.valor : painel.querySelector('[data-ced]')).focus(); };
+    // Botões − / + de cada nota: mudam a quantidade e avisam o painel (soma e rascunho)
+    painel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-mais-ced], [data-menos-ced]');
+      if (!b) return;
+      const c = b.dataset.maisCed || b.dataset.menosCed;
+      const i = painel.querySelector(`[data-ced="${c}"]`);
+      i.value = Math.max(0, (Math.floor(Number(i.value) || 0)) + (b.dataset.maisCed ? 1 : -1)) || '';
+      painel.dispatchEvent(new Event('input'));
+    });
     painel.addEventListener('input', () => {
       const o = cedulasAtuais();
       const t = totalCedulas(o);
@@ -231,6 +248,7 @@ export function contagemCega({ turnoId, esperado }) {
     f.valor.focus();
     const fim = (v) => { overlay.remove(); resolver(v); };
     overlay.querySelector('[data-fechar]').onclick = () => fim(null);
+    overlay.querySelector('[data-fechar-x]').onclick = () => fim(null);
     // Atalhos só desta janela (não mexem nas teclas F1–F12 do caixa)
     overlay.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); }
@@ -282,31 +300,34 @@ export function telaRevisao(dados) {
     const pilula = (t, cls = '') => `<span class="fc-pilula ${cls}">${t}</span>`;
     overlay.innerHTML = `
       <div class="fc-tela" role="dialog" aria-modal="true" aria-label="Fechamento de caixa">
-        <div class="fc-banner ${diferenca === 0 ? 'fc-ok' : 'fc-erro'}">${diferenca === 0 ? '✅ GAVETA CONFERIDA · Diferença: R$ 0,00' : `⚠️ DIVERGÊNCIA NA GAVETA: ${diferenca > 0 ? '+' : '−'}${reais(Math.abs(diferenca))}`}</div>
-        <button type="button" class="fc-x no-print" data-fechar aria-label="Fechar">✕</button>
+        <header class="fc-topo">
+          <span class="fc-ic" aria-hidden="true">🧾</span>
+          <div class="fc-cabeca">
+            <strong>Fechamento de caixa<span class="fc-loja"> · ${esc(AppState.lojaDados.nome || '')}</span></strong>
+            <small>${esc(terminal === 'Painel' ? 'Painel' : terminal.replace(/^CX0*(\d+)$/i, 'Caixa $1'))}${estado.numeroTurno ? ` · Turno #${dd(estado.numeroTurno)}` : ''} · ${abertoEm ? `${dd(abertoEm.getDate())}/${dd(abertoEm.getMonth() + 1)} ${hora(abertoEm)}` : '—'} → ${hora(fechadoEm)}${duracao ? ` (${duracao})` : ''}</small>
+            <small class="fc-cab-extra">Abriu: ${esc(String(estado.operadorNome || '—').split(/\s+/)[0])} · Fechou: ${esc(String(dados.operadorFechou || '—').split(/\s+/)[0])} · <span class="fc-id">#${esc(snapshotId)}</span></small>
+          </div>
+          <button type="button" class="fc-xr no-print" data-fechar aria-label="Fechar">✕</button>
+        </header>
         <div class="fc-corpo">
-          <header class="fc-cabeca">
-            <strong>FECHAMENTO DE CAIXA · ${esc((AppState.lojaDados.nome || '').toUpperCase())}</strong>
-            <small>Terminal: ${esc(terminal)}${estado.numeroTurno ? ` · Turno #${dd(estado.numeroTurno)}` : ''} · Abriu: ${esc(String(estado.operadorNome || '—').split(/\s+/)[0])} · Fechou: ${esc(String(dados.operadorFechou || '—').split(/\s+/)[0])}</small>
-            <small>Período: ${abertoEm ? `${dd(abertoEm.getDate())}/${dd(abertoEm.getMonth() + 1)} ${hora(abertoEm)}` : '—'} → ${hora(fechadoEm)}${duracao ? ` (${duracao})` : ''} · <span class="fc-id">#${esc(snapshotId)}</span></small>
-          </header>
+         <div class="fc-colA">
+          <div class="fc-banner ${diferenca === 0 ? 'fc-ok' : 'fc-erro'}" role="status">${diferenca === 0 ? '✅ Gaveta conferida · sem diferença' : `⚠️ ${diferenca < 0 ? 'Faltou' : 'Sobrou'} dinheiro na gaveta <em>${sinal(diferenca)}</em>`}</div>
+          <div class="fc-tri">
+            <div><small>DEVERIA TER</small><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
+            <div><small>CONTADO</small><b>${reais(contado)}</b></div>
+            <div class="${diferenca === 0 ? 'fc-tri-ok' : 'fc-tri-erro'}"><small>DIFERENÇA</small><b>${diferenca === 0 ? 'R$ 0,00' : sinal(diferenca)}</b></div>
+          </div>
 
           <section class="fc-hero">
-            <small>VALOR REAL A RETIRAR DA GAVETA (MALOTE)</small>
+            <small>💰 RETIRAR DA GAVETA (MALOTE)</small>
             <strong data-retirada>R$ 0,00</strong>
             <span data-hero-sub></span>
-            <label class="fc-fundo no-print">Fundo de troco que fica na gaveta (R$)<input data-fundo type="text" inputmode="decimal" value="${paraTexto(fundoManter)}" /></label>
+            <label class="fc-fundo no-print"><span>Fundo de troco que fica na gaveta</span><span class="fc-fundo-campo">R$ <input data-fundo type="text" inputmode="decimal" value="${paraTexto(fundoManter)}" /></span></label>
             <div class="fc-bloco-alerta fc-amarelo hidden" data-falta-fundo></div>
           </section>
 
-          <div class="fc-kpis">
-            <div class="fc-kpi"><small>FATURAMENTO BRUTO</small><strong>${reais(r.totalCentavos)}</strong><span class="fc-media hidden" data-media></span></div>
-            <div class="fc-kpi" data-kpi-saldo><small>SALDO LÍQUIDO DO TURNO</small>
-              <button type="button" class="btn-outline-sm fc-cadeado" data-liberar>🔒 Liberar visão gerencial (PIN)</button></div>
-          </div>
-
           <section class="fc-card">
-            <h4>1. Conferência da gaveta</h4>
+            <h4><span class="fc-n">1</span>Conta da gaveta</h4>
             <div class="fc-linha"><span>Fundo de troco inicial</span><b>${reais(r.fundoTrocoCentavos)}</b></div>
             <div class="fc-linha"><span>+ Vendas em dinheiro</span><b>${reais(r.vendasDinheiroBrutoCentavos)}</b></div>
             ${r.reforcosCentavos ? `<div class="fc-linha"><span>+ Reforços de caixa</span><b>${reais(r.reforcosCentavos)}</b></div>` : ''}
@@ -315,39 +336,41 @@ export function telaRevisao(dados) {
             ${r.motoboyLiquidoCentavos ? `<div class="fc-linha"><span>${r.motoboyLiquidoCentavos > 0 ? '+' : '−'} Motoboys (acertos, troco e pagamentos)</span><b>${reais(Math.abs(r.motoboyLiquidoCentavos))}</b></div>` : ''}
             ${r.trocoTransitoCentavos ? `<div class="fc-linha"><span>− Em trânsito (vale-troco c/ motoboys, volta no acerto)</span><b>${reais(r.trocoTransitoCentavos)}</b></div>` : ''}
             ${r.transferidoLiquidoCentavos ? `<div class="fc-linha"><span>${r.transferidoLiquidoCentavos > 0 ? '+ Veio de outro caixa' : '− Foi para outro caixa'}</span><b>${reais(Math.abs(r.transferidoLiquidoCentavos))}</b></div>` : ''}
-            <div class="fc-linha fc-total"><span>= Dinheiro esperado na gaveta</span><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
-            <div class="fc-linha fc-destaque"><span>Dinheiro contado na gaveta</span><b>${reais(contado)}</b></div>
-            <div class="fc-linha"><span>Diferença apurada</span>${pilula(diferenca === 0 ? '✔ R$ 0,00' : sinal(diferenca), diferenca === 0 ? 'fc-verde' : 'fc-vermelha')}</div>
+            <div class="fc-linha fc-total"><span>= Deveria ter na gaveta</span><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
             ${r.dinheiroPendenteMotoboyCentavos ? `<div class="fc-linha fc-info"><span>Dinheiro de clientes ainda com motoboys</span><b>${reais(r.dinheiroPendenteMotoboyCentavos)}</b></div>` : ''}
           </section>
+         </div>
+         <div class="fc-colB">
+          <div class="fc-kpis">
+            <div class="fc-kpi"><small>VENDAS DO TURNO</small><strong>${reais(r.totalCentavos)}</strong><span class="fc-media hidden" data-media></span></div>
+            <div class="fc-kpi" data-kpi-saldo><small>SALDO LÍQUIDO</small>
+              <button type="button" class="fc-cadeado" data-liberar>🔒 Ver com PIN</button></div>
+          </div>
 
           <section class="fc-card">
-            <h4>2. Recebimentos por canal</h4>
+            <h4><span class="fc-n">2</span>Recebimentos</h4>
+            <div class="fc-sub">NA LOJA <small>(balcão e entrega · conferir filipetas)</small></div>
             <div class="fc-canais">
-              <div class="fc-canal"><strong>Automáticos</strong> <small>(site / online)</small>
-                <div class="fc-linha"><span>Pix online</span><b>${reais(c.online.pix)}</b></div>
-                <div class="fc-linha"><span>Cartão online</span><b>${reais(c.online.cartao)}</b></div>
-              </div>
-              <div class="fc-canal"><strong>Presenciais</strong> <small>(balcão e entrega · conferir filipetas)</small>
-                <div class="fc-linha"><span>Dinheiro</span><b>${reais(c.presencial.dinheiro)}</b></div>
-                <div class="fc-linha"><span>Cartão maquininha</span><b>${reais(c.presencial.cartao)}</b></div>
-                <div class="fc-linha"><span>Pix balcão / chave</span><b>${reais(c.presencial.pix)}</b></div>
-                ${c.presencial.outros ? `<div class="fc-linha"><span>Vale-troca / outros</span><b>${reais(c.presencial.outros)}</b></div>` : ''}
-              </div>
-              ${Object.keys(c.apps || {}).length ? `<div class="fc-canal"><strong>📱 Apps de entrega</strong> <small>(já pago no app · o app repassa depois · não entra na gaveta)</small>
-                ${Object.entries(c.apps).map(([app, v]) => `<div class="fc-linha"><span>${esc(app)}</span><b>${reais(v)}</b></div>`).join('')}
-              </div>` : ''}
+              ${[['💵', 'Dinheiro', c.presencial.dinheiro], ['💳', 'Maquininha', c.presencial.cartao], ['⚡', 'Pix balcão / chave', c.presencial.pix], ...(c.presencial.outros ? [['🎟️', 'Vale-troca / outros', c.presencial.outros]] : [])]
+                .map(([ic, nome, v]) => `<div class="fc-canal"><i aria-hidden="true">${ic}</i><div><small>${nome}</small><b>${reais(v)}</b></div></div>`).join('')}
             </div>
-            ${dados.corrigirPagamento ? '<button type="button" class="btn-outline-sm no-print" data-corrigir style="margin-top:8px;">✏️ Corrigir forma de pagamento de um pedido</button>' : ''}
+            <div class="fc-sub">PELO SITE <small>(automático)</small></div>
+            <div class="fc-canais">
+              <div class="fc-canal"><i aria-hidden="true">⚡</i><div><small>Pix online</small><b>${reais(c.online.pix)}</b></div></div>
+              <div class="fc-canal"><i aria-hidden="true">💳</i><div><small>Cartão online</small><b>${reais(c.online.cartao)}</b></div></div>
+            </div>
+            ${Object.keys(c.apps || {}).length ? `<div class="fc-sub">📱 APPS DE ENTREGA <small>(já pago no app · o app repassa depois · não entra na gaveta)</small></div>
+              <div class="fc-canais">${Object.entries(c.apps).map(([app, v]) => `<div class="fc-canal"><i aria-hidden="true">📱</i><div><small>${esc(app)}</small><b>${reais(v)}</b></div></div>`).join('')}</div>` : ''}
+            ${dados.corrigirPagamento ? '<button type="button" class="fc-link-btn no-print" data-corrigir>✏️ Corrigir forma de pagamento de um pedido</button>' : ''}
           </section>
 
           <section class="fc-card" data-bloco3>
-            <h4>3. Apuração financeira do turno <small>🔒 gerencial</small></h4>
-            <div data-apuracao><p class="gc-dica">Visão do gerente: libere com o PIN no card “Saldo líquido”.</p></div>
+            <h4><span class="fc-n">3</span>Apuração do turno <small class="fc-chip">🔒 gerente</small></h4>
+            <div data-apuracao><p class="gc-dica">Visão do gerente: libere com o PIN em “Saldo líquido”.</p></div>
           </section>
 
           <section class="fc-card">
-            <h4>4. Operação e movimentações</h4>
+            <h4><span class="fc-n">4</span>Movimento do turno</h4>
             <div class="fc-pilulas">
               ${pilula(`${r.quantidade} pedidos válidos`)}${pilula(`Ticket médio: ${reais(r.ticketMedioCentavos)}`)}
               ${pilula(`${r.entregas} entregas / ${r.retiradas} retiradas`)}${pilula(`${r.porCanal.vitrine} site / ${r.porCanal.balcao} balcão`)}
@@ -359,20 +382,23 @@ export function telaRevisao(dados) {
             ${dados.ocorrencias.length ? `<ul class="fc-lista fc-ocorr">${dados.ocorrencias.map(o => `<li>📝 ${esc(o)}</li>`).join('')}</ul>` : ''}
           </section>
 
-          <section class="fc-card no-print">
-            ${diferenca !== 0 ? `<label class="fc-just">Justificativa da diferença (obrigatória)<textarea data-just maxlength="300" rows="2" placeholder="Ex.: troco dado a mais para um cliente">${esc(rasc.justificativa || '')}</textarea></label>` : ''}
-            <h4>Checklist de encerramento</h4>
-            <label class="gc-check"><input type="checkbox" data-chk="filipetas" ${rasc.chk?.filipetas ? 'checked' : ''} /> Conferi filipetas da maquininha</label>
-            <label class="gc-check"><input type="checkbox" data-chk="fundo" ${rasc.chk?.fundo ? 'checked' : ''} /> Separei o fundo de troco na gaveta</label>
-            <label class="gc-check"><input type="checkbox" data-chk="motoboys" ${rasc.chk?.motoboys ? 'checked' : ''} /> Conferi acerto dos motoboys</label>
-            <p class="pdv-erro" data-erro></p>
-            <button type="button" class="btn-primary fc-selar" data-selar>🔏 Confirmar e selar fechamento</button>
+          <section class="fc-card no-print" data-encerrar>
+            <h4><span class="fc-n">5</span>Encerrar</h4>
+            ${diferenca !== 0 ? `<label class="fc-just"><span>Por que ${diferenca < 0 ? 'faltou' : 'sobrou'}? (obrigatório)</span><textarea data-just maxlength="300" rows="2" placeholder="Ex.: troco dado a mais para um cliente">${esc(rasc.justificativa || '')}</textarea></label>` : ''}
+            <div class="fc-checks">
+              <label class="fc-chk"><input type="checkbox" data-chk="filipetas" ${rasc.chk?.filipetas ? 'checked' : ''} /><i aria-hidden="true"></i>Conferi as filipetas da maquininha</label>
+              <label class="fc-chk"><input type="checkbox" data-chk="fundo" ${rasc.chk?.fundo ? 'checked' : ''} /><i aria-hidden="true"></i>Separei o fundo de troco na gaveta</label>
+              <label class="fc-chk"><input type="checkbox" data-chk="motoboys" ${rasc.chk?.motoboys ? 'checked' : ''} /><i aria-hidden="true"></i>Conferi o acerto dos motoboys</label>
+            </div>
           </section>
+         </div>
         </div>
         <div class="fc-rodape no-print">
-          <button type="button" class="btn-outline-sm" data-imprimir="80">🖨️ Imprimir 80mm</button>
-          <button type="button" class="btn-outline-sm" data-imprimir="58">58mm</button>
-          <a class="btn-outline-sm" data-whats target="_blank" rel="noopener">📲 Enviar resumo WhatsApp</a>
+          <p class="pdv-erro" data-erro></p>
+          <button type="button" class="fc-rb" data-imprimir="80" title="Imprimir na impressora de 80mm">🖨️<span class="fc-rt"> Imprimir</span> 80mm</button>
+          <button type="button" class="fc-rb" data-imprimir="58" title="Imprimir na impressora de 58mm">58mm</button>
+          <a class="fc-rb fc-rb-whats" data-whats target="_blank" rel="noopener" title="Enviar resumo no WhatsApp" aria-label="Enviar resumo no WhatsApp">📲<span class="fc-rt"> Enviar no WhatsApp</span></a>
+          <button type="button" class="fc-selar" data-selar>🔏 <span class="fc-rt">Confirmar e selar fechamento</span><span class="fc-rt-m">Selar fechamento</span></button>
         </div>
       </div>`;
     document.body.appendChild(overlay);
@@ -382,7 +408,7 @@ export function telaRevisao(dados) {
     const retirada = () => Math.max(0, contado - fundoManter);
     const atualizarHero = () => {
       $('[data-retirada]').textContent = reais(retirada());
-      $('[data-hero-sub]').textContent = `Contado: ${reais(contado)} − Fundo de troco mantido na gaveta: ${reais(Math.min(fundoManter, contado))}`;
+      $('[data-hero-sub]').textContent = `Contado ${reais(contado)} − fundo de troco ${reais(Math.min(fundoManter, contado))}`;
       const falta = $('[data-falta-fundo]');
       const f = fundoManter - contado;
       falta.classList.toggle('hidden', f <= 0);
@@ -431,10 +457,10 @@ export function telaRevisao(dados) {
     // Visão gerencial: dono vê direto; operador precisa do PIN
     const mostrarGerencial = async () => {
       gerencialAberto = true;
-      $('[data-kpi-saldo]').innerHTML = '<small>SALDO LÍQUIDO DO TURNO</small><strong>…</strong>';
+      $('[data-kpi-saldo]').innerHTML = '<small>SALDO LÍQUIDO</small><strong>…</strong>';
       try { lucro = await dados.calcularLucro(); } catch (_) { lucro = null; }
-      if (!lucro) { $('[data-kpi-saldo]').innerHTML = '<small>SALDO LÍQUIDO DO TURNO</small><span class="gc-dica">Não foi possível calcular agora.</span>'; return; }
-      $('[data-kpi-saldo]').innerHTML = `<small>SALDO LÍQUIDO DO TURNO</small><strong class="${lucro.saldo >= 0 ? 'fc-txt-verde' : 'fc-txt-vermelho'}">${reais(lucro.saldo)}</strong>`;
+      if (!lucro) { $('[data-kpi-saldo]').innerHTML = '<small>SALDO LÍQUIDO</small><span class="gc-dica">Não foi possível calcular agora.</span>'; return; }
+      $('[data-kpi-saldo]').innerHTML = `<small>SALDO LÍQUIDO</small><strong class="${lucro.saldo >= 0 ? 'fc-txt-verde' : 'fc-txt-vermelho'}">${reais(lucro.saldo)}</strong>`;
       $('[data-apuracao]').innerHTML = `
         <div class="fc-linha"><span>Faturamento bruto</span><b>${reais(r.totalCentavos)}</b></div>
         <div class="fc-linha"><span>− Corridas dos motoboys</span><b>${reais(lucro.corridas)}</b></div>
@@ -515,10 +541,12 @@ export function telaRevisao(dados) {
     $('[data-selar]').onclick = async (e) => {
       erro.textContent = '';
       const faltando = [...overlay.querySelectorAll('[data-chk]')].filter(i => !i.checked);
-      if (faltando.length) { erro.textContent = 'Marque os 3 itens do checklist antes de selar.'; return; }
+      const mostrarEncerrar = () => { const s = $('[data-encerrar]'); if (s && s.scrollIntoView) s.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+      if (faltando.length) { erro.textContent = 'Marque os 3 itens do checklist antes de selar.'; mostrarEncerrar(); return; }
       const justificativa = just ? just.value.trim().slice(0, 300) : '';
-      if (diferenca !== 0 && justificativa.length < 5) { erro.textContent = 'Explique a diferença da gaveta (justificativa).'; just.focus(); return; }
+      if (diferenca !== 0 && justificativa.length < 5) { erro.textContent = `Explique por que ${diferenca < 0 ? 'faltou' : 'sobrou'} dinheiro na gaveta.`; mostrarEncerrar(); just.focus(); return; }
       const btn = e.currentTarget;
+      const textoBtn = btn.innerHTML;
       btn.disabled = true;
       btn.textContent = 'Selando…';
       const snapshot = {
@@ -543,7 +571,7 @@ export function telaRevisao(dados) {
       };
       const ok = await dados.aoSelar(snapshot, lucro);
       if (ok) { apagarRascunho(turnoId); fim(true); }
-      else { btn.disabled = false; btn.textContent = '🔏 Confirmar e selar fechamento'; }
+      else { btn.disabled = false; btn.innerHTML = textoBtn; }
     };
   });
 }
