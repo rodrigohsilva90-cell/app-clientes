@@ -1,7 +1,7 @@
 // Faixa de "teste grátis" no painel e tela de bloqueio persuasiva quando o teste/plano vence.
 import { db, auth, formatarCentavos, esc } from './config.js';
 import { AppState } from './router.js';
-import { temPro } from './plano.js';
+import { temPro, LIMITES_PLANO, DIAS_TESTE } from './plano.js';
 import { collection, query, where, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -25,6 +25,17 @@ function linkAssinar(cfg, plano) {
 
 // ---- Pagamento da mensalidade por Pix (Mercado Pago do Delivery Pro) ----
 const nomePlano = (p) => (p === 'pro' ? 'Pro' : 'Essencial');
+// O que cada plano tem: [texto, Essencial, Pro]. Os limites vêm de LIMITES_PLANO (plano.js).
+const RECURSOS_PLANO = [
+  ['Cardápio online e pedidos ilimitados', true, true],
+  ['Painel, cozinha, caixa e app do motoboy', true, true],
+  ['Relatórios, indicadores e auditoria', false, true],
+  ['Acerto e repasse dos motoboys', false, true],
+  ['CPF na nota e NFC-e', false, true]
+];
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const textoLimites = (p) => { const l = LIMITES_PLANO[p]; return `${plural(l.equipe, 'funcionário', 'funcionários')} · ${plural(l.motoboys, 'motoboy', 'motoboys')} · ${plural(l.caixas, 'caixa', 'caixas')}`; };
+const precoPlano = (cfg, p) => (p === 'pro' ? cfg.precoProCentavos : cfg.precoEssencialCentavos);
 async function chamarAssinatura(corpo) {
   const token = await auth.currentUser.getIdToken();
   const r = await fetch('/api/assinatura', {
@@ -40,41 +51,77 @@ async function chamarAssinatura(corpo) {
 // Abre a janela de pagamento. Sem plano: deixa escolher Essencial ou Pro.
 export async function abrirPagamentoAssinatura(plano) {
   const cfg = await configSaas();
+  document.querySelectorAll('.pl-pagar').forEach(e => e.remove());
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
-  overlay.innerHTML = `<div class="card" style="max-width:440px; width:100%; max-height:94vh; overflow-y:auto; margin:0;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;"><h3>💳 Pagar assinatura</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button></div>
+  overlay.className = 'gc-overlay lc-overlay pl-pagar';
+  overlay.innerHTML = `<div class="lc-janela" role="dialog" aria-modal="true" aria-labelledby="pl-tit">
+    <div class="lc-cab">
+      <span class="lc-ic" aria-hidden="true" data-ic>💳</span>
+      <div><h3 id="pl-tit" data-tit>Assinar o Delivery Pro</h3><small data-sub>Pagamento por Pix · libera 30 dias</small></div>
+      <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
+    </div>
     <div id="ass-pix"></div></div>`;
   document.body.appendChild(overlay);
   let verificador = null;
   const fechar = () => { if (verificador) clearInterval(verificador); overlay.remove(); };
   overlay.querySelector('[data-fechar]').onclick = fechar;
+  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
   const box = overlay.querySelector('#ass-pix');
+  const cabecalho = (ic, tit, sub) => {
+    overlay.querySelector('[data-ic]').textContent = ic;
+    overlay.querySelector('[data-tit]').textContent = tit;
+    overlay.querySelector('[data-sub]').textContent = sub;
+  };
 
   const escolher = () => {
-    box.innerHTML = `<p class="gc-dica">Escolha o plano. Cada pagamento libera <strong>30 dias</strong> (se ainda faltar tempo, ele é somado).</p>
-      ${['essencial', 'pro'].map(p => {
-        const preco = p === 'pro' ? cfg.precoProCentavos : cfg.precoEssencialCentavos;
-        return preco ? `<button class="btn-outline-sm ass-escolha" type="button" data-plano="${p}"><strong>${nomePlano(p)}</strong><span>${formatarCentavos(preco)} / 30 dias</span></button>` : '';
-      }).join('')}`;
-    box.querySelectorAll('[data-plano]').forEach(b => { b.onclick = () => gerar(b.dataset.plano); });
+    const opcoes = ['essencial', 'pro'].filter(p => precoPlano(cfg, p));
+    let marcado = opcoes.includes('pro') ? 'pro' : opcoes[0];
+    const resumo = {
+      essencial: ['Pedidos ilimitados, caixa e motoboy', textoLimites('essencial')],
+      pro: ['Tudo do Essencial + relatórios', 'Acerto dos motoboys e NFC-e', textoLimites('pro')]
+    };
+    box.innerHTML = `
+      <div class="pl-opcoes" role="radiogroup" aria-label="Plano">
+        ${opcoes.map(p => `
+          <button class="pl-op" type="button" role="radio" data-plano="${p}">
+            ${p === 'pro' ? '<span class="pl-selo">⭐ Mais completo</span>' : ''}
+            <span class="pl-op-t"><i aria-hidden="true"></i><strong>${nomePlano(p)}</strong><span class="pl-op-p">${formatarCentavos(precoPlano(cfg, p))}<small>/30 dias</small></span></span>
+            <ul>${resumo[p].map(t => `<li>✓ ${t}</li>`).join('')}</ul>
+          </button>`).join('')}
+      </div>
+      <p class="pl-info">ℹ️ <span>Se ainda faltar tempo na sua assinatura, os 30 dias novos são <strong>somados</strong>.</span></p>
+      <button class="lc-btn" type="button" data-gerar></button>`;
+    const marcar = (p) => {
+      marcado = p;
+      box.querySelectorAll('[data-plano]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.plano === p)));
+      box.querySelector('[data-gerar]').textContent = `Gerar Pix de ${formatarCentavos(precoPlano(cfg, p))} ➜`;
+    };
+    box.querySelectorAll('[data-plano]').forEach(b => { b.onclick = () => marcar(b.dataset.plano); });
+    box.querySelector('[data-gerar]').onclick = () => gerar(marcado);
+    if (marcado) marcar(marcado); else box.innerHTML = '<p class="gc-dica">Os preços ainda não foram configurados. Fale com o suporte.</p>';
   };
 
   const gerar = async (p) => {
-    box.innerHTML = '<p>Gerando o Pix...</p>';
+    cabecalho('⚡', 'Pagar com Pix', `Plano ${nomePlano(p)} · 30 dias`);
+    box.innerHTML = '<p class="pl-esp"><i></i>Gerando o Pix...</p>';
     let cob;
     try { cob = await chamarAssinatura({ acao: 'pagar', plano: p }); }
-    catch (err) { box.innerHTML = `<p>${esc(err.message)}</p>`; return; }
+    catch (err) { box.innerHTML = `<p class="pl-erro">${esc(err.message)}</p><button class="lc-btn lc-btn-cl" type="button" data-voltar>← Voltar</button>`; box.querySelector('[data-voltar]').onclick = () => { cabecalho('💳', 'Assinar o Delivery Pro', 'Pagamento por Pix · libera 30 dias'); escolher(); }; return; }
     box.innerHTML = `
-      <div class="pix-box">
-        <strong>Plano ${nomePlano(cob.plano)} — 30 dias</strong>
-        <span class="pix-valor">${formatarCentavos(cob.valorCentavos)}</span>
-        ${cob.qrBase64 ? `<img class="pix-qr" alt="QR Code Pix" src="data:image/png;base64,${esc(cob.qrBase64)}" />` : ''}
-        <button class="btn-primary" type="button" id="ass-copiar">📋 Copiar código Pix</button>
-        <textarea class="pix-codigo" readonly rows="3">${esc(cob.qrCode)}</textarea>
-        <p class="pix-tempo" id="ass-status">Aguardando o pagamento... (esta janela confere sozinha)</p>
-        <button class="btn-outline-sm" type="button" id="ass-verificar" style="width:100%;">Já paguei</button>
+      <div class="pl-pix">
+        <p class="pl-valor"><small>Valor</small><strong>${formatarCentavos(cob.valorCentavos)}</strong></p>
+        ${cob.qrBase64 ? `<img class="pl-qr" alt="QR Code Pix" src="data:image/png;base64,${esc(cob.qrBase64)}" />` : ''}
+        <ol class="pl-passos">
+          <li><span>1</span>Abra o app do seu banco e escolha <strong>Pix</strong></li>
+          <li><span>2</span>Leia o QR Code ou use <strong>Pix copia e cola</strong></li>
+          <li><span>3</span>Pronto! Esta tela confere sozinha</li>
+        </ol>
+        <button class="lc-btn lc-btn-verde" type="button" id="ass-copiar">📋 Copiar código Pix</button>
+        <textarea class="pix-codigo pl-codigo" readonly rows="2" aria-label="Código Pix copia e cola">${esc(cob.qrCode)}</textarea>
+        <p class="pl-esp" id="ass-status" role="status"><i></i><span>Aguardando o pagamento...</span></p>
+        <button class="lc-btn lc-btn-cl" type="button" id="ass-verificar">Já paguei, conferir agora</button>
       </div>`;
+    const status = (txt, classe) => { const s = box.querySelector('#ass-status'); if (!s) return; s.className = `pl-esp ${classe || ''}`; s.querySelector('span').textContent = txt; };
     box.querySelector('#ass-copiar').onclick = async () => {
       try { await navigator.clipboard.writeText(cob.qrCode); } catch (_) { box.querySelector('textarea').select(); document.execCommand('copy'); }
       box.querySelector('#ass-copiar').textContent = '✅ Copiado! Cole no app do banco';
@@ -84,21 +131,22 @@ export async function abrirPagamentoAssinatura(plano) {
         const r = await chamarAssinatura({ acao: 'verificar', mpId: cob.mpId });
         if (r.pago) {
           if (verificador) clearInterval(verificador);
-          box.innerHTML = '<div class="pix-ok">✅ <strong>Pagamento confirmado!</strong><span>Sua assinatura foi renovada. Recarregando...</span></div>';
+          cabecalho('✅', 'Pagamento confirmado!', `Plano ${nomePlano(cob.plano)} · 30 dias`);
+          box.innerHTML = '<div class="pl-ok"><span aria-hidden="true">🎉</span><strong>Assinatura renovada!</strong><small>Abrindo o painel de novo...</small></div>';
           setTimeout(() => window.location.reload(), 2000);
         } else if (r.status === 'expirado') {
           if (verificador) clearInterval(verificador);
-          box.querySelector('#ass-status').textContent = '⌛ Este Pix expirou. Feche e gere outro.';
-        }
+          status('⌛ Este Pix expirou. Feche e gere outro.', 'pl-esp-erro');
+        } else status('Ainda não chegou. Esta tela continua conferindo...');
       } catch (_) {}
     };
-    box.querySelector('#ass-verificar').onclick = () => { box.querySelector('#ass-status').textContent = 'Conferindo...'; conferir(); };
+    box.querySelector('#ass-verificar').onclick = () => { status('Conferindo...'); conferir(); };
     verificador = setInterval(conferir, 8000);
   };
 
   if (!cfg.pagamentoOnline) {
     const link = linkAssinar(cfg, nomePlano(plano));
-    box.innerHTML = `<p>O pagamento online ainda não está disponível.</p>${link ? `<a class="btn-primary" style="display:block; text-align:center; text-decoration:none;" href="${esc(link)}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ''}`;
+    box.innerHTML = `<p class="pl-info">ℹ️ <span>O pagamento online ainda não está disponível. Fale com a gente para assinar.</span></p>${link ? `<a class="lc-btn lc-btn-verde" href="${esc(link)}" target="_blank" rel="noopener">💬 Falar no WhatsApp</a>` : '<p class="gc-dica">Fale com o suporte para assinar.</p>'}`;
     return;
   }
   if (plano) gerar(plano); else escolher();
@@ -119,23 +167,33 @@ export async function bannerAssinatura(ass) {
   const cfg = await configSaas();
   const link = linkAssinar(cfg, 'Essencial');
   const ate = ass.fim ? new Date(ass.fim).toLocaleDateString('pt-BR') : '';
-  const texto = ass.emCarencia
-    ? `⚠ Sua assinatura venceu em ${ate}. Renove em até 48 horas para a loja não ser pausada.`
+  const ateCurto = ate.slice(0, 5);
+  const dias = Number(ass.diasRestantes) || 0;
+  const [icone, titulo, sub] = ass.emCarencia
+    ? ['⚠️', `Assinatura venceu${ateCurto ? ` em ${ateCurto}` : ''}`, 'Renove em até 48h para a loja não pausar']
     : renovarLogo
-      ? `📅 Sua assinatura ${nomePlano(ass.plano)} vence ${ass.diasRestantes === 1 ? 'amanhã' : `em ${ass.diasRestantes} dias`} (${ate}).`
-      : `🎁 Teste grátis: ${ass.diasRestantes === 1 ? 'último dia' : `faltam ${ass.diasRestantes} dias`}${ate ? ` (até ${ate})` : ''}. Tudo liberado!`;
+      ? ['📅', `Sua assinatura ${nomePlano(ass.plano)} vence ${dias === 1 ? 'amanhã' : `em ${dias} dias`}`, ate ? `Até ${ate}` : 'Renove para não pausar a loja']
+      : ['🎁', `Teste grátis: ${dias === 1 ? 'último dia' : dias ? `faltam ${dias} dias` : 'tudo liberado'}`, `${ate ? `Até ${ate} · ` : ''}tudo liberado`];
+  // Barrinha do teste: quanto ainda falta dos dias grátis
+  const barra = ass.emTeste && dias
+    ? `<span class="pl-barra${dias <= 5 ? ' pouco' : ''}" aria-hidden="true"><i style="width:${Math.max(4, Math.min(100, Math.round(dias / DIAS_TESTE * 100)))}%"></i></span>` : '';
   const planoAtual = ['essencial', 'pro'].includes(ass.plano) ? ass.plano : '';
+  const rotulo = ass.emTeste ? 'Assinar' : 'Renovar';
   const botao = cfg.pagamentoOnline
-    ? `<button class="btn-outline-sm" type="button" data-pagar-assinatura="${planoAtual}">${ass.emTeste ? 'Assinar com Pix' : 'Renovar com Pix'}</button>`
-    : (link ? `<a class="btn-outline-sm" href="${esc(link)}" target="_blank" rel="noopener">Assinar agora</a>` : '');
-  return `<div class="ass-faixa${ass.emCarencia || renovarLogo ? ' alerta' : ''}"><span>${texto}</span>${botao}</div>`;
+    ? `<button class="pl-fx-btn" type="button" data-pagar-assinatura="${planoAtual}">${rotulo}</button>`
+    : (link ? `<a class="pl-fx-btn" href="${esc(link)}" target="_blank" rel="noopener">${rotulo}</a>` : '');
+  return `<div class="ass-faixa pl-fx${ass.emCarencia || renovarLogo ? ' alerta' : ''}" role="status">
+    <span class="pl-fx-ic" aria-hidden="true">${icone}</span>
+    <span class="pl-fx-txt"><strong>${titulo}</strong><small>${sub}</small>${barra}</span>
+    ${botao}
+  </div>`;
 }
 
 // Tela de bloqueio: mostra os números reais do período para convencer o dono a assinar
 export async function telaBloqueio(ass, ehDono) {
   const root = document.getElementById('app-root');
   if (!ehDono) {
-    root.innerHTML = `<div class="card ass-bloqueio"><h2>🔒 Acesso pausado</h2><p>O painel desta loja está pausado. Fale com o dono da loja.</p></div>`;
+    root.innerHTML = `<div class="pl-tela"><div class="pl-hero"><span class="pl-hero-ic" aria-hidden="true">🔒</span><div><h2>Acesso pausado</h2><p>O painel desta loja está pausado. Fale com o dono da loja.</p></div></div></div>`;
     return;
   }
   root.innerHTML = '<div class="card"><p>Carregando...</p></div>';
@@ -155,29 +213,45 @@ export async function telaBloqueio(ass, ehDono) {
   const economia = Math.round(totalCentavos * pct / 100);
   const titulo = ass.motivo === 'teste_vencido' ? 'Seu teste grátis terminou' : ass.motivo === 'pagamento_vencido' ? 'Sua assinatura venceu' : 'Sua loja está pausada';
   const planos = [
-    { nome: 'Essencial', preco: cfg.precoEssencialCentavos, itens: ['Cardápio online e pedidos ilimitados', 'Painel, cozinha, caixa e app do motoboy', '1 funcionário, 2 motoboys e 1 caixa'] },
-    { nome: 'Pro', preco: cfg.precoProCentavos, itens: ['Tudo do Essencial', 'Relatórios, auditoria e acerto dos motoboys', '10 funcionários, 15 motoboys e 8 caixas'] }
+    { id: 'essencial', ic: '🛵', frase: 'Para quem está começando' },
+    { id: 'pro', ic: '🚀', frase: 'Para quem tem equipe e motoboys' }
   ];
+  const itensPlano = (id) => {
+    const pro = id === 'pro';
+    const lista = pro
+      ? [['Tudo do Essencial', true], ...RECURSOS_PLANO.filter(r => !r[1]).map(r => [r[0], true]), [textoLimites('pro'), true]]
+      : [...RECURSOS_PLANO.filter(r => r[1]).map(r => [r[0], true]), [textoLimites('essencial'), true], ...RECURSOS_PLANO.filter(r => !r[1]).map(r => [r[0], false])];
+    return lista.map(([t, tem]) => `<li class="${tem ? '' : 'nao'}"><b aria-hidden="true">${tem ? '✓' : '✕'}</b><span>${tem ? '' : '<span class="sr-only">Não inclui: </span>'}${t}</span></li>`).join('');
+  };
   root.innerHTML = `
-    <div class="card ass-bloqueio">
-      <h2>⏸ ${titulo}</h2>
-      <p class="gc-dica">Seu cardápio está pausado para os clientes. Assine para voltar a vender agora mesmo — nada foi apagado.</p>
-      <div class="ass-numeros">
-        <div><strong>${qtd}</strong><span>pedidos na última semana</span></div>
-        <div><strong>${formatarCentavos(totalCentavos)}</strong><span>vendidos</span></div>
-        <div class="destaque"><strong>${formatarCentavos(economia)}</strong><span>que você deixou de pagar em comissões (${pct}% dos apps)</span></div>
+    <div class="pl-tela">
+      <div class="pl-hero">
+        <span class="pl-hero-ic" aria-hidden="true">⏸</span>
+        <div><h2>${titulo}</h2><p>O cardápio está pausado para os clientes. Assine e volte a vender <strong>na hora</strong>.</p></div>
+        <ul class="pl-garantias"><li>✔ Nada foi apagado</li><li>✔ Pix cai na hora</li><li>✔ Sem fidelidade</li></ul>
       </div>
-      <div class="ass-planos">
+      <div class="pl-kpis">
+        <div><small>Pedidos na última semana</small><strong>${qtd}</strong></div>
+        <div><small>Vendido na última semana</small><strong>${formatarCentavos(totalCentavos)}</strong></div>
+        <div class="pl-kpi-verde"><small>Você deixou de pagar em comissão de app (${pct}%)</small><strong>${formatarCentavos(economia)}</strong></div>
+      </div>
+      <div class="pl-planos">
         ${planos.map(p => {
-          const link = linkAssinar(cfg, p.nome);
+          const nome = nomePlano(p.id);
+          const preco = precoPlano(cfg, p.id);
+          const link = linkAssinar(cfg, nome);
+          const pro = p.id === 'pro';
+          const classeBtn = pro ? 'lc-btn' : 'lc-btn lc-btn-cl pl-btn-sec';
           return `
-            <div class="ass-plano">
-              <h3>${p.nome}</h3>
-              <div class="ass-preco">${p.preco ? `${formatarCentavos(p.preco)}<small>/mês</small>` : 'Consulte'}</div>
-              <ul>${p.itens.map(i => `<li>✓ ${i}</li>`).join('')}</ul>
-              ${cfg.pagamentoOnline && p.preco
-                ? `<button class="btn-primary" type="button" data-pagar-assinatura="${p.nome === 'Pro' ? 'pro' : 'essencial'}">Pagar ${p.nome} com Pix</button>${link ? `<a class="gc-dica" style="text-align:center;" href="${esc(link)}" target="_blank" rel="noopener">Dúvidas? Falar no WhatsApp</a>` : ''}`
-                : link ? `<a class="btn-primary" style="text-decoration:none; display:block; text-align:center;" href="${esc(link)}" target="_blank" rel="noopener">Quero assinar o ${p.nome}</a>`
+            <div class="pl-plano${pro ? ' pl-plano-pro' : ''}">
+              ${pro ? '<span class="pl-selo">⭐ Mais completo</span>' : ''}
+              <h3><span aria-hidden="true">${p.ic}</span> ${nome}</h3>
+              <div class="pl-preco">${preco ? `${formatarCentavos(preco)}<small>/mês</small>` : 'Consulte'}</div>
+              <p class="pl-frase">${p.frase}</p>
+              <ul class="pl-itens">${itensPlano(p.id)}</ul>
+              ${cfg.pagamentoOnline && preco
+                ? `<button class="${classeBtn}" type="button" data-pagar-assinatura="${p.id}">Assinar ${nome} com Pix</button>${link ? `<a class="pl-link" href="${esc(link)}" target="_blank" rel="noopener">Dúvidas? Falar no WhatsApp</a>` : ''}`
+                : link ? `<a class="${classeBtn}" href="${esc(link)}" target="_blank" rel="noopener">Quero assinar o ${nome}</a>`
                      : '<p class="gc-dica">Fale com o suporte para assinar.</p>'}
             </div>`;
         }).join('')}
@@ -197,17 +271,30 @@ export function exigirPro(recurso) {
 export async function avisoPro(recurso) {
   document.querySelectorAll('.pro-aviso').forEach(e => e.remove());
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay pro-aviso';
-  overlay.innerHTML = `<div class="card pro-janela" style="max-width:420px; width:100%; margin:0; text-align:center;">
-    <div style="font-size:40px;">🔒</div>
-    <h3>${esc(recurso || 'Este recurso')} é do plano Pro</h3>
-    <p class="gc-dica">Sua loja está no plano <strong>Essencial</strong>. No <strong>Pro</strong> você também tem: relatórios e indicadores, auditoria, acerto e repasse dos motoboys, CPF na nota e NFC-e, até 10 funcionários, 15 motoboys e 8 caixas.</p>
-    <div data-acoes style="display:flex; flex-direction:column; gap:8px; margin-top:12px;"></div>
-    <button class="btn-outline-sm" type="button" data-fechar style="margin-top:8px;">Agora não</button>
+  overlay.className = 'gc-overlay lc-overlay pro-aviso';
+  const E = LIMITES_PLANO.essencial, P = LIMITES_PLANO.pro;
+  const linhas = [
+    ...RECURSOS_PLANO.filter(r => !r[1]).map(r => [r[0], false, true]),
+    ['Funcionários', E.equipe, P.equipe], ['Motoboys', E.motoboys, P.motoboys], ['Caixas', E.caixas, P.caixas]
+  ];
+  const cel = (v) => (v === true ? '<em class="sim">✓<span class="sr-only"> sim</span></em>' : v === false ? '<em class="nao">✕<span class="sr-only"> não</span></em>' : `<em>${v}</em>`);
+  overlay.innerHTML = `<div class="lc-janela pro-janela" role="dialog" aria-modal="true" aria-labelledby="pl-pro-tit">
+    <div class="lc-cab">
+      <span class="lc-ic" aria-hidden="true">🔒</span>
+      <div><h3 id="pl-pro-tit">${esc(recurso || 'Este recurso')} é do plano Pro</h3><small>Sua loja está no Essencial</small></div>
+      <button class="lc-x" type="button" data-fechar-x aria-label="Fechar">✕</button>
+    </div>
+    <table class="pl-cmp">
+      <thead><tr><th scope="col">O que você ganha</th><th scope="col">Essencial</th><th scope="col">Pro</th></tr></thead>
+      <tbody>${linhas.map(([t, e, p], i) => `<tr${i === 0 ? ' class="dest"' : ''}><th scope="row">${t}</th><td>${cel(e)}</td><td class="pro">${cel(p)}</td></tr>`).join('')}</tbody>
+    </table>
+    <div data-acoes class="pl-acoes"></div>
+    <button class="pl-agora-nao" type="button" data-fechar>Agora não</button>
   </div>`;
   document.body.appendChild(overlay);
   const fechar = () => overlay.remove();
-  overlay.querySelector('[data-fechar]').onclick = fechar;
+  overlay.querySelectorAll('[data-fechar], [data-fechar-x]').forEach(b => { b.onclick = fechar; });
+  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
   overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
   const cfg = await configSaas();
   const acoes = overlay.querySelector('[data-acoes]');
@@ -215,11 +302,11 @@ export async function avisoPro(recurso) {
   const souDono = AppState.papelLoja === 'dono';
   if (souDono && cfg.pagamentoOnline && cfg.precoProCentavos) {
     const b = document.createElement('button');
-    b.className = 'btn-primary'; b.type = 'button';
-    b.textContent = `Mudar para o Pro (${formatarCentavos(cfg.precoProCentavos)}/mês)`;
+    b.className = 'lc-btn'; b.type = 'button';
+    b.textContent = `Mudar para o Pro · ${formatarCentavos(cfg.precoProCentavos)}/mês`;
     b.onclick = () => { fechar(); abrirPagamentoAssinatura('pro'); };
     acoes.appendChild(b);
   }
-  if (link) acoes.insertAdjacentHTML('beforeend', `<a class="${acoes.children.length ? 'btn-outline-sm' : 'btn-primary'}" style="text-decoration:none; display:block; text-align:center;" href="${esc(link)}" target="_blank" rel="noopener">💬 Falar com o suporte</a>`);
-  if (!souDono) acoes.insertAdjacentHTML('beforeend', '<p class="gc-dica">Peça ao dono da loja para mudar o plano.</p>');
+  if (link) acoes.insertAdjacentHTML('beforeend', `<a class="${acoes.children.length ? 'lc-btn lc-btn-cl' : 'lc-btn'}" href="${esc(link)}" target="_blank" rel="noopener">💬 Falar com o suporte</a>`);
+  if (!souDono) acoes.insertAdjacentHTML('beforeend', '<p class="pl-info">ℹ️ <span>Peça ao dono da loja para mudar o plano.</span></p>');
 }
