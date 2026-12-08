@@ -35,10 +35,10 @@ const ordemDe = (p) => (p._mesa ? (Number(p.criadoEmMs) || inicioDe(p) || Date.n
 
 function modalidade(p) {
   if (p._mesa) return `<span class="kds-mod kds-mod-mesa">🍽 Rodada ${esc(p.rodada || 1)}</span>`;
-  if (p.origem === 'pdv' && p.tipoEntrega !== 'entrega') return '<span class="kds-mod kds-mod-balcao">🧾 BALCÃO</span>';
+  if (p.origem === 'pdv' && p.tipoEntrega !== 'entrega') return '<span class="kds-mod kds-mod-balcao">🧾 Balcão</span>';
   return p.tipoEntrega === 'retirada'
-    ? '<span class="kds-mod kds-mod-retirada">🏪 RETIRADA</span>'
-    : '<span class="kds-mod kds-mod-entrega">🛵 DELIVERY</span>';
+    ? '<span class="kds-mod kds-mod-retirada">🏪 Retirada</span>'
+    : '<span class="kds-mod kds-mod-entrega">🛵 Delivery</span>';
 }
 
 export function iniciarKds(nome = '', { voltar = false } = {}) {
@@ -60,21 +60,21 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   root.innerHTML = `
     <div class="kds-tela">
       <header class="kds-barra">
-        <strong class="kds-loja">${esc(AppState.lojaDados.nome)}</strong>
-        <span class="kds-selo" title="${P.area}">${P.icone}<span class="kds-selo-txt"> ${P.area}</span></span>
+        <span class="kds-ic" aria-hidden="true">${P.icone}</span>
+        <span class="kds-tit"><strong class="kds-loja">${esc(AppState.lojaDados.nome)}</strong><small class="kds-selo">${P.area}</small></span>
         <span class="kds-espaco"></span>
-        <button type="button" id="kds-som" class="kds-som kds-som-off" aria-pressed="false">🔇 Som</button>
-        <span id="kds-online" class="kds-online" role="status" title="Online" aria-label="Online">●</span>
+        <button type="button" id="kds-som" class="kds-som kds-som-off" aria-pressed="false">🔇<span class="kds-som-txt"> Ligar som</span></button>
+        <span id="kds-online" class="kds-online" role="status" title="Online" aria-label="Online">● <span class="kds-online-txt">Online</span></span>
         ${voltar ? `<a id="kds-voltar" class="kds-btn-topo" href="/${encodeURIComponent(AppState.slug)}/painel" title="Voltar ao balcão" aria-label="Voltar ao balcão">←</a>` : ''}
         <button type="button" id="kds-sair" class="kds-btn-topo">Sair</button>
       </header>
       <nav class="kds-abas" id="kds-abas" role="tablist">
-        ${ETAPAS.map((e, i) => `<button type="button" role="tab" data-etapa="${e.id}" class="${i === 0 ? 'ativa' : ''}">${e.titulo} (<b data-cont="${e.id}">0</b>)</button>`).join('')}
+        ${ETAPAS.map((e, i) => `<button type="button" role="tab" data-etapa="${e.id}" class="${i === 0 ? 'ativa' : ''}">${e.titulo} <b class="kds-cont kds-c-${e.id}" data-cont="${e.id}">0</b></button>`).join('')}
       </nav>
       <div class="kds-grade" id="kds-lista">
         ${ETAPAS.map((e, i) => `
           <section class="kds-coluna ${i === 0 ? 'ativa' : ''}" data-coluna="${e.id}">
-            <h2 class="kds-col-titulo">${e.titulo} (<b data-cont="${e.id}">0</b>)</h2>
+            <h2 class="kds-col-titulo kds-ct-${e.id}"><i class="kds-dot" aria-hidden="true"></i>${e.titulo} <b class="kds-cont kds-c-${e.id}" data-cont="${e.id}">0</b></h2>
             <div class="kds-col-lista" data-lista="${e.id}"><p class="kds-vazio">Carregando pedidos...</p></div>
           </section>`).join('')}
       </div>
@@ -103,7 +103,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   const btnSom = document.getElementById('kds-som');
   const desenharSom = () => {
     btnSom.className = `kds-som ${somLigado ? 'kds-som-on' : 'kds-som-off'}`;
-    btnSom.textContent = somLigado ? '🔊 Som' : '🔇 Som';
+    btnSom.innerHTML = somLigado ? '🔊<span class="kds-som-txt"> Som</span>' : '🔇<span class="kds-som-txt"> Ligar som</span>';
     btnSom.title = somLigado ? 'Som ligado (toque para desligar)' : 'Som desligado — toque para ligar';
     btnSom.setAttribute('aria-label', btnSom.title);
     btnSom.setAttribute('aria-pressed', String(somLigado));
@@ -153,9 +153,9 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
         ${todosCancelados ? '<div class="kds-obs">❌ RODADA CANCELADA pelo garçom: não precisa fazer.</div>' : ''}
         <ul class="kds-itens">
           ${(p.itens || []).map(i => `
-            <li class="${i.cancelado ? 'kds-item-cancelado' : ''}"><span class="kds-qtd">${esc(i.quantidade)}x</span> ${esc(i.nome)}${i.cancelado ? ' <b>(CANCELADO)</b>' : ''}
-              ${i.detalhes?.length ? `<div class="kds-det">${esc(i.detalhes.join(' • '))}</div>` : ''}
-              ${i.obs ? `<div class="kds-det kds-det-obs">📝 ${esc(i.obs)}</div>` : ''}
+            <li class="${i.cancelado ? 'kds-item-cancelado' : ''}"><span class="kds-qtd">${esc(i.quantidade)}x</span><span class="kds-nome">${esc(i.nome)}${i.cancelado ? ' <b>(CANCELADO)</b>' : ''}
+              ${i.detalhes?.length ? `<span class="kds-det">${esc(i.detalhes.join(' • '))}</span>` : ''}
+              ${i.obs ? `<span class="kds-det kds-det-obs">📝 ${esc(i.obs)}</span>` : ''}</span>
             </li>`).join('')}
         </ul>
         ${p.observacao ? `<div class="kds-obs">📝 ${esc(p.observacao)}</div>` : ''}
@@ -209,7 +209,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   const desenharOnline = () => {
     if (!onlineEl) return;
     const ok = navigator.onLine !== false && !doCache;
-    onlineEl.textContent = ok ? '●' : '● Sem conexão';
+    onlineEl.innerHTML = ok ? '● <span class="kds-online-txt">Online</span>' : '● Sem conexão';
     onlineEl.title = ok ? 'Online' : 'Sem conexão';
     onlineEl.setAttribute('aria-label', onlineEl.title);
     onlineEl.classList.toggle('kds-offline', !ok);

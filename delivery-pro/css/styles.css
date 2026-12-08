@@ -3113,3 +3113,58 @@ button.cl2-lgpd { min-height: 44px; border: 1.5px solid var(--border); backgroun
 .gm-acoes-mesa button { border-radius: 14px; font-weight: 800; }
 .gm-acoes-mesa .btn-outline-sm { border: none; background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
 .gm-aviso-conta, .gm-aviso-vendo { border-radius: 14px; }
+
+/* ===== Cozinha v2 (v167): topo com ícone, colunas com contador colorido, cartões arredondados ===== */
+:root.kds-modo body, .kds-tela { background: #0B1220; }
+.kds-barra { height: auto; flex: 0 0 auto; min-height: 58px; padding: 8px 14px; gap: 8px; background: #111A2E; border-bottom: 1px solid #1E293B; }
+.kds-ic { width: 38px; height: 38px; border-radius: 12px; background: rgba(249,115,22,.18); display: flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0; }
+.kds-tit { display: flex; flex-direction: column; min-width: 0; }
+.kds-barra .kds-selo { border: none; padding: 0; background: none; font-size: 12px; font-weight: 600; color: #94A3B8; }
+.kds-som { height: 34px; border: none; font-size: 13px; }
+.kds-som-on { background: rgba(34,197,94,.18); color: #86EFAC; box-shadow: inset 0 0 0 2px rgba(34,197,94,.5); }
+.kds-som-off { background: rgba(245,158,11,.18); color: #FCD34D; box-shadow: inset 0 0 0 2px rgba(245,158,11,.6); }
+.kds-online { background: rgba(34,197,94,.16); color: #86EFAC; border-radius: 99px; padding: 0 12px; height: 34px; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 800; }
+.kds-online.kds-offline { background: rgba(239,68,68,.18); color: #FCA5A5; }
+.kds-btn-topo { background: #1E293B; border: none; border-radius: 99px; padding: 0 14px; font-size: 13px; font-weight: 800; color: #E2E8F0; }
+.kds-cont { display: inline-block; min-width: 24px; border-radius: 99px; padding: 1px 7px; font-size: 13px; color: #0B1220; text-align: center; }
+.kds-c-novo { background: #60A5FA; } .kds-c-preparo { background: #FBBF24; } .kds-c-pronto { background: #4ADE80; }
+.kds-abas { background: #111A2E; border-radius: 14px; padding: 4px; margin: 10px 12px; gap: 4px; }
+.kds-abas button { height: 44px; border: none; background: transparent; color: #94A3B8; border-radius: 10px; font-size: 14px; }
+.kds-abas button.ativa { background: #1E293B; color: #fff; border: none; }
+.kds-col-lista { gap: 10px; }
+.kds-vazio { background: #111A2E; border: 1.5px dashed #1E293B; border-radius: 16px; }
+.kds-card { background: #151F35; border: none; border-radius: 18px; padding: 14px; gap: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.kds-card.kds-etapa-novo { border-left: none; border-top: 5px solid #60A5FA; }
+.kds-card.kds-etapa-preparo { border-left: none; border-top: 5px solid #FBBF24; }
+.kds-card.kds-etapa-pronto { border-left: none; border-top: 5px solid #4ADE80; }
+.kds-card.kds-card-mesa { border-left: none; border-right: none; border-bottom: none; box-shadow: inset 0 0 0 2px #F97316, 0 2px 8px rgba(0,0,0,.25); }
+.kds-num { color: #fff; }
+.kds-mod { font-size: 12.5px; padding: 3px 10px; }
+.kds-mod-entrega { background: rgba(129,140,248,.2); color: #C7D2FE; }
+.kds-mod-retirada { background: rgba(52,211,153,.18); color: #6EE7B7; }
+.kds-mod-balcao { background: rgba(148,163,184,.2); color: #E2E8F0; }
+.kds-mod-mesa { background: rgba(249,115,22,.22); color: #FDBA74; }
+.kds-tempo { border-radius: 99px; padding: 3px 10px; font-size: 14px; }
+.kds-t-neutro { background: #1E293B; color: #CBD5E1; }
+.kds-garcom { color: #FDBA74; font-weight: 700; }
+.kds-itens { gap: 0; padding: 0; margin: 0; }
+.kds-itens li { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; border-top: 1px solid #1E293B; color: #F8FAFC; }
+.kds-itens li:first-child { border-top: none; }
+.kds-qtd { min-width: 38px; height: 30px; border-radius: 9px; background: #FBBF24; color: #111; font-weight: 900; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.kds-nome { flex: 1; min-width: 0; padding-top: 2px; }
+.kds-det { display: block; margin-left: 0; font-size: 14px; }
+.kds-item-cancelado .kds-qtd { background: #475569; }
+.kds-obs { border-radius: 12px; }
+.kds-acao { border-radius: 14px; min-height: 52px; }
+.kds-acao-iniciar { background: #2563EB; }
+.kds-acao-pronto { background: #16A34A; }
+.kds-acao-desfazer { background: transparent; color: #CBD5E1; box-shadow: inset 0 0 0 1.5px #334155; min-height: 44px; font-size: 15px; }
+@media (min-width: 768px) {
+  .kds-coluna, .kds-coluna.ativa { background: transparent; border: none; border-radius: 0; }
+  .kds-col-titulo { display: flex; align-items: center; gap: 8px; background: #111A2E; border: none; border-radius: 14px; padding: 10px 14px; margin: 0 0 4px; font-size: 17px; color: #fff; }
+  .kds-col-titulo .kds-cont { margin-left: auto; }
+  .kds-col-lista { padding: 8px 2px 12px; }
+}
+.kds-dot { width: 10px; height: 10px; border-radius: 9px; display: block; flex-shrink: 0; }
+.kds-ct-novo .kds-dot { background: #60A5FA; } .kds-ct-preparo .kds-dot { background: #FBBF24; } .kds-ct-pronto .kds-dot { background: #4ADE80; }
+@media (max-width: 420px) { .kds-som-txt, .kds-online-txt { display: none; } .kds-online { padding: 0 11px; } .kds-barra .kds-loja { max-width: 38vw; } }
