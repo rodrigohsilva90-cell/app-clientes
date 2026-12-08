@@ -87,25 +87,25 @@ function iniciarTelaMotoboy() {
   }
 
   root.innerHTML = `
-    <!-- Resumo do Turno e Carteira de Troco -->
-    <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-      <div>
+    <!-- Topo: loja, saudação, GPS e troco para os clientes da rota -->
+    <div class="mb2-topo">
+      <span class="mb2-ic" aria-hidden="true">🛵</span>
+      <div class="mb2-tit">
+        <strong>Entregas · ${esc(AppState.lojaDados.nome)}</strong>
         <div id="mb-saudacao">${saudacao(user.displayName || '', 'motoboy')}</div>
-        <strong>🛵 Painel do Entregador — ${esc(AppState.lojaDados.nome)}</strong>
-        <div id="gps-status-badge" style="font-size:13px; color:var(--warning);">📡 Aguardando ativação do GPS...</div>
       </div>
-      <div style="text-align:right;">
-        <span style="font-size:12px; color:var(--text-muted); display:block;">Troco para os clientes da rota</span>
-        <strong id="carteira-troco-valor" style="color:var(--primary); font-size:16px;">R$ 0,00</strong>
+      <div class="mb2-dir">
+        <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
+        <span class="mb2-troco" title="Troco para os clientes da rota">💵 Troco <strong id="carteira-troco-valor">R$ 0,00</strong></span>
       </div>
     </div>
 
     <!-- Quatro abas grandes: o que pegar / a rota que está fazendo / ganhos de hoje / acerto com a loja -->
     <nav class="mb-abas mb-abas-4" id="mb-abas">
-      <button type="button" class="ativa" data-aba="fila">📦 Assumir entrega <b id="mb-cont-fila">0</b></button>
-      <button type="button" data-aba="rota">🛵 Minha rota <b id="mb-cont-rota">0</b><i class="mb-aba-chat hidden" id="mb-chat-aba" aria-label="Mensagens novas do cliente">0</i></button>
-      <button type="button" data-aba="hoje">💰 Hoje</button>
-      <button type="button" data-aba="acerto">🧾 Acerto</button>
+      <button type="button" class="ativa" data-aba="fila" title="Assumir entrega"><span class="mb2-aba-ic">📦</span>Assumir <b id="mb-cont-fila">0</b></button>
+      <button type="button" data-aba="rota" title="Minha rota"><span class="mb2-aba-ic">🛵</span>Rota <b id="mb-cont-rota">0</b><i class="mb-aba-chat hidden" id="mb-chat-aba" aria-label="Mensagens novas do cliente">0</i></button>
+      <button type="button" data-aba="hoje"><span class="mb2-aba-ic">💰</span>Hoje</button>
+      <button type="button" data-aba="acerto"><span class="mb2-aba-ic">🧾</span>Acerto</button>
     </nav>
     <div id="mb-sem-sinal" class="mb-sem-sinal hidden"></div>
 
@@ -301,7 +301,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
       // Leitura ruim (antena/wi-fi, erro de centenas de metros) logo depois de uma boa: ignora para a moto não "pular"
       if (coords.accuracy > 120 && ultimaBoaEm && agora - ultimaBoaEm < 20000) {
         const st = document.getElementById('gps-status-badge');
-        if (st) { st.textContent = `🟡 Sinal de GPS fraco agora (±${coords.accuracy} m) — usando a última posição boa`; st.style.color = 'var(--warning)'; }
+        if (st) { st.textContent = `🟡 GPS fraco (±${coords.accuracy} m)`; st.title = 'Sinal fraco agora: usando a última posição boa'; st.style.color = 'var(--warning)'; }
         return;
       }
       if (coords.accuracy <= 60) ultimaBoaEm = agora;
@@ -316,7 +316,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
 
       const statusEl = document.getElementById('gps-status-badge');
       if (statusEl) {
-        statusEl.textContent = `🟢 GPS Ativo (Precisão: ${coords.accuracy}m • ${emMovimento ? '8s' : '30s'})`;
+        statusEl.textContent = `🟢 GPS ok · ±${coords.accuracy} m`; statusEl.title = `GPS ativo (precisão ${coords.accuracy} m · envia a cada ${emMovimento ? '8' : '30'} s)`;
         statusEl.style.color = 'var(--success)';
       }
 
@@ -339,7 +339,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
     (err) => {
       const statusEl = document.getElementById('gps-status-badge');
       if (statusEl) {
-        statusEl.textContent = '🔴 Erro ao obter GPS. Verifique as permissões de localização.';
+        statusEl.textContent = '🔴 Ligue o GPS'; statusEl.title = 'Erro ao obter GPS. Verifique as permissões de localização do celular.';
         statusEl.style.color = 'var(--danger)';
       }
     },
@@ -347,7 +347,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
   );
   };
   if (minhasEntregas.length) ligarGps();
-  else { const b = document.getElementById('gps-status-badge'); if (b) { b.textContent = '⏸ GPS em pausa (sem entrega na mão). Liga sozinho quando você pegar uma.'; b.style.color = 'var(--text-muted)'; } }
+  else { const b = document.getElementById('gps-status-badge'); if (b) { b.textContent = '⏸ GPS em pausa'; b.title = 'Sem entrega na mão. O GPS liga sozinho quando você pegar uma.'; b.style.color = 'var(--text-muted)'; } }
   // Ao voltar do Google Maps/Waze o navegador pode ter pausado o GPS: lê uma posição nova na hora
   document.addEventListener('visibilitychange', () => {
     // Saiu do app (foi para o Google Maps/Waze, WhatsApp...): o navegador para o GPS. Avisa o mapa do dono
@@ -380,7 +380,7 @@ function ajustarGps() {
   if (watchId !== null) {
     navigator.geolocation.clearWatch(watchId);
     watchId = null;
-    if (badge) { badge.textContent = '⏸ GPS em pausa (sem entrega na mão). Liga sozinho quando você pegar uma.'; badge.style.color = 'var(--text-muted)'; }
+    if (badge) { badge.textContent = '⏸ GPS em pausa'; badge.title = 'Sem entrega na mão. O GPS liga sozinho quando você pegar uma.'; badge.style.color = 'var(--text-muted)'; }
   }
 }
 
@@ -403,8 +403,8 @@ function mostrarAbaMotoboy(aba) {
   if (aba === 'hoje' || aba === 'acerto') carregarExtrato();
 }
 function atualizarAbasMotoboy(qtdDisponiveis) {
-  const cf = document.getElementById('mb-cont-fila'); if (cf) cf.textContent = qtdDisponiveis;
-  const cr = document.getElementById('mb-cont-rota'); if (cr) cr.textContent = minhasEntregas.length + (minhasReservas.length ? ` +📌${minhasReservas.length}` : '');
+  const cf = document.getElementById('mb-cont-fila'); if (cf) { cf.textContent = qtdDisponiveis; cf.classList.toggle('mb2-zero', !qtdDisponiveis); }
+  const cr = document.getElementById('mb-cont-rota'); if (cr) { cr.textContent = minhasEntregas.length + (minhasReservas.length ? ` +📌${minhasReservas.length}` : ''); cr.classList.toggle('mb2-zero', !minhasEntregas.length && !minhasReservas.length); }
   const vazia = document.getElementById('mb-rota-vazia'); if (vazia) vazia.classList.toggle('hidden', minhasEntregas.length > 0 || minhasReservas.length > 0);
   // Pegou entrega: vai direto para a rota. Terminou tudo: volta para as disponíveis
   if (minhasEntregas.length > qtdRotaAnterior) mostrarAbaMotoboy('rota');
@@ -649,31 +649,32 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         ${trocoBag ? `<div class="mb-bag-total"><span>Troco para levar</span><strong>${formatarCentavos(trocoBag)}</strong></div>` : ''}
         ${rotaCompletaUrl ? `<a class="btn-primary" style="text-decoration:none; text-align:center; display:block; margin-top:8px;" href="${rotaCompletaUrl}" target="_blank" rel="noopener">🧭 Abrir rota completa no Google Maps (${comPino.length} paradas)</a>` : ''}
       </div>` : ''}
-    <div class="card mb-ativo" style="border: 2px solid var(--primary);">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="badge">${minhasEntregas.length > 1 ? `1ª PARADA DE ${minhasEntregas.length}` : 'EM ROTA AGORA'}</span>
-        <strong>Pedido #${esc(pedido.numeroPedido || pedido.id.slice(0, 4))}</strong>
+    <div class="card mb-ativo">
+      <div class="mb2-hd">
+        <span class="mb2-n" aria-hidden="true">1</span>
+        <div><strong>Pedido #${esc(pedido.numeroPedido || pedido.id.slice(0, 4))}</strong><small>${minhasEntregas.length > 1 ? `1ª parada de ${minhasEntregas.length}` : 'Em rota agora'}</small></div>
+        ${minhasEntregas.length > 1 ? `<span class="mb2-dots" aria-hidden="true">${minhasEntregas.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</span>` : ''}
       </div>
 
       ${trocoNecessario > 0 ? `
-        <div style="background:#fef3c7; color:#92400e; padding:10px; border-radius:8px; margin:10px 0; font-weight:700; text-align:center;">
-          💵 LEVAR ${formatarCentavos(trocoNecessario)} DE TROCO
-        </div>
+        <div class="mb2-troco-aviso">💵 LEVAR ${formatarCentavos(trocoNecessario)} DE TROCO</div>
       ` : ''}
 
-      <p style="margin-top:8px;"><strong>Cliente:</strong> ${esc(primeiroNome(pedido.clienteNome))}${pedido.clienteVip ? ' <span class="badge-vip">⭐ VIP</span>' : ''}${mascararTelefone(pedido.clienteWhatsapp) ? ` <span class="mb-tel-mascara">📞 ${esc(mascararTelefone(pedido.clienteWhatsapp))}</span>` : ''}</p>
-      ${pedido.recebedorNome ? `<div class="mb-recebedor">👤 Quem recebe: <strong>${esc(primeiroNome(pedido.recebedorNome))}</strong>${mascararTelefone(pedido.recebedorWhats) ? ` · ${esc(mascararTelefone(pedido.recebedorWhats))}` : ''}</div>` : ''}
-      ${pedido.observacao ? `<div class="mb-recebedor">📝 Obs. do cliente: <strong>${esc(pedido.observacao)}</strong></div>` : ''}
-      ${pedido.tipoLocal === 'condominio' ? '<div class="mb-alerta-pino">🏢 Condomínio: entregue na portaria se não puder subir.</div>' : pedido.tipoLocal === 'rural' ? '<div class="mb-alerta-pino">🌳 Sítio / área rural: siga o pino; a referência ajuda na entrada.</div>' : ''}
+      <div class="mb2-end">
       ${ep && ep.rua ? `
         ${ep.bairro ? `<p class="mb-bairro">${esc(ep.bairro.toUpperCase())}</p>` : ''}
         <p class="mb-endereco"><strong>📍 ${esc(ep.rua)}${ep.numero ? `, ${esc(ep.numero)}` : ''}</strong></p>
         ${ep.compl ? `<p class="mb-referencia">🏠 <strong>${esc(ep.compl)}</strong></p>` : ''}
         ${ep.apelido ? `<p class="gc-dica" style="margin:2px 0;">Endereço salvo como: ${esc(ep.apelido)}</p>` : ''}`
         : `<p class="mb-endereco"><strong>📍 ${esc(pedido.enderecoTexto)}</strong></p>`}
+      <p class="mb2-cli">👤 ${esc(primeiroNome(pedido.clienteNome))}${pedido.clienteVip ? ' <span class="badge-vip">⭐ VIP</span>' : ''}${mascararTelefone(pedido.clienteWhatsapp) ? ` <span class="mb-tel-mascara">📞 ${esc(mascararTelefone(pedido.clienteWhatsapp))}</span>` : ''}</p>
+      </div>
+      ${pedido.recebedorNome ? `<div class="mb-recebedor">👤 Quem recebe: <strong>${esc(primeiroNome(pedido.recebedorNome))}</strong>${mascararTelefone(pedido.recebedorWhats) ? ` · ${esc(mascararTelefone(pedido.recebedorWhats))}` : ''}</div>` : ''}
+      ${pedido.observacao ? `<div class="mb-recebedor">📝 Obs. do cliente: <strong>${esc(pedido.observacao)}</strong></div>` : ''}
+      ${pedido.tipoLocal === 'condominio' ? '<div class="mb-alerta-pino">🏢 Condomínio: entregue na portaria se não puder subir.</div>' : pedido.tipoLocal === 'rural' ? '<div class="mb-alerta-pino">🌳 Sítio / área rural: siga o pino; a referência ajuda na entrada.</div>' : ''}
       ${pedido.pinoManual ? `<div class="mb-alerta-pino">⚠ O cliente ajustou o pino no mapa à mão. Confira a referência ou fale pelo 💬 Chat se não achar.</div>` : ''}
       ${!pedido.destinoCoords && pedido.tipoEntrega === 'entrega' ? '<div class="mb-alerta-pino">⚠ Sem pino no mapa: o GPS vai pelo nome da rua. Confira a referência.</div>' : ''}
-      ${pago(pedido) ? '<div class="mb-selo-pago">✅ PAGO ONLINE <small>não cobrar nada</small></div>' : `<p class="mb-valor">${linhaCobranca(pedido)}</p>`}
+      ${pago(pedido) ? '<div class="mb-selo-pago">✅ PAGO ONLINE <small>não cobrar nada</small></div>' : pedido.formaPagamento === 'pix' ? `<p class="mb-valor">${linhaCobranca(pedido)}</p>` : `<div class="mb-valor mb2-cob"><div><small>Cobrar na entrega</small><strong class="mb-cobrar">${formatarCentavos(pedido.totalCentavos)}</strong></div>${FORMA[pedido.formaPagamento] || pedido.formaPagamento ? `<span class="mb2-forma">${pedido.formaPagamento === 'dinheiro' ? '💵' : '💳'} ${esc(FORMA[pedido.formaPagamento] || pedido.formaPagamento)}</span>` : ''}</div>`}
       ${!pago(pedido) && /cartao/.test(pedido.formaPagamento || '') ? `<p class="mb-alerta-pino">💳 Digite exatamente <strong>${formatarCentavos(pedido.totalCentavos)}</strong> na maquininha e <strong>mostre o visor ao cliente</strong> antes de ele passar o cartão.</p>` : ''}
       ${!pago(pedido) && pedido.formaPagamento === 'pix' && pixLoja() ? `<button type="button" class="btn-outline-sm mb-pix-qr" id="btn-pix-qr">💠 Mostrar QR Pix de ${formatarCentavos(pedido.totalCentavos)} ao cliente</button>` : ''}
 
@@ -684,8 +685,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
 
       <!-- Mapa Leaflet ao Vivo -->
       <div id="mapa-motoboy" class="mb-detalhe" style="height:220px; border-radius:8px; margin:10px 0; z-index:1;"></div>
-      ${pedido.destinoCoords ? `<button type="button" class="btn-outline-sm mb-btn-mapa-cheio" id="btn-mapa-cheio">🗺️ Mapa em tela cheia</button>
-      <div class="mb-cheio-barra">
+      ${pedido.destinoCoords ? `<div class="mb-cheio-barra">
         <div class="mb-cheio-end"><strong>#${esc(pedido.numeroPedido || '')} · ${esc(ep && ep.rua ? `${ep.rua}${ep.numero ? ', ' + ep.numero : ''}` : pedido.enderecoTexto || '')}</strong>
           <small>${esc(ep && ep.compl ? ep.compl : ep && ep.bairro ? ep.bairro : '')}${pago(pedido) ? ' · ✅ pago' : pedido.formaPagamento ? ` · 💵 cobrar ${formatarCentavos(pedido.totalCentavos)}` : ''}</small></div>
         <button type="button" class="btn-primary" id="btn-sair-mapa-cheio">✕ Sair do mapa</button>
@@ -698,11 +698,12 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       </div>` : ''}
       <p class="mb-distancia" id="mb-distancia">${pedido.destinoCoords ? '📍 Calculando a distância até o cliente...' : ''}</p>
       <div class="mb-atalhos">
-        <a href="${wazeUrl}" target="_blank" rel="noopener">🗺️<span>Rota (Waze)</span></a>
-        <button type="button" class="mb-atalho-chat" data-chat="${esc(pedido.id)}">💬<span>Chat com cliente</span><b class="mb-chat-badge hidden" data-chat-badge="${esc(pedido.id)}">0</b></button>
-        <span class="mb-atalho-off" title="Telefone protegido">📞<span>${zapContato ? esc(mascararTelefone(zapContato)) : 'Sem telefone'}</span></span>
+        ${pedido.destinoCoords ? '<button type="button" class="mb-btn-mapa-cheio" id="btn-mapa-cheio">🗺️<span>Mapa cheio</span></button>' : ''}
+        <a href="${wazeUrl}" target="_blank" rel="noopener">🧭<span>Rota (Waze)</span></a>
+        <button type="button" class="mb-atalho-chat" data-chat="${esc(pedido.id)}">💬<span>Chat</span><b class="mb-chat-badge hidden" data-chat-badge="${esc(pedido.id)}">0</b></button>
+        ${pedido.destinoCoords ? '' : `<span class="mb-atalho-off" title="Telefone protegido">📞<span>${zapContato ? esc(mascararTelefone(zapContato)) : 'Sem telefone'}</span></span>`}
       </div>
-      <button type="button" id="btn-avisar-chegada" class="mb-avisar-chegada">${pedido.avisoChegadaSolicitado ? '📣 Loja já avisada · avisar de novo' : '📣 Avisar Chegada (via Loja)'}</button>
+      <button type="button" id="btn-avisar-chegada" class="mb-avisar-chegada">${pedido.avisoChegadaSolicitado ? '📣 Loja já avisada · avisar de novo' : '📣 Avisar que cheguei (via loja)'}</button>
       <a class="mb-maps" href="${mapsUrl}" target="_blank" rel="noopener">ou abrir no Google Maps</a>
       <div id="btn-concluir-entrega" class="mb-deslizar" role="slider" aria-label="Deslize para confirmar a entrega" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
         <span class="mb-deslizar-texto">Deslize para confirmar entrega →</span>
