@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 f248127e917aa24356ed92e50a40e35d994a33853d3cf2c1ad93a1c17c9c35cd).
+worker.js = cópia EXATA do que está no ar (sha256 d768d0891fc29305a3ce56606115256e8049663e012cc9f7bf8222eb80d90c7b).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -823,3 +823,12 @@ v173 (08/12/2026) — 🏠 Página inicial do site nova + 💰 Equipe: a pagar (
 - Correções: corridas não acertadas agora ficam até 45 dias (antes 7); no "acertar só hoje" o troco volta com linha própria.
 - Servidor: equipeConta / equipeLanc / equipePagamentos (só o servidor grava), ações equipeLista, equipeLancamentos, equipeFreq, equipePagar; app antigo continua fazendo o acerto do jeito antigo até atualizar. Testes do servidor (30) e das telas (celular e computador, claro e escuro): passaram; sem erros.
 - sw.js: delivery-pro-v173.
+
+v174 (08/12/2026) — 📊 Relatórios num lugar só + auditoria consertada (pedido do dono)
+- Botão 📊 Relatórios abre uma tela só, com abas: 💰 Dinheiro, 🛍 Vendas, 🔒 Caixas, 👥 Equipe, 📜 Auditoria, ➕ Mais (Como está a loja, Caixa ao vivo, Planilhas, Clientes, Avaliações, Carrinhos).
+- 💰 Dinheiro: Dia, Mês e Ano (setas ‹ › para andar). Mês: total com comparação com o mês passado, Pix/cartão/dinheiro/apps, calendário com quanto entrou em cada dia (toque no dia para ver os caixas e abrir o fechamento). Ano: barras por mês e tabela (toque no mês para abrir). Planilha CSV no mês e no ano. O caixa que passa da meia-noite conta no dia em que abriu; caixa reaberto não entra.
+- 👥 Equipe: quanto está guardado para garçons e motoboys, quanto foi pago no mês, lista de pagamentos e botão "Equipe: a pagar".
+- Auditoria voltou a funcionar (consulta sem índice extra, mais nova primeiro); "Pagou a equipe" agora aparece com o nome certo.
+- Fechamento passa a guardar despesas, sangrias, suprimentos e pagamentos da equipe (para o relatório). Gerente vê Dinheiro, Caixas e Mais.
+- Servidor: ação nova "dinheiro" (só dono e gerente; Pro). Testes do servidor (30 + 15) e das telas (celular e computador, claro e escuro): passaram; sem erros.
+- sw.js: delivery-pro-v174.
