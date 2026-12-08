@@ -130,16 +130,18 @@ export function abrirPdv(opcoes) {
   raiz.innerHTML = `
     <header class="pdv-topo">
       <div class="pdv-turno">
-        <strong class="pdv-terminal" data-terminal>Caixa …</strong>
-        <span class="pdv-op">• Operador: ${esc(ctx.nome ? String(ctx.nome).split(/\s+/)[0] : 'Operador')}</span>
+        <span class="pdv2-ic" aria-hidden="true">🧾</span>
+        <span class="pdv2-tit"><strong class="pdv-terminal" data-terminal>Caixa …</strong>
+        <span class="pdv-op">Operador: ${esc(ctx.nome ? String(ctx.nome).split(/\s+/)[0] : 'Operador')}</span></span>
         <strong class="pdv-caixa" data-caixa>…</strong>
         <button type="button" class="pdv-link" data-turno>…</button>
       </div>
       <div class="pdv-acoes">
         <button type="button" class="pdv-btn-balcao" data-nova>🧾 Pedido Balcão / Telefone</button>
-        <button type="button" class="pdv-btn-delivery" data-delivery>🔔 Delivery (<span data-qtd-delivery>0</span>)</button>
-        <button type="button" class="pdv-btn-mesas" data-mesas hidden>🍽 Mesas (<span data-qtd-mesas>0</span> abertas)</button>
-        <span class="pdv-rede" data-rede>● ONLINE</span>
+        <button type="button" class="pdv-btn-delivery" data-delivery>🔔 Delivery <b class="pdv2-cont" data-qtd-delivery>0</b></button>
+        <button type="button" class="pdv-btn-mesas" data-mesas hidden>🍽 Mesas <b class="pdv2-cont" data-qtd-mesas>0</b><span class="pdv2-sub"> abertas</span></button>
+        <span class="pdv-rede" data-rede>● Online</span>
+        <button type="button" class="pdv2-tema" data-tema title="Trocar entre tela escura e clara"></button>
         <button type="button" class="pdv-sair" data-sair title="Sair do Modo Caixa">✕ <span>Sair do Modo Caixa</span></button>
       </div>
     </header>
@@ -178,7 +180,7 @@ export function abrirPdv(opcoes) {
           <div class="pdv-totais" data-totais></div>
         </div>
         <div class="pdv-total"><span>TOTAL</span><strong data-total>R$ 0,00</strong></div>
-        <button type="button" class="pdv-finalizar" data-finalizar>FINALIZAR VENDA (F4)</button>
+        <button type="button" class="pdv-finalizar" data-finalizar>FINALIZAR VENDA <small class="pdv2-tecla">F4</small></button>
       </aside>
     </main>
     <footer class="pdv-barra">
@@ -188,6 +190,7 @@ export function abrirPdv(opcoes) {
     </footer>`;
   document.body.appendChild(raiz);
   document.body.classList.add('pdv-aberto');
+  aplicarTemaPdv(temaPdv());
   ligarEventos();
   renderFormCliente();
   renderRecibo();
@@ -234,6 +237,7 @@ function fecharPdv() {
   terminal = null; turnoTerminal = null; rascunhoLido = false; travado = false; portao = null; clearTimeout(timerPortao);
   filaMem = null; filaSemIdb = false;
   document.body.classList.remove('pdv-aberto');
+  document.body.classList.remove('pdv-tema-claro');
   if (/\/pdv$/.test(location.pathname)) history.replaceState(null, '', `/${AppState.slug}/painel`);
   if (ctx && ctx.aoSair) ctx.aoSair();
   ctx = null;
@@ -245,6 +249,7 @@ const focarBusca = () => { const b = raiz && $('#pdv-busca'); if (b && !modais.l
 // ===================== Eventos e atalhos =====================
 function ligarEventos() {
   $('[data-sair]').onclick = sair;
+  $('[data-tema]').onclick = () => { const novo = temaPdv() === 'claro' ? 'escuro' : 'claro'; try { localStorage.setItem('pdv_tema', novo); } catch (_) {} aplicarTemaPdv(novo); focarBusca(); };
   $('[data-nova]').onclick = async () => { if (venda.itens.length && !(await descartarVenda('Começar uma venda nova? A venda atual será descartada.'))) return; venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); };
   $('[data-delivery]').onclick = abrirDelivery;
   $('[data-turno]').onclick = () => (estado.caixaAberto ? fecharTurno() : mostrarPortao());
@@ -444,6 +449,14 @@ function acharPorCodigo(termo) {
     || null;
 }
 
+// Tela escura (padrão) ou clara: escolha guardada neste aparelho
+function temaPdv() { try { return localStorage.getItem('pdv_tema') === 'claro' ? 'claro' : 'escuro'; } catch (_) { return 'escuro'; } }
+function aplicarTemaPdv(tema) {
+  document.body.classList.toggle('pdv-tema-claro', tema === 'claro');
+  const b = raiz && raiz.querySelector('[data-tema]');
+  if (b) { b.innerHTML = tema === 'claro' ? '🌙<span class="pdv2-tema-txt"> Escuro</span>' : '☀️<span class="pdv2-tema-txt"> Claro</span>'; b.setAttribute('aria-label', tema === 'claro' ? 'Mudar para tela escura' : 'Mudar para tela clara'); }
+}
+
 // ===================== Cabeçalho =====================
 function renderTurno() {
   if (!raiz) return;
@@ -453,11 +466,11 @@ function renderTurno() {
   $('[data-terminal]').title = terminal ? `${terminal.nome} (${terminal.id})${terminal.possuiGavetaDinheiro ? '' : ' · sem gaveta de dinheiro'}` : '';
   if (estado.caixaAberto) {
     const outro = turnoDeOutro();
-    el.textContent = `CAIXA ABERTO${n ? ` • Turno #${String(n).padStart(2, '0')}` : ''}${outro ? ` • turno de ${String(outro).split(/\s+/)[0]}` : ''}`;
+    el.textContent = `● Caixa aberto${n ? ` · Turno #${String(n).padStart(2, '0')}` : ''}${outro ? ` · turno de ${String(outro).split(/\s+/)[0]}` : ''}`;
     el.classList.remove('fechado');
     $('[data-turno]').textContent = 'Fechar turno';
   } else {
-    el.textContent = 'CAIXA FECHADO';
+    el.textContent = '● Caixa fechado';
     el.classList.add('fechado');
     $('[data-turno]').textContent = '🔓 Abrir caixa';
   }
@@ -468,7 +481,7 @@ function renderRede() {
   const n = lerFila().length;
   const el = $('[data-rede]');
   const on = navigator.onLine;
-  el.textContent = on ? (n ? `● ENVIANDO (${n})` : '● ONLINE') : `● OFFLINE (Fila: ${n})`;
+  el.textContent = on ? (n ? `● Enviando (${n})` : '● Online') : `● Sem internet (fila: ${n})`;
   el.classList.toggle('off', !on || n > 0);
 }
 function renderQtdDelivery() {
@@ -577,7 +590,9 @@ function renderGrade() {
     const zerado = qtd !== Infinity && livre <= 0;
     const selo = qtd === Infinity ? '' : `<span class="pdv-selo ${zerado ? 'zero' : livre <= ESTOQUE_BAIXO ? 'baixo' : 'ok'}">${Math.max(0, livre)} un</span>`;
     const preco = p.precoCentavos ? reais(p.precoCentavos) : (p.grupos || []).length ? 'opções' : reais(0);
+    const naVenda = noRecibo(p.id);
     return `<button type="button" class="pdv-prod${i === destaque ? ' destaque' : ''}${zerado ? ' zerado' : ''}" data-prod="${esc(p.id)}" ${zerado ? 'disabled' : ''}>
+      ${naVenda ? `<span class="pdv2-q" title="Já na venda">${naVenda}</span>` : ''}
       <span class="pdv-prod-foto">${p.imagemUrl ? `<img src="${esc(p.imagemUrl)}" alt="" loading="lazy" />` : '🛍️'}</span>
       <span class="pdv-prod-nome">${esc(p.nome)}${p.subcategoriaNome ? ` <small>${esc(p.subcategoriaNome)}</small>` : ''}</span>
       <span class="pdv-prod-rodape"><strong>${esc(preco)}</strong>${selo}</span>
@@ -667,7 +682,7 @@ function renderRecibo() {
   box.innerHTML = venda.itens.length ? venda.itens.map((i, idx) => `
     <div class="pdv-item">
       <div class="pdv-item-qtd">
-        <button type="button" data-menos="${idx}" aria-label="Diminuir">−</button><strong>${i.quantidade}x</strong><button type="button" data-mais="${idx}" aria-label="Aumentar">+</button>
+        <button type="button" data-menos="${idx}" aria-label="Diminuir">−</button><strong>${i.quantidade}</strong><button type="button" data-mais="${idx}" aria-label="Aumentar">+</button>
       </div>
       <div class="pdv-item-nome">${esc(i.nome)}${i.atacado ? ' <span class="pdv-tag-atacado">ATACADO</span>' : ''}${i.detalhes && i.detalhes.length ? `<small>${esc(i.detalhes.join(' · '))}</small>` : ''}</div>
       <strong class="pdv-item-valor">${reais(i.unitarioCentavos * i.quantidade)}</strong>
@@ -705,7 +720,7 @@ function renderTotais() {
   $('[data-barra-total]').textContent = reais(total() - valeAbatido());
   const n = venda.itens.reduce((a, i) => a + i.quantidade, 0);
   $('[data-barra-resumo]').textContent = `${n} ${n === 1 ? 'item' : 'itens'}`;
-  $('[data-finalizar]').textContent = venda.modo === 'balcao' ? 'FINALIZAR VENDA (F4)' : 'LANÇAR PEDIDO (F4)';
+  $('[data-finalizar]').innerHTML = `${venda.modo === 'balcao' ? 'FINALIZAR VENDA' : 'LANÇAR PEDIDO'} <small class="pdv2-tecla">F4</small>`;
 }
 
 // Desconto: "5,00" ou "10%". Funcionário precisa do PIN do dono.
@@ -1049,7 +1064,7 @@ function pedirPagamento(valorTotal, iniciais = []) {
       <div class="pdv-pag-total"><span>Total</span><strong>${reais(valorTotal)}</strong></div>
       ${lojaPedeCpf(AppState.lojaDados) ? `<label class="pdv-cpf">🧾 CPF/CNPJ na nota? <small>(opcional)</small><input data-cpf inputmode="numeric" maxlength="18" autocomplete="off" placeholder="Em branco = sem CPF" /></label>` : ''}
       <p class="gc-dica">Teclas 1 a 4 escolhem a forma. Enter lança o valor. Dá para misturar (ex.: parte no Pix, parte em dinheiro).</p>
-      <div class="pdv-formas">${FORMAS.map(f => `<button type="button" data-forma="${f.id}" ${f.id === 'dinheiro' && !gaveta ? 'disabled title="Este caixa não tem gaveta de dinheiro"' : ''}>[${f.tecla}] ${f.icone} ${f.nome}</button>`).join('')}</div>
+      <div class="pdv-formas">${FORMAS.map(f => `<button type="button" data-forma="${f.id}" ${f.id === 'dinheiro' && !gaveta ? 'disabled title="Este caixa não tem gaveta de dinheiro"' : ''}><span class="pdv2-fi" aria-hidden="true">${f.icone}</span>${f.nome}<kbd class="pdv2-k">${f.tecla}</kbd></button>`).join('')}</div>
       ${gaveta ? '' : '<p class="gc-dica">💡 Este caixa não tem gaveta: dinheiro só no caixa com gaveta.</p>'}
       <label data-rotulo>Valor recebido (R$)<input data-valor inputmode="decimal" autocomplete="off" /></label>
       <div class="pdv-troco" data-troco></div>
@@ -1057,7 +1072,7 @@ function pedirPagamento(valorTotal, iniciais = []) {
       <button type="button" class="btn-outline-sm" data-add>➕ Lançar este pagamento (Enter)</button>
       <div class="pdv-pag-linhas" data-linhas></div>
       <div class="pdv-pag-falta" data-falta></div>
-      <button type="button" class="pdv-finalizar" data-confirmar>CONFIRMAR VENDA (F10 / Alt+Enter)</button>`, () => resolver(null));
+      <button type="button" class="pdv-finalizar" data-confirmar>CONFIRMAR VENDA <small class="pdv2-tecla">F10 / Alt+Enter</small></button>`, () => resolver(null));
     const el = m.el;
     const inp = el.querySelector('[data-valor]');
     const render = () => {
