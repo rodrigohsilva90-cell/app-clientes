@@ -84,6 +84,49 @@ window.updateFirstDiscountField = function() {
   if (lb) lb.textContent = `🎁 Dar desconto de boas-vindas de ${safeFormatCurrency(referralFirstDiscount, false)} na 1ª mensalidade`;
 };
 if (referredByInputEl) referredByInputEl.addEventListener('input', () => window.updateFirstDiscountField());
+
+// "Indicado por": lista própria de sugestões (a lista nativa do navegador não aparece em muitos celulares).
+// Busca por nome OU usuário, em qualquer parte do texto; mostra só quem pode indicar (ativo, fora de teste).
+(function setupReferralPicker() {
+  const inp = referredByInputEl;
+  if (!inp) return;
+  inp.removeAttribute('list');
+  const box = document.createElement('div');
+  box.id = 'referralPicker';
+  box.style.cssText = 'display:none; margin-top:4px; border:1px solid var(--border); border-radius:8px; background:var(--surface); max-height:230px; overflow-y:auto;';
+  inp.insertAdjacentElement('afterend', box);
+  const esc2 = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const hide = () => { box.style.display = 'none'; box.innerHTML = ''; };
+  let picked = false;
+  const render = () => {
+    if (picked) { picked = false; return hide(); }
+    const q = normalizeText(inp.value || '');
+    const myId = (document.getElementById('clientId') || {}).value || '';
+    if (!q) return hide();
+    const list = (Array.isArray(clients) ? clients : []).filter(c => c && c.id !== myId && !c.isArchived && !c.isDeleted && !c.isTrial
+      && (normalizeText(c.name).includes(q) || normalizeText(c.username).includes(q)));
+    if (list.length === 1 && normalizeText(list[0].username) === q) return hide(); // já escolhido
+    list.sort((x, y) => String(x.name || '').localeCompare(String(y.name || '')));
+    box.style.display = 'block';
+    box.innerHTML = list.length
+      ? list.slice(0, 8).map(c => `<button type="button" data-ref-user="${esc2(c.username || c.name)}" style="display:block; width:100%; text-align:left; padding:9px 10px; border:none; border-bottom:1px solid var(--border); background:transparent; color:var(--text-main); font-size:0.82rem; cursor:pointer;"><b>${esc2(c.name || 'Cliente')}</b>${c.username ? ` <span style="color:var(--text-muted);">@${esc2(c.username)}</span>` : ''}</button>`).join('')
+        + (list.length > 8 ? `<div style="padding:6px 10px; font-size:0.72rem; color:var(--text-muted);">+${list.length - 8} — digite mais letras</div>` : '')
+      : '<div style="padding:8px 10px; font-size:0.76rem; color:var(--text-muted);">Nenhum cliente ativo com esse nome ou usuário. (Clientes em teste não podem indicar.)</div>';
+  };
+  inp.addEventListener('input', render);
+  inp.addEventListener('focus', render);
+  // mousedown/touch: escolhe antes do campo perder o foco
+  box.addEventListener('mousedown', (e) => e.preventDefault());
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ref-user]');
+    if (!b) return;
+    inp.value = b.getAttribute('data-ref-user');
+    hide();
+    picked = true;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  inp.addEventListener('blur', () => setTimeout(hide, 150));
+})();
 const saveBtnEl = document.getElementById('saveBtn');
 const cancelEditBtnEl = document.getElementById('cancelEditBtn');
 const btnToggleClientFormEl = document.getElementById('btnToggleClientForm');
