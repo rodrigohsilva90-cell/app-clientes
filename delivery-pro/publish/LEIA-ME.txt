@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 4743f0f3d8d1d19ef2367a448eedc82355a3d0559fd13801192d1dd3068dd76c).
+worker.js = cópia EXATA do que está no ar (sha256 c712052efcd50caf2d785e2cc5906c9b3721f89a01011f692d4f9a10b192c338).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -787,3 +787,12 @@ v169 (08/12/2026) — 🧾 PDV (Modo Caixa) com visual novo + tela clara ou escu
 - Recibo, totais e "FINALIZAR VENDA" com a tecla F4 visível; pagamento com cada forma mostrando a tecla (1 a 5), "Falta" em destaque e "CONFIRMAR VENDA (F10 / Alt+Enter)".
 - Mesmas regras: busca/código de barras, atacado, pagamento misto, desconto/acréscimo, frete, delivery, troco motoboy, atalhos. Testes do PDV (balcão, frete, delivery) no computador e no celular: passaram; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v169.
+
+v170 (08/12/2026) — 🧾 Fechamento de caixa com visual novo (pedido do dono)
+- "Antes de fechar": pedidos em aberto e troco com motoboy em cartões com faixa colorida; escolhas com bolinha (fica verde quando marcada); botões "Seguir para a contagem" e "Voltar".
+- Contagem às cegas: valor grande com borda laranja; contagem por notas sempre aberta, cada nota com sua cor e botões − / +; soma das notas e moedas em verde.
+- Resultado: topo com ícone, caixa, turno e horário; aviso "Faltou / Sobrou dinheiro na gaveta" ou "Gaveta conferida"; três quadros Deveria ter · Contado · Diferença; "Retirar da gaveta (malote)" em destaque com o fundo de troco editável.
+- Cartões numerados: 1 Conta da gaveta, 2 Recebimentos (na loja / pelo site / apps, com ícones), 3 Apuração (gerente, com PIN), 4 Movimento do turno, 5 Encerrar (motivo da diferença e conferência em quadros de tocar).
+- Barra fixa embaixo: Imprimir 80mm, 58mm, WhatsApp e Selar fechamento. No computador, duas colunas. Funciona no modo claro e no escuro.
+- Mesmas regras: recontagem obrigatória com diferença, rascunho no aparelho, corrigir forma de pagamento, PIN do gerente, motivo obrigatório, checklist, impressão e selagem no servidor. Teste do fechamento completo (celular e computador, claro e escuro): passou; sem rolagem para o lado e sem erros.
+- sw.js: delivery-pro-v170.
