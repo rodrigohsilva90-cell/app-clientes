@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 4eaa702e7ffb7c9840098e08e924aebb3877191fc711029cc6399b501bcf2d4a).
+worker.js = cópia EXATA do que está no ar (sha256 4743f0f3d8d1d19ef2367a448eedc82355a3d0559fd13801192d1dd3068dd76c).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -779,3 +779,11 @@ v168 (08/12/2026) — 🛵 App do motoboy com visual novo (pedido do dono)
 - Hoje e Acerto: quadros com faixa colorida (amarelo a receber, verde pago, laranja troco), cada corrida em cartão, listas abertas em cartões.
 - Funciona no modo noite (escuro) e no modo dia (claro, para o sol). Mesmas regras: GPS, cerca de 100 m, voz, mapa em tela cheia, chat, aviso de chegada, modo piloto, baixa sem internet. Testes: tudo funcionando; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v168.
+
+v169 (08/12/2026) — 🧾 PDV (Modo Caixa) com visual novo + tela clara ou escura (pedido do dono)
+- Topo: ícone, nome do caixa e operador; etiquetas "● Caixa aberto · Turno #NN", "● Online" / "● Sem internet (fila: n)"; Delivery e Mesas com contador em balão.
+- Botão novo "☀️ Claro" / "🌙 Escuro": troca a tela entre escura (padrão) e clara. A escolha fica guardada em cada aparelho.
+- Produtos em cartões; os que já estão na venda ganham um número laranja com a quantidade.
+- Recibo, totais e "FINALIZAR VENDA" com a tecla F4 visível; pagamento com cada forma mostrando a tecla (1 a 5), "Falta" em destaque e "CONFIRMAR VENDA (F10 / Alt+Enter)".
+- Mesmas regras: busca/código de barras, atacado, pagamento misto, desconto/acréscimo, frete, delivery, troco motoboy, atalhos. Testes do PDV (balcão, frete, delivery) no computador e no celular: passaram; sem rolagem para o lado e sem erros.
+- sw.js: delivery-pro-v169.
