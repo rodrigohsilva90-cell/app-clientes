@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 ec53d677ff3b3d07227e8fae62e6025dc75a60593012509eb72750cd57e3cd0c).
+worker.js = cópia EXATA do que está no ar (sha256 f248127e917aa24356ed92e50a40e35d994a33853d3cf2c1ad93a1c17c9c35cd).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -813,3 +813,13 @@ v172 (08/12/2026) — 💳 Telas de plano e assinatura com visual novo (pedido d
 - Avisos no painel: ícone, título, data e botão "Assinar"/"Renovar"; no teste, barrinha com o tempo que falta.
 - Mesmas regras, preços e pagamento; servidor sem mudança. Testes (escolher, gerar Pix, não pago, pago, aviso Pro, faixas), celular e computador, claro e escuro: passaram; sem erros.
 - sw.js: delivery-pro-v172.
+
+v173 (08/12/2026) — 🏠 Página inicial do site nova + 💰 Equipe: a pagar (pedidos do dono)
+- Site de vendas: topo escuro com "Testar grátis" sempre à vista e os ramos atendidos; tabela de comparação e calculadora lado a lado (quanto fica no bolso por mês e por ano); recursos em 4 abas (Vender, Caixa, Entrega, Controle); planos com o Pro em destaque e o que o Essencial não tem riscado; no celular, barra fixa embaixo com "Testar grátis" e WhatsApp. Modo claro e escuro.
+- 10% dos garçons: o caixa fecha com todo o dinheiro; o 10% fica guardado em "💰 Equipe: a pagar" e só sai da gaveta quando o gerente paga. O dono escolhe em ⚙ Salão e mesas: cada garçom recebe o das suas mesas (dividido pelo que cada um lançou) ou caixinha para todos (partes iguais no dia do pagamento).
+- Motoboy: no acerto do dia ele devolve todo o dinheiro dos clientes + o troco (entra inteiro na gaveta, com o troco numa linha própria); o ganho vai para "A pagar" ou é pago na hora (dinheiro ou Pix). App do motoboy mostra o que já está guardado.
+- Tela "Equipe: a pagar" (menu Caixa e PDV): valor de cada um, combinado (todo dia, semana, 15 ou 30 dias) com aviso "Vence hoje/Venceu", "De onde veio", pagar tudo ou adiantamento, dinheiro da gaveta (com trava de saldo) ou Pix, PIN para quem não é o dono, recibo 2 vias e histórico.
+- Fechamento: linha "− Pagamentos da equipe"; o 10% aparece como "guardado em A pagar".
+- Correções: corridas não acertadas agora ficam até 45 dias (antes 7); no "acertar só hoje" o troco volta com linha própria.
+- Servidor: equipeConta / equipeLanc / equipePagamentos (só o servidor grava), ações equipeLista, equipeLancamentos, equipeFreq, equipePagar; app antigo continua fazendo o acerto do jeito antigo até atualizar. Testes do servidor (30) e das telas (celular e computador, claro e escuro): passaram; sem erros.
+- sw.js: delivery-pro-v173.
