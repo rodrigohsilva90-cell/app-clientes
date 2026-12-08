@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 c712052efcd50caf2d785e2cc5906c9b3721f89a01011f692d4f9a10b192c338).
+worker.js = cópia EXATA do que está no ar (sha256 9a5d07c68ed36cb705c8004aca714ad3edab916c110091700d114e79a1d934e8).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -796,3 +796,11 @@ v170 (08/12/2026) — 🧾 Fechamento de caixa com visual novo (pedido do dono)
 - Barra fixa embaixo: Imprimir 80mm, 58mm, WhatsApp e Selar fechamento. No computador, duas colunas. Funciona no modo claro e no escuro.
 - Mesmas regras: recontagem obrigatória com diferença, rascunho no aparelho, corrigir forma de pagamento, PIN do gerente, motivo obrigatório, checklist, impressão e selagem no servidor. Teste do fechamento completo (celular e computador, claro e escuro): passou; sem rolagem para o lado e sem erros.
 - sw.js: delivery-pro-v170.
+
+v171 (08/12/2026) — 🔑 Login e cadastro com visual novo + entrar com Google (pedido do dono)
+- Entrar: janela nova com ícone, botão "Entrar com Google", e-mail e senha (com olhinho), "Esqueci minha senha" e "Ainda não tem loja? Criar conta grátis". No celular a janela sobe de baixo.
+- Criar loja em 2 passos: (1) o que vende, nome da loja, link do cardápio, WhatsApp; (2) seu nome, e-mail e senha (sem repetir senha) ou "Criar com minha conta Google", aceite dos termos e "Criar loja grátis".
+- Conta Google sem loja: abre a criação da loja com a conta e o nome já preenchidos. Conta Google com loja: vai direto para o painel.
+- Para o Google funcionar, ligar no Firebase: Authentication → Método de login → Google, e o domínio do site em Domínios autorizados. Desligado, aparece aviso para usar e-mail e senha.
+- Servidor sem mudança. Testes (senha errada, campos vazios, esqueci a senha, Google com/sem loja, Google desligado, link já usado, criar com e-mail), celular e computador, claro e escuro: passaram; sem erros.
+- sw.js: delivery-pro-v171.
