@@ -23,6 +23,15 @@ const RECURSOS = [
   ['📶', 'Funciona sem internet', 'Caiu a internet? O caixa continua vendendo e tudo sobe sozinho quando a conexão voltar.', 'azul']
 ];
 
+// Abas dos recursos: cada aba mostra só os cartões do assunto (pelo título do cartão)
+const ABAS_RECURSOS = [
+  ['vender', '🛍️ Vender', ['Cardápio com a sua marca', 'Pix automático', 'QR Pix com o valor', 'Clientes e fidelidade']],
+  ['caixa', '🖥️ Caixa', ['Caixa (PDV) completo', 'Balcão e cozinha', 'Caixa e acerto', 'Estoque e varejo', 'Funciona sem internet']],
+  ['entrega', '🛵 Entrega', ['Frete por distância ou bairro', 'App do motoboy', 'Chat com o entregador', 'Avisos no celular']],
+  ['controle', '🛡️ Controle', ['Proteção antigolpe', 'Relatórios', 'CPF na nota', 'Cada um no seu acesso']]
+];
+const abaDoRecurso = (titulo) => (ABAS_RECURSOS.find(a => a[2].includes(titulo)) || ABAS_RECURSOS[0])[0];
+
 const NUMEROS = [
   ['0%', 'de comissão por pedido'],
   ['2 min', 'para criar a sua loja'],
@@ -56,37 +65,38 @@ const FAQ = [
 export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   document.body.classList.add('pagina-site');
   root.innerHTML = `
-    <div class="st">
+    <div class="st st2">
       <div class="st-hero-fundo">
       <header class="st-topo">
-        <span class="st-marca">🛵 Delivery Pro</span>
+        <span class="st-marca"><i aria-hidden="true">🛵</i>Delivery Pro</span>
         <nav class="st-nav">
-          <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a class="st-nav-sim" href="/demo" data-simular>🛵 Simular</a><a href="#duvidas">Dúvidas</a>
+          <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a class="st-nav-sim" href="/demo" data-simular>🎬 Simular</a><a href="#duvidas">Dúvidas</a>
           <button class="st-btn-link" type="button" data-entrar>Entrar</button>
+          <button class="st-nav-cta" type="button" data-cadastro>Testar grátis</button>
         </nav>
       </header>
 
       <section class="st-hero">
         <div class="st-hero-texto">
-          <span class="st-selo">Sem comissão por pedido</span>
+          <span class="st-selo">✔ Sem comissão por pedido</span>
           <h1>Seu delivery próprio, com a sua marca e o <span class="st-destaque">motoboy no mapa ao vivo</span></h1>
           <p>Cardápio online, Pix automático, caixa com leitor de código de barras, cozinha e app do motoboy com rota inteligente. Tudo no celular, por uma mensalidade fixa.</p>
           <div class="st-acoes" id="st-acoes">
             <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis por ${DIAS_TESTE} dias</button>
-            <button class="st-btn st-btn-sec" type="button" data-entrar>Já tenho conta — Entrar</button>
+            <button class="st-btn st-btn-sec" type="button" data-entrar>Já tenho conta · Entrar</button>
           </div>
           <ul class="st-garantias"><li>✔ Sem cartão de crédito</li><li>✔ Pronto em minutos</li><li>✔ Funciona no celular</li></ul>
+          <div class="st-hero-ramos">${RAMOS.slice(0, 4).map(r => `<span>${r}</span>`).join('')}<span>+${RAMOS.length - 4} ramos</span></div>
         </div>
         <div class="st-celular" aria-hidden="true">
           <div class="st-tela">
-            <div class="st-tela-topo">Pedido #128 · Ana</div>
+            <div class="st-tela-topo">Pedido #128 · Ana <small>✅ Pago</small></div>
             <div class="st-mapa">
               <span class="st-rua st-rua1"></span><span class="st-rua st-rua2"></span><span class="st-rua st-rua3"></span>
               <span class="st-rota"></span>
               <span class="st-pino-loja">🏪</span><span class="st-pino-moto">🛵</span><span class="st-pino-casa">🏠</span>
             </div>
-            <div class="st-tela-status"><strong>🛵 Saiu para entrega</strong><span>Chega em ~12 min</span></div>
-            <div class="st-tela-linha">✅ Pago no Pix · R$ 64,90</div>
+            <div class="st-tela-status"><strong>🛵 Saiu para entrega</strong><span>Chega em ~12 min · R$ 64,90 no Pix</span><i class="st-tela-barra"><b></b></i></div>
           </div>
           <div class="st-bolha st-bolha1">🔔 Novo pedido! #129</div>
           <div class="st-bolha st-bolha2">💬 "Estou no portão"</div>
@@ -100,32 +110,39 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
 
       <section class="st-sec st-compara">
         <h2>Pare de dividir o seu lucro</h2>
-        <p class="st-sub">Nos aplicativos de marketplace, uma parte de cada pedido vai embora em comissão. No seu delivery próprio, ela fica com você.</p>
-        <div class="st-tabela">
-          <div class="st-linha st-cab"><span></span><span>Marketplace</span><span>Delivery Pro</span></div>
-          <div class="st-linha"><span>Comissão por pedido</span><span class="nao">Sim, a cada venda</span><span class="sim">Zero</span></div>
-          <div class="st-linha"><span>O cliente é seu</span><span class="nao">Não</span><span class="sim">Sim, com ficha e fidelidade</span></div>
-          <div class="st-linha"><span>Sua marca e seu link</span><span class="nao">No meio dos concorrentes</span><span class="sim">Só a sua loja</span></div>
-          <div class="st-linha"><span>Dinheiro do Pix</span><span class="nao">Repassado depois</span><span class="sim">Na sua conta na hora</span></div>
-        </div>
-
-        <div class="st-calc">
-          <h3>💸 Quanto você deixaria de pagar?</h3>
-          <div class="st-calc-campos">
-            <label>Pedidos por mês<input type="number" min="0" inputmode="numeric" id="st-c-pedidos" value="600"></label>
-            <label>Valor médio do pedido (R$)<input type="number" min="0" inputmode="decimal" id="st-c-ticket" value="55"></label>
-            <label>Comissão que você paga hoje (%)<input type="number" min="0" max="50" inputmode="decimal" id="st-c-taxa" value="20"></label>
+        <p class="st-sub">No marketplace, uma parte de cada pedido vai embora em comissão. No seu delivery próprio, ela fica com você.</p>
+        <div class="st-duo">
+          <div class="st-tabela">
+            <div class="st-linha st-cab"><span></span><span>Marketplace</span><span>Delivery Pro</span></div>
+            <div class="st-linha"><span>Comissão por pedido</span><span class="nao">✕ A cada venda</span><span class="sim">✓ Zero</span></div>
+            <div class="st-linha"><span>O cliente é seu</span><span class="nao">✕ Não</span><span class="sim">✓ Com ficha e fidelidade</span></div>
+            <div class="st-linha"><span>Sua marca e seu link</span><span class="nao">✕ No meio dos concorrentes</span><span class="sim">✓ Só a sua loja</span></div>
+            <div class="st-linha"><span>Dinheiro do Pix</span><span class="nao">✕ Repassado depois</span><span class="sim">✓ Na sua conta na hora</span></div>
           </div>
-          <p class="st-calc-res" id="st-c-res"></p>
-          <p class="st-nota">Conta simples: pedidos × valor médio × comissão. Ajuste com os números da sua loja.</p>
+
+          <div class="st-calc">
+            <h3>💸 Quanto você deixaria de pagar?</h3>
+            <div class="st-calc-campos">
+              <label>Pedidos por mês<input type="number" min="0" inputmode="numeric" id="st-c-pedidos" value="600"></label>
+              <label>Valor médio (R$)<input type="number" min="0" inputmode="decimal" id="st-c-ticket" value="55"></label>
+              <label>Comissão hoje (%)<input type="number" min="0" max="50" inputmode="decimal" id="st-c-taxa" value="20"></label>
+            </div>
+            <div class="st-calc-res" id="st-c-res" aria-live="polite"></div>
+            <p class="st-nota">Conta simples: pedidos × valor médio × comissão. Ajuste com os números da sua loja.</p>
+          </div>
         </div>
       </section>
 
       <section class="st-sec" id="recursos">
         <h2>Tudo o que a sua loja precisa, num app só</h2>
-        <div class="st-grade">
-          ${RECURSOS.map(([i, t, d, cor, pro]) => `<div class="st-card"><span class="st-icone st-cor-${cor}">${i}</span><h3>${t}${pro ? ' <span class="st-tag-pro">Plano Pro</span>' : ''}</h3><p>${d}</p></div>`).join('')}
+        <p class="st-sub">Toque num assunto para ver os recursos.</p>
+        <div class="st-abas" role="tablist" aria-label="Assuntos">
+          ${ABAS_RECURSOS.map(([id, nome], i) => `<button type="button" role="tab" id="st-aba-${id}" aria-controls="st-painel-${id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-aba="${id}">${nome}</button>`).join('')}
         </div>
+        ${ABAS_RECURSOS.map(([id], i) => `
+        <div class="st-grade st-grade-aba" role="tabpanel" id="st-painel-${id}" aria-labelledby="st-aba-${id}"${i === 0 ? '' : ' hidden'}>
+          ${RECURSOS.filter(r => abaDoRecurso(r[1]) === id).map(([ic, t, d, cor, pro]) => `<div class="st-card"><span class="st-icone st-cor-${cor}">${ic}</span><h3>${t}${pro ? ' <span class="st-tag-pro">Plano Pro</span>' : ''}</h3><p>${d}</p></div>`).join('')}
+        </div>`).join('')}
       </section>
 
       <section class="st-sec st-pdv">
@@ -244,11 +261,31 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
     const c = Math.min(50, Math.max(0, Number(String($('st-c-taxa').value).replace(',', '.')) || 0));
     const mes = Math.round(n * t * c);  // em centavos: n × R$ × % = n × t × c centavos
     $('st-c-res').innerHTML = mes
-      ? `Por mês: <strong>${formatarCentavos(mes)}</strong> · por ano: <strong>${formatarCentavos(mes * 12)}</strong>`
-      : 'Preencha os números da sua loja.';
+      ? `<small>Fica no seu bolso por mês</small><strong>${formatarCentavos(mes)}</strong><em>${formatarCentavos(mes * 12)} por ano</em>`
+      : '<small>Preencha os números da sua loja.</small>';
   };
   ['st-c-pedidos', 'st-c-ticket', 'st-c-taxa'].forEach(id => $(id).addEventListener('input', calcular));
   calcular();
+
+  // Abas dos recursos (setas do teclado trocam de aba)
+  const abas = [...root.querySelectorAll('[data-aba]')];
+  const abrirAba = (b, focar) => {
+    abas.forEach(x => {
+      const on = x === b;
+      x.setAttribute('aria-selected', String(on));
+      x.tabIndex = on ? 0 : -1;
+      const painel = root.querySelector('#st-painel-' + x.dataset.aba);
+      if (painel) painel.hidden = !on;
+    });
+    if (focar) b.focus();
+  };
+  abas.forEach((b, i) => {
+    b.onclick = () => abrirAba(b);
+    b.onkeydown = (e) => {
+      const passo = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (passo) { e.preventDefault(); abrirAba(abas[(i + passo + abas.length) % abas.length], true); }
+    };
+  });
 
   // QR de verdade na demonstração do caixa (se não carregar, fica o desenho)
   import('./qr.js').then(m => m.qrSvg(window.location.origin + '/?ref=caixa', 3)).then(svg => {
@@ -265,14 +302,14 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   const zap = String(cfg.whatsappSuporte || '').replace(/\D/g, '');
   const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o Delivery Pro.')}` : '';
   const planos = [
-    { nome: 'Essencial', subtitulo: 'Para começar ou operação enxuta', preco: cfg.precoEssencialCentavos, limites: LIMITES_PLANO.essencial, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'App do motoboy e cliente vendo a moto no mapa', 'Estoque, fidelidade e avaliações'] },
-    { nome: 'Pro', subtitulo: 'Para crescer com equipe e entregas', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro, itens: ['Tudo do Essencial', 'Relatórios e indicadores da loja', 'Auditoria do caixa e fechamento geral', 'Acerto e repasse dos motoboys', 'CPF na nota (emissão de NFC-e em breve)'] }
+    { nome: 'Essencial', ic: '🛵', subtitulo: 'Para começar ou operação enxuta', preco: cfg.precoEssencialCentavos, limites: LIMITES_PLANO.essencial, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'App do motoboy e cliente vendo a moto no mapa', 'Estoque, fidelidade e avaliações'], semItens: ['Relatórios, auditoria e acerto dos motoboys'] },
+    { nome: 'Pro', ic: '🚀', subtitulo: 'Para crescer com equipe e entregas', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro, itens: ['Tudo do Essencial', 'Relatórios e indicadores da loja', 'Auditoria do caixa e fechamento geral', 'Acerto e repasse dos motoboys', 'CPF na nota (emissão de NFC-e em breve)'] }
   ];
   const elPlanos = $('st-planos');
   if (elPlanos) elPlanos.innerHTML = planos.map(p => `
     <div class="st-plano${p.destaque ? ' destaque' : ''}">
-      ${p.destaque ? '<span class="st-plano-selo">Mais completo</span>' : ''}
-      <h3>${p.nome}</h3>
+      ${p.destaque ? '<span class="st-plano-selo">⭐ Mais completo</span>' : ''}
+      <h3><span aria-hidden="true">${p.ic}</span> ${p.nome}</h3>
       <p class="st-plano-sub">${p.subtitulo}</p>
       <p class="st-preco">${p.preco ? `${formatarCentavos(p.preco)}<small>/mês</small>` : '<small>Fale com a gente</small>'}</p>
       <div class="st-limites">
@@ -281,7 +318,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
         <div><strong>${p.limites.caixas}</strong><span>${p.limites.caixas === 1 ? 'caixa' : 'caixas'}</span></div>
       </div>
       <p class="st-limites-nota">Além do dono, que não conta no limite.</p>
-      <ul>${p.itens.map(i => `<li>✔ ${i}</li>`).join('')}</ul>
+      <ul>${p.itens.map(i => `<li>✔ ${i}</li>`).join('')}${(p.semItens || []).map(i => `<li class="nao"><span aria-hidden="true">✕</span> <span class="sr-only">Não inclui: </span>${i}</li>`).join('')}</ul>
       <button class="st-btn${p.destaque ? '' : ' st-btn-sec'}" type="button" data-cadastro>Começar teste grátis</button>
     </div>`).join('');
   elPlanos?.querySelectorAll('[data-cadastro]').forEach(b => { b.onclick = abrirCadastro; });
@@ -289,6 +326,15 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   if (elZap && linkZap) elZap.innerHTML = `<a class="st-zap" href="${esc(linkZap)}" target="_blank" rel="noopener">💬 Tirar dúvidas no WhatsApp</a>`;
   if (linkZap && root.querySelector('.st') && !root.querySelector('.st-zap-flutuante')) {
     root.querySelector('.st').insertAdjacentHTML('beforeend', `<a class="st-zap-flutuante" href="${esc(linkZap)}" target="_blank" rel="noopener" aria-label="Falar no WhatsApp">💬<span>Dúvidas? Fale com a gente</span></a>`);
+  }
+  // Celular: barra fixa embaixo com "Testar grátis" (e o WhatsApp, se tiver)
+  const st = root.querySelector('.st');
+  if (st && !root.querySelector('.st-barra-cel')) {
+    st.insertAdjacentHTML('beforeend', `<div class="st-barra-cel">
+      <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis ${DIAS_TESTE} dias</button>
+      ${linkZap ? `<a class="st-barra-zap" href="${esc(linkZap)}" target="_blank" rel="noopener" aria-label="Falar no WhatsApp">💬</a>` : ''}
+    </div>`);
+    st.querySelector('.st-barra-cel [data-cadastro]').onclick = abrirCadastro;
   }
 }
 
