@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 20da5439945be6470e79ff9801782b282af6644ba6b89450ad2f536598fe7bee).
+worker.js = cópia EXATA do que está no ar (sha256 cb1027466dabef2c5d156a0463a5a80a2028c2a2146509b99dc6869e82d988a2).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -858,3 +858,10 @@ v177 (09/12/2026) — 🔒 Acerto do motoboy sem pagamento em dobro + gaveta só
 - Fechamento: aviso "Pedidos para pagar em dinheiro na entrega ou retirada, ainda não concluídos" (não entra na conta até concluir).
 - Testes: novos (dois e cinco aparelhos juntos, trava esquecida, gaveta com pedido em aberto) e antigos (30 + 15 + 9 + 37) passaram; telas de caixa, fechamento e cardápio sem erros.
 - sw.js: delivery-pro-v177.
+
+v178 (09/12/2026) — 📊 Relatório de vendas com a mesma regra do fechamento do caixa (erro achado na conferência)
+- Faturamento, pedidos, ticket médio, gráficos, mais vendidos, formas de pagamento e clientes contam só pedidos CONCLUÍDOS.
+- Fora do faturamento, em linhas separadas: 🍽 10% dos garçons (vai para a equipe), 🎁 consumo interno (não é venda) e ⏳ pedidos em andamento (entram quando forem concluídos).
+- Mesa paga em partes conta como 1 pedido (valor = soma das partes). Linha "Mesa" em "Como pediram".
+- Teste com o exemplo do documento: antes R$ 246,00 / 6 pedidos; agora R$ 158,00 / 2 pedidos, 10% R$ 10,00, consumo R$ 20,00, em andamento 1 (R$ 58,00). Telas (computador, celular claro e escuro) sem erros.
+- sw.js: delivery-pro-v178.
