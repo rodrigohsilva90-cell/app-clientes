@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 a970d5b6e9de5f17d5277dbc2aa6809391bad715309c5a99246f0b14aa9aaf74).
+worker.js = cópia EXATA do que está no ar (sha256 61331a7f2c14857eb2c54b5cf75f8612e2fa88092ccb8a13e84eeb14783f1087).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
