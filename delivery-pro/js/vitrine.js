@@ -806,7 +806,8 @@ function ligarSimuladorFrete(loja) {
     const f = calcularFrete(loja, { lat: guia.lat, lng: guia.lng });
     const onde = `No endereço do Guia (${esc(guia.rotulo)})`;
     let t = '';
-    if (f.fora) t = `📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`;
+    if (f.semLoja) t = '';
+    else if (f.fora) t = `📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`;
     else if (f.bloqueado) t = `📍 ${onde}: a loja não entrega nessa região ${f.area.sempre ? 'no momento' : `das ${esc(f.area.inicio)} às ${esc(f.area.fim)}`}. Você pode retirar na loja.`;
     else if (!f.precisaLocal && !f.foraBairro && Number.isFinite(Number(f.freteCentavos)) && !(loja.frete && loja.frete.modo === 'bairro')) t = `📍 ${onde}: entrega por volta de <strong>${formatarCentavos(f.freteCentavos)}</strong>${f.distanciaKm != null ? ` (${f.distanciaKm} km)` : ''}. O valor exato sai quando você marcar sua casa no mapa.`;
     if (t) { resG.classList.remove('hidden'); resG.innerHTML = t; }
@@ -826,7 +827,8 @@ function ligarSimuladorFrete(loja) {
     if (!p && !porBairro) { mostrar(`📍 ${esc([end.bairro, end.cidade].filter(Boolean).join(', '))}: não deu para estimar pelo CEP. O valor exato aparece ao finalizar o pedido.`); return; }
     const f = calcularFrete(loja, { ...(p || {}), bairro: end.bairro });
     const onde = esc([end.rua, end.bairro].filter(Boolean).join(' – '));
-    if (f.foraBairro) mostrar(`📍 ${onde}: a loja <strong>não entrega nesse bairro</strong>. Você pode pedir e retirar na loja.`);
+    if (f.semLoja) mostrar('🏪 Esta loja ainda não marcou o endereço no mapa: por enquanto, peça e <strong>retire na loja</strong>.');
+    else if (f.foraBairro) mostrar(`📍 ${onde}: a loja <strong>não entrega nesse bairro</strong>. Você pode pedir e retirar na loja.`);
     else if (f.fora) mostrar(`📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`);
     else if (f.bloqueado) mostrar(`📍 ${onde}: a loja não entrega nessa região ${f.area.sempre ? 'no momento' : `das ${esc(f.area.inicio)} às ${esc(f.area.fim)}`}. Você pode retirar na loja.`);
     else if (f.precisaLocal) mostrar(`📍 ${onde}: o valor exato aparece ao finalizar o pedido.`);
@@ -1355,6 +1357,15 @@ function abrirModalCheckout() {
       if (!freteAtual.configurado) {
         valor.textContent = 'a combinar';
         freteAtual = { freteCentavos: 0 };
+      } else if (freteAtual.semLoja) {
+        valor.textContent = 'indisponível';
+        aviso.innerHTML = `🏪 A loja ainda não marcou o endereço dela no mapa, então não dá para calcular a entrega agora. <button class="btn-outline-sm" type="button" id="chk-virar-retirada">Retirar na loja</button>`;
+        aviso.classList.remove('hidden');
+        document.getElementById('chk-virar-retirada').onclick = () => {
+          content.querySelector('input[name="chk-tipo"][value="retirada"]').checked = true;
+          atualizarTotais();
+        };
+        btn.classList.add('btn-pendente');
       } else if (freteAtual.precisaLocal) {
         valor.textContent = freteAtual.precisaBairro ? 'escreva o bairro' : 'marque no mapa';
         btn.classList.add('btn-pendente');
@@ -1450,7 +1461,7 @@ function abrirModalCheckout() {
     const box = document.getElementById('chk-confirmar');
     if (!box) return;
     const f = tipoAtual() === 'entrega' && temFrete && destino ? calcularFrete(loja, { ...destino, bairro: lerCampos().bairro }, new Date(), subtotalCentavos) : null;
-    if (!f || f.fora || f.bloqueado || f.precisaLocal) { box.classList.add('hidden'); return; }
+    if (!f || f.fora || f.bloqueado || f.precisaLocal || f.semLoja) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
     const rua = ruaDetectada ? `<small>📍 O pino está em: <strong>${esc(ruaDetectada)}</strong></small>` : '<small>📍 Identificando a rua...</small>';
     const c = lerCampos();
@@ -1580,7 +1591,8 @@ function abrirModalCheckout() {
       if (!campos.numero) falta.push({ id: 'chk-numero', rotulo: 'Número', msg: 'Coloque o número da casa (ou "s/n").' });
       if (!campos.bairro) falta.push({ id: 'chk-bairro', rotulo: 'Bairro', msg: 'Escreva o bairro.' });
       if (temFrete) {
-        if (freteAtual.fora || freteAtual.bloqueado) falta.push({ id: 'chk-aviso-frete', rotulo: 'Endereço fora da área', msg: '' });
+        if (freteAtual.semLoja) falta.push({ id: 'chk-aviso-frete', rotulo: 'Entrega indisponível: escolha retirar', msg: '' });
+        else if (freteAtual.fora || freteAtual.bloqueado) falta.push({ id: 'chk-aviso-frete', rotulo: 'Endereço fora da área', msg: '' });
         else if (!destino) falta.push({ id: 'chk-mapa', rotulo: 'Marcar a casa no mapa', msg: '' });
         else if (!pinoConfirmado) falta.push({ id: 'chk-confirmar', rotulo: 'Confirmar o local no mapa', msg: '' });
       }

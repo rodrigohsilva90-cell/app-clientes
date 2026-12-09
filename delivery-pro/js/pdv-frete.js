@@ -108,6 +108,7 @@ export function ligarFreteEntrega(box, venda, { aoMudar, subtotalCentavos }) {
       if (d.foraBairro) return aplicar({ freteAviso: `⚠ A loja não entrega no bairro ${d.bairro}.`, distanciaKm: d.distanciaKm || null });
       if (d.fora) return aplicar({ freteAviso: `⚠ Fora da área de entrega (${String(d.distanciaKm).replace('.', ',')} km).`, distanciaKm: d.distanciaKm });
       if (d.bloqueado) return aplicar({ freteAviso: `⚠ Sem entrega em ${d.area && d.area.nome} agora.`, distanciaKm: d.distanciaKm });
+      if (d.semLoja) return aplicar({ freteAviso: '⚠ A loja não marcou o endereço dela no mapa (Configurações → Entrega): digite a taxa.' });
       if (!d.configurado) return aplicar({ freteAviso: 'Frete não configurado: digite a taxa.' });
       aplicar({
         freteCentavos: Number(d.freteCentavos) || 0, distanciaKm: d.distanciaKm || null, bairro: d.bairro || venda.bairro || '',

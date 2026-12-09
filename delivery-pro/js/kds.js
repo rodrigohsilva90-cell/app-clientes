@@ -145,7 +145,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     return `
       <article class="kds-card kds-etapa-${etapa}${p._mesa ? ' kds-card-mesa' : ''}">
         <div class="kds-topo">
-          <strong class="kds-num">${p._mesa ? `MESA ${esc(p.mesa)}` : `#${esc(p.numeroPedido || p.id.slice(0, 4))}`}</strong>
+          <strong class="kds-num">${p._mesa ? `MESA ${esc(p.mesa)}${p.mesaAntes ? ` <small class="kds-era">(era ${esc(p.mesaAntes)})</small>` : ''}` : `#${esc(p.numeroPedido || p.id.slice(0, 4))}`}</strong>
           ${modalidade(p)}
           <span class="kds-tempo ${corTempo(min)}">⏱ ${min} min</span>
         </div>

@@ -373,6 +373,7 @@ async function criarPedidoSeguro(request, env) {
       // No modo "por bairro" o valor vem do bairro escrito pelo cliente
       const frete = calcularFrete(loja, { ...(destino || {}), bairro: enderecoPartes && enderecoPartes.bairro }, new Date(), subtotalCentavos);
       if (frete.configurado) {
+        if (frete.semLoja) throw new ErroPedido('A loja ainda não marcou o endereço dela no mapa, então não dá para calcular a entrega. Escolha retirar na loja.', 409);
         if (frete.precisaBairro) throw new ErroPedido('Escreva o bairro para calcularmos a entrega.');
         if (frete.precisaLocal) throw new ErroPedido('Marque sua localização no mapa para calcularmos a entrega.');
         if (frete.foraBairro) throw new ErroPedido(`A loja não entrega no bairro ${String(frete.bairro).slice(0, 60)}. Escolha retirar na loja.`);
@@ -3663,21 +3664,32 @@ function kmDaFaixa(f, id) {
   return fx.km != null ? fx.km : Math.max(9, Number(f && f.raioMaxKm) || 0);
 }
 
+// Limite de segurança quando a loja não configurou a distância máxima de entrega
+const LIMITE_PADRAO_KM = 50;
 // destino = { lat, lng, bairro? } — no modo 'bairro' o valor vem do bairro (o mapa só confere o raio e as áreas sem entrega)
 function calcularFrete(loja, destino, data = new Date(), subtotalCentavos = 0) {
   const f = loja && loja.frete;
+  if (!f) return { configurado: false, freteCentavos: 0 };
   const origem = loja && loja.localizacao;
-  const porBairro = Boolean(f && f.modo === 'bairro');
-  if (!f || (!coordsValidas(origem) && !porBairro)) return { configurado: false, freteCentavos: 0 };
-  const temCoords = coordsValidas(destino) && coordsValidas(origem);
+  const modo = f.modo || 'distancia';
+  const porBairro = modo === 'bairro';
+  // 'fixo', 'gratis' e 'bairro' não precisam do endereço da loja para o valor; 'distancia' e 'faixas' precisam
+  const lojaNoMapa = coordsValidas(origem);
+  if (!lojaNoMapa && !(porBairro || modo === 'fixo' || modo === 'gratis')) return { configurado: true, semLoja: true };
+  // Ponto do cliente: (0,0) no meio do oceano = pino que não foi marcado de verdade
+  const destinoOk = coordsValidas(destino) && !(Math.abs(destino.lat) < 1 && Math.abs(destino.lng) < 1);
   const bairro = destino && destino.bairro ? String(destino.bairro) : '';
-  if (!temCoords && !(porBairro && normalizarBairro(bairro))) return { configurado: true, precisaLocal: true };
+  if (!destinoOk && !(porBairro && normalizarBairro(bairro))) return { configurado: true, precisaLocal: true };
 
   let km = null, distanciaKm = null;
-  if (temCoords) {
+  if (destinoOk && lojaNoMapa) {
     km = distanciaRetaKm(origem, destino) * FATOR_RUAS;
     distanciaKm = Math.round(km * 10) / 10;
-    if (Number(f.raioMaxKm) > 0 && km > Number(f.raioMaxKm)) return { configurado: true, fora: true, distanciaKm };
+    // Sem "distância máxima" configurada vale o limite de segurança de LIMITE_PADRAO_KM
+    const limite = Number(f.raioMaxKm) > 0 ? Number(f.raioMaxKm) : LIMITE_PADRAO_KM;
+    if (km > limite) return { configurado: true, fora: true, distanciaKm };
+  }
+  if (destinoOk) {
     const area = areaBloqueada(loja, destino, data);
     if (area) return { configurado: true, bloqueado: true, distanciaKm, area: { nome: area.nome || 'esta região', sempre: !!area.sempre, inicio: area.inicio, fim: area.fim } };
   }
@@ -4537,7 +4549,32 @@ async function montarItensMesa(fs, base, loja, brutos, autor, agora) {
       obs: textoLimpo(b.obs, 120) || null, selecoes, cozinha: prod.vaiParaKds !== false, em: agora, ...autor,
       ...(typeof b.variacao === 'string' && b.variacao ? { variacao: b.variacao.slice(0, 80) } : {}) };
   });
+  conferirEstoqueMesa(produtos, novos, loja);
   return { novos, produtos };
+}
+// Estoque na mesa (garçom, caixa e QR): mesma conferência do pedido do site. Esgotado ou quantidade maior que a do estoque = recusa.
+function conferirEstoqueMesa(produtos, novos, loja) {
+  const hoje = diaDaLoja(loja);
+  const porProduto = {}, porVariacao = {};
+  for (const i of novos) {
+    const prod = produtos.find(p => p.id === i.produtoId);
+    if (!prod) continue;
+    if (usaGrade(prod)) {
+      const v = i.variacao || chaveGrade(prod, i.selecoes);
+      if (!v) continue;
+      const k = `${prod.id}#${v}`;
+      porVariacao[k] = (porVariacao[k] || 0) + i.quantidade;
+      const tem = Number(prod.estoqueGrade[v]) || 0;
+      const nomeVar = v.split('|').filter(x => x !== '-').join(' / ');
+      if (tem <= 0) throw new ErroPedido(`"${prod.nome}" (${nomeVar}) está esgotado.`, 409);
+      if (porVariacao[k] > tem) throw new ErroPedido(`Só temos ${tem} unidade(s) de "${prod.nome}" (${nomeVar}).`, 409);
+    } else if (prod.controlarEstoque) {
+      porProduto[prod.id] = (porProduto[prod.id] || 0) + i.quantidade;
+      const tem = estoqueAtual(prod, hoje);
+      if (tem <= 0) throw new ErroPedido(`"${prod.nome}" está esgotado.`, 409);
+      if (porProduto[prod.id] > tem) throw new ErroPedido(`Só temos ${tem} unidade(s) de "${prod.nome}".`, 409);
+    }
+  }
 }
 // Pedidos do QR e chamados que ficam guardados até 3 horas (depois somem sozinhos)
 const qrRecentes = (lista, agora) => (Array.isArray(lista) ? lista : []).filter(p => p && agora - (Number(p.em) || 0) < 3 * 3600000).slice(-15);
@@ -4806,6 +4843,8 @@ async function mesaApi(request, env) {
           rodadas: Math.max(Number(destino.rodadas) || 0, Number(de.rodadas) || 0),
           chaves: [...(destino.chaves || []), ...(de.chaves || [])].slice(-40),
           juntadaCom: [...(destino.juntadaCom || []), nn],
+          // Se uma das duas estava sem os 10%, a mesa juntada fica sem (o caixa pode pôr de volta)
+          semTaxa: Boolean(destino.semTaxa || de.semTaxa),
           qrPedidos: [...qrRecentes(destino.qrPedidos, agora), ...qrRecentes(de.qrPedidos, agora)].slice(-15)
         } : { ...de, numero: para, atualizadoEmMs: agora, transferidaDe: nn };
         juntou.subtotalCentavos = subtotalMesa(juntou);
@@ -4815,6 +4854,17 @@ async function mesaApi(request, env) {
         ]);
         if (ok) {
           try { await gravarLogPdv(fs, lojaId, { operadorId: uid, operadorNome: autor.porNome, papel, acao: 'TRANSFERIR_MESA', detalhes: { de: nn, para, juntou: Boolean(destino) } }); } catch (_) {}
+          // A comida que ainda não foi servida passa a mostrar a mesa nova na cozinha (e o aviso "pronta" sai para ela)
+          const tickets = [...new Set((de.itens || []).map(i => i.ticket).filter(Boolean))];
+          await Promise.all(tickets.map(async (id) => {
+            for (let t2 = 0; t2 < 3; t2++) {
+              try {
+                const t = await fs.lerComVersao(`${base}/cozinha/${id}`);
+                if (!t || t.dados.status === 'servido' || t.dados.mesa === para) return;
+                if (await fs.atualizarSeVersao(`${base}/cozinha/${id}`, { mesa: para, mesaAntes: nn }, t.versao)) return;
+              } catch (err) { console.error('cozinha transferir', err && err.message); return; }
+            }
+          }));
           return jsonResponse({ ok: true, juntou: Boolean(destino) });
         }
       }
@@ -5496,7 +5546,7 @@ async function guiaDeLojas(request, env, url) {
       if (alvo) {
         const destino = alvo;
         const f = calcularFrete(l, destino, agora, 0);
-        if (f.configurado && !f.precisaLocal) {
+        if (f.configurado && !f.precisaLocal && !f.semLoja) {
           item.distanciaKm = f.distanciaKm ?? null;
           item.entrega = f.fora ? 'fora' : f.bloqueado ? 'bloqueado' : 'ok';
           if (!f.fora && !f.bloqueado) item.freteCentavos = Number(f.freteCentavos) || 0;

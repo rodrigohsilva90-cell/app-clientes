@@ -32,7 +32,7 @@ import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas } fro
 import { baixarBackupLoja } from './backup.js';
 import { montarOnboarding } from './onboarding.js';
 import { lojaEmiteNfce, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
-import { collection, query, where, onSnapshot, doc, getDoc, getDocFromServer, getDocs, updateDoc, setDoc, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, onSnapshot, doc, getDoc, getDocFromServer, getDocs, updateDoc, setDoc, runTransaction, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let audioCtx = null;
 let wakeLock = null;
@@ -1037,6 +1037,22 @@ function imprimirComandaTermica(p) {
 
 // Cria um cardápio de teste (pizza meio a meio + bebidas) no documento único da vitrine
 // Despacha o pedido para um entregador escolhido da lista (ele passa a ver no app na hora)
+// Despacho com conferência (transação): se um motoboy pegou o pedido pelo app neste meio-tempo, ou ele foi
+// cancelado/concluído, o balcão NÃO passa por cima; avisa quem está com ele.
+async function despacharSeguro(pedidoId, dados) {
+  const ref = doc(db, 'lojas', AppState.lojaId, 'pedidos', pedidoId);
+  await runTransaction(db, async (tx) => {
+    const atual = await tx.get(ref);
+    const d = atual.exists() ? atual.data() : null;
+    if (!d) throw Object.assign(new Error('Pedido não encontrado.'), { aviso: true });
+    if (['cancelado', 'concluido', 'ocorrencia'].includes(d.status)) throw Object.assign(new Error(`O pedido #${d.numeroPedido || ''} já está ${d.status === 'cancelado' ? 'cancelado' : 'finalizado'}.`), { aviso: true });
+    if (d.status === 'entrega' && (d.motoboyId || d.entregaPropria) && d.motoboyId !== dados.motoboyId) {
+      throw Object.assign(new Error(`O pedido #${d.numeroPedido || ''} já saiu com ${d.motoboyNome || 'outro entregador'}. Nada foi mudado.`), { aviso: true });
+    }
+    tx.update(ref, dados);
+  });
+}
+
 export async function despacharParaEntregador(p) {
   let entregadores = [];
   try {
@@ -1067,7 +1083,7 @@ export async function despacharParaEntregador(p) {
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
   overlay.querySelector('[data-propria]').onclick = async () => {
     try {
-      await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
+      await despacharSeguro(p.id, {
         status: 'entrega', motoboyId: null, motoboyNome: 'Entregador da loja', entregaPropria: true,
         saiuParaEntregaEm: serverTimestamp(), atualizadoEm: serverTimestamp()
       });
@@ -1086,14 +1102,14 @@ export async function despacharParaEntregador(p) {
       overlay.querySelector('[data-resumo]').onclick = () => copiarResumoAvulso(p);
       overlay.querySelector('[data-avisar]')?.addEventListener('click', () => marcarAvisado(p));
       overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
-    } catch (err) { console.error(err); showToast('Erro ao despachar o pedido.'); }
+    } catch (err) { console.error(err); showToast(err && err.aviso ? `⚠️ ${err.message}` : 'Erro ao despachar o pedido.', 6000); if (err && err.aviso) overlay.remove(); }
   };
   overlay.querySelectorAll('[data-uid]').forEach(btn => {
     btn.onclick = async () => {
       const escolhido = entregadores.find(e => e.uid === btn.dataset.uid);
       btn.disabled = true;
       try {
-        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
+        await despacharSeguro(p.id, {
           status: 'entrega',
           motoboyId: escolhido.uid,
           motoboyNome: escolhido.nome,
@@ -1106,7 +1122,8 @@ export async function despacharParaEntregador(p) {
       } catch (err) {
         console.error(err);
         btn.disabled = false;
-        showToast('Erro ao despachar o pedido.');
+        showToast(err && err.aviso ? `⚠️ ${err.message}` : 'Erro ao despachar o pedido.', 6000);
+        if (err && err.aviso) overlay.remove();
       }
     };
   });

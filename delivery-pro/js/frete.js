@@ -109,21 +109,32 @@ export function kmDaFaixa(f, id) {
   return fx.km != null ? fx.km : Math.max(9, Number(f && f.raioMaxKm) || 0);
 }
 
+// Limite de segurança quando a loja não configurou a distância máxima de entrega
+export const LIMITE_PADRAO_KM = 50;
 // destino = { lat, lng, bairro? } — no modo 'bairro' o valor vem do bairro (o mapa só confere o raio e as áreas sem entrega)
 export function calcularFrete(loja, destino, data = new Date(), subtotalCentavos = 0) {
   const f = loja && loja.frete;
+  if (!f) return { configurado: false, freteCentavos: 0 };
   const origem = loja && loja.localizacao;
-  const porBairro = Boolean(f && f.modo === 'bairro');
-  if (!f || (!coordsValidas(origem) && !porBairro)) return { configurado: false, freteCentavos: 0 };
-  const temCoords = coordsValidas(destino) && coordsValidas(origem);
+  const modo = f.modo || 'distancia';
+  const porBairro = modo === 'bairro';
+  // 'fixo', 'gratis' e 'bairro' não precisam do endereço da loja para o valor; 'distancia' e 'faixas' precisam
+  const lojaNoMapa = coordsValidas(origem);
+  if (!lojaNoMapa && !(porBairro || modo === 'fixo' || modo === 'gratis')) return { configurado: true, semLoja: true };
+  // Ponto do cliente: (0,0) no meio do oceano = pino que não foi marcado de verdade
+  const destinoOk = coordsValidas(destino) && !(Math.abs(destino.lat) < 1 && Math.abs(destino.lng) < 1);
   const bairro = destino && destino.bairro ? String(destino.bairro) : '';
-  if (!temCoords && !(porBairro && normalizarBairro(bairro))) return { configurado: true, precisaLocal: true };
+  if (!destinoOk && !(porBairro && normalizarBairro(bairro))) return { configurado: true, precisaLocal: true };
 
   let km = null, distanciaKm = null;
-  if (temCoords) {
+  if (destinoOk && lojaNoMapa) {
     km = distanciaRetaKm(origem, destino) * FATOR_RUAS;
     distanciaKm = Math.round(km * 10) / 10;
-    if (Number(f.raioMaxKm) > 0 && km > Number(f.raioMaxKm)) return { configurado: true, fora: true, distanciaKm };
+    // Sem "distância máxima" configurada vale o limite de segurança de LIMITE_PADRAO_KM
+    const limite = Number(f.raioMaxKm) > 0 ? Number(f.raioMaxKm) : LIMITE_PADRAO_KM;
+    if (km > limite) return { configurado: true, fora: true, distanciaKm };
+  }
+  if (destinoOk) {
     const area = areaBloqueada(loja, destino, data);
     if (area) return { configurado: true, bloqueado: true, distanciaKm, area: { nome: area.nome || 'esta região', sempre: !!area.sempre, inicio: area.inicio, fim: area.fim } };
   }

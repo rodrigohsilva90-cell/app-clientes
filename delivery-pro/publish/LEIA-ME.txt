@@ -25,7 +25,7 @@ Motoboy: até 3 entregas, ordem por vizinho mais próximo + urgência (35 min), 
 Modos de operação: lojas/{id}.modoOperacao {modo, ate} (temporário) e modoPadrao; Worker bloqueia entrega no modo retirada. Retirada: /api/cheguei grava clienteChegouEm. Tema: corPrimaria + modoEscuro + avisoTopo + instagram (js/tema.js).
 Motoboy: lojas/{id}.repasse (regra), turnosMotoboy/{uid} (troco inicial, status), acertos_motoboy (histórico); pedidos recebem repasseMotoboyCentavos na conclusão e acertoId no acerto. APIs: /api/motoboy/turno e /api/acertos.
 PIN do dono: hash com sal em lojas/{id}/segredos/pinDono (/api/pin). Funcionário precisa do PIN para cancelar pedido aceito/em rota e tirar a taxa de entrega.
-Estoque vivo: venda (site e balcão) baixa produtos com controlarEstoque no servidor (trava de versão em publico/cardapio_completo). estoqueDiario + estoqueRepostoEm (AAAA-MM-DD no fuso) = reposição diária. /api/estoque: venda {pedidoId, itens} (1 vez por pedido), delta (−1 quebra/consumo/brinde/acerto, +1 reposicao), definir {valor}. Log em estoqueAjustes. Pedido cancelado NÃO devolve estoque.
+Estoque vivo: venda (site e balcão) baixa produtos com controlarEstoque no servidor (trava de versão em publico/cardapio_completo). estoqueDiario + estoqueRepostoEm (AAAA-MM-DD no fuso) = reposição diária. /api/estoque: venda {pedidoId, itens} (1 vez por pedido), delta (−1 quebra/consumo/brinde/acerto, +1 reposicao), definir {valor}. Log em estoqueAjustes. Pedido cancelado ANTES de sair devolve o estoque (ver "Correções do fluxo de pedido e caixa", item 2); cancelado em rota não devolve.
 Cardápio: ao salvar, a versão anterior vai para publico/cardapio_backup; "↩ Desfazer" troca as duas (mantém o estoque atual).
 Anti-trote: lojas/{id}.antiTrote {ativo, limiteCentavos}: 1ª compra (sem totalPedidos na ficha) de entrega >= limite só com Pix automático.
 Caixa: turnos/{id}.movimentos [{tipo despesa|sangria, valorCentavos, descricao}] descontam do dinheiro esperado; dono vê lucro operacional (faturamento − corridas − diárias/bônus acertados − despesas). Backup: js/backup.js (JSON + CSV).
@@ -900,3 +900,16 @@ v182 (09/12/2026) — 🍽 Mesa e 🛵 acerto do motoboy mais simples (2ª confe
 - Acerto: escolha de período só aparece quando há corridas de outros dias; ganho em uma linha com botão "Mudar"; caixa fechado → botão "🔓 Abrir o caixa" (ou "Acertar mesmo assim").
 - Testes (mdiv/ui.mjs + onb/ac.mjs): tudo certo; computador e celular claro/escuro sem rolar para o lado.
 - sw.js: delivery-pro-v182.
+
+v183 (09/12/2026) — 🔧 Correções da revisão (frete, mesas, motoboy)
+- Frete: modos fixo, grátis e por bairro funcionam mesmo sem a loja marcada no mapa (antes saía de graça). Por km/faixas sem a loja no mapa: entrega recusada com aviso ("a loja ainda não marcou o endereço"), retirada continua. Mesma conta em js/frete.js e no Worker (calcularFrete, resultado semLoja).
+- Frete: pino (0,0) recusado; sem "distância máxima" vale o limite de segurança de 50 km (LIMITE_PADRAO_KM).
+- Mesa: transferir/juntar atualiza os tickets da cozinha ainda não servidos (mesa nova + mesaAntes; KDS mostra "era 04").
+- Mesa: juntar mantém "sem 10%" se qualquer uma das duas estava sem.
+- Mesa e QR: conferem estoque antes de lançar (conferirEstoqueMesa: esgotado / "só temos N").
+- Motoboy: regra do Firestore só deixa dar baixa/GPS com o pedido ainda em rota (entrega/ocorrência); baixa guardada sem sinal que é recusada some do celular com aviso se o pedido foi cancelado/mudou. O entregador lê os pedidos que são dele.
+- Motoboy: baixa sem GPS (ou pedido sem local no mapa) pede um motivo curto.
+- Balcão: despacho por transação (despacharSeguro); se um motoboy já pegou, avisa "já saiu com Fulano" e não sobrescreve.
+- LEIA-ME: corrigida a frase antiga "Pedido cancelado NÃO devolve estoque" (devolve, se cancelado antes de sair).
+- Testes: regras 45/45 (+ mesas 24, suporte 15, estrelas 12), servidor v183 16/16, mesas 35/35, QR 37/37, checkout sem loja no mapa (foto).
+- sw.js: delivery-pro-v183.

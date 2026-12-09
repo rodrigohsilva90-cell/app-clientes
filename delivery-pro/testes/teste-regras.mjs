@@ -21,6 +21,9 @@ const preparar = async () => {
     await setDoc(doc(db, 'lojas/L1/pedidos/p3'), { status: 'preparo', totalCentavos: 2000, motoboyId: null });
     await setDoc(doc(db, 'lojas/L1/publico/estado'), { caixaAberto: false });
     await setDoc(doc(db, 'lojas/L1/pedidos/p4'), { status: 'entrega', totalCentavos: 2000, motoboyId: 'm1', motoboyCoords: { naLoja: true } });
+    await setDoc(doc(db, 'lojas/L1/pedidos/p5'), { status: 'cancelado', totalCentavos: 2000, motoboyId: 'm1', canceladoEmRota: true });
+    await setDoc(doc(db, 'lojas/L1/pedidos/p6'), { status: 'concluido', totalCentavos: 2000, motoboyId: 'm1' });
+    await setDoc(doc(db, 'lojas/L1/pedidos/p7'), { status: 'ocorrencia', totalCentavos: 2000, motoboyId: 'm1' });
     await setDoc(doc(db, 'lojas/L1/turnos/t1'), { status: 'aberto' });
     await setDoc(doc(db, 'lojas/L1/auditoria/a1'), { acao: 'SANGRIA', expiraEm: new Date() });
     await setDoc(doc(db, 'lojas/L1/acertos_motoboy/x1'), { uid: 'm1', receberCentavos: 900 });
@@ -63,6 +66,10 @@ await t('motoboy assume pedido livre (na loja)', true, () => updateDoc(P(db('m1'
 await t('motoboy NÃO muda valor', false, () => updateDoc(P(db('m1'), 'p3'), { totalCentavos: 1 }));
 await t('motoboy inicia a rota (tira o naLoja)', true, () => updateDoc(P(db('m1'), 'p4'), { motoboyCoords: { antes: 0, saiuEm: Date.now() }, gpsAtualizadoEm: serverTimestamp() }));
 await t('motoboy dá baixa na entrega dele', true, () => updateDoc(P(db('m1'), 'p4'), { status: 'concluido', entregueEm: serverTimestamp(), coordsBaixa: { lat: 1, lng: 1 } }));
+await t('motoboy NÃO dá baixa em pedido cancelado (baixa atrasada sem sinal)', false, () => updateDoc(P(db('m1'), 'p5'), { status: 'concluido', entregueEm: serverTimestamp(), coordsBaixa: { lat: 1, lng: 1 } }));
+await t('motoboy NÃO mexe em pedido já concluído', false, () => updateDoc(P(db('m1'), 'p6'), { status: 'ocorrencia', justificativaBaixa: 'teste' }));
+await t('motoboy lê o pedido dele que foi cancelado', true, () => getDoc(P(db('m1'), 'p5')));
+await t('motoboy conclui depois de uma ocorrência', true, () => updateDoc(P(db('m1'), 'p7'), { status: 'concluido', entregueEm: serverTimestamp() }));
 // CLIENTE SEM LOGIN
 await t('cliente abre o próprio pedido pelo link', true, () => getDoc(P(db(null), 'p1')));
 await t('cliente NÃO lista pedidos', false, () => getDocs(collection(db(null), 'lojas/L1/pedidos')));

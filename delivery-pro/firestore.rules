@@ -164,7 +164,9 @@ service cloud.firestore {
 
         // Equipe vê e movimenta tudo (o garçom não: ele só vê as mesas); entregador vê pedidos prontos e em rota
         allow read: if (ehEquipe(lojaId) && papelNaLoja(lojaId) != 'garcom')
-          || (ehEntregador(lojaId) && resource.data.status in ['preparo', 'entrega']);
+          || (ehEntregador(lojaId) && resource.data.status in ['preparo', 'entrega'])
+          // o entregador também lê os pedidos que foram dele (para saber se uma baixa guardada sem sinal ainda vale)
+          || (ehEntregador(lojaId) && resource.data.get('motoboyId', null) == request.auth.uid);
 
         allow update: if ehEquipeTotal(lojaId)
           // Cozinha: só "Aceitar e começar" (novo → preparo) e "✅ Pronto". Não mexe em valor, cliente, endereço...
@@ -183,8 +185,10 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys()
                    .hasOnly(['motoboyId', 'status', 'saiuParaEntregaEm', 'motoboyCoords']))
           // Entregador atualiza GPS / dá baixa / 📣 avisa a chegada (via loja) só no pedido dele
+          // (só enquanto o pedido ainda está na rua: baixa atrasada não mexe em pedido cancelado ou já concluído)
           || (ehEntregador(lojaId)
               && resource.data.get('motoboyId', null) == request.auth.uid
+              && resource.data.status in ['entrega', 'ocorrencia']
               && request.resource.data.motoboyId == request.auth.uid
               && request.resource.data.status in ['entrega', 'concluido', 'ocorrencia']
               && request.resource.data.diff(resource.data).affectedKeys()

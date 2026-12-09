@@ -8,7 +8,7 @@ import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
-  collection, query, where, onSnapshot, doc, runTransaction, updateDoc, serverTimestamp, Timestamp
+  collection, query, where, onSnapshot, doc, getDoc, runTransaction, updateDoc, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let watchId = null;
@@ -1175,6 +1175,16 @@ async function tentarFinalizarEntrega(pedido, tipoAcao) {
       }
       justificativa = motivo.trim();
     }
+  } else if (tipoAcao === 'concluido') {
+    // Sem GPS (ou pedido sem local no mapa): não dá para conferir a distância, então pede o motivo
+    const motivo = prompt(!pedido.destinoCoords
+      ? 'Este pedido não tem o local marcado no mapa, então o app não confere a distância.\nEscreva como confirmou a entrega (ex: entreguei na mão do cliente):'
+      : 'O GPS do celular está sem sinal, então o app não confere se você está no endereço.\nEscreva o motivo para dar baixa (ex: GPS desligado, entreguei na mão do cliente):');
+    if (!motivo || motivo.trim().length < 5) {
+      showToast('Baixa cancelada: escreva o motivo (pelo menos 5 letras).');
+      return;
+    }
+    justificativa = motivo.trim();
   }
 
   if (tipoAcao === 'ocorrencia' && !justificativa) {
@@ -1192,7 +1202,7 @@ async function tentarFinalizarEntrega(pedido, tipoAcao) {
 
   // Sem sinal (elevador, zona rural): guarda no celular com hora e GPS, libera a próxima parada e envia depois
   const guardarSemSinal = () => {
-    salvarAcaoOffline({ lojaId: AppState.lojaId, pedidoId: pedido.id, payload: { ...payload, coordsBaixa: ultimaPosicao ? { ...ultimaPosicao, semSinal: true, registradoEm: payload.entregueEm } : { semSinal: true, registradoEm: payload.entregueEm } } });
+    salvarAcaoOffline({ lojaId: AppState.lojaId, pedidoId: pedido.id, numero: pedido.numeroPedido || pedido.id.slice(0, 4), payload: { ...payload, coordsBaixa: ultimaPosicao ? { ...ultimaPosicao, semSinal: true, registradoEm: payload.entregueEm } : { semSinal: true, registradoEm: payload.entregueEm } } });
     registrarNaViagem(pedido, tipoAcao);
     avisarBaixasGuardadas();
     assinaturaTela = '';
@@ -1339,8 +1349,19 @@ async function sincronizarFilaOffline() {
       if (item.payload && item.payload.status === 'concluido') carimbarPedido(item.pedidoId, item.lojaId);
       avisarCliente(item.pedidoId);
     } catch (err) {
-      // Já baixado (pelo envio que ficou pendurado ou pelo balcão): não tenta de novo para sempre
-      if (err && (err.code === 'permission-denied' || err.code === 'not-found')) continue;
+      // Recusada: já baixado (envio que ficou pendurado ou o balcão), ou o balcão cancelou / passou para outro motoboy.
+      // Não tenta de novo para sempre; se o pedido mudou, avisa o motoboy.
+      if (err && (err.code === 'permission-denied' || err.code === 'not-found')) {
+        let mudou = err.code === 'not-found';
+        try {
+          const atual = await getDoc(doc(db, 'lojas', item.lojaId, 'pedidos', item.pedidoId));
+          const d = atual.exists() ? atual.data() : null;
+          const meu = auth.currentUser && d && d.motoboyId === auth.currentUser.uid;
+          mudou = !d || d.status === 'cancelado' || !meu;
+        } catch (_) { mudou = true; } // nem consegue ler: o pedido não é mais dele
+        if (mudou) showToast(`⚠️ Pedido #${item.numero || item.pedidoId.slice(0, 4)} foi cancelado ou mudou no balcão: a baixa guardada foi descartada. Fale com a loja.`, 8000);
+        continue;
+      }
       restantes.push(item);
     }
   }
