@@ -193,9 +193,12 @@ service cloud.firestore {
               && request.resource.data.status in ['entrega', 'concluido', 'ocorrencia']
               && request.resource.data.diff(resource.data).affectedKeys()
                    .hasOnly(['status', 'motoboyCoords', 'gpsAtualizadoEm', 'entregueEm', 'coordsBaixa', 'justificativaBaixa',
-                             'avisoChegadaSolicitado', 'avisoChegadaEm', 'trocoProprio', 'trocoProprioEm'])
+                             'avisoChegadaSolicitado', 'avisoChegadaEm', 'trocoProprio', 'trocoProprioEm', 'pixConferirEm'])
               // 💵 "Já estou com o troco (dinheiro meu)": só marca true, nunca desmarca
-              && request.resource.data.get('trocoProprio', false) in [true, resource.data.get('trocoProprio', false)]);
+              && request.resource.data.get('trocoProprio', false) in [true, resource.data.get('trocoProprio', false)]
+              // 💠 "Pedir à loja para conferir o Pix": só grava a hora de agora (a resposta é do balcão)
+              && (request.resource.data.get('pixConferirEm', null) == resource.data.get('pixConferirEm', null)
+                  || request.resource.data.pixConferirEm == request.time));
 
         allow delete: if ehDono(lojaId);
 

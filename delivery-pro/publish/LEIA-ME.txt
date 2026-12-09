@@ -921,3 +921,12 @@ v184 (09/12/2026) — 💵 Motoboy só sai com o troco (pedido do dono)
 - Mapa do plano de rota não inicia duas vezes quando a tela redesenha rápido.
 - Testes: regras 47/47 (+ mesas 24, suporte 15, estrelas 12); tela do motoboy: trava, libera pelo caixa e pelo "dinheiro meu", sem rolar para o lado.
 - sw.js: delivery-pro-v184.
+
+v185 (09/12/2026) — 🛵 Motoboy depende menos dos outros (pedido do dono)
+- Motivo da baixa em botões (longe do endereço, sem GPS/sem pino, ocorrência): um toque; "✏️ Outro motivo" abre o texto (mín. 5 letras). Substitui os prompt().
+- 💠 Pix na porta: botão "Cliente pagou: pedir à loja para conferir o Pix" grava pixConferirEm (regra: só a hora do servidor). O balcão apita e mostra "O Pix caiu?" (no painel flutuante dos avisos de chegada) com ✅ Caiu / ❌ Não caiu → pixConferido, pixConferidoEm, pixConferidoPor. O app do motoboy mostra a resposta na hora, com bipe. Não mexe em pagamentoStatus (contas do caixa iguais).
+- ↩️ Ocorrência: o app do motoboy mostra "Leve de volta para a loja" (pedidos dele em ocorrência nas últimas 12 h, sem devolvidoLojaEm). No balcão (Feitos), o cartão da ocorrência tem "📦 Recebi o pedido de volta" → devolvidoLojaEm/devolvidoLojaPor; o aviso some do celular.
+- 📌 Pedido reservado que o balcão libera: 3 bipes + vibração longa + aviso "Seu pedido reservado #N ficou pronto".
+- ⏳ Aba Acerto: "N corridas esperando acerto desde DD/MM · R$ X"; passou de 20 h fica laranja com "peça ao caixa para fazer o seu acerto".
+- Regras: entregador pode gravar pixConferirEm (== request.time). Testes: regras 53/53 (+ mesas 24, suporte 15, estrelas 12); telas do motoboy (claro/escuro) e do balcão (Pix e devolução).
+- sw.js: delivery-pro-v185.

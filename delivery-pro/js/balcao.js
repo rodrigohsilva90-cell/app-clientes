@@ -721,6 +721,10 @@ function renderizarConcluidos() {
         ${p.status === 'ocorrencia' ? `
           <div class="conc-ocorrencia">
             ${p.justificativaBaixa ? `<small>Motoboy: "${esc(p.justificativaBaixa)}"</small>` : ''}
+            ${p.motoboyId ? (p.devolvidoLojaEm
+              ? '<small>✔ Pedido devolvido na loja</small>'
+              : `<div class="conc-devolver"><small>↩️ ${esc(p.motoboyNome || 'O motoboy')} está trazendo o pedido de volta.</small>
+                   <button class="btn-outline-sm" type="button" data-devolvido="${esc(p.id)}">📦 Recebi o pedido de volta</button></div>`) : ''}
             ${p.ocorrenciaRevisada
               ? `<small>${p.ocorrenciaRevisada === 'cliente' ? '✔ Marcado como culpa do cliente' : '✔ Marcado como problema da loja/entrega'}</small>`
               : `<small>Foi culpa do cliente (ausente / endereço não existe)?</small>
@@ -732,6 +736,18 @@ function renderizarConcluidos() {
       </div>`).join('') || '<p class="gc-dica">Nenhum pedido concluído ainda hoje.</p>'}`;
   // Ocorrência só conta contra o cliente depois que o balcão confirma (evita punir por erro do motoboy/GPS).
   // Com 2 ausências seguidas confirmadas, o cliente passa a pagar pelo Pix antes (se a loja tiver Pix automático).
+  col.querySelectorAll('[data-devolvido]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', b.dataset.devolvido), { devolvidoLojaEm: serverTimestamp(), devolvidoLojaPor: (auth.currentUser && auth.currentUser.uid) || null });
+        const p = concluidosHoje.find(x => x.id === b.dataset.devolvido);
+        if (p) p.devolvidoLojaEm = new Date();
+        showToast('📦 Anotado: o pedido voltou para a loja. O aviso sumiu do app do motoboy.', 4000);
+        renderizarConcluidos();
+      } catch (err) { console.error(err); showToast('Não foi possível marcar.'); b.disabled = false; }
+    };
+  });
   col.querySelectorAll('[data-ocorr]').forEach(b => {
     b.onclick = async () => {
       const culpa = b.dataset.culpa === '1';
@@ -968,12 +984,26 @@ function renderizarChegadasMotoboy() {
   if (!box || papel === 'cozinha') return;
   const ms = (t) => (t?.toMillis ? t.toMillis() : 0);
   const lista = ultimosPedidos.filter(p => p.status === 'entrega' && p.avisoChegadaSolicitado && ms(p.avisoChegadaEm) > ms(p.avisoChegadaAtendidoEm));
+  // 💠 Motoboy na porta pedindo para conferir um Pix
+  const pixes = ultimosPedidos.filter(p => p.status === 'entrega' && p.formaPagamento === 'pix' && p.pagamentoStatus !== 'aprovado' && p.pixConferirEm && ms(p.pixConferirEm) > ms(p.pixConferidoEm));
   const novos = lista.filter(p => !chegadasTocadas.has(p.id + ':' + ms(p.avisoChegadaEm)));
   novos.forEach(p => chegadasTocadas.add(p.id + ':' + ms(p.avisoChegadaEm)));
-  if (novos.length) { tocarAvisoChegada(); setTimeout(tocarAvisoChegada, 700); try { navigator.vibrate && navigator.vibrate([150, 80, 150]); } catch (_) {} }
-  box.classList.toggle('hidden', !lista.length);
-  if (!lista.length) { box.innerHTML = ''; return; }
-  box.innerHTML = lista.map(p => {
+  const pixNovos = pixes.filter(p => !chegadasTocadas.has('pix:' + p.id + ':' + ms(p.pixConferirEm)));
+  pixNovos.forEach(p => chegadasTocadas.add('pix:' + p.id + ':' + ms(p.pixConferirEm)));
+  if (novos.length || pixNovos.length) { tocarAvisoChegada(); setTimeout(tocarAvisoChegada, 700); if (pixNovos.length) setTimeout(tocarAvisoChegada, 1400); try { navigator.vibrate && navigator.vibrate([150, 80, 150]); } catch (_) {} }
+  box.classList.toggle('hidden', !lista.length && !pixes.length);
+  if (!lista.length && !pixes.length) { box.innerHTML = ''; return; }
+  box.innerHTML = pixes.map(p => {
+    const min = Math.max(0, Math.round((Date.now() - ms(p.pixConferirEm)) / 60000));
+    return `<div class="card chegada-card pix-conferir-card">
+      <div class="chegada-topo"><strong>💠 O Pix caiu? · Pedido #${esc(p.numeroPedido || p.id.slice(0, 4))}</strong><small>${esc(p.motoboyNome || 'Entregador')} esperando na porta · ${min ? `há ${min} min` : 'agora'}</small></div>
+      <p>Confira no banco da loja um Pix de <strong>${formatarCentavos(p.totalCentavos)}</strong>${p.clienteNome ? ` de ${esc(String(p.clienteNome).split(/\s+/)[0])}` : ''}.</p>
+      <div class="chegada-acoes">
+        <button type="button" class="btn-primary" data-pix-resp="caiu" data-pix-id="${esc(p.id)}">✅ Caiu</button>
+        <button type="button" class="btn-outline-sm" data-pix-resp="nao" data-pix-id="${esc(p.id)}">❌ Não caiu</button>
+      </div>
+    </div>`;
+  }).join('') + lista.map(p => {
     const link = linkChegadaWhats(p);
     const min = Math.max(0, Math.round((Date.now() - ms(p.avisoChegadaEm)) / 60000));
     return `<div class="card chegada-card">
@@ -993,6 +1023,17 @@ function renderizarChegadasMotoboy() {
     updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', id), { avisoChegadaAtendidoEm: serverTimestamp(), avisoChegadaWhatsEm: serverTimestamp() }).catch(() => {});
   }));
   box.querySelectorAll('[data-chegada-ok]').forEach(b => { b.onclick = () => resolver(b.dataset.chegadaOk); });
+  box.querySelectorAll('[data-pix-resp]').forEach(b => {
+    b.onclick = async () => {
+      const caiu = b.dataset.pixResp === 'caiu';
+      if (!caiu && !confirm('Confirmar que o Pix NÃO apareceu no banco da loja?\nO motoboy vai ver isso e não entrega até o cliente resolver.')) return;
+      box.querySelectorAll(`[data-pix-id="${b.dataset.pixId}"]`).forEach(x => { x.disabled = true; });
+      try {
+        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', b.dataset.pixId), { pixConferido: caiu ? 'caiu' : 'nao', pixConferidoEm: serverTimestamp(), pixConferidoPor: (auth.currentUser && auth.currentUser.uid) || null });
+        showToast(caiu ? '✅ O motoboy já viu: pode entregar.' : '❌ O motoboy foi avisado que o Pix não caiu.', 4000);
+      } catch (err) { console.error(err); showToast('Não foi possível responder. Tente de novo.'); box.querySelectorAll(`[data-pix-id="${b.dataset.pixId}"]`).forEach(x => { x.disabled = false; }); }
+    };
+  });
 }
 
 function marcarAvisado(p) {

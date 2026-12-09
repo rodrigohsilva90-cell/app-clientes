@@ -108,6 +108,7 @@ function iniciarTelaMotoboy() {
       <button type="button" data-aba="acerto"><span class="mb2-aba-ic">🧾</span>Acerto</button>
     </nav>
     <div id="mb-sem-sinal" class="mb-sem-sinal hidden"></div>
+    <div id="mb-devolver" class="hidden" role="status"></div>
 
     <div data-painel="fila">
       <!-- Fila de Pedidos Prontos Disponíveis na Loja -->
@@ -171,6 +172,7 @@ function iniciarTelaMotoboy() {
 
   iniciarTelemetriaGPS(user.uid);
   escutarEntregas(user.uid);
+  escutarDevolucoes(user.uid);
 }
 
 // Posição vai para TODAS as entregas da rota. Cada cliente recebe só quantas entregas vêm
@@ -443,7 +445,7 @@ function renderizarReservas(motoboyUid) {
     ${minhasReservas.map(p => `<div class="mb-bag-linha" style="align-items:center;">
       <span style="flex:1; min-width:150px;"><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> · ${esc(p.enderecoPartes && p.enderecoPartes.bairro ? p.enderecoPartes.bairro : p.enderecoTexto || '')}
         <small style="display:block;" class="${liberado(p) ? 'mb-pago' : 'gc-dica'}">${liberado(p) ? '📤 Liberado, esperando você' : '🍳 Ainda na cozinha'}</small></span>
-      ${liberado(p) ? `<button class="btn-primary" type="button" style="width:auto;" data-peguei="${esc(p.id)}">✅ Peguei na loja</button>` : '<button class="btn-outline-sm" type="button" disabled>⏳ Aguardando o balcão liberar</button>'}
+      ${liberado(p) ? `<button class="btn-primary" type="button" style="width:auto;" data-peguei="${esc(p.id)}">✅ Peguei na loja</button>` : '<button class="btn-outline-sm" type="button" disabled>⏳ Aguardando o balcão liberar · o celular apita</button>'}
       <button class="btn-outline-sm" type="button" data-desistir="${esc(p.id)}">Desistir</button>
     </div>`).join('')}
   </div>`;
@@ -493,6 +495,7 @@ function processarEntregas(motoboyUid) {
     });
 
     minhasEntregas = ordenarRota(minhas);
+    avisarRespostaPix(minhas);
     sincronizarChats();
     pedidoEmRotaAtual = minhasEntregas[0] || null;
     AppState.entregaAtiva = Boolean(pedidoEmRotaAtual);
@@ -508,12 +511,18 @@ function processarEntregas(motoboyUid) {
     // Balcão liberou pedido novo: bip + vibração (não toca na primeira abertura do app)
     const novos = [...disponiveis, ...reservasAgora].filter(p => liberado(p) && !liberadosVistos.has(p.id));
     novos.forEach(p => liberadosVistos.add(p.id));
-    if (novos.length && !primeiraLeituraFila && !turnoEncerrado) {
+    const minhasLiberadas = novos.filter(p => reservasAgora.includes(p));
+    if (minhasLiberadas.length && !primeiraLeituraFila && !turnoEncerrado) {
+      // 📌 Pedido que ELE reservou ficou pronto: aviso mais forte (3 bipes + vibração longa), não precisa ficar olhando a tela
+      bipe(3);
+      try { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 300]); } catch (_) {}
+      showToast(`📌 Seu pedido reservado #${minhasLiberadas.map(p => p.numeroPedido || '').join(', #')} ficou pronto! Venha buscar e toque em "Peguei na loja".`, 8000);
+    } else if (novos.length && !primeiraLeituraFila && !turnoEncerrado) {
       bipe(2);
       showToast(`📤 ${novos.length > 1 ? `${novos.length} pedidos liberados` : `Pedido #${novos[0].numeroPedido || ''} liberado`} pelo balcão. Veja em 📦 Assumir entrega.`, 5000);
     }
     primeiraLeituraFila = false;
-    const assinatura = JSON.stringify([minhasEntregas.map(p => [p.id, p.status, p.enderecoTexto, p.totalCentavos, aindaNaLoja(p), Boolean(p.trocoProprio)]), disponiveis.map(p => [p.id, liberado(p)]), reservasAgora.map(p => [p.id, liberado(p)])]);
+    const assinatura = JSON.stringify([minhasEntregas.map(p => [p.id, p.status, p.enderecoTexto, p.totalCentavos, aindaNaLoja(p), Boolean(p.trocoProprio), estadoPix(p)]), disponiveis.map(p => [p.id, liberado(p)]), reservasAgora.map(p => [p.id, liberado(p)])]);
     minhasReservas = reservasAgora;
     atualizarAbasMotoboy(disponiveis.length);
     if (assinatura === assinaturaTela) return;
@@ -536,6 +545,25 @@ function escutarEntregas(motoboyUid) {
       ? '<div class="card">🔒 Sua conta não está cadastrada como entregador desta loja.</div>'
       : '<div class="card">Erro ao carregar entregas.</div>';
   });
+}
+
+// ↩️ Ocorrência (cliente ausente, recusou...): o pedido volta para a loja. O aviso fica na tela até o balcão
+// tocar "Recebi o pedido de volta" (só das últimas 12 horas, para não carregar ocorrências antigas).
+function escutarDevolucoes(motoboyUid) {
+  const q = query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('motoboyId', '==', motoboyUid), where('status', '==', 'ocorrencia'));
+  onSnapshot(q, (snap) => {
+    const box = document.getElementById('mb-devolver');
+    if (!box) return;
+    const limite = Date.now() - 12 * 3600000;
+    const lista = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .filter(p => !p.devolvidoLojaEm && (msT(p.entregueEm) || Date.now()) > limite);
+    box.classList.toggle('hidden', !lista.length);
+    box.innerHTML = lista.length ? `<div class="card mb-devolver">
+      <strong>↩️ Leve de volta para a loja (${lista.length})</strong>
+      <p class="gc-dica">Entregue no balcão. O aviso some quando a loja confirmar que recebeu.</p>
+      ${lista.map(p => `<div class="mb-bag-linha"><span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> · ${esc(p.justificativaBaixa || 'ocorrência')}</span>${p.formaPagamento === 'dinheiro' && !pago(p) ? '<small>não cobrado</small>' : ''}</div>`).join('')}
+    </div>` : '';
+  }, (err) => console.warn('devolucoes', err && err.code));
 }
 
 // 3. Transação Atômica para Assumir Entrega sem Concorrência
@@ -677,6 +705,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       ${pago(pedido) ? '<div class="mb-selo-pago">✅ PAGO ONLINE <small>não cobrar nada</small></div>' : pedido.formaPagamento === 'pix' ? `<p class="mb-valor">${linhaCobranca(pedido)}</p>` : `<div class="mb-valor mb2-cob"><div><small>Cobrar na entrega</small><strong class="mb-cobrar">${formatarCentavos(pedido.totalCentavos)}</strong></div>${FORMA[pedido.formaPagamento] || pedido.formaPagamento ? `<span class="mb2-forma">${pedido.formaPagamento === 'dinheiro' ? '💵' : '💳'} ${esc(FORMA[pedido.formaPagamento] || pedido.formaPagamento)}</span>` : ''}</div>`}
       ${!pago(pedido) && /cartao/.test(pedido.formaPagamento || '') ? `<p class="mb-alerta-pino">💳 Digite exatamente <strong>${formatarCentavos(pedido.totalCentavos)}</strong> na maquininha e <strong>mostre o visor ao cliente</strong> antes de ele passar o cartão.</p>` : ''}
       ${!pago(pedido) && pedido.formaPagamento === 'pix' && pixLoja() ? `<button type="button" class="btn-outline-sm mb-pix-qr" id="btn-pix-qr">💠 Mostrar QR Pix de ${formatarCentavos(pedido.totalCentavos)} ao cliente</button>` : ''}
+      ${!pago(pedido) && pedido.formaPagamento === 'pix' ? htmlConferenciaPix(pedido) : ''}
 
       <div class="mb-detalhe" style="margin:10px 0; padding:8px; background:var(--bg); border-radius:8px; font-size:13px;">
         <strong>Conferência de Itens:</strong>
@@ -797,6 +826,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       if (ligar && aqui) mapaMotoboy.setView([aqui.lat, aqui.lng], 17);
     }, 120);
   };
+  document.getElementById('btn-pix-conferir')?.addEventListener('click', (e) => pedirConferenciaPix(pedido, e.currentTarget));
   document.getElementById('btn-pix-qr')?.addEventListener('click', () => abrirPixLoja({ valorCentavos: pedido.totalCentavos, txid: `PED${pedido.numeroPedido || ''}`, titulo: `Pix do pedido #${pedido.numeroPedido || ''}` }));
   document.getElementById('btn-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(true));
   document.getElementById('btn-sair-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(false));
@@ -805,6 +835,48 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   ligarBotaoVoz();
   ultimaFala = { id: '', marcos: new Set() };
   document.getElementById('btn-ocorrencia-entrega').onclick = () => tentarFinalizarEntrega(pedido, 'ocorrencia');
+}
+
+// 💠 Pix na porta: o motoboy pede, o balcão apita e responde "Caiu" / "Não caiu"; a resposta aparece aqui na hora
+const msT = (t) => (t && t.toMillis ? t.toMillis() : 0);
+function estadoPix(p) {
+  if (p.formaPagamento !== 'pix' || pago(p)) return '';
+  const pedido = msT(p.pixConferirEm), resposta = msT(p.pixConferidoEm);
+  if (resposta && resposta >= pedido) return p.pixConferido === 'caiu' ? 'caiu' : 'nao';
+  if (p.pixConferirEm) return 'esperando';
+  return '';
+}
+function htmlConferenciaPix(p) {
+  const e = estadoPix(p);
+  if (e === 'caiu') return `<div class="mb-pix-resp ok">✅ A loja confirmou: <strong>o Pix caiu</strong>. Pode entregar.</div>`;
+  const nao = e === 'nao' ? `<div class="mb-pix-resp nao">❌ A loja diz que o Pix <strong>NÃO caiu</strong>. Não entregue ainda: peça ao cliente para conferir o pagamento.</div>` : '';
+  if (e === 'esperando') return `<div class="mb-pix-resp esperando">⏳ Esperando a loja conferir o Pix de ${formatarCentavos(p.totalCentavos)}... <small>O celular apita quando responderem.</small></div>`;
+  return `${nao}<button type="button" class="btn-primary mb-pix-conferir" id="btn-pix-conferir">🔔 ${e === 'nao' ? 'Pedir para conferir de novo' : 'Cliente pagou: pedir à loja para conferir o Pix'}</button>`;
+}
+const pixRespostasVistas = new Map();
+function avisarRespostaPix(lista) {
+  for (const p of lista) {
+    const e = estadoPix(p);
+    const antes = pixRespostasVistas.get(p.id);
+    pixRespostasVistas.set(p.id, e);
+    if (antes === 'esperando' && (e === 'caiu' || e === 'nao')) {
+      bipe(e === 'caiu' ? 2 : 3);
+      showToast(e === 'caiu' ? `✅ Pix do pedido #${p.numeroPedido || ''} confirmado pela loja. Pode entregar.` : `❌ A loja diz que o Pix do pedido #${p.numeroPedido || ''} não caiu.`, 7000);
+    }
+  }
+}
+async function pedirConferenciaPix(pedido, btn) {
+  if (!navigator.onLine) { showToast('📵 Sem internet: ligue para a loja para conferir o Pix.', 6000); return; }
+  btn.disabled = true; btn.textContent = '⏳ Avisando a loja...';
+  try {
+    await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', pedido.id), { pixConferirEm: serverTimestamp() });
+    pixRespostasVistas.set(pedido.id, 'esperando');
+    showToast('🔔 A loja foi avisada. Aguarde a resposta aqui.', 5000);
+  } catch (err) {
+    console.error(err);
+    btn.disabled = false; btn.textContent = '🔔 Cliente pagou: pedir à loja para conferir o Pix';
+    showToast('Não foi possível avisar a loja. Tente de novo ou ligue.', 5000);
+  }
 }
 
 // 📣 Cheguei no cliente: a loja avisa (o entregador não vê o telefone). O servidor grava e manda o aviso;
@@ -1166,6 +1238,36 @@ function aplicarContrasteRua() {
   document.documentElement.classList.toggle('mb-dia', !noite);
 }
 
+// Motivos prontos (um toque, sem digitar na portaria). "Outro motivo" abre o campo de texto.
+const MOTIVOS_LONGE = ['Portaria do condomínio', 'Cliente veio buscar na rua', 'GPS do celular errado', 'Entreguei na mão do cliente'];
+const MOTIVOS_SEM_GPS = ['Entreguei na mão do cliente', 'Deixei na portaria', 'GPS do celular desligado ou sem sinal'];
+const MOTIVOS_OCORRENCIA = ['Cliente não atendeu (esperei 10 min)', 'Endereço não existe ou não achei', 'Cliente recusou o pedido', 'Cliente sem como pagar'];
+function escolherMotivo({ titulo, texto, opcoes }) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay mb-motivo';
+    overlay.innerHTML = `<div class="card mb-motivo-card" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
+      <h3>${esc(titulo)}</h3>
+      <p class="gc-dica">${esc(texto)}</p>
+      <div class="mb-motivo-opcoes">${opcoes.map((o, i) => `<button type="button" class="btn-outline-sm mb-motivo-btn" data-motivo="${i}">${esc(o)}</button>`).join('')}
+        <button type="button" class="btn-outline-sm mb-motivo-btn" data-outro>✏️ Outro motivo</button></div>
+      <div class="mb-motivo-outro hidden"><textarea data-texto maxlength="200" rows="2" placeholder="Escreva o motivo"></textarea>
+        <button type="button" class="btn-primary" data-enviar>Enviar</button></div>
+      <button type="button" class="btn-outline-sm" data-cancelar style="width:100%; margin-top:8px;">Cancelar</button>
+    </div>`;
+    const fim = (v) => { overlay.remove(); resolve(v); };
+    overlay.querySelectorAll('[data-motivo]').forEach(b => { b.onclick = () => fim(opcoes[Number(b.dataset.motivo)]); });
+    overlay.querySelector('[data-outro]').onclick = () => { overlay.querySelector('.mb-motivo-outro').classList.remove('hidden'); overlay.querySelector('[data-texto]').focus(); };
+    overlay.querySelector('[data-enviar]').onclick = () => {
+      const t = overlay.querySelector('[data-texto]').value.trim();
+      if (t.length < 5) { showToast('Escreva pelo menos 5 letras.'); return; }
+      fim(t);
+    };
+    overlay.querySelector('[data-cancelar]').onclick = () => fim(null);
+    document.body.appendChild(overlay);
+  });
+}
+
 // 4. Validação de Cerca de 100m + Justificativa Auditável + Fila Offline
 async function tentarFinalizarEntrega(pedido, tipoAcao) {
   let justificativa = '';
@@ -1175,32 +1277,31 @@ async function tentarFinalizarEntrega(pedido, tipoAcao) {
     const raio = pedido.tipoLocal === 'condominio' || pedido.tipoLocal === 'rural' ? 150 : 100;
     const validacao = validarCercaEntrega(ultimaPosicao, pedido.destinoCoords, raio);
     if (!validacao.permitido) {
-      const motivo = prompt(
-        `Você está a ${validacao.distanciaMetros}m do destino (limite: ${validacao.limiteEfetivo}m).\n` +
-        `Informe o motivo para concluir à distância (ex: portaria de condomínio, sinal GPS instável):`
-      );
-      if (!motivo || motivo.trim().length < 5) {
-        showToast('Baixa cancelada: informe uma justificativa válida.');
-        return;
-      }
-      justificativa = motivo.trim();
+      const motivo = await escolherMotivo({
+        titulo: tipoAcao === 'ocorrencia' ? '⚠️ Problema longe do endereço' : '📍 Você está longe do endereço',
+        texto: `Você está a ${validacao.distanciaMetros} m do destino (limite: ${validacao.limiteEfetivo} m). Toque no motivo:`,
+        opcoes: tipoAcao === 'ocorrencia' ? MOTIVOS_OCORRENCIA : MOTIVOS_LONGE
+      });
+      if (!motivo) { showToast('Baixa cancelada.'); return; }
+      justificativa = motivo;
     }
   } else if (tipoAcao === 'concluido') {
     // Sem GPS (ou pedido sem local no mapa): não dá para conferir a distância, então pede o motivo
-    const motivo = prompt(!pedido.destinoCoords
-      ? 'Este pedido não tem o local marcado no mapa, então o app não confere a distância.\nEscreva como confirmou a entrega (ex: entreguei na mão do cliente):'
-      : 'O GPS do celular está sem sinal, então o app não confere se você está no endereço.\nEscreva o motivo para dar baixa (ex: GPS desligado, entreguei na mão do cliente):');
-    if (!motivo || motivo.trim().length < 5) {
-      showToast('Baixa cancelada: escreva o motivo (pelo menos 5 letras).');
-      return;
-    }
-    justificativa = motivo.trim();
+    const motivo = await escolherMotivo({
+      titulo: !pedido.destinoCoords ? '📍 Pedido sem local no mapa' : '📡 GPS sem sinal',
+      texto: !pedido.destinoCoords
+        ? 'Este pedido não tem o local marcado no mapa, então o app não confere a distância. Como você entregou?'
+        : 'O GPS do celular está sem sinal, então o app não confere se você está no endereço. Como você entregou?',
+      opcoes: MOTIVOS_SEM_GPS
+    });
+    if (!motivo) { showToast('Baixa cancelada.'); return; }
+    justificativa = motivo;
   }
 
   if (tipoAcao === 'ocorrencia' && !justificativa) {
-    const motivoOcorrencia = prompt('Descreva a ocorrência (ex: cliente não atendeu após 10 min, endereço inexistente):');
-    if (!motivoOcorrencia || motivoOcorrencia.trim().length < 5) return;
-    justificativa = motivoOcorrencia.trim();
+    const motivoOcorrencia = await escolherMotivo({ titulo: '⚠️ O que aconteceu?', texto: 'Toque no motivo. Depois, traga o pedido de volta para a loja.', opcoes: MOTIVOS_OCORRENCIA });
+    if (!motivoOcorrencia) return;
+    justificativa = motivoOcorrencia;
   }
 
   const payload = {
@@ -1232,7 +1333,7 @@ async function tentarFinalizarEntrega(pedido, tipoAcao) {
     if (resultado === 'lento') { guardarSemSinal(); return; }
     avisarCliente(pedido.id);
     if (tipoAcao === 'concluido') carimbarPedido(pedido.id);
-    showToast(tipoAcao === 'concluido' ? 'Entrega concluída com sucesso!' : 'Ocorrência registrada no balcão.');
+    showToast(tipoAcao === 'concluido' ? 'Entrega concluída com sucesso!' : '⚠️ Ocorrência registrada. ↩️ Traga o pedido de volta para a loja.', 6000);
     registrarNaViagem(pedido, tipoAcao);
     aposBaixa(pedido);
     setTimeout(carregarExtrato, 3000);
@@ -1536,7 +1637,15 @@ function desenharPlacar() {
   // Troco levado: o espelho em tempo real vale mais que o extrato (que atualiza a cada poucos minutos)
   const troco = trocoAoVivo !== null ? trocoAoVivo : (Number(e.fundoTrocoCentavos) || 0);
   const rua = Number(e.dinheiroRecebidoCentavos) || 0;
+  // ⏳ Corridas esperando acerto: desde quando (para cobrar a loja sabendo o valor certo)
+  const datas = (e.corridas || []).map(c => new Date(c.em).getTime()).filter(Boolean);
+  const desde = datas.length ? Math.min(...datas) : 0;
+  const somaCorridas = (e.corridas || []).reduce((a, c) => a + (Number(c.repasseCentavos) || 0), 0);
+  const atrasado = desde && Date.now() - desde > 20 * 3600000;
+  const avisoAcerto = datas.length ? `<div class="mb-acerto-pendente${atrasado ? ' atrasado' : ''}">⏳ <strong>${datas.length} corrida${datas.length > 1 ? 's' : ''} esperando acerto</strong> desde ${quando(desde)} · ${val(somaCorridas)}
+      <small>${atrasado ? 'Já passou de um dia: peça ao caixa para fazer o seu acerto. O valor de cada corrida está na lista abaixo.' : 'O caixa confere e acerta no fim do turno.'}</small></div>` : '';
   box.innerHTML = `
+    ${avisoAcerto}
     <div class="mb-placar-topo">
       <div><small>A receber agora</small><strong>${val((Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0))}</strong>${e.aPagarCentavos ? `<small class="mb-guardado">${val(e.aPagarCentavos)} já acertado, guardado para o dia do pagamento${e.freqPagamento ? ` (${({ dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' })[e.freqPagamento] || ''})` : ''}</small>` : ''}</div>
       <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar' : '🙈 Esconder'}</button>

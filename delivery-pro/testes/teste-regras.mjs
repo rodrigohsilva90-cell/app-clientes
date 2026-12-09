@@ -3,7 +3,7 @@
 //   npx firebase emulators:exec --only firestore --project demo-regras "node teste-regras.mjs"
 // (firebase.json com emulators.firestore.port = 8089 e rules apontando para delivery-pro/firestore.rules)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, serverTimestamp, writeBatch, query, where } from 'firebase/firestore';
 import fs from 'fs';
 const env = await initializeTestEnvironment({ projectId: 'demo-regras', firestore: { rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8089 } });
 const preparar = async () => {
@@ -70,6 +70,12 @@ await t('motoboy NÃO dá baixa em pedido cancelado (baixa atrasada sem sinal)',
 await t('motoboy NÃO mexe em pedido já concluído', false, () => updateDoc(P(db('m1'), 'p6'), { status: 'ocorrencia', justificativaBaixa: 'teste' }));
 await t('motoboy marca "troco com ele (dinheiro dele)"', true, () => updateDoc(P(db('m1'), 'p4'), { trocoProprio: true, trocoProprioEm: serverTimestamp() }));
 await t('motoboy NÃO marca troco em pedido de outro', false, () => updateDoc(P(db('m1'), 'p3'), { trocoProprio: true }));
+await t('motoboy pede para a loja conferir o Pix', true, () => updateDoc(P(db('m1'), 'p4'), { pixConferirEm: serverTimestamp() }));
+await t('motoboy NÃO grava hora inventada do Pix', false, () => updateDoc(P(db('m1'), 'p4'), { pixConferirEm: new Date(2020, 0, 1) }));
+await t('motoboy NÃO responde o Pix sozinho', false, () => updateDoc(P(db('m1'), 'p4'), { pixConferido: 'caiu', pixConferidoEm: serverTimestamp() }));
+await t('motoboy NÃO marca devolvido na loja', false, () => updateDoc(P(db('m1'), 'p7'), { devolvidoLojaEm: serverTimestamp() }));
+await t('motoboy lista as próprias ocorrências', true, () => getDocs(query(collection(db('m1'), 'lojas/L1/pedidos'), where('motoboyId', '==', 'm1'), where('status', '==', 'ocorrencia'))));
+await t('balcão responde o Pix e marca devolvido', true, () => updateDoc(P(db('bal1'), 'p7'), { pixConferido: 'caiu', pixConferidoEm: serverTimestamp(), devolvidoLojaEm: serverTimestamp() }));
 await t('motoboy lê o pedido dele que foi cancelado', true, () => getDoc(P(db('m1'), 'p5')));
 await t('motoboy conclui depois de uma ocorrência', true, () => updateDoc(P(db('m1'), 'p7'), { status: 'concluido', entregueEm: serverTimestamp() }));
 // CLIENTE SEM LOGIN

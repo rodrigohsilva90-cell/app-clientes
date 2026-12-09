@@ -4034,3 +4034,29 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .dp-troco-aviso small { display: block; margin-top: 4px; }
 [data-theme="dark"] .mb-troco-trava strong { color: #f87171; }
 [data-theme="dark"] .mb-troco-ok { color: #4ade80; }
+
+/* ========== 🛵 Motoboy: motivo em botões, Pix na porta, devolver, acerto pendente (v185) ========== */
+.mb-motivo-card { max-width: 420px; width: calc(100% - 24px); }
+.mb-motivo-card h3 { margin: 0 0 4px; }
+.mb-motivo-opcoes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.mb-motivo-btn { width: 100%; min-height: 48px; font-size: 16px; text-align: left; padding: 10px 14px; }
+.mb-motivo-outro { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.mb-motivo-outro.hidden { display: none; }
+.mb-motivo-outro textarea { width: 100%; box-sizing: border-box; font-size: 16px; }
+.mb-pix-conferir { width: 100%; margin: 8px 0; min-height: 48px; }
+.mb-pix-resp { margin: 8px 0; padding: 10px 12px; border-radius: 12px; border: 2px solid; font-size: 15px; }
+.mb-pix-resp small { display: block; margin-top: 2px; }
+.mb-pix-resp.ok { border-color: #16a34a; background: rgba(22, 163, 74, .1); color: #15803d; }
+.mb-pix-resp.nao { border-color: #dc2626; background: rgba(220, 38, 38, .08); color: #b91c1c; }
+.mb-pix-resp.esperando { border-color: #f59e0b; background: rgba(245, 158, 11, .1); }
+.mb-devolver { border: 2px solid #f59e0b; background: rgba(245, 158, 11, .1); margin: 8px 0; }
+.mb-acerto-pendente { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: rgba(59, 130, 246, .08); border: 1px solid rgba(59, 130, 246, .4); }
+.mb-acerto-pendente small { display: block; margin-top: 4px; }
+.mb-acerto-pendente.atrasado { background: rgba(245, 158, 11, .12); border: 2px solid #f59e0b; }
+.conc-devolver { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.pix-conferir-card { border: 2px solid #0ea5e9; }
+.pix-conferir-card .chegada-acoes .btn-primary { width: auto; flex: 1; }
+[data-theme="dark"] .mb-pix-resp.ok { color: #4ade80; }
+[data-theme="dark"] .mb-pix-resp.nao { color: #f87171; }
+.mb-noite .mb-pix-resp.ok { color: #4ade80; }
+.mb-noite .mb-pix-resp.nao { color: #f87171; }
