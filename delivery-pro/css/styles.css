@@ -3992,3 +3992,6 @@ body:not(.pdv-tema-claro) .pdv-modal-mesa .pdv-mesa-dividir button:not(.btn-outl
   html:not([data-theme="light"]) .ce-aviso-inicio, html:not([data-theme="light"]) .aviso-endereco { background: #422006; color: #fde68a; border-color: #a16207; }
 }
 html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-endereco { background: #422006; color: #fde68a; border-color: #a16207; }
+
+/* ========== 🧮 Painel: um lugar só para as opções do caixa (v181) ========== */
+.pt-tile .pt-tile-sub { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); line-height: 1.2; }

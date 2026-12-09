@@ -308,6 +308,7 @@ export function abrirCentralCaixa(opcoes = {}) {
   const grupos = [
     { titulo: 'Dia a dia', cor: 'laranja', itens: [
       ...(opcoes.caixaAberto && opcoes.despesa ? [{ icone: '💸', nome: esc('Despesa, sangria ou suprimento'), dica: 'Lançar uma saída ou entrada de dinheiro', abrir: opcoes.despesa }] : []),
+      ...(opcoes.caixaAberto && opcoes.troco ? [{ icone: '💵', nome: esc('Troco ao motoboy'), dica: 'Dinheiro da gaveta que o motoboy leva para o troco', abrir: opcoes.troco }] : []),
       ...(opcoes.acertos ? [{ icone: '🛵', nome: pro('Acerto dos motoboys'), dica: 'Receber o dinheiro e o troco que estão com o motoboy', abrir: opcoes.acertos }] : []),
       ...(opcoes.equipe ? [{ icone: '💰', nome: pro('Equipe: a pagar'), dica: '10% dos garçons e ganho dos motoboys guardados até o dia de pagar', abrir: opcoes.equipe }] : [])
     ] },

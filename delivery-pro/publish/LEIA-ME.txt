@@ -883,3 +883,11 @@ v180 (09/12/2026) — 🚀 Começo da loja (erro achado na conferência)
 - Guia "Como usar" (Primeiros passos) atualizado para os 7 itens.
 - Testes (onb): 17 verificações, tudo certo; computador e celular claro/escuro sem rolar para o lado.
 - sw.js: delivery-pro-v180.
+
+v181 (09/12/2026) — 🧮 Botões do caixa sem repetição (erro achado na conferência)
+- Dono e gerente: sai o botão "Despesa / Sangria" do painel (já fica em Central do caixa → Dia a dia). "Central do caixa" ganha ícone próprio 🧮 e a linha "despesa, sangria, acertos".
+- Central do caixa ganha "Troco ao motoboy" (com o caixa aberto); o atalho do painel continua.
+- Caixa (balcão), que não tem a Central: continua com os atalhos Despesa / Sangria e Troco ao motoboy.
+- Botão do caixa carregando mostra 🔓 (não repete o 💰).
+- Testes (onb/bt.mjs + onb/ui.mjs): tudo certo; celular sem rolar para o lado.
+- sw.js: delivery-pro-v181.

@@ -123,9 +123,9 @@ export async function iniciarBalcao(opcoes = {}) {
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
       <div class="pt-grupo">Caixa</div>
       <div class="painel-botoes pt-grade">
-        <button id="btn-caixa" class="pt-tile" type="button" disabled><i>💰</i><span>Caixa</span></button>
-        ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>💰</i><span>Central do caixa</span></button>' : ''}
-        <button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>
+        <button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>
+        ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
+        ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
         <button id="btn-troco-motoboy" class="pt-tile" type="button" hidden><i>💵</i><span>Troco ao motoboy</span></button>
         <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
       </div>
@@ -254,6 +254,7 @@ export async function iniciarBalcao(opcoes = {}) {
         })(),
         abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
         despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono }),
+        troco: () => document.getElementById('btn-troco-motoboy').click(),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
         equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar(),
         semPro: !lojaTemPro(),
@@ -295,7 +296,8 @@ export async function iniciarBalcao(opcoes = {}) {
     abrirEnderecoNoComeco(opcoes);
   }
   escutarPedidosDeAjuda();
-  document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono });
+  // Dono e gerente lançam despesa/sangria pela Central do caixa (um botão só); o caixa (balcão) tem o atalho
+  if (document.getElementById('btn-despesa')) document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono });
   document.getElementById('btn-troco-motoboy').onclick = () => abrirTrocoMotoboy({ turnoId: estadoCaixa && estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null, terminalId: (estadoCaixa && estadoCaixa.terminalId) || null });
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
   // 🆘 Suporte remoto em andamento (lembrete neste aparelho): mostra a faixa "Suporte online" no topo
