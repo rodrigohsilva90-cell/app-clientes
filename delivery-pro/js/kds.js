@@ -34,7 +34,8 @@ const etapaDe = (p) => (p.status === 'novo' ? 'novo' : p.pronto ? 'pronto' : 'pr
 const ordemDe = (p) => (p._mesa ? (Number(p.criadoEmMs) || inicioDe(p) || Date.now()) - (Number(p.prioridadeMin) || 0) * 60000 : (inicioDe(p) || Date.now()));
 
 function modalidade(p) {
-  if (p._mesa) return `<span class="kds-mod kds-mod-mesa">🍽 Rodada ${esc(p.rodada || 1)}</span>`;
+  if (p._mesa && p.levar) return '<span class="kds-mod kds-mod-mesa">💵 Pago · levar na mesa</span>';
+  if (p._mesa) return `<span class="kds-mod kds-mod-mesa">🍽 Rodada ${esc(p.rodada || 1)}${p.origem === 'qr' ? ' · 📲' : ''}</span>`;
   if (p.origem === 'pdv' && p.tipoEntrega !== 'entrega') return '<span class="kds-mod kds-mod-balcao">🧾 Balcão</span>';
   return p.tipoEntrega === 'retirada'
     ? '<span class="kds-mod kds-mod-retirada">🏪 Retirada</span>'
@@ -149,7 +150,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
           <span class="kds-tempo ${corTempo(min)}">⏱ ${min} min</span>
         </div>
         ${p.liberadoEm ? '<div class="kds-liberado">📤 Balcão já chamou o motoboy</div>' : ''}
-        ${p._mesa && p.garcomNome ? `<div class="kds-garcom">🧑 ${esc(p.garcomNome)}</div>` : ''}
+        ${p._mesa && p.garcomNome ? `<div class="kds-garcom">🧑 ${esc(p.garcomNome)}${p.origem === 'qr' ? ` · 📲 pedido pelo celular${p.clienteNome ? ` (${esc(p.clienteNome)})` : ''}` : ''}</div>` : ''}
         ${todosCancelados ? '<div class="kds-obs">❌ RODADA CANCELADA pelo garçom: não precisa fazer.</div>' : ''}
         <ul class="kds-itens">
           ${(p.itens || []).map(i => `

@@ -892,9 +892,46 @@ async function finalizar() {
   if (outro) return showToast(`Este caixa está com o turno de ${outro} aberto. Só essa pessoa vende aqui, ou feche o turno dela primeiro.`, 6000);
   if (venda.modo === 'telefone') return lancarTelefone();
   const iniciais = valeAbatido() ? [{ forma: 'vale', valorCentavos: valeAbatido(), codigo: venda.vale.codigo }] : [];
-  const pag = await pedirPagamento(total(), iniciais);
+  const salao = salaoDaLoja(AppState.lojaDados);
+  const pag = await pedirPagamento(total(), iniciais, { mesa: salao.ativo && venda.modo === 'balcao' && !iniciais.length });
   if (!pag) return;
-  await registrar({ status: 'concluido', pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, docNota: pag.docNota });
+  if (pag.porMesa) return porNaContaDaMesa();
+  await registrar({ status: 'concluido', pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, docNota: pag.docNota, levarMesa: pag.levarMesa || null });
+}
+
+// 🍽 Cliente pediu no caixa e vai comer na mesa: os itens entram na conta da mesa (não cobra agora).
+// A cozinha recebe como rodada da mesa; o 10% desses itens vai para o garçom que atende a mesa.
+function escolherMesa(titulo, dica) {
+  return new Promise((resolver) => {
+    const salao = salaoDaLoja(AppState.lojaDados);
+    const ocupadas = new Map(mesasAbertas.map(x => [x.id, x]));
+    const m = abrirModal(`<h3>${titulo}</h3><p class="gc-dica">${dica}</p>
+      <div class="pdv-mesa-grade">${Array.from({ length: salao.mesas }, (_, i) => String(i + 1).padStart(2, '0')).map(n => {
+        const x = ocupadas.get(n);
+        return `<button type="button" data-n="${n}" class="${x ? 'ocupada' : ''}"><b>${n}</b><small>${x ? reais(contaMesaPdv(x).total) : 'livre'}</small></button>`;
+      }).join('')}</div>
+      <button type="button" class="btn-outline-sm" data-voltar style="margin-top:10px;">Voltar (Esc)</button>`, () => resolver(null));
+    m.el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { m.fechar(true); resolver(b.dataset.n); });
+    m.el.querySelector('[data-voltar]').onclick = () => m.fechar();
+    setTimeout(() => m.el.querySelector('[data-n]')?.focus(), 30);
+  });
+}
+async function porNaContaDaMesa() {
+  if (venda.descontoCentavos || venda.acrescimoCentavos) return showToast('Desconto ou acréscimo não vai para a conta da mesa. Tire o ajuste (F6) e dê o desconto quando fechar a conta da mesa.', 7000);
+  const mesa = await escolherMesa('🍽 Pôr na conta de qual mesa?', 'Não cobra agora: os itens entram na conta da mesa e vão para a cozinha. O cliente paga tudo no fim.');
+  if (!mesa) return;
+  const itens = venda.itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, obs: i.obs || '', ...(i.variacao ? { variacao: i.variacao } : {}) }));
+  const total0 = total();
+  try {
+    const r = await apiMesa({ acao: 'lancar', origem: 'caixa', mesa, chave: `cx${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`, itens });
+    registrarLog('MESA_CAIXA', { mesa, totalCentavos: total0, itens: venda.itens.map(i => `${i.quantidade}x ${i.nome}`) });
+    limparRascunho();
+    venda = novaVenda(venda.modo);
+    renderFormCliente(); renderRecibo(); renderGrade();
+    showToast(`✅ Lançado na conta da mesa ${mesa}${r.ticketId ? ' e mandado para a cozinha' : ''}. Total da mesa: ${reais(r.conta ? r.conta.total : total0)}.`, 6000);
+  } catch (err) {
+    showToast(err instanceof TypeError || !err.status ? '📵 Sem internet: não deu para lançar na mesa. Tente de novo.' : err.message, 7000);
+  }
 }
 
 async function lancarTelefone() {
@@ -913,7 +950,7 @@ async function lancarTelefone() {
 }
 
 // Grava a venda (pela fila: funciona igual com ou sem internet)
-async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null, docNota = null }) {
+async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null, docNota = null, levarMesa = null }) {
   const ref = doc(collection(db, 'lojas', AppState.lojaId, 'pedidos'));
   const telefone = venda.modo === 'telefone';
   const entrega = telefone && venda.tipo === 'entrega';
@@ -949,6 +986,7 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
     ...(pagamentos ? { pagamentos } : {}),
     trocoParaCentavos,
     observacao: String(venda.obs || '').trim().slice(0, 200) || null,
+    ...(levarMesa ? { levarMesa } : {}),
     // CPF/CNPJ na nota: no pedido só mascarado; o número completo sobe para o servidor pela fila (fiscalDoc)
     ...(docNota && docNota.numero ? { fiscal: blocoFiscal(docNota) } : {}),
     status,
@@ -977,6 +1015,12 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
   const salvo = lerFila().find(x => x.id === ref.id);
   recibo.numeroPedido = salvo ? salvo.numero : (entradaNumeros.get(ref.id) || null);
   recibo.pendente = Boolean(salvo);
+  // 💵 Pago agora e levar na mesa: a cozinha recebe como "levar na mesa NN · já pago" (não entra na conta da mesa)
+  if (levarMesa) {
+    apiMesa({ acao: 'levarMesa', mesa: levarMesa, pedidoId: ref.id, numeroPedido: recibo.numeroPedido, itens: itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, obs: i.obs || '' })) })
+      .then(r => showToast(r.ticketId ? `🍽 Mandado para a cozinha: levar na mesa ${levarMesa} (já pago).` : `🍽 Avise o garçom: levar na mesa ${levarMesa}.`, 5000))
+      .catch(err => showToast(`⚠️ Venda feita, mas a cozinha não foi avisada (${err.message}). Avise: levar na mesa ${levarMesa}.`, 9000));
+  }
   ultimoRecibo = recibo;
   telaConcluida(recibo);
 }
@@ -1052,7 +1096,7 @@ async function numeroDoPedido() {
 
 // ===================== Pagamento misto com troco (F4) =====================
 // Devolve { linhas, autorizadoConsumo } ou null. iniciais: vale-troca já abatido.
-function pedirPagamento(valorTotal, iniciais = []) {
+function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
   return new Promise((resolver) => {
     const linhas = [...iniciais];
     const gaveta = !terminal || terminal.possuiGavetaDinheiro;
@@ -1069,6 +1113,11 @@ function pedirPagamento(valorTotal, iniciais = []) {
       <h3>💰 Pagamento</h3>
       <div class="pdv-pag-total"><span>Total</span><strong>${reais(valorTotal)}</strong></div>
       ${lojaPedeCpf(AppState.lojaDados) ? `<label class="pdv-cpf">🧾 CPF/CNPJ na nota? <small>(opcional)</small><input data-cpf inputmode="numeric" maxlength="18" autocomplete="off" placeholder="Em branco = sem CPF" /></label>` : ''}
+      ${opc.mesa ? `<div class="pdv-mesa-opc">
+        <button type="button" class="btn-outline-sm" data-por-mesa>🍽 Pôr na conta da mesa <small>não cobra agora</small></button>
+        <label class="pdv-levar"><input type="checkbox" data-levar /> <span>💵 Cobrar agora e <b>levar na mesa</b></span>
+          <select data-levar-mesa aria-label="Número da mesa">${Array.from({ length: salaoDaLoja(AppState.lojaDados).mesas }, (_, i) => String(i + 1).padStart(2, '0')).map(n => `<option value="${n}">Mesa ${n}</option>`).join('')}</select></label>
+      </div>` : ''}
       <p class="gc-dica">Teclas 1 a 4 escolhem a forma. Enter lança o valor. Dá para misturar (ex.: parte no Pix, parte em dinheiro).</p>
       <div class="pdv-formas">${FORMAS.map(f => `<button type="button" data-forma="${f.id}" ${f.id === 'dinheiro' && !gaveta ? 'disabled title="Este caixa não tem gaveta de dinheiro"' : ''}><span class="pdv2-fi" aria-hidden="true">${f.icone}</span>${f.nome}<kbd class="pdv2-k">${f.tecla}</kbd></button>`).join('')}</div>
       ${gaveta ? '' : '<p class="gc-dica">💡 Este caixa não tem gaveta: dinheiro só no caixa com gaveta.</p>'}
@@ -1149,8 +1198,14 @@ function pedirPagamento(valorTotal, iniciais = []) {
         if (!el.isConnected) return;
       }
       m.fechar(true);
-      resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null, docNota });
+      const levar = el.querySelector('[data-levar]');
+      resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null, docNota,
+        ...(levar && levar.checked ? { levarMesa: el.querySelector('[data-levar-mesa]').value } : {}) });
     };
+    const porMesa = el.querySelector('[data-por-mesa]');
+    if (porMesa) porMesa.onclick = () => { m.fechar(true); resolver({ porMesa: true }); };
+    const levarSel = el.querySelector('[data-levar-mesa]');
+    if (levarSel) levarSel.onchange = () => { el.querySelector('[data-levar]').checked = true; };
     el.querySelectorAll('[data-forma]').forEach(b => b.onclick = () => escolher(b.dataset.forma, true));
     el.querySelector('[data-add]').onclick = () => { if (lancar() && falta()) escolher(forma); };
     el.querySelector('[data-confirmar]').onclick = confirmar;
@@ -2549,6 +2604,8 @@ function abrirMesasCaixa() {
       return `<button type="button" class="pdv-mesa-card ${x.status === 'fechando' ? 'pdv-mesa-fechando' : ''}" data-mesa="${esc(x.id)}">
         <strong>Mesa ${esc(x.id)}</strong><span>${reais(c.falta)}${c.pago ? ` <small>(de ${reais(c.total)})</small>` : ''}</span>
         <small>${x.status === 'fechando' ? `🧾 pediu a conta${x.solicitadoPorNome ? ` · ${esc(x.solicitadoPorNome)}` : ''}` : `${(x.itens || []).filter(i => !i.cancelado).length} itens · desde ${new Date(x.abertaEmMs || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}</small>
+        ${(x.qrPedidos || []).some(p => p.status === 'pendente') ? '<small class="pdv-mesa-qr">📲 pedido do cliente esperando o garçom</small>' : ''}
+        ${x.chamado && x.chamado.tipo === 'garcom' ? '<small class="pdv-mesa-qr">🙋 chamou o garçom</small>' : ''}
       </button>`;
     }).join('') : '<p class="gc-dica">Nenhuma mesa aberta agora.</p>';
     lista.querySelectorAll('[data-mesa]').forEach(b => b.onclick = () => { m.fechar(true); abrirContaMesa(b.dataset.mesa); });

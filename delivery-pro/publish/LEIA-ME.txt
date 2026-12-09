@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 bc6c8681de3e82cf6a05090a0456c59878b39201cc7346d2dac1e57ddeeaaea3).
+worker.js = cópia EXATA do que está no ar (sha256 54b9f0bfdc2869b651980492376d901d911be170a69828b96aa4155a9d79ab3b).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -841,3 +841,13 @@ v175 (08/12/2026) — 🛵 Motoboys no fechamento + troco com a gaveta vazia (pe
 - Acerto do motoboy: "💵 Troco para levar" agora confere o saldo da gaveta (como o outro botão de troco).
 - Servidor: ação "saldoGaveta" no /api/pdv; fundoTroco confere a gaveta; movimentos do acerto levam o nome do motoboy e como o ganho foi pago. Testes do servidor (30 + 15 + 9) e das telas (celular e computador, claro e escuro): passaram; sem erros.
 - sw.js: delivery-pro-v175.
+
+v176 (08/12/2026) — 📲 Pedido pelo QR Code da mesa + caixa lançando na mesa (pedido do dono)
+- Cada mesa tem o seu QR Code (com um código secreto daquela mesa; quem não está na mesa não consegue pedir). ⚙ Salão e mesas: "🖨 Imprimir QR das mesas" (um cartão por mesa) e "🔄 Trocar os códigos dos QR" (os antigos param na hora).
+- Escolha do dono: ✅ Garçom confirma antes (recomendado) · ⚡ Vai direto para a cozinha · 🚫 Desligado (QR só mostra o cardápio).
+- Celular do cliente: mesmo cardápio com a faixa "Você está na Mesa 07"; a sacola vira "Enviar para a mesa" (sem endereço e sem pagar agora; nome opcional; observação por item). Acompanha Recebido → Na cozinha → Pronto. Botões 🧾 Minha conta (itens, 10%, total, já pago), 🙋 Chamar garçom e 💳 Pedir a conta (a mesa fica "pediu a conta" no caixa).
+- Tablet do garçom: mesa com 📲 / 🙋 em laranja e bipe; na mesa, "Pedido do cliente" com ✅ Confirmar e mandar para a cozinha, ✏️ Mudar antes e ✕ Recusar (o cliente vê). Rodada aparece "📲 pelo cliente · confirmado por Carla"; o 10% desses itens fica com quem confirmou. "✔ Atendi" apaga o chamado.
+- Caixa (PDV), tela de pagamento: "🍽 Pôr na conta da mesa" (escolhe a mesa; não cobra agora; vai para a cozinha como rodada da mesa, "lançado no caixa por Ana"; o 10% vai para o garçom que atende a mesa) e "💵 Cobrar agora e levar na mesa" (paga na hora; cozinha e garçom veem "Pago · levar na mesa 03"; não entra na conta da mesa).
+- Cozinha: rodada pelo celular marcada com 📲 e o nome do cliente; pedido pago no caixa aparece "💵 Pago · levar na mesa".
+- Servidor: rota pública nova /api/mesa-qr (entrar, status, pedir, chamar) que confere o código da mesa e os preços; /api/mesa ganhou qrConfirmar, qrRecusar, atender, levarMesa, qrCodigos, qrTrocar e "lancar" com origem caixa. Códigos em segredos/mesasQr (só o servidor lê). Sem mudança nas regras do Firebase. Testes do servidor (30 + 15 + 9 + 37) e das telas (celular claro e escuro, tablet, computador): passaram; sem erros.
+- sw.js: delivery-pro-v176.

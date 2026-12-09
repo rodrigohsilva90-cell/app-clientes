@@ -19,6 +19,10 @@ const hora = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit',
 const chaveNova = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 let mesas = {};          // { '04': doc }
+let avisos = {};         // { '04': { pend: [pedidos do QR esperando], chamado } } (também de mesa livre)
+const vistosAvisos = new Set();
+let primeiraMesas = true;
+let editandoQr = null;   // { mesa, id, nome } pedido do QR que o garçom está mudando antes de confirmar
 let tickets = [];        // rodadas na cozinha (novo/preparo)
 let presencas = {};      // { uid: { mesa, nome, em } }
 let produtos = [], categorias = [];
@@ -153,8 +157,24 @@ export async function iniciarGarcom(nome = '', { voltar = false, papel = 'garcom
 
   const base = ['lojas', AppState.lojaId];
   onSnapshot(collection(db, ...base, 'mesas'), (snap) => {
-    mesas = {};
-    snap.docs.forEach(d => { const m = d.data(); if (m.status && m.status !== 'livre') mesas[d.id] = { id: d.id, ...m }; });
+    mesas = {}; avisos = {};
+    let novoAviso = null;
+    snap.docs.forEach(d => {
+      const m = d.data();
+      if (m.status && m.status !== 'livre') mesas[d.id] = { id: d.id, ...m };
+      const pend = (m.qrPedidos || []).filter(p => p.status === 'pendente' && Date.now() - Number(p.em || 0) < 3 * 3600000);
+      const chamado = m.chamado && Date.now() - Number(m.chamado.em || 0) < 3 * 3600000 ? m.chamado : null;
+      if (pend.length || chamado) avisos[d.id] = { pend, chamado };
+      // Bipe quando chega pedido do QR ou chamado novo
+      [...pend.map(p => `p${p.id}`), ...(chamado ? [`c${d.id}${chamado.em}`] : [])].forEach(k => {
+        if (!vistosAvisos.has(k)) { vistosAvisos.add(k); if (!primeiraMesas) novoAviso = { mesa: d.id, tipo: k[0] === 'p' ? 'pedido' : chamado.tipo }; }
+      });
+    });
+    primeiraMesas = false;
+    if (novoAviso && document.visibilityState === 'visible') {
+      bipe();
+      showToast(novoAviso.tipo === 'pedido' ? `📲 Mesa ${novoAviso.mesa} mandou um pedido pelo celular.` : novoAviso.tipo === 'conta' ? `💳 Mesa ${novoAviso.mesa} pediu a conta.` : `🙋 Mesa ${novoAviso.mesa} chamou o garçom.`, 7000);
+    }
     desenharMapa();
     if (aberta) desenharFolha();
   }, (err) => {
@@ -167,7 +187,7 @@ export async function iniciarGarcom(nome = '', { voltar = false, papel = 'garcom
     let novo = null;
     tickets.filter(t => t.pronto).forEach(t => { if (!prontosAvisados.has(t.id)) { if (!primeiraCozinha) novo = t; prontosAvisados.add(t.id); } });
     primeiraCozinha = false;
-    if (novo && document.visibilityState === 'visible') { bipe(); showToast(`🔔 Mesa ${novo.mesa}: rodada ${novo.rodada} está pronta!`, 6000); }
+    if (novo && document.visibilityState === 'visible') { bipe(); showToast(novo.levar ? `🔔 Mesa ${novo.mesa}: o pedido pago no caixa está pronto. Levar na mesa!` : `🔔 Mesa ${novo.mesa}: rodada ${novo.rodada} está pronta!`, 6000); }
     desenharMapa();
     if (aberta) desenharFolha();
   }, (err) => console.error('cozinha', err));
@@ -271,16 +291,25 @@ function desenharMapa() {
     const m = mesas[n];
     const vendo = quemVendo(n);
     const pronto = tickets.some(t => t.mesa === n && t.pronto);
-    const classe = !m ? 'gm-livre' : m.status === 'fechando' ? 'gm-fechando' : 'gm-ocupada';
+    const av = avisos[n];
+    const classe = `${!m ? 'gm-livre' : m.status === 'fechando' ? 'gm-fechando' : 'gm-ocupada'}${av ? ' gm-chamando' : ''}`;
     html.push(`<button type="button" class="gm-mesa ${classe}" data-mesa="${n}" aria-label="Mesa ${n}${m ? ', ocupada' : ', livre'}">
       <span class="gm-mesa-num">${n}</span>
       <span class="gm-mesa-tag">${!m ? 'Livre' : m.status === 'fechando' ? '🧾 Conta' : 'Ocupada'}</span>
       ${m ? `<span class="gm-mesa-valor">${formatarCentavos(contaDe(m).total)}</span><span class="gm-mesa-tempo">⏱ ${tempoTexto(minutosDesde(m.abertaEmMs))}</span>` : ''}
       ${pronto ? '<span class="gm-mesa-pronto">🔔 pronto</span>' : ''}
+      ${av && av.pend.length ? `<span class="gm-mesa-qr">📲 ${av.pend.length} pedido${av.pend.length > 1 ? 's' : ''}</span>` : ''}
+      ${av && av.chamado ? `<span class="gm-mesa-qr">${av.chamado.tipo === 'conta' ? '💳 quer a conta' : '🙋 chamou'}</span>` : ''}
       ${vendo.length ? `<span class="gm-mesa-vendo">👀 ${esc(vendo[0])} vendo...</span>` : ''}
     </button>`);
   }
   mapa.innerHTML = html.join('');
+  let faixa = document.getElementById('gm-avisos');
+  if (!faixa) { faixa = document.createElement('div'); faixa.id = 'gm-avisos'; faixa.className = 'gm-avisos'; faixa.setAttribute('role', 'status'); mapa.before(faixa); }
+  const lista = Object.entries(avisos).sort(([a], [b]) => a.localeCompare(b));
+  faixa.hidden = !lista.length;
+  faixa.innerHTML = lista.map(([n, a]) => `<button type="button" data-ir="${n}">${a.pend.length ? `📲 Mesa ${n}: pedido do cliente` : a.chamado.tipo === 'conta' ? `💳 Mesa ${n}: quer a conta` : `🙋 Mesa ${n}: chamou`}</button>`).join('');
+  faixa.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => abrirMesa(b.dataset.ir));
   const resumo = document.getElementById('gm-resumo');
   if (resumo) {
     const ocup = Object.values(mesas).filter(m => m.status !== 'fechando').length;
@@ -295,7 +324,8 @@ function desenharMapa() {
 // ===================== Folha da mesa (Lançar / Extrato) =====================
 let aba = 'lancar', busca = '';
 function abrirMesa(numero) {
-  aberta = numero; carrinho = []; busca = '';
+  if (aberta) document.getElementById('gm-folha')?.remove();
+  aberta = numero; carrinho = []; busca = ''; editandoQr = null;
   aba = mesas[numero] ? 'extrato' : 'lancar';
   const ov = document.createElement('div');
   ov.className = 'gm-folha-fundo';
@@ -309,7 +339,7 @@ function abrirMesa(numero) {
 function fecharMesa() {
   if (carrinho.length && !confirm('Os itens escolhidos ainda não foram para a cozinha. Sair e perder?')) return;
   document.getElementById('gm-folha')?.remove();
-  aberta = null; carrinho = [];
+  aberta = null; carrinho = []; editandoQr = null;
   marcarPresenca(null);
 }
 
@@ -327,6 +357,7 @@ function desenharFolha() {
       <button type="button" class="gm-x" data-fechar aria-label="Fechar">✕</button>
     </div>
     ${vendo.length ? `<div class="gm-aviso-vendo">👀 ${esc(vendo.join(', '))} também está nesta mesa.</div>` : ''}
+    ${htmlAvisosMesa()}
     <div class="gm-abas" role="tablist">
       <button type="button" role="tab" data-aba="lancar" class="${aba === 'lancar' ? 'ativa' : ''}">➕ Lançar${carrinho.length ? ` (${carrinho.reduce((a, c) => a + c.quantidade, 0)})` : ''}</button>
       <button type="button" role="tab" data-aba="extrato" class="${aba === 'extrato' ? 'ativa' : ''}">🧾 Extrato${m ? ` · ${formatarCentavos(contaDe(m).total)}` : ''}</button>
@@ -334,6 +365,7 @@ function desenharFolha() {
     <div class="gm-corpo">${aba === 'lancar' ? htmlLancar() : htmlExtrato(m)}</div>
     ${aba === 'lancar' ? htmlBarraEnviar() : ''}`;
   caixa.querySelector('[data-fechar]').onclick = fecharMesa;
+  ligarAvisosMesa(caixa);
   caixa.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenharFolha(); });
   if (aba === 'lancar') ligarLancar(caixa); else ligarExtrato(caixa, m);
 }
@@ -364,6 +396,7 @@ function htmlLancar() {
     </div>`;
   };
   return `
+    ${editandoQr && editandoQr.mesa === aberta ? `<div class="gm-qr-editando">✏️ Mudando o pedido ${editandoQr.nome ? `de <b>${esc(editandoQr.nome)}</b> ` : ''}(📲 pelo celular). Ao mandar, ele fica confirmado. <button type="button" class="btn-outline-sm" data-cancelar-edicao>Cancelar</button></div>` : ''}
     <input type="search" class="gm-busca" placeholder="🔎 Buscar no cardápio..." value="${esc(busca)}" autocomplete="off" />
     ${carrinho.length ? `<div class="gm-carrinho"><div class="gm-bt"><span class="gm-n gm-la" aria-hidden="true">👨‍🍳</span><span><b>Vai para a cozinha</b><small>${carrinho.reduce((a, c) => a + c.quantidade, 0)} ${carrinho.reduce((a, c) => a + c.quantidade, 0) === 1 ? 'item' : 'itens'}</small></span></div>${carrinho.map((c, i) => `
       <div class="gm-car-linha"><span><b>${c.quantidade}x</b> ${esc(c.nome)}${c.detalhes.length ? `<small>${esc(c.detalhes.join(' • '))}</small>` : ''}${c.obs ? `<small class="gm-obs">📝 ${esc(c.obs)}</small>` : ''}</span>
@@ -405,6 +438,8 @@ function ligarLancar(caixa) {
   });
   const env = caixa.querySelector('[data-enviar]');
   if (env) env.onclick = () => mandarParaCozinha(env);
+  const canc = caixa.querySelector('[data-cancelar-edicao]');
+  if (canc) canc.onclick = () => { editandoQr = null; carrinho = []; desenharFolha(); };
 }
 async function adicionar(produtoId) {
   const p = produtos.find(x => x.id === produtoId);
@@ -451,17 +486,20 @@ function escolherOpcoes(p) {
 async function mandarParaCozinha(botao) {
   if (!carrinho.length || !aberta) return;
   if (!(await garantirGarcom())) return;
-  const corpo = comGarcom({ acao: 'lancar', mesa: aberta, chave: chaveNova(),
-    itens: carrinho.map(c => ({ produtoId: c.produtoId, quantidade: c.quantidade, selecoes: c.selecoes || {}, obs: c.obs || '' })) });
+  const itensEnvio = carrinho.map(c => ({ produtoId: c.produtoId, quantidade: c.quantidade, selecoes: c.selecoes || {}, obs: c.obs || '', ...(c.variacao ? { variacao: c.variacao } : {}) }));
+  const editando = editandoQr && editandoQr.mesa === aberta ? editandoQr : null;
+  const corpo = editando ? comGarcom({ acao: 'qrConfirmar', mesa: aberta, qrId: editando.id, itens: itensEnvio })
+    : comGarcom({ acao: 'lancar', mesa: aberta, chave: chaveNova(), itens: itensEnvio });
   botao.disabled = true;
   const mesa = aberta;
   try {
     const r = await apiMesa(corpo);
-    carrinho = [];
+    carrinho = []; editandoQr = null;
     showToast(r.ticketId ? `✅ Rodada ${r.rodada} da mesa ${mesa} foi para a cozinha.` : `✅ Lançado na mesa ${mesa} (sem cozinha).`);
     aba = 'extrato';
     desenharFolha();
   } catch (err) {
+    if (editando && (err instanceof TypeError || !err.status)) { showToast('Sem internet. Tente de novo.'); botao.disabled = false; return; }
     if (err instanceof TypeError || !err.status) {
       // Sem internet: guarda no aparelho e manda depois (a chave evita duplicar)
       gravarFila([...lerFila(), { corpo, em: Date.now() }]);
@@ -496,7 +534,7 @@ function htmlExtrato(m) {
     ${m.status === 'fechando' ? `<div class="gm-aviso-conta">🧾 ${esc(m.solicitadoPorNome || 'Alguém')} pediu a conta às ${m.solicitadoEmMs ? hora(m.solicitadoEmMs) : '--'}. O caixa já foi avisado.</div>` : ''}
     ${Object.keys(rodadas).sort((a, b) => Number(b) - Number(a)).map(r => {
       const itens = rodadas[r];
-      return `<div class="gm-rodada"><div class="gm-rod-topo"><span class="gm-n gm-az" aria-hidden="true">🔁</span><strong>Rodada ${esc(r)}</strong> <small>${esc(itens[0].porNome || '')} · ${hora(itens[0].em)}</small> ${estadoCozinha(itens)}</div>
+      return `<div class="gm-rodada"><div class="gm-rod-topo"><span class="gm-n gm-az" aria-hidden="true">🔁</span><strong>Rodada ${esc(r)}</strong> <small>${itens[0].origem === 'qr' ? `📲 pelo cliente${itens[0].clienteNome ? ` (${esc(itens[0].clienteNome)})` : ''}${itens[0].semGarcom ? '' : ` · confirmado por ${esc(itens[0].porNome || '')}`}` : itens[0].origem === 'caixa' ? `🧾 lançado no caixa por ${esc(itens[0].porNome || '')}` : esc(itens[0].porNome || '')} · ${hora(itens[0].em)}</small> ${estadoCozinha(itens)}</div>
         ${itens.map(i => `<div class="gm-item ${i.cancelado ? 'gm-item-cancelado' : ''}">
           <span class="gm-item-txt"><b>${i.quantidade}x</b> ${esc(i.nome)} <span class="gm-item-valor">${formatarCentavos(i.unitarioCentavos * i.quantidade)}</span>
             ${(i.detalhes || []).length ? `<small>${esc(i.detalhes.join(' • '))}</small>` : ''}
@@ -567,4 +605,59 @@ function ligarExtrato(caixa, m) {
       abrirMesa(para);
     });
   };
+}
+
+// ===================== 📲 Pedidos do QR Code, chamados e pedidos pagos no caixa para levar =====================
+function htmlAvisosMesa() {
+  const a = avisos[aberta];
+  const levar = tickets.filter(t => t.mesa === aberta && t.levar);
+  if (!a && !levar.length) return '';
+  const linhaItem = (i) => `<div class="gm-qr-item"><b>${esc(i.quantidade)}x</b> ${esc(i.nome)}${(i.detalhes || []).length ? `<small>${esc(i.detalhes.join(' • '))}</small>` : ''}${i.obs ? `<small class="gm-obs">📝 ${esc(i.obs)}</small>` : ''}</div>`;
+  return `<div class="gm-avisos-mesa">
+    ${a && a.chamado ? `<div class="gm-chamado"><span>${a.chamado.tipo === 'conta' ? '💳 O cliente pediu a conta' : '🙋 O cliente chamou o garçom'}${a.chamado.nome ? ` (${esc(a.chamado.nome)})` : ''} · há ${tempoTexto(minutosDesde(a.chamado.em))}</span><button type="button" class="btn-outline-sm" data-atender>✔ Atendi</button></div>` : ''}
+    ${a ? a.pend.map(p => `<div class="gm-qr-ped">
+      <div class="gm-qr-topo"><span class="gm-n gm-la" aria-hidden="true">📲</span><span><b>Pedido do cliente · Mesa ${aberta}${p.nome ? ` · ${esc(p.nome)}` : ''}</b><small>${hora(p.em)} · ${formatarCentavos(p.totalCentavos || 0)}</small></span></div>
+      ${(p.itens || []).map(linhaItem).join('')}
+      <div class="gm-qr-botoes">
+        <button type="button" class="btn-primary" data-qr-ok="${esc(p.id)}">✅ Confirmar e mandar para a cozinha</button>
+        <button type="button" class="btn-outline-sm" data-qr-mudar="${esc(p.id)}">✏️ Mudar antes</button>
+        <button type="button" class="btn-outline-sm gc-perigo" data-qr-nao="${esc(p.id)}">✕ Recusar</button>
+      </div></div>`).join('') : ''}
+    ${levar.map(t => `<div class="gm-qr-ped gm-levar">
+      <div class="gm-qr-topo"><span class="gm-n gm-ve" aria-hidden="true">💵</span><span><b>Pago no caixa · levar nesta mesa</b><small>${t.numeroPedido ? `Pedido #${esc(t.numeroPedido)} · ` : ''}${t.pronto ? '✅ pronto' : t.status === 'preparo' ? '👨‍🍳 preparando' : '⏳ na fila'}</small></span></div>
+      ${(t.itens || []).map(linhaItem).join('')}
+      ${t.pronto ? `<div class="gm-qr-botoes"><button type="button" class="btn-primary" data-servido="${esc(t.id)}">🍽 Levei à mesa</button></div>` : ''}
+    </div>`).join('')}
+  </div>`;
+}
+function ligarAvisosMesa(caixa) {
+  const fazer = async (botao, corpo, ok) => {
+    if (!(await garantirGarcom())) return;
+    botao.disabled = true;
+    try { const r = await apiMesa(comGarcom({ mesa: aberta, ...corpo })); if (ok) ok(r); }
+    catch (err) { showToast(err instanceof TypeError ? 'Sem internet. Tente de novo.' : err.message, 6000); botao.disabled = false; }
+  };
+  const at = caixa.querySelector('[data-atender]');
+  if (at) at.onclick = () => fazer(at, { acao: 'atender' });
+  caixa.querySelectorAll('[data-qr-ok]').forEach(b => b.onclick = () => fazer(b, { acao: 'qrConfirmar', qrId: b.dataset.qrOk },
+    (r) => { showToast(r.ticketId ? `✅ Confirmado: rodada ${r.rodada} da mesa ${aberta} foi para a cozinha.` : '✅ Confirmado na conta da mesa.'); aba = 'extrato'; desenharFolha(); }));
+  caixa.querySelectorAll('[data-qr-nao]').forEach(b => b.onclick = () => {
+    const motivo = prompt('Recusar o pedido do cliente. Quer dizer o motivo? (aparece no celular dele — pode deixar em branco)', '');
+    if (motivo === null) return;
+    fazer(b, { acao: 'qrRecusar', qrId: b.dataset.qrNao, motivo: motivo.trim() }, () => showToast('Pedido recusado. O cliente vê no celular.'));
+  });
+  caixa.querySelectorAll('[data-qr-mudar]').forEach(b => b.onclick = () => {
+    const p = ((avisos[aberta] || {}).pend || []).find(x => x.id === b.dataset.qrMudar);
+    if (!p) return;
+    if (carrinho.length && !confirm('Os itens escolhidos agora serão trocados pelo pedido do cliente. Continuar?')) return;
+    carrinho = (p.itens || []).map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, selecoes: i.selecoes || {}, detalhes: i.detalhes || [], obs: i.obs || '', ...(i.variacao ? { variacao: i.variacao } : {}) }));
+    editandoQr = { mesa: aberta, id: p.id, nome: p.nome || '' };
+    aba = 'lancar';
+    desenharFolha();
+  });
+  caixa.querySelectorAll('.gm-avisos-mesa [data-servido]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await updateDoc(doc(db, 'lojas', AppState.lojaId, 'cozinha', b.dataset.servido), { status: 'servido', servidoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }); }
+    catch (err) { console.error(err); showToast('Não foi possível marcar agora.'); b.disabled = false; }
+  });
 }

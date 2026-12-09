@@ -11,9 +11,12 @@ import { lojaPedeCpf, lerDocumento, ligarMascaraDocumento, mascaraDigitando } fr
 // CPF/CNPJ na nota: só na memória (não fica salvo no aparelho), para não perder ao redesenhar a sacola
 let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
+import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let carrinho = [];
+let mesaQr = null; // 📲 cliente veio pelo QR Code da mesa: a sacola vai para a conta da mesa
+const chaveCarrinho = () => (mesaQr ? `carrinho_${AppState.lojaId}_mesa` : `carrinho_${AppState.lojaId}`);
 let produtoSelecionado = null;
 let selecoesAtuais = {};
 // Chave única por tentativa de compra (vira o ID do pedido: clicar duas vezes não duplica)
@@ -65,7 +68,7 @@ function renovarTurnstile() {
 let ultimoAvisoCarrinho = 0;
 function avisarCarrinhoAbandonado(forcar) {
   try {
-    if (!carrinho.length || !AppState.slug || ehAparelhoDaLoja()) return;
+    if (!carrinho.length || !AppState.slug || ehAparelhoDaLoja() || mesaQr) return;
     const d = rascunho && rascunho.whatsapp ? rascunho : lerDadosCliente();
     const whatsapp = String(d.whatsapp || '').replace(/\D/g, '');
     if (whatsapp.length < 10) return;
@@ -91,7 +94,8 @@ export async function iniciarVitrine() {
     root.innerHTML = `<div class="card" style="text-align:center; padding:40px 20px;"><h2>${esc(loja.nome)}</h2><p style="color:var(--text-muted); margin-top:8px;">Esta loja está temporariamente indisponível para pedidos online. Volte em breve!</p></div>`;
     return;
   }
-  const storageKey = `carrinho_${AppState.lojaId}`;
+  mesaQr = lerMesaQr(AppState.lojaId);
+  const storageKey = chaveCarrinho();
 
   // Recupera carrinho salvo localmente (custo zero de banco)
   try {
@@ -154,6 +158,7 @@ export async function iniciarVitrine() {
         </div>` : ''}
       </div>
     </div>
+    ${mesaQr ? '<div id="vt-mesa"></div>' : ''}
     ${soRetirada ? '<div class="vt-modo-retirada">🛍️ <strong>Hoje só retirada no balcão</strong> — peça pelo celular e retire sem fila.</div>' : ''}
     ${podeSimular ? `
       <div class="vt-simular">
@@ -178,7 +183,7 @@ export async function iniciarVitrine() {
     `).join('')}
 
     ${pedidosRecentes(AppState.lojaId).filter(p => !p.avaliar).map(p => `
-      <a href="/${AppState.slug}/pedido/${encodeURIComponent(p.id)}" class="card" style="display:flex; justify-content:space-between; align-items:center; gap:8px; text-decoration:none; color:inherit; border:2px solid var(--primary);">
+      <a href="/${AppState.slug}/pedido/${encodeURIComponent(p.id)}" class="card vt-recente" style="display:flex; justify-content:space-between; align-items:center; gap:8px; text-decoration:none; color:inherit; border:2px solid var(--primary);">
         <span>📦 Seu pedido <strong>#${String(p.numero || '').replace(/[^0-9]/g, '')}</strong> está em andamento</span>
         <strong style="color:var(--primary); white-space:nowrap;">Acompanhar →</strong>
       </a>
@@ -197,7 +202,7 @@ export async function iniciarVitrine() {
     <!-- Barra Flutuante do Carrinho -->
     <div id="barra-carrinho" class="vt-carrinho hidden">
       <span class="vt2-qtd" id="carrinho-resumo">0</span>
-      <span class="vt2-ver">🛍️ Ver sacola</span>
+      <span class="vt2-ver">${mesaQr ? '🍽 Ver pedido da mesa' : '🛍️ Ver sacola'}</span>
       <strong id="carrinho-total">R$ 0,00</strong>
     </div>
 
@@ -219,7 +224,7 @@ export async function iniciarVitrine() {
   atualizarBarraCarrinho();
   ouvirSaidaDaPagina();
   ligarSimuladorFrete(loja);
-  mostrarPedirDeNovo(dadosCardapio);
+  if (!mesaQr) mostrarPedirDeNovo(dadosCardapio);
   conferirCarrinhoSalvo(dadosCardapio);
 
   // Avaliação de 1 toque dos pedidos já entregues
@@ -234,7 +239,13 @@ export async function iniciarVitrine() {
     });
   });
 
+  if (mesaQr) iniciarMesaCliente();
   document.getElementById('barra-carrinho').onclick = () => {
+    if (mesaQr) {
+      abrirEnvioMesa({ itens: () => carrinho, salvar: () => { try { localStorage.setItem(chaveCarrinho(), JSON.stringify(carrinho)); } catch (_) {} atualizarBarraCarrinho(); },
+        limpar: () => { carrinho = []; try { localStorage.removeItem(chaveCarrinho()); } catch (_) {} atualizarBarraCarrinho(); } });
+      return;
+    }
     if (!situacao.aberta) {
       showToast(situacao.pausada ? 'A loja pausou os pedidos. Tente em alguns minutos.' : `A loja está fechada. ${situacao.texto.replace('Fechado · ', '').replace(/^./, c => c.toUpperCase())}.`, 5000);
       return;
@@ -651,7 +662,7 @@ function conferirCarrinhoSalvo(dados) {
   const { itens, fora, mudou } = remontarItens(carrinho, dados);
   if (!fora.length && !mudou.length) return;
   carrinho = itens;
-  try { localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho)); } catch (_) {}
+  try { localStorage.setItem(chaveCarrinho(), JSON.stringify(carrinho)); } catch (_) {}
   atualizarBarraCarrinho();
   const avisos = [];
   if (fora.length) avisos.push(`${listaNomes(fora)} ${fora.length === 1 ? 'não está mais disponível e saiu' : 'não estão mais disponíveis e saíram'} da sacola`);
@@ -679,7 +690,7 @@ function mostrarPedirDeNovo(dados) {
       return;
     }
     carrinho = itens.map(i => ({ ...i }));
-    localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho));
+    localStorage.setItem(chaveCarrinho(), JSON.stringify(carrinho));
     atualizarBarraCarrinho();
     if (avisos.length) showToast(`${avisos.join(' · ')}. Confira a sacola antes de enviar.`, 6000);
     abrirModalCheckout();
@@ -691,7 +702,7 @@ function adicionarAoCarrinho(item) {
   const igual = carrinho.find(i => i.produtoId === item.produtoId && JSON.stringify(i.selecoes || {}) === JSON.stringify(item.selecoes || {}) && i.unitarioCentavos === item.unitarioCentavos);
   if (igual && igual.quantidade < 50) igual.quantidade += 1;
   else carrinho.push(item);
-  localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho));
+  localStorage.setItem(chaveCarrinho(), JSON.stringify(carrinho));
   atualizarBarraCarrinho();
   try { navigator.vibrate && navigator.vibrate(40); } catch (_) {}
   showToast(`${item.nome} adicionado!`);
@@ -1077,7 +1088,7 @@ function abrirModalCheckout() {
     if (!item) return;
     if (delta === null || item.quantidade + delta < 1) carrinho.splice(idx, 1);
     else item.quantidade = Math.min(50, item.quantidade + delta);
-    localStorage.setItem(`carrinho_${AppState.lojaId}`, JSON.stringify(carrinho));
+    localStorage.setItem(chaveCarrinho(), JSON.stringify(carrinho));
     atualizarBarraCarrinho();
     if (mapa) { mapa.remove(); mapa = null; }
     if (!carrinho.length) { modal.classList.add('hidden'); return; }
@@ -1642,7 +1653,7 @@ function abrirModalCheckout() {
       rascunho = null; // próximo pedido começa limpo
       guardarUltimoPedido(carrinho);
       carrinho = [];
-      localStorage.removeItem(`carrinho_${AppState.lojaId}`);
+      localStorage.removeItem(chaveCarrinho());
       checkoutToken = novoCheckoutToken();
       cpfNotaDigitado = '';
       salvarPedidoLocal(AppState.lojaId, { id: resultado.id, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });

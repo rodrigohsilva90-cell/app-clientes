@@ -120,6 +120,9 @@ export default {
       if (url.pathname === '/api/mesa' && request.method === 'POST') {
         return mesaApi(request, env);
       }
+      if (url.pathname === '/api/mesa-qr' && request.method === 'POST') {
+        return mesaQrApi(request, env);
+      }
       if (url.pathname === '/api/pdv' && request.method === 'POST') {
         return pdvApi(request, env);
       }
@@ -4402,7 +4405,9 @@ function salaoDaLoja(loja) {
   const s = (loja && loja.salao) || {};
   const n = (v, d, min, max) => { const x = Math.round(Number(v)); return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : d; };
   return { ativo: s.ativo === true, mesas: n(s.mesas, 10, 1, 99), taxaServico: s.taxaServico !== false, taxaPct: n(s.taxaPct, 10, 0, 20), prioridadeMin: n(s.prioridadeMin ?? 10, 10, 0, 15),
-    divisaoTaxa: s.divisaoTaxa === 'caixinha' ? 'caixinha' : 'por_garcom' };
+    divisaoTaxa: s.divisaoTaxa === 'caixinha' ? 'caixinha' : 'por_garcom',
+    // 📲 Pedido pelo QR Code da mesa: 'confirmar' (garçom confirma antes) · 'direto' (vai para a cozinha) · 'desligado' (só cardápio)
+    qrModo: s.qrModo === 'direto' || s.qrModo === 'desligado' ? s.qrModo : 'confirmar' };
 }
 const itemAtivo = (i) => !i.cancelado;
 const subtotalMesa = (m) => (m.itens || []).filter(itemAtivo).reduce((a, i) => a + (Number(i.unitarioCentavos) || 0) * (Number(i.quantidade) || 0), 0);
@@ -4452,7 +4457,8 @@ function partesTaxa(m, salao, taxa) {
   const caixinha = [{ id: 'caixinha', nome: 'Caixinha dos garçons', tipo: 'caixinha', centavos: taxa }];
   if (salao.divisaoTaxa === 'caixinha') return caixinha;
   const porPessoa = new Map();
-  (m.itens || []).filter(itemAtivo).forEach(i => {
+  // Itens lançados no caixa ou que foram direto do QR (sem garçom) não contam: o 10% deles vai para quem atende a mesa
+  (m.itens || []).filter(i => itemAtivo(i) && !i.semGarcom).forEach(i => {
     const id = i.garcomId ? `g_${idPessoa(i.garcomId)}` : idPessoa(i.porUid);
     if (!id) return;
     const x = porPessoa.get(id) || { id, nome: String(i.porNome || 'Equipe').slice(0, 40), v: 0 };
@@ -4490,6 +4496,76 @@ async function conferirGarcom(fs, base, lojaId, uid, g) {
   const ok = x && /^\d{4}$/.test(String(g.pin || '')) && (await hashPin(x.sal, String(g.pin))) === x.hash;
   if (!ok) { anotarErroPin(chave); throw new ErroPedido('PIN do garçom errado.', 403); }
   return { id: x.id, nome: x.nome };
+}
+
+// ---------- Rodada da mesa (usada pelo garçom, pelo caixa e pelo QR Code do cliente) ----------
+const limparSelMesa = (sel) => Object.fromEntries(Object.entries(sel && typeof sel === 'object' ? sel : {}).slice(0, 20).map(([k, v]) => [k, (Array.isArray(v) ? v : []).slice(0, 20).map(n => Math.round(Number(n))).filter(n => Number.isInteger(n) && n >= 0)]));
+// Itens com o preço oficial do cardápio (nunca o preço que veio do aparelho)
+async function montarItensMesa(fs, base, loja, brutos, autor, agora) {
+  const cardapio = await fs.ler(`${base}/publico/cardapio_completo`);
+  const produtos = (cardapio && cardapio.produtos) || [];
+  const novos = brutos.map(b => {
+    const prod = produtos.find(p => p.id === String(b && b.produtoId || ''));
+    if (!prod) throw new ErroPedido('Um item não está mais no cardápio. Atualize a tela.');
+    const q = Number(b.quantidade);
+    if (!Number.isInteger(q) || q < 1 || q > 99) throw new ErroPedido('Quantidade inválida.');
+    const selecoes = limparSelMesa(b.selecoes);
+    const { unitarioCentavos, detalhes } = calcularItemOficial(prod, selecoes, loja);
+    return { id: `i${idCurto()}`, produtoId: prod.id, nome: nomeNoPedido(prod).slice(0, 80), quantidade: q, unitarioCentavos, detalhes,
+      obs: textoLimpo(b.obs, 120) || null, selecoes, cozinha: prod.vaiParaKds !== false, em: agora, ...autor,
+      ...(typeof b.variacao === 'string' && b.variacao ? { variacao: b.variacao.slice(0, 80) } : {}) };
+  });
+  return { novos, produtos };
+}
+// Pedidos do QR e chamados que ficam guardados até 3 horas (depois somem sozinhos)
+const qrRecentes = (lista, agora) => (Array.isArray(lista) ? lista : []).filter(p => p && agora - (Number(p.em) || 0) < 3 * 3600000).slice(-15);
+// Põe a rodada na mesa (abre a conta se estava livre) e monta o ticket da cozinha
+function aplicarRodada(m, raw, nn, novos, chave, autor, salao, agora) {
+  const mesa = m ? { ...m } : { numero: nn, status: 'aberta', abertaEmMs: agora, abertaPorNome: autor.porNome, itens: [], pagamentos: [], rodadas: 0, chaves: [],
+    ...(raw && qrRecentes(raw.qrPedidos, agora).length ? { qrPedidos: qrRecentes(raw.qrPedidos, agora) } : {}),
+    ...(raw && raw.chamado ? { chamado: raw.chamado } : {}) };
+  if ((mesa.itens || []).length + novos.length > 300) throw new ErroPedido('Esta mesa já tem itens demais. Feche a conta e abra de novo.');
+  const rodada = (Number(mesa.rodadas) || 0) + 1;
+  const paraCozinha = novos.filter(i => i.cozinha);
+  const ticketId = paraCozinha.length ? `${nn}_${agora}_${idCurto().slice(0, 4)}` : null;
+  mesa.itens = [...(mesa.itens || []), ...novos.map(i => ({ ...i, rodada, ...(i.cozinha && ticketId ? { ticket: ticketId } : {}) }))];
+  mesa.rodadas = rodada;
+  mesa.status = 'aberta'; // lançou de novo: deixa de estar "fechando"
+  mesa.chaves = [...(mesa.chaves || []), chave].slice(-40);
+  mesa.subtotalCentavos = subtotalMesa(mesa);
+  mesa.ultimoLancamentoMs = agora;
+  mesa.atualizadoEmMs = agora;
+  delete mesa.solicitadoPorNome; delete mesa.solicitadoEmMs;
+  const extras = ticketId ? [{ caminho: `lojas/${autor.lojaId}/cozinha/${ticketId}`, novo: true, dados: {
+    tipo: 'mesa', mesa: nn, rodada, garcomNome: autor.porNome, status: 'novo', pronto: false,
+    ...(autor.origem ? { origem: autor.origem } : {}), ...(autor.clienteNome ? { clienteNome: autor.clienteNome } : {}),
+    itens: paraCozinha.map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade, detalhes: i.detalhes, obs: i.obs })),
+    criadoEm: new Date(agora), criadoEmMs: agora, prioridadeMin: salao.prioridadeMin } }] : [];
+  return { mesa, extras, rodada, ticketId };
+}
+// Estoque: baixa uma vez por lançamento (marcador com a chave)
+async function baixarEstoqueRodada(fs, base, lojaId, loja, nn, chave, uid, novos, produtos) {
+  try {
+    const comEstoque = novos.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); });
+    if (comEstoque.length && await fs.criarSeNaoExiste(`${base}/estoqueAjustes/mesa_${nn}_${chave}`, { acao: 'mesa', mesa: nn, por: uid, em: new Date(), itens: comEstoque.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes })) })) {
+      await baixarEstoque(fs, lojaId, loja, comEstoque);
+    }
+  } catch (err) { console.error('estoque mesa', err && err.message); }
+}
+// Código secreto de cada mesa (vai no QR Code). Fica só no servidor.
+const codigoQr = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join('');
+async function codigosDasMesas(fs, base, salao, trocar) {
+  const caminho = `${base}/segredos/mesasQr`;
+  const atual = (await fs.ler(caminho)) || {};
+  const chaves = trocar ? {} : { ...(atual.chaves || {}) };
+  let mudou = Boolean(trocar);
+  for (let i = 1; i <= salao.mesas; i++) {
+    const n = String(i).padStart(2, '0');
+    if (!chaves[n]) { chaves[n] = codigoQr(); mudou = true; }
+  }
+  if (mudou) await fs.gravarJuntos([{ caminho, dados: { chaves, atualizadoEm: new Date(), ...(trocar ? { trocadoEm: new Date() } : {}) } }]);
+  cacheQrMesa.delete(base);
+  return chaves;
 }
 
 async function mesaApi(request, env) {
@@ -4540,6 +4616,13 @@ async function mesaApi(request, env) {
     }
 
     if (!salao.ativo) throw new ErroPedido('O salão (mesas) está desligado. O dono liga em ⚙ Configurações → 🍽 Salão e mesas.', 409);
+    // ---------- 📲 Códigos dos QR das mesas (só o dono): ver/criar ou trocar todos ----------
+    if (acao === 'qrCodigos' || acao === 'qrTrocar') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono imprime ou troca os QR das mesas.', 403);
+      const chaves = await codigosDasMesas(fs, base, salao, acao === 'qrTrocar');
+      if (acao === 'qrTrocar') { try { await gravarLogPdv(fs, lojaId, { operadorId: uid, operadorNome: nome || 'Dono', papel, acao: 'QR_MESAS_TROCADOS', detalhes: { mesas: salao.mesas } }); } catch (_) {} }
+      return jsonResponse({ ok: true, chaves, slug: loja.slug || null });
+    }
     const nn = String(corpo.mesa || '').padStart(2, '0');
     if (!MESA_OK.test(nn) || Number(nn) < 1 || Number(nn) > salao.mesas) throw new ErroPedido('Mesa inválida.');
     // Quem lançou: o garçom escolhido no tablet (com PIN) ou a própria conta
@@ -4547,58 +4630,95 @@ async function mesaApi(request, env) {
     const autor = { porUid: uid, porNome: (garcom ? garcom.nome : nome) || 'Equipe', ...(garcom ? { garcomId: garcom.id } : {}) };
     const agora = Date.now();
 
-    // ---------- Lançar uma rodada ----------
+    // ---------- Lançar uma rodada (garçom; ou o caixa: "pôr na conta da mesa") ----------
     if (acao === 'lancar') {
       const chave = String(corpo.chave || '');
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(chave)) throw new ErroPedido('Envio inválido. Tente de novo.');
       const brutos = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 60) : [];
       if (!brutos.length) throw new ErroPedido('Escolha pelo menos um item.');
-      const cardapio = await fs.ler(`${base}/publico/cardapio_completo`);
-      const produtos = (cardapio && cardapio.produtos) || [];
-      const limparSel = (sel) => Object.fromEntries(Object.entries(sel && typeof sel === 'object' ? sel : {}).slice(0, 20).map(([k, v]) => [k, (Array.isArray(v) ? v : []).slice(0, 20).map(n => Math.round(Number(n))).filter(n => Number.isInteger(n) && n >= 0)]));
-      const novos = brutos.map(b => {
-        const prod = produtos.find(p => p.id === String(b && b.produtoId || ''));
-        if (!prod) throw new ErroPedido('Um item não está mais no cardápio. Atualize a tela.');
-        const q = Number(b.quantidade);
-        if (!Number.isInteger(q) || q < 1 || q > 99) throw new ErroPedido('Quantidade inválida.');
-        const selecoes = limparSel(b.selecoes);
-        const { unitarioCentavos, detalhes } = calcularItemOficial(prod, selecoes, loja);
-        return { id: `i${idCurto()}`, produtoId: prod.id, nome: nomeNoPedido(prod).slice(0, 80), quantidade: q, unitarioCentavos, detalhes,
-          obs: textoLimpo(b.obs, 120) || null, selecoes, cozinha: prod.vaiParaKds !== false, em: agora, ...autor,
-          ...(typeof b.variacao === 'string' && b.variacao ? { variacao: b.variacao.slice(0, 80) } : {}) };
-      });
-      let ticketId = null;
-      const resp = await mexerNaMesa(fs, base, nn, (m) => {
+      const peloCaixa = corpo.origem === 'caixa';
+      if (peloCaixa && !caixa) throw new ErroPedido('Só o caixa lança pelo caixa.', 403);
+      // Lançado no caixa: o 10% desses itens vai para o garçom que atende a mesa (regra do salão)
+      const autorRodada = { ...autor, lojaId, ...(peloCaixa ? { origem: 'caixa', semGarcom: true } : {}) };
+      const { novos, produtos } = await montarItensMesa(fs, base, loja, brutos, autorRodada, agora);
+      novos.forEach(i => { delete i.lojaId; });
+      const resp = await mexerNaMesa(fs, base, nn, (m, raw) => {
         if (m && (m.chaves || []).includes(chave)) return { resposta: { ok: true, repetido: true } };
-        const mesa = m ? { ...m } : { numero: nn, status: 'aberta', abertaEmMs: agora, abertaPorNome: autor.porNome, itens: [], pagamentos: [], rodadas: 0, chaves: [] };
-        if ((mesa.itens || []).length + novos.length > 300) throw new ErroPedido('Esta mesa já tem itens demais. Feche a conta e abra de novo.');
-        const rodada = (Number(mesa.rodadas) || 0) + 1;
-        const paraCozinha = novos.filter(i => i.cozinha);
-        ticketId = paraCozinha.length ? `${nn}_${agora}_${idCurto().slice(0, 4)}` : null;
-        mesa.itens = [...(mesa.itens || []), ...novos.map(i => ({ ...i, rodada, ...(i.cozinha && ticketId ? { ticket: ticketId } : {}) }))];
-        mesa.rodadas = rodada;
-        mesa.status = 'aberta'; // lançou de novo: deixa de estar "fechando"
-        mesa.chaves = [...(mesa.chaves || []), chave].slice(-40);
-        mesa.subtotalCentavos = subtotalMesa(mesa);
-        mesa.ultimoLancamentoMs = agora;
-        mesa.atualizadoEmMs = agora;
-        delete mesa.solicitadoPorNome; delete mesa.solicitadoEmMs;
-        const extras = ticketId ? [{ caminho: `${base}/cozinha/${ticketId}`, novo: true, dados: {
-          tipo: 'mesa', mesa: nn, rodada, garcomNome: autor.porNome, status: 'novo', pronto: false,
-          itens: paraCozinha.map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade, detalhes: i.detalhes, obs: i.obs })),
-          criadoEm: new Date(agora), criadoEmMs: agora, prioridadeMin: salao.prioridadeMin } }] : [];
-        return { mesa, extras, resposta: { ok: true, rodada, ticketId, conta: contaMesa(mesa, salao) } };
+        const r = aplicarRodada(m, raw, nn, novos, chave, autorRodada, salao, agora);
+        return { mesa: r.mesa, extras: r.extras, resposta: { ok: true, rodada: r.rodada, ticketId: r.ticketId, conta: contaMesa(r.mesa, salao) } };
       });
-      // Estoque: baixa uma vez por lançamento (marcador com a chave)
-      if (!resp.repetido) {
-        try {
-          const comEstoque = novos.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); });
-          if (comEstoque.length && await fs.criarSeNaoExiste(`${base}/estoqueAjustes/mesa_${nn}_${chave}`, { acao: 'mesa', mesa: nn, por: uid, em: new Date(), itens: comEstoque.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes })) })) {
-            await baixarEstoque(fs, lojaId, loja, comEstoque);
-          }
-        } catch (err) { console.error('estoque mesa', err && err.message); }
-      }
+      if (!resp.repetido) await baixarEstoqueRodada(fs, base, lojaId, loja, nn, chave, uid, novos, produtos);
       return jsonResponse(resp);
+    }
+
+    // ---------- 📲 Pedido que o cliente mandou pelo QR Code: confirmar (vai para a cozinha) ou recusar ----------
+    if (acao === 'qrConfirmar' || acao === 'qrRecusar') {
+      const qrId = String(corpo.qrId || '');
+      const lido = await fs.ler(`${base}/mesas/${nn}`);
+      const pq = lido && (lido.qrPedidos || []).find(p => p.id === qrId);
+      if (!pq) throw new ErroPedido('Este pedido não está mais na mesa. Atualize a tela.', 404);
+      if (acao === 'qrRecusar') {
+        const motivo = textoLimpo(corpo.motivo, 80) || null;
+        const resp = await mexerNaMesa(fs, base, nn, (m, raw) => {
+          const fonte = m || raw;
+          const atual = fonte && (fonte.qrPedidos || []).find(p => p.id === qrId);
+          if (!atual) throw new ErroPedido('Este pedido não está mais na mesa.', 404);
+          if (atual.status === 'recusado') return { resposta: { ok: true, repetido: true } };
+          if (atual.status !== 'pendente') throw new ErroPedido('Este pedido já foi para a cozinha. Para tirar, use Estornar.', 409);
+          const mesa = { ...fonte, qrPedidos: fonte.qrPedidos.map(p => (p.id === qrId ? { ...p, status: 'recusado', porNome: autor.porNome, motivo, respondidoEm: agora } : p)), atualizadoEmMs: agora };
+          return { mesa, resposta: { ok: true } };
+        });
+        return jsonResponse(resp);
+      }
+      // Confirmar: o garçom pode ter mudado os itens antes (✏️ Mudar antes)
+      const brutos = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 60) : (pq.itens || []);
+      if (!brutos.length) throw new ErroPedido('O pedido ficou sem itens. Use Recusar.');
+      const chave = `qr_${qrId}`.slice(0, 64);
+      const autorRodada = { ...autor, lojaId, origem: 'qr', clienteNome: pq.nome || null };
+      const { novos, produtos } = await montarItensMesa(fs, base, loja, brutos, autorRodada, agora);
+      novos.forEach(i => { delete i.lojaId; });
+      const resp = await mexerNaMesa(fs, base, nn, (m, raw) => {
+        const fonte = m || raw;
+        const atual = fonte && (fonte.qrPedidos || []).find(p => p.id === qrId);
+        if (!atual) throw new ErroPedido('Este pedido não está mais na mesa.', 404);
+        if (atual.status === 'confirmado') return { resposta: { ok: true, repetido: true } };
+        if (atual.status !== 'pendente') throw new ErroPedido('Este pedido foi recusado.', 409);
+        const r = aplicarRodada(m, raw, nn, novos, chave, autorRodada, salao, agora);
+        r.mesa.qrPedidos = (r.mesa.qrPedidos || fonte.qrPedidos).map(p => (p.id === qrId ? { ...p, status: 'confirmado', porNome: autor.porNome, rodada: r.rodada, ticket: r.ticketId, mudado: Array.isArray(corpo.itens), respondidoEm: agora } : p));
+        return { mesa: r.mesa, extras: r.extras, resposta: { ok: true, rodada: r.rodada, ticketId: r.ticketId, conta: contaMesa(r.mesa, salao) } };
+      });
+      if (!resp.repetido) await baixarEstoqueRodada(fs, base, lojaId, loja, nn, chave, uid, novos, produtos);
+      return jsonResponse(resp);
+    }
+
+    // ---------- 🙋 Chamado do cliente (garçom / conta) atendido ----------
+    if (acao === 'atender') {
+      const resp = await mexerNaMesa(fs, base, nn, (m, raw) => {
+        const fonte = m || raw;
+        if (!fonte || !fonte.chamado) return { resposta: { ok: true, repetido: true } };
+        const mesa = { ...fonte, atualizadoEmMs: agora };
+        delete mesa.chamado;
+        return { mesa, resposta: { ok: true } };
+      });
+      return jsonResponse(resp);
+    }
+
+    // ---------- 💵 Caixa: "cobrar agora e levar na mesa" (já pago; não entra na conta da mesa) ----------
+    if (acao === 'levarMesa') {
+      if (!caixa) throw new ErroPedido('Só o caixa manda pedido pago para a mesa.', 403);
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9]{6,64}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+      const brutos = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 60) : [];
+      const { novos } = await montarItensMesa(fs, base, loja, brutos, {}, agora);
+      const paraCozinha = novos.filter(i => i.cozinha);
+      const ticketId = `${nn}_pdv_${pedidoId}`;
+      if (paraCozinha.length) {
+        await fs.criarSeNaoExiste(`${base}/cozinha/${ticketId}`, {
+          tipo: 'mesa', mesa: nn, levar: true, pago: true, pedidoId, numeroPedido: Number(corpo.numeroPedido) || null, garcomNome: `Caixa · ${autor.porNome}`.slice(0, 60), origem: 'caixa',
+          status: 'novo', pronto: false, itens: paraCozinha.map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade, detalhes: i.detalhes, obs: i.obs })),
+          criadoEm: new Date(agora), criadoEmMs: agora, prioridadeMin: salao.prioridadeMin });
+      }
+      return jsonResponse({ ok: true, ticketId: paraCozinha.length ? ticketId : null });
     }
 
     // ---------- Pedir / desfazer o fechamento ----------
@@ -4663,7 +4783,8 @@ async function mesaApi(request, env) {
           pagamentos: [...(destino.pagamentos || []), ...(de.pagamentos || [])],
           rodadas: Math.max(Number(destino.rodadas) || 0, Number(de.rodadas) || 0),
           chaves: [...(destino.chaves || []), ...(de.chaves || [])].slice(-40),
-          juntadaCom: [...(destino.juntadaCom || []), nn]
+          juntadaCom: [...(destino.juntadaCom || []), nn],
+          qrPedidos: [...qrRecentes(destino.qrPedidos, agora), ...qrRecentes(de.qrPedidos, agora)].slice(-15)
         } : { ...de, numero: para, atualizadoEmMs: agora, transferidaDe: nn };
         juntou.subtotalCentavos = subtotalMesa(juntou);
         const ok = await fs.gravarJuntos([
@@ -4746,6 +4867,152 @@ async function mesaApi(request, env) {
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('mesaApi', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível concluir. Tente de novo.' }, 500);
+  }
+}
+
+// =====================================================================
+// 📲 PEDIDO PELO QR CODE DA MESA (público, sem login)
+// - O QR de cada mesa tem um código secreto (segredos/mesasQr). Sem o código certo, nada é feito.
+// - 'confirmar': o pedido fica esperando o garçom (qrPedidos na mesa). 'direto': vira rodada na hora.
+// - O cliente vê só a conta da própria mesa (itens e valores; nunca dados de outras mesas).
+// =====================================================================
+const cacheQrMesa = new Map();
+async function lojaEQrDaMesa(fs, base) {
+  const agora = Date.now();
+  const c = cacheQrMesa.get(base);
+  if (c && c.expira > agora) return c;
+  const [loja, seg] = await Promise.all([fs.ler(base), fs.ler(`${base}/segredos/mesasQr`)]);
+  const x = { loja, chaves: (seg && seg.chaves) || {}, expira: agora + 60000 };
+  cacheQrMesa.set(base, x);
+  if (cacheQrMesa.size > 300) cacheQrMesa.clear();
+  return x;
+}
+function mesmoTexto(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (!a || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const ESTADO_TICKET = { novo: 'fila', preparo: 'preparo', servido: 'servido' };
+function mesaParaCliente(m, salao, cid, tickets) {
+  const conta = m ? contaMesa(m, salao) : { subtotal: 0, taxa: 0, comTaxa: false, total: 0, pago: 0, falta: 0 };
+  const itens = m ? (m.itens || []).filter(itemAtivo).map(i => ({ nome: i.nome, quantidade: i.quantidade, valorCentavos: i.unitarioCentavos * i.quantidade, detalhes: (i.detalhes || []).slice(0, 6), rodada: i.rodada })) : [];
+  const meus = (m ? m.qrPedidos : null) || [];
+  return {
+    aberta: Boolean(m), status: m ? m.status : 'livre', itens, conta: { ...conta, pct: salao.taxaPct },
+    chamado: m && m.chamado ? { tipo: m.chamado.tipo, em: m.chamado.em } : null,
+    pedidos: meus.filter(p => cid && p.cid === cid).slice(-5).map(p => {
+      const t = p.ticket ? tickets[p.ticket] : null;
+      const cozinha = p.status !== 'confirmado' ? null : !p.ticket ? 'sem_cozinha' : t === undefined ? null : !t ? 'servido' : t.pronto ? 'pronto' : (ESTADO_TICKET[t.status] || 'fila');
+      return { id: p.id, status: p.status, cozinha, em: p.em, totalCentavos: p.totalCentavos, porNome: p.status === 'pendente' ? null : p.porNome || null, motivo: p.motivo || null,
+        itens: (p.itens || []).map(i => ({ nome: i.nome, quantidade: i.quantidade })) };
+    })
+  };
+}
+
+async function mesaQrApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`mqr:${ip}`, 150)) throw new ErroPedido('Muitos toques seguidos. Espere um pouquinho.', 429);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
+    const nn = String(corpo.mesa || '').padStart(2, '0');
+    const k = String(corpo.k || '');
+    if (!MESA_OK.test(nn) || !/^[A-Za-z0-9]{8,40}$/.test(k)) throw new ErroPedido('Este QR Code não é válido. Peça ajuda ao garçom.', 403);
+    const fs = await firestore(env);
+    const base = `lojas/${lojaId}`;
+    const { loja, chaves } = await lojaEQrDaMesa(fs, base);
+    if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+    const salao = salaoDaLoja(loja);
+    if (!temPro(loja) || !salao.ativo || Number(nn) > salao.mesas || !mesmoTexto(chaves[nn], k)) {
+      throw new ErroPedido('Este QR Code está desatualizado. Peça ajuda ao garçom.', 403);
+    }
+    const acao = String(corpo.acao || 'status');
+    const cid = /^[A-Za-z0-9]{8,40}$/.test(String(corpo.cid || '')) ? String(corpo.cid) : '';
+    const agora = Date.now();
+    const modo = salao.qrModo;
+    const ler = async () => {
+      const lido = await fs.ler(`${base}/mesas/${nn}`);
+      const m = lido && lido.status && lido.status !== 'livre' ? lido : null;
+      // Estado na cozinha dos pedidos deste cliente (até 3 rodadas)
+      const tickets = {};
+      const ids = ((lido && lido.qrPedidos) || []).filter(p => cid && p.cid === cid && p.ticket).slice(-3).map(p => p.ticket);
+      await Promise.all(ids.map(async id => { tickets[id] = await fs.ler(`${base}/cozinha/${id}`).catch(() => undefined); }));
+      // Livre mas com pedido esperando o garçom: mostra os pedidos do cliente mesmo assim
+      const vis = m || (lido && (lido.qrPedidos || []).length ? { ...lido, itens: [], pagamentos: [] } : null);
+      const r = mesaParaCliente(vis, salao, cid, tickets);
+      if (!m) { r.aberta = false; r.status = 'livre'; }
+      return r;
+    };
+    const basico = { ok: true, mesa: nn, modo, loja: String(loja.nome || '').slice(0, 60), taxaPct: salao.taxaServico ? salao.taxaPct : 0 };
+
+    if (acao === 'status' || acao === 'entrar') {
+      if (modo === 'desligado') return jsonResponse(basico);
+      return jsonResponse({ ...basico, ...(await ler()) });
+    }
+    if (modo === 'desligado') throw new ErroPedido('Nesta loja, os pedidos da mesa são feitos com o garçom.', 409);
+
+    // ---------- Mandar um pedido para a mesa ----------
+    if (acao === 'pedir') {
+      if (!cid) throw new ErroPedido('Atualize a página e tente de novo.');
+      const chave = String(corpo.chave || '');
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(chave)) throw new ErroPedido('Envio inválido. Tente de novo.');
+      if (!dentroDoLimite(`mqrp:${lojaId}:${nn}`, 12)) throw new ErroPedido('Muitos pedidos seguidos nesta mesa. Chame o garçom.', 429);
+      const brutos = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 30) : [];
+      if (!brutos.length) throw new ErroPedido('Escolha pelo menos um item.');
+      const nomeCliente = textoLimpo(corpo.nome, 30) || null;
+      const direto = modo === 'direto';
+      const autor = direto ? { lojaId, porUid: 'qr', porNome: `📲 ${nomeCliente || 'Cliente'}`, origem: 'qr', semGarcom: true, ...(nomeCliente ? { clienteNome: nomeCliente } : {}) } : {};
+      const { novos, produtos } = await montarItensMesa(fs, base, loja, brutos, autor, agora);
+      novos.forEach(i => { delete i.lojaId; });
+      if (novos.reduce((a, i) => a + i.quantidade, 0) > 40) throw new ErroPedido('Pedido grande demais pelo celular. Chame o garçom.');
+      const qrId = `q${idCurto()}`;
+      const resumo = { id: qrId, chave, cid, nome: nomeCliente, em: agora, totalCentavos: novos.reduce((a, i) => a + i.unitarioCentavos * i.quantidade, 0),
+        itens: novos.map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, detalhes: i.detalhes, obs: i.obs, selecoes: i.selecoes, ...(i.variacao ? { variacao: i.variacao } : {}) })) };
+      const resp = await mexerNaMesa(fs, base, nn, (m, raw) => {
+        const fonte = m || raw;
+        const lista = qrRecentes(fonte && fonte.qrPedidos, agora);
+        const repetido = lista.find(p => p.chave === chave);
+        if (repetido) return { resposta: { ok: true, repetido: true, id: repetido.id } };
+        if (lista.filter(p => p.status === 'pendente').length >= 4) throw new ErroPedido('Já tem pedidos desta mesa esperando o garçom. Aguarde a confirmação.', 409);
+        if (direto) {
+          const r = aplicarRodada(m, raw, nn, novos, `qr_${qrId}`, autor, salao, agora);
+          r.mesa.qrPedidos = [...qrRecentes(r.mesa.qrPedidos, agora).filter(p => p.id !== qrId), { ...resumo, status: 'confirmado', porNome: 'automático', rodada: r.rodada, ticket: r.ticketId, respondidoEm: agora }].slice(-15);
+          r.mesa.alertaQrMs = agora;
+          return { mesa: r.mesa, extras: r.extras, resposta: { ok: true, id: qrId, direto: true } };
+        }
+        const mesa = { ...(fonte || { numero: nn, status: 'livre' }), qrPedidos: [...lista, { ...resumo, status: 'pendente' }].slice(-15), alertaQrMs: agora, atualizadoEmMs: agora };
+        return { mesa, resposta: { ok: true, id: qrId, direto: false } };
+      });
+      if (direto && !resp.repetido) await baixarEstoqueRodada(fs, base, lojaId, loja, nn, `qr_${qrId}`, 'qr', novos, produtos);
+      return jsonResponse({ ...basico, ...resp, ...(await ler()) });
+    }
+
+    // ---------- 🙋 Chamar o garçom / 💳 Pedir a conta ----------
+    if (acao === 'chamar') {
+      const tipo = corpo.tipo === 'conta' ? 'conta' : 'garcom';
+      const nomeCliente = textoLimpo(corpo.nome, 30) || null;
+      if (!dentroDoLimite(`mqrc:${lojaId}:${nn}`, 10)) throw new ErroPedido('O garçom já foi chamado. Aguarde um pouquinho.', 429);
+      await mexerNaMesa(fs, base, nn, (m, raw) => {
+        const fonte = m || raw;
+        if (tipo === 'conta' && !m) throw new ErroPedido('Ainda não tem conta aberta nesta mesa.', 409);
+        if (fonte && fonte.chamado && fonte.chamado.tipo === tipo && agora - fonte.chamado.em < 30000) return { resposta: { ok: true, repetido: true } };
+        const mesa = { ...(fonte || { numero: nn, status: 'livre' }), chamado: { tipo, em: agora, nome: nomeCliente }, atualizadoEmMs: agora };
+        if (tipo === 'conta') { mesa.status = 'fechando'; mesa.solicitadoPorNome = `📲 ${nomeCliente || 'Cliente'} (pelo QR)`; mesa.solicitadoEmMs = agora; }
+        return { mesa, resposta: { ok: true } };
+      });
+      return jsonResponse({ ...basico, ...(await ler()) });
+    }
+
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('mesaQrApi', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível concluir. Tente de novo.' }, 500);
   }
 }
