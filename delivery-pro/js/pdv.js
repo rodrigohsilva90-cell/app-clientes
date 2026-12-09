@@ -2546,6 +2546,36 @@ export async function emitirNfce(pedidoId, botao, saida) {
 let mesasAbertas = [];
 let renderContaMesa = null; // conta aberta na tela: redesenha quando a mesa muda (garçom lançou, outro caixa recebeu)
 const fechandoVistos = new Set();
+// Divisão da conta por pessoas: fica guardada neste aparelho até a mesa fechar (vale mesmo fechando a tela ou recarregando).
+// Cada parte é calculada sobre o que ainda falta, dividido por quem ainda não pagou: a última parte fecha a conta certinho.
+const chaveDivMesa = () => `pdv_divMesa_${AppState.lojaId}`;
+const lerDivs = () => { try { return JSON.parse(localStorage.getItem(chaveDivMesa()) || '{}') || {}; } catch (_) { return {}; } };
+const gravarDivs = (d) => { try { if (Object.keys(d).length) localStorage.setItem(chaveDivMesa(), JSON.stringify(d)); else localStorage.removeItem(chaveDivMesa()); } catch (_) {} };
+function divMesa(x) {
+  const d = lerDivs()[x.id];
+  return d && d.abertaEm === (Number(x.abertaEmMs) || 0) ? { pessoas: d.pessoas, pagas: d.pagas || 0 } : { pessoas: 1, pagas: 0 };
+}
+function gravarDivMesa(x, div) {
+  const d = lerDivs();
+  if (div && div.pessoas > 1) d[x.id] = { abertaEm: Number(x.abertaEmMs) || 0, pessoas: div.pessoas, pagas: div.pagas || 0 };
+  else delete d[x.id];
+  gravarDivs(d);
+}
+function limparDivsFechadas() {
+  const d = lerDivs();
+  let mudou = false;
+  for (const k of Object.keys(d)) {
+    const x = mesasAbertas.find(m => m.id === k);
+    if (!x || (Number(x.abertaEmMs) || 0) !== d[k].abertaEm) { delete d[k]; mudou = true; }
+  }
+  if (mudou) gravarDivs(d);
+}
+export function calcDivisao(falta, div) {
+  const pessoas = Math.max(1, Math.min(30, Math.floor(Number(div && div.pessoas) || 1)));
+  const pagas = Math.max(0, Math.min(pessoas, Math.floor(Number(div && div.pagas) || 0)));
+  const restantes = pessoas - pagas;
+  return { pessoas, pagas, restantes, parte: pessoas > 1 && restantes > 0 ? Math.ceil(falta / restantes) : falta };
+}
 function ligarMesasPdv() {
   if (!salaoDaLoja(AppState.lojaDados).ativo) return;
   const btn = $('[data-mesas]');
@@ -2555,6 +2585,7 @@ function ligarMesasPdv() {
   let primeira = true;
   desligar.push(onSnapshot(collection(db, 'lojas', AppState.lojaId, 'mesas'), (s) => {
     mesasAbertas = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => m.status && m.status !== 'livre').sort((a, b) => Number(a.id) - Number(b.id));
+    limparDivsFechadas();
     const fechando = mesasAbertas.filter(m => m.status === 'fechando');
     const nova = fechando.some(m => !fechandoVistos.has(`${m.id}:${m.solicitadoEmMs || 0}`));
     fechando.forEach(m => fechandoVistos.add(`${m.id}:${m.solicitadoEmMs || 0}`));
@@ -2615,14 +2646,23 @@ function abrirMesasCaixa() {
 }
 
 function abrirContaMesa(numero) {
-  let pessoas = 1;
+  let mudando = false; // "Mudar divisão" depois que alguém já pagou
   const m = abrirModal('<div data-conta></div>', null, 'pdv-modal-mesa');
   const caixa = m.el.querySelector('[data-conta]');
   const render = () => {
     const x = mesasAbertas.find(y => y.id === numero);
     if (!x) { caixa.innerHTML = `<h3>Mesa ${esc(numero)}</h3><p>✅ Conta fechada. A mesa está livre.</p><button type="button" class="pdv-finalizar" data-ok>OK</button>`; caixa.querySelector('[data-ok]').onclick = () => m.fechar(); return; }
     const c = contaMesaPdv(x);
-    const parte = pessoas > 1 ? Math.ceil(c.falta / pessoas) : c.falta;
+    const d = calcDivisao(c.falta, divMesa(x));
+    const { pessoas, parte } = d;
+    const minimo = d.pagas + 1;
+    const mudarPessoas = (n) => {
+      n = Math.max(minimo, Math.min(30, Math.floor(Number(n) || 0)));
+      gravarDivMesa(x, { pessoas: n, pagas: d.pagas });
+      render();
+    };
+    const travado = d.pagas > 0 && !mudando;
+    const s = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
     caixa.innerHTML = `
       <h3>🍽 Mesa ${esc(numero)} ${x.status === 'fechando' ? '<small class="pdv-mesa-tag">🧾 pediu a conta</small>' : ''}</h3>
       <div class="pdv-mesa-itens">${itensJuntos(x).map(i => `<div class="pdv-mesa-item"><span>${i.quantidade}x ${esc(i.nome)}${i.detalhes.length ? `<small>${esc(i.detalhes.join(' • '))}</small>` : ''}</span><b>${reais(i.unitarioCentavos * i.quantidade)}</b></div>`).join('') || '<p class="gc-dica">Sem itens.</p>'}</div>
@@ -2632,17 +2672,32 @@ function abrirContaMesa(numero) {
         <div class="pdv-mesa-total"><span>Total</span><b>${reais(c.total)}</b></div>
         ${c.pago ? `<div><span>Já pago</span><b>− ${reais(c.pago)}</b></div><div class="pdv-mesa-total"><span>Falta</span><b>${reais(c.falta)}</b></div>` : ''}
       </div>
+      ${travado ? `
+      <div class="pdv-mesa-dividir pdv-mesa-div-info">
+        <span>Dividida por <b>${pessoas}</b>: ${d.restantes ? `pessoa <b>${d.pagas + 1} de ${pessoas}</b> · ${reais(parte)} por pessoa · falta${d.restantes === 1 ? '' : 'm'} ${s(d.restantes, 'pessoa', 'pessoas')}` : `as ${pessoas} partes já foram pagas`}</span>
+        <button type="button" class="btn-outline-sm" data-mudar-div>Mudar divisão</button></div>` : `
       <div class="pdv-mesa-dividir"><span>Dividir por</span>
-        <button type="button" data-pmenos aria-label="Menos uma pessoa">−</button><b>${pessoas}</b><button type="button" data-pmais aria-label="Mais uma pessoa">+</button>
-        <span>${pessoas > 1 ? `= <strong>${reais(parte)}</strong> por pessoa` : 'pessoa'}</span></div>
+        <button type="button" data-pmenos aria-label="Menos uma pessoa" ${pessoas <= minimo ? 'disabled' : ''}>−</button><input type="number" inputmode="numeric" min="${minimo}" max="30" value="${pessoas}" data-pessoas aria-label="Número de pessoas" /><button type="button" data-pmais aria-label="Mais uma pessoa" ${pessoas >= 30 ? 'disabled' : ''}>+</button>
+        <span>${pessoas > 1 ? `= <strong>${reais(parte)}</strong> por pessoa${d.pagas ? ` · já ${d.pagas === 1 ? 'pagou 1' : `pagaram ${d.pagas}`}` : ''}` : 'pessoa'}</span>
+        ${d.pagas ? '<button type="button" class="btn-outline-sm" data-div-ok>Pronto</button>' : ''}</div>`}
+      ${d.pagas && !d.restantes && c.falta ? `<p class="gc-dica">Todo mundo já pagou a sua parte, mas ainda falta ${reais(c.falta)}. Receba o resto ou mude a divisão.</p>` : ''}
       <div class="pdv-mesa-botoes">
         <button type="button" class="pdv-finalizar" data-receber="${c.falta}" ${c.falta ? '' : 'disabled'}>RECEBER TUDO · ${reais(c.falta)}</button>
-        ${pessoas > 1 && c.falta > parte ? `<button type="button" class="btn-outline-sm" data-receber="${parte}">Receber 1 parte · ${reais(parte)}</button>` : ''}
+        ${pessoas > 1 && d.restantes > 1 && c.falta > parte ? `<button type="button" class="btn-outline-sm" data-receber="${parte}" data-pessoa>Receber 1 parte (pessoa ${d.pagas + 1} de ${pessoas}) · ${reais(parte)}</button>` : ''}
         <button type="button" class="btn-outline-sm" data-outro>Receber outro valor</button>
         <button type="button" class="btn-outline-sm" data-voltar-mesas>← Outras mesas</button>
       </div>`;
-    caixa.querySelector('[data-pmenos]').onclick = () => { pessoas = Math.max(1, pessoas - 1); render(); };
-    caixa.querySelector('[data-pmais]').onclick = () => { pessoas = Math.min(30, pessoas + 1); render(); };
+    const q = (sel) => caixa.querySelector(sel);
+    if (q('[data-pmenos]')) q('[data-pmenos]').onclick = () => mudarPessoas(pessoas - 1);
+    if (q('[data-pmais]')) q('[data-pmais]').onclick = () => mudarPessoas(pessoas + 1);
+    const campo = q('[data-pessoas]');
+    if (campo) {
+      campo.onfocus = () => campo.select();
+      campo.onchange = () => mudarPessoas(campo.value);
+      campo.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); campo.blur(); } };
+    }
+    if (q('[data-mudar-div]')) q('[data-mudar-div]').onclick = () => { mudando = true; render(); const f = q('[data-pessoas]'); if (f) f.focus(); };
+    if (q('[data-div-ok]')) q('[data-div-ok]').onclick = () => { mudando = false; render(); };
     caixa.querySelector('[data-voltar-mesas]').onclick = () => { m.fechar(true); abrirMesasCaixa(); };
     const tx = caixa.querySelector('[data-taxa]');
     if (tx) tx.onchange = async () => {
@@ -2650,14 +2705,15 @@ function abrirContaMesa(numero) {
       try { await apiMesa({ acao: 'taxa', mesa: numero, ativo: tx.checked }); }
       catch (err) { showToast(err instanceof TypeError ? 'Sem internet. Tente de novo.' : err.message, 6000); tx.checked = !tx.checked; tx.disabled = false; }
     };
-    caixa.querySelectorAll('[data-receber]').forEach(b => b.onclick = () => receberMesa(numero, Number(b.dataset.receber), m));
+    caixa.querySelectorAll('[data-receber]').forEach(b => b.onclick = () => receberMesa(numero, Number(b.dataset.receber), m, b.hasAttribute('data-pessoa')));
     caixa.querySelector('[data-outro]').onclick = () => {
-      const t = prompt(`Quanto vai receber agora da mesa ${numero}? (falta ${reais(c.falta)})`);
+      const dividida = pessoas > 1 && d.restantes > 0;
+      const t = prompt(`Quanto vai receber agora da mesa ${numero}? (falta ${reais(c.falta)})${dividida ? `\nConta como a parte da pessoa ${d.pagas + 1} de ${pessoas}; as próximas partes se ajustam sozinhas.` : ''}`);
       if (t === null) return;
       const v = paraCentavos(t);
       if (!v || v < 1) return showToast('Valor inválido. Use o formato 50,00.');
       if (v > c.falta) return showToast(`Falta só ${reais(c.falta)}.`);
-      receberMesa(numero, v, m);
+      receberMesa(numero, v, m, dividida);
     };
   };
   renderContaMesa = render;
@@ -2665,7 +2721,8 @@ function abrirContaMesa(numero) {
   render();
 }
 
-async function receberMesa(numero, valor, modalConta) {
+async function receberMesa(numero, valor, modalConta, contaPessoa = false) {
+  const mx = mesasAbertas.find(y => y.id === numero); // guarda a mesa de agora (a divisão é por abertura da mesa)
   if (!estado.caixaAberto || !estado.turnoId) { showToast('Abra o caixa primeiro.'); return; }
   const outro = turnoDeOutro();
   if (outro) return showToast(`Este caixa está com o turno de ${outro} aberto.`, 6000);
@@ -2682,6 +2739,11 @@ async function receberMesa(numero, valor, modalConta) {
       if (!semNet) { showToast(err.message, 7000); return abrirContaMesa(numero); }
       if (!confirm('📵 Sem internet: o pagamento da mesa ainda não foi anotado. Tentar de novo? (Cancelar = não registra a venda; devolva o valor ao cliente)')) return;
     }
+  }
+  // Divisão por pessoas: mais uma pessoa pagou (ou a mesa fechou e a divisão some)
+  if (mx) {
+    if (r.fechou) gravarDivMesa(mx, null);
+    else if (contaPessoa) { const dv = divMesa(mx); if (dv.pessoas > 1) gravarDivMesa(mx, { pessoas: dv.pessoas, pagas: Math.min(dv.pessoas, dv.pagas + 1) }); }
   }
   await registrarMesa({ numero, pedidoId, valor, r, pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, docNota: pag.docNota });
 }

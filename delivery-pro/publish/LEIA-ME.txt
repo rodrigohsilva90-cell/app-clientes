@@ -865,3 +865,13 @@ v178 (09/12/2026) — 📊 Relatório de vendas com a mesma regra do fechamento 
 - Mesa paga em partes conta como 1 pedido (valor = soma das partes). Linha "Mesa" em "Como pediram".
 - Teste com o exemplo do documento: antes R$ 246,00 / 6 pedidos; agora R$ 158,00 / 2 pedidos, 10% R$ 10,00, consumo R$ 20,00, em andamento 1 (R$ 58,00). Telas (computador, celular claro e escuro) sem erros.
 - sw.js: delivery-pro-v178.
+
+v179 (09/12/2026) — 🍽 Divisão da conta da mesa no caixa (erro achado na conferência)
+- Dá para DIGITAR o número de pessoas (tocar no número); os botões − e + continuam.
+- A divisão fica guardada no aparelho do caixa até a mesa fechar: depois que alguém paga, a conta reabre em "pessoa 2 de 3", mesmo fechando a tela ou recarregando.
+- Cada parte é calculada sobre o que falta dividido por quem ainda não pagou: R$ 100,00 por 3 = 33,34 + 33,33 + 33,33 (fecha certinho).
+- "Receber outro valor" com a conta dividida conta como a parte de uma pessoa; as próximas partes se ajustam sozinhas.
+- Botão "Mudar divisão" (chegou ou saiu gente): não deixa menos que quem já pagou + 1.
+- Botões − e + escuros no caixa escuro.
+- Testes: 22 novos (mdiv) + 42 antigos das mesas, tudo certo; celular claro e escuro sem rolagem para o lado.
+- sw.js: delivery-pro-v179.

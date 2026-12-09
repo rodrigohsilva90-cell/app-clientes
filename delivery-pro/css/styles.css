@@ -3976,3 +3976,11 @@ a.lc-btn { text-decoration: none; box-sizing: border-box; }
 .rl-fora .tr-linha { gap: 10px; font-size: 14px; }
 .rl-fora .tr-linha small { display: block; color: var(--text-muted); font-size: 12px; }
 .rl-fora .tr-linha strong { white-space: nowrap; }
+
+/* ========== 🍽 Conta da mesa: digitar o número de pessoas e divisão guardada (v179) ========== */
+.pdv-mesa-dividir input[data-pessoas] { width: 64px; height: 40px; text-align: center; font-size: 18px; font-weight: 700; border-radius: 10px; padding: 0 4px; margin: 0; }
+.pdv-mesa-dividir button:disabled { opacity: .4; }
+.pdv-mesa-dividir .btn-outline-sm { width: auto; height: auto; font-size: 14px; padding: 8px 12px; }
+.pdv-mesa-div-info { justify-content: space-between; border: 1px dashed var(--border, #CBD5E1); border-radius: 10px; padding: 8px 10px; }
+.pdv-mesa-div-info span { flex: 1 1 200px; }
+body:not(.pdv-tema-claro) .pdv-modal-mesa .pdv-mesa-dividir button:not(.btn-outline-sm) { background: #1E293B; color: #F8FAFC; border-color: #475569; }
