@@ -394,6 +394,7 @@ export function telaRevisao(dados) {
             ${r.pagamentosEquipeCentavos ? `<div class="fc-linha fc-eq"><span>− Pagamentos da equipe em dinheiro <small>garçons e motoboys</small></span><b>${reais(r.pagamentosEquipeCentavos)}</b></div>` : ''}
             ${r.transferidoLiquidoCentavos ? `<div class="fc-linha"><span>${r.transferidoLiquidoCentavos > 0 ? '+ Veio de outro caixa' : '− Foi para outro caixa'}</span><b>${reais(Math.abs(r.transferidoLiquidoCentavos))}</b></div>` : ''}
             <div class="fc-linha fc-total"><span>= Deveria ter na gaveta</span><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
+            ${r.dinheiroAReceberCentavos ? `<div class="fc-mb-info">ℹ️ <b>Pedidos para pagar em dinheiro na entrega ou retirada, ainda não concluídos: ${reais(r.dinheiroAReceberCentavos)}</b><br>O dinheiro ainda não chegou, por isso <b>não</b> entra nesta conta. Entra quando o pedido for concluído.</div>` : ''}
             ${r.dinheiroPendenteMotoboyCentavos ? `<div class="fc-mb-info">ℹ️ <b>Dinheiro de clientes ainda com motoboys: ${reais(r.dinheiroPendenteMotoboyCentavos)}</b><br>Ainda não entrou na gaveta, por isso <b>não</b> entra nesta conta. Entra no acerto de cada um.</div>` : ''}
           </section>
          </div>

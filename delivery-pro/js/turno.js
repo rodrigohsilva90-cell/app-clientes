@@ -13,6 +13,11 @@ import {
 
 const NOMES_PAGAMENTO = { app: 'App de entrega', dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix', consumo: 'Consumo interno', vale: 'Vale-troca', balcao: 'Balcão (antigo)' };
 // Quanto entrou em cada forma: venda com pagamento misto (PDV) se divide; as outras usam a forma única do pedido
+// Pedido "pagar em dinheiro na entrega/retirada" ainda não concluído: o dinheiro ainda não está na gaveta
+// (venda paga no caixa tem a lista "pagamentos" e conta na hora). Mesma regra do servidor.
+export const dinheiroAReceber = (p) => !(Array.isArray(p.pagamentos) && p.pagamentos.length) && p.formaPagamento === 'dinheiro'
+  && p.pagamentoStatus !== 'aprovado' && !['concluido', 'cancelado', 'ocorrencia', 'aguardando_pagamento'].includes(p.status);
+
 export function partesDoPagamento(p) {
   if (Array.isArray(p.pagamentos) && p.pagamentos.length) return p.pagamentos.map(x => ({ forma: x.forma, valorCentavos: Number(x.valorCentavos) || 0 }));
   return [{ forma: p.formaPagamento, valorCentavos: Number(p.totalCentavos) || 0 }];
@@ -295,7 +300,9 @@ function calcularResumo(pedidos, estado) {
   // Quando o acerto é confirmado, entra aqui como movimento (entrada_motoboy / saida_motoboy).
   const dinheiroComMotoboy = (p) => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && !['cancelado', 'ocorrencia'].includes(p.status);
   const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + valor(m), 0);
-  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
+  // Pagar em dinheiro na entrega/retirada e ainda não concluído: o dinheiro ainda não chegou na gaveta
+  r.dinheiroAReceberCentavos = pedidos.filter(p => dinheiroAReceber(p) && !dinheiroComMotoboy(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
+  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - r.dinheiroAReceberCentavos;
   r.dinheiroPendenteMotoboyCentavos = pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   r.motoboyEntradaCentavos = soma('entrada_motoboy') + soma('troco_motoboy_volta');
   // Troco enviado ao motoboy e ainda na rua: sai da gaveta "em trânsito" (não é furo de caixa) e volta no acerto dele

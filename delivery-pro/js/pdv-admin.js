@@ -4,7 +4,7 @@ import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { exigirPro, lojaTemPro } from './assinatura.js';
-import { partesDoPagamento, reabrirFechamento, fecharCaixa } from './turno.js';
+import { partesDoPagamento, dinheiroAReceber, reabrirFechamento, fecharCaixa } from './turno.js';
 import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reais = (c) => formatarCentavos(c);
@@ -110,7 +110,8 @@ function cartaoTurno(t, lista) {
   const total = validos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - consumo;
   const movs = Array.isArray(t.movimentos) ? t.movimentos : [];
   const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
-  const dinheiroMotoboy = validos.filter(p => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
+  // Dinheiro que ainda não está na gaveta: com o motoboy (até o acerto) ou de pedido "pagar na entrega/retirada" ainda não concluído
+  const dinheiroMotoboy = validos.filter(p => (p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado') || dinheiroAReceber(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   const esperado = (Number(t.fundoTrocoCentavos) || 0) + (porForma.dinheiro || 0) - dinheiroMotoboy - soma('sangria') - soma('despesa') + soma('suprimento')
     + soma('entrada_motoboy') + soma('troco_motoboy_volta') - soma('saida_motoboy') - soma('troco_motoboy') + soma('transferencia_entrada') - soma('transferencia_saida') - soma('pagamento_equipe');
   const desde = t.abertoEm?.toDate ? t.abertoEm.toDate() : null;

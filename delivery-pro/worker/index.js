@@ -1074,12 +1074,17 @@ function parcelasPagamento(p) {
   if (Array.isArray(p.pagamentos) && p.pagamentos.length) return p.pagamentos.map(x => ({ forma: x.forma, valorCentavos: Number(x.valorCentavos) || 0 }));
   return [{ forma: p.formaPagamento, valorCentavos: Number(p.totalCentavos) || 0 }];
 }
+// Pedido "pagar em dinheiro na entrega/retirada" que ainda não foi concluído: o dinheiro ainda não está na gaveta.
+// (Venda paga no caixa tem a lista "pagamentos" e conta na hora.)
+const dinheiroAReceber = (p) => !(Array.isArray(p.pagamentos) && p.pagamentos.length) && p.formaPagamento === 'dinheiro'
+  && p.pagamentoStatus !== 'aprovado' && p.status !== 'concluido';
 async function saldoGaveta(fs, lojaId, turnoId) {
   const [tu, pedidos] = await Promise.all([fs.ler(`lojas/${lojaId}/turnos/${turnoId}`), fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'turnoId', turnoId, 2000)]);
   if (!tu) return null;
   let dinheiro = 0;
   for (const p of pedidos) {
     if (['aguardando_pagamento', 'cancelado', 'ocorrencia'].includes(p.status)) continue;
+    if (dinheiroAReceber(p)) continue; // pagar na entrega/retirada: o dinheiro ainda não chegou
     for (const x of parcelasPagamento(p)) if (x.forma === 'dinheiro') dinheiro += x.valorCentavos;
     if (p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado') dinheiro -= Number(p.totalCentavos) || 0;
   }
@@ -1613,6 +1618,23 @@ async function acertosMotoboy(request, env) {
     }
     if (corpo.acao === 'confirmar') {
       const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar o motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      // 🔒 Um acerto por motoboy de cada vez: se outro aparelho confirmar junto, só o primeiro paga
+      const trava = `lojas/${lojaId}/acertosTrava/${uid}`;
+      if (!(await fs.criarSeNaoExiste(trava, { em: new Date(), por: quem }))) {
+        const t = await fs.ler(trava);
+        const velha = !t || !t.em || Date.now() - (Date.parse(t.em) || 0) > 120000;
+        if (velha) await fs.apagar([trava]); // trava esquecida (mais de 2 minutos): libera
+        if (!velha || !(await fs.criarSeNaoExiste(trava, { em: new Date(), por: quem }))) {
+          throw new ErroPedido('Este acerto já está sendo feito agora em outro aparelho. Espere um pouco e atualize a tela.', 409);
+        }
+      }
+      try {
+        return await confirmarAcerto(autorizado);
+      } finally {
+        await fs.apagar([trava]).catch(() => {});
+      }
+    }
+    async function confirmarAcerto(autorizado) {
       const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
       const periodo = corpo.periodo === 'dia' ? 'dia' : 'semana';
       const ext = await extratoTurno(fs, lojaId, uid, loja, { periodo });
