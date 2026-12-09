@@ -1644,7 +1644,11 @@ function desenharPlacar() {
   const atrasado = desde && Date.now() - desde > 20 * 3600000;
   const avisoAcerto = datas.length ? `<div class="mb-acerto-pendente${atrasado ? ' atrasado' : ''}">⏳ <strong>${datas.length} corrida${datas.length > 1 ? 's' : ''} esperando acerto</strong> desde ${quando(desde)} · ${val(somaCorridas)}
       <small>${atrasado ? 'Já passou de um dia: peça ao caixa para fazer o seu acerto. O valor de cada corrida está na lista abaixo.' : 'O caixa confere e acerta no fim do turno.'}</small></div>` : '';
+  const an = e.antigas && e.antigas.qtd ? e.antigas : null;
+  const avisoAntigas = an ? `<div class="mb-acerto-pendente atrasado">🕰 <strong>${an.qtd} corrida${an.qtd > 1 ? 's' : ''} com mais de 45 dias sem acerto</strong> · ${val(an.centavos)}
+      <small>Elas não entram na conta sozinhas. Peça à loja para incluir no seu acerto (ou confirmar que já te pagou).</small></div>` : '';
   box.innerHTML = `
+    ${avisoAntigas}
     ${avisoAcerto}
     <div class="mb-placar-topo">
       <div><small>A receber agora</small><strong>${val((Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0))}</strong>${e.aPagarCentavos ? `<small class="mb-guardado">${val(e.aPagarCentavos)} já acertado, guardado para o dia do pagamento${e.freqPagamento ? ` (${({ dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' })[e.freqPagamento] || ''})` : ''}</small>` : ''}</div>
@@ -1664,7 +1668,7 @@ function desenharPlacar() {
     ${e.meta ? `<div class="mb-meta"><div class="mb-meta-barra"><div style="width:${pct}%"></div></div><small>${hojeQtd >= e.meta ? `🎉 Meta de hoje batida! Bônus de ${val(e.bonusMetaCentavos)} garantido.` : `Hoje: ${hojeQtd} / ${e.meta} entregas · faltam ${e.meta - hojeQtd} para o bônus de ${val(e.bonusMetaCentavos)}`}</small></div>` : ''}
     <details class="mb-extrato"><summary>Minhas corridas a receber (${e.corridas.length})</summary>
       ${e.corridas.length ? e.corridas.map(c => `<div class="mb-corrida">
-        <div class="mb-bag-linha"><span>${quando(c.em)} · <strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}</span><span class="mb-mais">${c.cancelado ? '⚠ Cancelado em rota ' : ''}${c.subsidio ? '🎁' : '💵'} + ${val(c.repasseCentavos)}${c.chuva ? ' 🌧' : ''}${c.parada ? ' <small>(parada extra)</small>' : ''}</span></div>
+        <div class="mb-bag-linha"><span>${quando(c.em)} · <strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}</span><span class="mb-mais">${c.cancelado ? '⚠ Cancelado em rota ' : c.ocorrencia ? '↩️ Cliente não recebeu ' : ''}${c.subsidio ? '🎁' : '💵'} + ${val(c.repasseCentavos)}${c.chuva ? ' 🌧' : ''}${c.parada ? ' <small>(parada extra)</small>' : ''}</span></div>
         ${c.disputa ? `<small class="mb-disputa">⚠️ Divergência enviada: “${esc(c.divergencia || '')}”. O balcão vai conferir.</small>` : `<button class="mb-link" type="button" data-divergencia="${esc(c.id)}">Reportar divergência</button>`}
       </div>`).join('') : '<p class="gc-dica">Nenhuma corrida para receber.</p>'}
       <p class="gc-dica" style="margin-top:6px;">💵 = taxa de entrega · 🎁 = frete grátis pago pela loja · 🌧 = adicional</p>

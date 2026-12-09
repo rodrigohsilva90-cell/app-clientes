@@ -163,7 +163,7 @@ const FORMAS = [
 const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
 const dataHora = (t) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 const FREQ_NOME = { dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' };
-const NOME_FORMA = { online: 'pago no site', dinheiro: 'dinheiro', cartao: 'maquininha', pix_pendente: 'Pix pendente', cancelado: 'cancelado', outro: 'outro' };
+const NOME_FORMA = { online: 'pago no site', dinheiro: 'dinheiro', cartao: 'maquininha', pix_pendente: 'Pix pendente', cancelado: 'cancelado', ocorrencia: '↩️ cliente não recebeu', outro: 'outro' };
 
 export function montarAcertos(raiz, ctx = null) {
   CTX = ctx;
@@ -209,6 +209,22 @@ export function montarAcertos(raiz, ctx = null) {
     corpo.querySelectorAll('[data-confirmar]').forEach(b => {
       b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.confirmar), d.caixaAberto, turnos);
     });
+    // 🕰 Corridas com mais de 45 dias sem acerto: incluir neste acerto (com PIN no confirmar) ou marcar como pagas por fora
+    corpo.querySelectorAll('[data-antigas-incluir]').forEach(b => {
+      b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.antigasIncluir), d.caixaAberto, turnos, { incluirAntigas: true });
+    });
+    corpo.querySelectorAll('[data-antigas-fora]').forEach(b => {
+      b.onclick = async () => {
+        const e = d.entregadores.find(x => x.uid === b.dataset.antigasFora);
+        const a = e.antigas || {};
+        if (!confirm(`Marcar ${a.qtd} corrida(s) antigas de ${e.nome} (${formatarCentavos(a.centavos)}) como JÁ PAGAS fora do app?\n\nElas saem da conta dele e não mexem no caixa. Fica registrado na auditoria.`)) return;
+        let pin = '';
+        if (!souDono()) { pin = prompt('PIN do supervisor:') || ''; if (!pin) return; }
+        b.disabled = true;
+        try { const r = await api({ acao: 'antigasPagasFora', uid: e.uid, pin }); showToast(`✅ ${r.qtd} corrida(s) antigas marcadas como pagas.`, 5000); turnos(); }
+        catch (err) { showToast(err.message, 5000); b.disabled = false; }
+      };
+    });
     corpo.querySelectorAll('[data-resolver]').forEach(b => {
       b.onclick = () => {
         const e = d.entregadores.find(x => x.uid === b.dataset.uid);
@@ -225,6 +241,7 @@ export function montarAcertos(raiz, ctx = null) {
       `<div class="mb-bag-total"><span>${nome} <small>· ${pf[f].qtd}x · ${onde}</small></span><strong>${formatarCentavos(pf[f].centavos)}</strong></div>`).join('');
     const ah = e.acertadoHoje || {};
     const temAcerto = e.corridas.length || e.status === 'aguardando_acerto';
+    const an = e.antigas && e.antigas.qtd ? e.antigas : null;
     return `
       <div class="cl-item ac-motoboy">
         <div class="cl-topo"><div><strong>🛵 ${esc(e.nome)}</strong><small>${e.status === 'aguardando_acerto' ? '🧾 Encerrou o turno: faça o acerto' : e.emRota ? `🟢 Na rua agora (${e.emRota} na bag)` : e.corridas.length ? '🟢 Turno aberto' : '⚪ Sem corridas para acertar'}</small></div>
@@ -232,6 +249,11 @@ export function montarAcertos(raiz, ctx = null) {
         ${ah.acertos ? `<p class="gc-dica">Já acertado hoje: ${ah.entregas} entrega(s) · ganhou ${formatarCentavos(ah.receberCentavos)}</p>` : ''}
         ${e.disputas ? `<div class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) que o motoboy disse estar com valor/bairro errado. Confira antes de pagar:
           ${e.corridas.filter(c => c.disputa).map(c => `<div class="mb-bag-linha"><span>#${esc(c.numero || '')} ${esc(c.bairro || '')} · ${formatarCentavos(c.repasseCentavos)} · “${esc(c.divergencia || '')}”</span><button class="btn-outline-sm" type="button" data-resolver="${esc(c.id)}" data-uid="${esc(e.uid)}">Resolver</button></div>`).join('')}</div>` : ''}
+        ${an ? `<div class="mb-alerta-pino ac-antigas">🕰 <strong>${an.qtd} corrida(s) com mais de 45 dias sem acerto</strong> (${formatarCentavos(an.centavos)})${an.desde ? `, desde ${new Date(an.desde).toLocaleDateString('pt-BR')}` : ''}. Elas não entram na conta sozinhas.
+          <div class="cl-acoes" style="margin-top:6px; flex-wrap:wrap;">
+            <button class="btn-outline-sm" type="button" data-antigas-incluir="${esc(e.uid)}" ${e.emRota ? 'disabled' : ''}>➕ Incluir neste acerto</button>
+            <button class="btn-outline-sm" type="button" data-antigas-fora="${esc(e.uid)}">✔ Já paguei por fora</button>
+          </div></div>` : ''}
         ${temAcerto ? `
         <div class="ac-resumo">
           <div><small>Ele devolve na gaveta</small><strong>${formatarCentavos(e.devolverCentavos)}</strong></div>
@@ -250,6 +272,7 @@ export function montarAcertos(raiz, ctx = null) {
           <div class="ac-bloco"><b>Como os clientes pagaram</b> <small>(vendido: ${formatarCentavos(e.vendidoCentavos)})</small>
             ${formas || '<p class="gc-dica">—</p>'}
             ${e.cancelados ? `<p class="gc-dica">${e.cancelados} cancelado(s) com corrida paga ao motoboy.</p>` : ''}
+            ${e.ocorrencias ? `<p class="gc-dica">↩️ ${e.ocorrencias} ocorrência(s) (cliente não recebeu): a corrida é paga, não tem dinheiro a devolver.</p>` : ''}
           </div>
           <div class="ac-bloco"><b>Quanto o motoboy ganhou</b>
             <div class="mb-bag-total"><span>Diária</span><strong>${formatarCentavos(e.diariaCentavos)}</strong></div>
@@ -263,7 +286,7 @@ export function montarAcertos(raiz, ctx = null) {
             <div class="mb-saldo positivo">Ele devolve na gaveta: <strong>${formatarCentavos(e.devolverCentavos)}</strong></div>
           </div>
           <div class="ac-bloco"><b>Corridas</b>
-            ${e.corridas.map(c => `<div class="mb-bag-linha"><span>${c.disputa ? '⚠️ ' : ''}${dataHora(c.em)} · #${esc(c.numero || '')} ${esc(c.bairro || '')} · ${NOME_FORMA[c.forma] || ''}${c.valorCentavos ? ' ' + formatarCentavos(c.valorCentavos) : ''}</span><span>ganho ${formatarCentavos(c.repasseCentavos)}${c.parada ? ' (parada extra)' : ''}</span></div>`).join('')}
+            ${e.corridas.map(c => `<div class="mb-bag-linha${c.ocorrencia ? ' ac-ocorrencia' : ''}"><span>${c.disputa ? '⚠️ ' : ''}${dataHora(c.em)} · #${esc(c.numero || '')} ${esc(c.bairro || '')} · ${NOME_FORMA[c.forma] || ''}${c.valorCentavos ? ' ' + formatarCentavos(c.valorCentavos) : ''}</span><span>ganho ${formatarCentavos(c.repasseCentavos)}${c.parada ? ' (parada extra)' : ''}</span></div>`).join('')}
           </div>
         </div>` : ''}
       </div>`;
@@ -300,7 +323,7 @@ export function montarAcertos(raiz, ctx = null) {
 // Acerto do motoboy (prestação de contas): ele devolve TODO o dinheiro dos clientes + o troco (entra inteiro na gaveta).
 // O ganho dele vai para 💰 Equipe: a pagar — ou é pago agora (dinheiro da gaveta ou Pix). PIN do supervisor,
 // trava de saldo da gaveta (conferida no servidor) e recibo em 2 vias.
-function confirmarAcerto(e0, caixaAberto, depois) {
+function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {}) {
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   const gaveta = !CTX || CTX.gaveta !== false;
@@ -314,6 +337,7 @@ function confirmarAcerto(e0, caixaAberto, depois) {
         <button type="button" class="rl-chip ativo" data-periodo="semana">Tudo sem acerto</button>
         <button type="button" class="rl-chip" data-periodo="dia">Só hoje</button>
       </div>` : ''}
+      ${incluirAntigas ? `<p class="mb-alerta-pino" style="margin:6px 0;">🕰 Este acerto inclui as corridas com mais de 45 dias sem acerto.</p>` : ''}
       <div data-resumo></div>
       <div class="ac-ganho-linha"><span>Ganho dele (<span data-ganho></span>): <strong data-ganho-como></strong></span><button type="button" class="btn-outline-sm" data-mudar-ganho>Mudar</button></div>
       <div data-opcoes-ganho hidden>
@@ -334,7 +358,7 @@ function confirmarAcerto(e0, caixaAberto, depois) {
   const naGaveta = () => e.devolverCentavos - (ganho === 'dinheiro' ? e.receberCentavos : 0);
   const desenhar = () => {
     $('[data-resumo]').innerHTML = `
-      <p>${e.entregas} entrega(s)${e.diasTrabalhados > 1 ? ` em ${e.diasTrabalhados} dias` : ''}</p>
+      <p>${e.entregas} entrega(s)${e.ocorrencias ? ` + ${e.ocorrencias} ocorrência(s) (corrida paga)` : ''}${e.diasTrabalhados > 1 ? ` em ${e.diasTrabalhados} dias` : ''}</p>
       <div class="mb-bag-total"><span>Dinheiro dos clientes</span><strong>${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong></div>
       ${e.fundoTrocoCentavos ? `<div class="mb-bag-total"><span>+ Troco que ele levou</span><strong>${formatarCentavos(e.fundoTrocoCentavos)}</strong></div>` : ''}
       <div class="mb-saldo positivo">Ele devolve na gaveta: <strong>${formatarCentavos(e.devolverCentavos)}</strong></div>
@@ -349,6 +373,11 @@ function confirmarAcerto(e0, caixaAberto, depois) {
     $('[data-ok]').disabled = !e.corridas.length && !e.fundoTrocoCentavos && !e.diariaCentavos;
   };
   desenhar();
+  // Incluindo as antigas: recalcula a prévia com elas antes de confirmar
+  if (incluirAntigas) {
+    $('[data-resumo]').innerHTML = '<p class="gc-dica">Calculando com as corridas antigas...</p>';
+    api({ acao: 'previa', uid: e0.uid, periodo, incluirAntigas: true }).then(x => { e = { ...e0, ...x }; desenhar(); }).catch(err => { $('[data-erro]').textContent = err.message; });
+  }
   ov.querySelectorAll('input[name="ganho"]').forEach(r => r.onchange = () => { ganho = r.value; desenhar(); });
   $('[data-mudar-ganho]').onclick = () => { const box = $('[data-opcoes-ganho]'); box.hidden = !box.hidden; };
   const btAbrir = $('[data-abrir-caixa]');
@@ -358,7 +387,7 @@ function confirmarAcerto(e0, caixaAberto, depois) {
     periodo = b.dataset.periodo;
     ov.querySelectorAll('[data-periodo]').forEach(x => x.classList.toggle('ativo', x === b));
     $('[data-resumo]').innerHTML = '<p class="gc-dica">Calculando...</p>';
-    try { e = { ...e0, ...(await api({ acao: 'previa', uid: e0.uid, periodo })) }; desenhar(); }
+    try { e = { ...e0, ...(await api({ acao: 'previa', uid: e0.uid, periodo, incluirAntigas })) }; desenhar(); }
     catch (err) { $('[data-erro]').textContent = err.message; }
   });
   $('[data-ok]').onclick = async (ev) => {
@@ -366,7 +395,7 @@ function confirmarAcerto(e0, caixaAberto, depois) {
     if (pin && !/^\d{4}$/.test(pin.value.trim())) { $('[data-erro]').textContent = 'Digite o PIN do supervisor.'; return; }
     ev.target.disabled = true;
     try {
-      const r = await api({ acao: 'confirmar', uid: e.uid, pagarAgora: ganho === 'guardar' ? null : ganho, periodo, pin: pin ? pin.value.trim() : '' });
+      const r = await api({ acao: 'confirmar', uid: e.uid, pagarAgora: ganho === 'guardar' ? null : ganho, periodo, incluirAntigas, pin: pin ? pin.value.trim() : '' });
       ov.remove();
       showToast(ganho === 'guardar' ? `✅ Acerto feito. ${formatarCentavos(r.resumo.receberCentavos)} guardado em “A pagar”.` : r.noCaixa ? '✅ Acerto feito e motoboy pago.' : '✅ Acerto feito (caixa fechado: não entrou na gaveta).', 6000);
       reciboAcerto(r.resumo, naGaveta());

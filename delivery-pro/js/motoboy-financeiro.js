@@ -24,7 +24,7 @@ export function desenharHoje(box, e, val = formatarCentavos) {
   if (!e) { box.innerHTML = skeleton(3, { blocos: 1 }); return; }
   const lista = Array.isArray(e.hojeLista) ? e.hojeLista : [];
   const soma = (etapa) => lista.filter(c => c.etapa === etapa && !c.cancelado).reduce((a, c) => a + (Number(c.repasseCentavos) || 0), 0);
-  const entregues = lista.filter(c => c.etapa !== 'em_rota' && !c.cancelado).length;
+  const entregues = lista.filter(c => c.etapa !== 'em_rota' && !c.cancelado && !c.ocorrencia).length;
   const dia = e.hoje ? e.hoje.split('-').reverse().join('/') : '';
   box.innerHTML = `
     <div class="mf-resumo">
@@ -35,7 +35,7 @@ export function desenharHoje(box, e, val = formatarCentavos) {
     <p class="gc-dica">Dia ${esc(dia)} (horário de Brasília). Diária e bônus da meta aparecem na aba 🧾 Acerto.</p>
     ${lista.length ? lista.map(c => `<div class="mf-linha${c.cancelado ? ' mf-cancelado' : ''}">
       <div><strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}
-        <small>${[c.km ? `${String(c.km).replace('.', ',')} km` : '', c.saiuEm ? 'saiu ' + hora(c.saiuEm) : '', c.em ? (c.cancelado ? 'cancelado ' : 'entregue ') + hora(c.em) : '', c.parada ? 'parada extra' : ''].filter(Boolean).join(' · ')}</small>
+        <small>${[c.km ? `${String(c.km).replace('.', ',')} km` : '', c.saiuEm ? 'saiu ' + hora(c.saiuEm) : '', c.em ? (c.cancelado ? 'cancelado ' : c.ocorrencia ? '↩️ cliente não recebeu ' : 'entregue ') + hora(c.em) : '', c.parada ? 'parada extra' : ''].filter(Boolean).join(' · ')}</small>
         ${c.legado ? '<span class="mf-legado" title="Pedido antigo, sem o valor gravado: usamos a taxa de entrega">Legado</span>' : ''}
         ${c.disputa ? '<span class="mf-legado">⚠️ Em conferência</span>' : ''}
       </div>

@@ -930,3 +930,11 @@ v185 (09/12/2026) — 🛵 Motoboy depende menos dos outros (pedido do dono)
 - ⏳ Aba Acerto: "N corridas esperando acerto desde DD/MM · R$ X"; passou de 20 h fica laranja com "peça ao caixa para fazer o seu acerto".
 - Regras: entregador pode gravar pixConferirEm (== request.time). Testes: regras 53/53 (+ mesas 24, suporte 15, estrelas 12); telas do motoboy (claro/escuro) e do balcão (Pix e devolução).
 - sw.js: delivery-pro-v185.
+
+v186 (09/12/2026) — 💰 Acerto do motoboy mais seguro (pedido do dono)
+- ↩️ Corrida que terminou em ocorrência (cliente não recebeu) agora é paga ao motoboy: aparece no acerto como "↩️ cliente não recebeu", não tem dinheiro a devolver e não conta para a meta de entregas.
+- ✅ Acerto gravado de uma vez só (tudo ou nada): registro do acerto, corridas pagas, troco devolvido, turno do motoboy, dinheiro na gaveta e "A pagar" num commit só do Firestore. Se outro caixa mexeu no turno no mesmo instante, tenta de novo sozinho (até 3 vezes); se não der, avisa e nada fica gravado.
+- 🕰 Corridas com mais de 45 dias sem acerto não somem mais em silêncio: aviso no cartão do acerto (balcão) e na aba Acerto do motoboy, com "➕ Incluir neste acerto" e "✔ Já paguei por fora" (os dois pedem PIN de quem não é dono; "por fora" marca como pagas sem mexer no caixa, com registro AJUSTE_REPASSE).
+- Sem mudança na diária, no troco e nas regras do Firebase.
+- Testes: servidor 14/14 novos (ocorrência paga, conflito e nova tentativa, 3 conflitos = nada gravado, antigas incluídas e pagas por fora) + 53 antigos do acerto/troco; 5 aparelhos confirmando juntos = só 1 acerto. Telas do balcão (claro/escuro, celular e PC) e do motoboy.
+- sw.js: delivery-pro-v186.

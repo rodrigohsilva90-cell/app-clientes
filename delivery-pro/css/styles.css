@@ -4053,6 +4053,10 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .mb-acerto-pendente { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: rgba(59, 130, 246, .08); border: 1px solid rgba(59, 130, 246, .4); }
 .mb-acerto-pendente small { display: block; margin-top: 4px; }
 .mb-acerto-pendente.atrasado { background: rgba(245, 158, 11, .12); border: 2px solid #f59e0b; }
+/* v186: aviso de corridas antigas no acerto (caixa clara também no tema escuro: botões com cor fixa para ler) */
+.ac-antigas { padding: 10px 12px; }
+.ac-antigas button { background: #fff; color: #9a3412; border-color: #fdba74; margin-top: 8px; }
+.ac-antigas button:hover { background: #ffedd5; }
 .conc-devolver { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
 .pix-conferir-card { border: 2px solid #0ea5e9; }
 .pix-conferir-card .chegada-acoes .btn-primary { width: auto; flex: 1; }

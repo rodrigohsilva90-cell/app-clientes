@@ -1065,7 +1065,7 @@ function calcularRepasse(rep, p, loja = null) {
 function estadoFrete(p) {
   if (!p) return null;
   if (p.acertoId || p.repasseMotoboyStatus === 'pago') return 'frete_quitado';
-  if (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)) return 'frete_devido';
+  if (corridaDevida(p)) return 'frete_devido';
   if (['preparo', 'pronto', 'entrega'].includes(p.status)) return 'frete_reservado';
   return 'frete_calculado';
 }
@@ -1096,21 +1096,28 @@ async function saldoGaveta(fs, lojaId, turnoId) {
     + soma('suprimento', 'entrada_motoboy', 'troco_motoboy_volta', 'transferencia_entrada');
 }
 
+// Corrida que o motoboy tem a receber: entregou, ou foi e voltou (ocorrência: cliente ausente, recusou...),
+// ou o pedido foi cancelado com ele já na rua e a loja manteve o pagamento.
+const corridaDevida = (p) => Boolean(p) && (p.status === 'concluido' || (p.status === 'ocorrencia' && Boolean(p.motoboyId)) || (p.status === 'cancelado' && p.manterRepasse));
+const DIAS_EXTRATO = 45;
+
 // periodo: 'semana' (tudo que está pendente nos últimos 7 dias) ou 'dia' (só as corridas de hoje)
-async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) {
+// incluirAntigas: soma também as corridas sem acerto com mais de 45 dias (o dono decide no acerto, com PIN)
+async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluirAntigas = false } = {}) {
   const rep = (loja && loja.repasse) || {};
   const [turno, pedidos] = await Promise.all([
     fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`),
     fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'motoboyId', uid, 2000)
   ]);
-  // Corridas ainda sem acerto dos últimos 45 dias (tem loja que acerta a cada 15 ou 30 dias)
-  const limite = Date.now() - 45 * 24 * 60 * 60 * 1000;
+  // Corridas ainda sem acerto dos últimos 45 dias (tem loja que acerta a cada 15 ou 30 dias).
+  // As mais antigas não somem: voltam em "antigas" para o dono incluir no acerto ou marcar como pagas por fora.
+  const limite = incluirAntigas ? 0 : Date.now() - DIAS_EXTRATO * 24 * 60 * 60 * 1000;
   const hoje = diaDaLoja(loja);
   const quando = (p) => Date.parse(p.entregueEm || p.canceladoEm || p.criadoEm) || 0;
   const pago = (p) => p.pagamentoStatus === 'aprovado';
-  const pendentes = pedidos
-    .filter(p => !p.acertoId && p.repasseMotoboyStatus !== 'pago' && (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)))
-    .filter(p => quando(p) >= limite);
+  const semAcerto = pedidos.filter(p => !p.acertoId && p.repasseMotoboyStatus !== 'pago' && corridaDevida(p));
+  const pendentes = semAcerto.filter(p => quando(p) >= limite);
+  const antigasLista = semAcerto.filter(p => quando(p) < limite);
   // Entrega agrupada: pedido que já estava na bag antes da entrega anterior terminar = mesma viagem.
   // Com a regra 'adicional_parada', a 1ª entrega da viagem paga cheio e as outras pagam o adicional por parada.
   const paradas = new Set();
@@ -1128,15 +1135,16 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
     .filter(p => periodo !== 'dia' || diaDaLoja(loja, new Date(quando(p))) === hoje)
     .map(p => {
       const concluido = p.status === 'concluido';
+      const ocorrencia = p.status === 'ocorrencia';
       const valor = Number(p.totalCentavos) || 0;
       const dinheiro = concluido && !pago(p) && p.formaPagamento === 'dinheiro' ? valor : 0;
       const cartao = concluido && !pago(p) && /cartao/.test(p.formaPagamento || '') ? valor : 0;
       // Como o cliente pagou: online (já caiu na conta da loja), dinheiro (está com o motoboy),
       // cartão na maquininha da loja, ou Pix ainda não confirmado pelo banco
-      const forma = !concluido ? 'cancelado' : pago(p) ? 'online' : p.formaPagamento === 'dinheiro' ? 'dinheiro' : /cartao/.test(p.formaPagamento || '') ? 'cartao' : p.formaPagamento === 'pix' ? 'pix_pendente' : 'outro';
+      const forma = ocorrencia ? 'ocorrencia' : !concluido ? 'cancelado' : pago(p) ? 'online' : p.formaPagamento === 'dinheiro' ? 'dinheiro' : /cartao/.test(p.formaPagamento || '') ? 'cartao' : p.formaPagamento === 'pix' ? 'pix_pendente' : 'outro';
       return {
         id: p.id, numero: p.numeroPedido || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
-        em: p.entregueEm || p.canceladoEm || null, cancelado: p.status === 'cancelado',
+        em: p.entregueEm || p.canceladoEm || null, cancelado: p.status === 'cancelado', ocorrencia,
         // Corrida gravada com R$ 0 quando a loja ainda não tinha regra: recalcula (padrão = taxa de entrega)
         repasseCentavos: paradas.has(p.id) ? valorParada(p) : p.repasseMotoboyCentavos != null && !(!rep.tipo && Number(p.repasseMotoboyCentavos) === 0) ? Number(p.repasseMotoboyCentavos) : calcularRepasse(rep, p, loja),
         parada: paradas.has(p.id),
@@ -1147,16 +1155,16 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
       };
     })
     .sort((a, b) => String(a.em).localeCompare(String(b.em)));
-  const entregas = corridas.filter(c => !c.cancelado).length;
+  const entregas = corridas.filter(c => !c.cancelado && !c.ocorrencia).length;
   const somaCorridas = corridas.reduce((a, c) => a + c.repasseCentavos, 0);
   // Diária e bônus da meta valem por dia trabalhado (quitação da semana paga cada dia)
   const dias = [...new Set(corridas.map(c => c.dia))];
   if (!dias.length && turno && periodo === 'semana') dias.push(hoje);
   const diaria = dias.length * (Number(rep.diariaCentavos) || 0);
   const meta = Number(rep.metaEntregas) || 0;
-  const diasMeta = meta ? dias.filter(d => corridas.filter(c => c.dia === d && !c.cancelado).length >= meta).length : 0;
+  const diasMeta = meta ? dias.filter(d => corridas.filter(c => c.dia === d && !c.cancelado && !c.ocorrencia).length >= meta).length : 0;
   const bonus = diasMeta * (Number(rep.bonusMetaCentavos) || 0);
-  const entregasHoje = corridas.filter(c => c.dia === hoje && !c.cancelado).length;
+  const entregasHoje = corridas.filter(c => c.dia === hoje && !c.cancelado && !c.ocorrencia).length;
   const fundoTroco = Number(turno && turno.fundoTrocoCentavos) || 0;
   const dinheiroRecebido = corridas.reduce((a, c) => a + c.dinheiroCentavos, 0);
   const receber = diaria + somaCorridas + bonus;
@@ -1166,7 +1174,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
   const porId = new Map(corridas.map(c => [c.id, c]));
   const diaOp = (p) => p.dataOperacional || diaDaLoja(loja, new Date(Date.parse(p.saiuParaEntregaEm || p.entregueEm || p.criadoEm) || Date.now()));
   const hojeLista = pedidos
-    .filter(p => p.status === 'entrega' || p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse))
+    .filter(p => p.status === 'entrega' || corridaDevida(p))
     .filter(p => diaOp(p) === hoje)
     .map(p => {
       const c = porId.get(p.id);
@@ -1178,7 +1186,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
         id: p.id, numero: p.numeroPedido || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
         km: Number(p.distanciaKm) > 0 ? Math.round(Number(p.distanciaKm) * 10) / 10 : null,
         etapa: p.status === 'entrega' ? 'em_rota' : pagoJa ? 'pago' : 'a_receber',
-        repasseCentavos: valor, legado, parada: Boolean(c && c.parada), cancelado: p.status === 'cancelado',
+        repasseCentavos: valor, legado, parada: Boolean(c && c.parada), cancelado: p.status === 'cancelado', ocorrencia: p.status === 'ocorrencia',
         disputa: p.repasseMotoboyStatus === 'disputa', saiuEm: p.saiuParaEntregaEm || null, em: p.entregueEm || p.canceladoEm || null
       };
     })
@@ -1193,7 +1201,10 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana' } = {}) 
     dinheiroRecebidoCentavos: dinheiroRecebido, cartaoCentavos: corridas.reduce((a, c) => a + c.cartaoCentavos, 0),
     porForma: ['online', 'dinheiro', 'cartao', 'pix_pendente'].reduce((o, f) => { const cs = corridas.filter(c => c.forma === f); o[f] = { qtd: cs.length, centavos: cs.reduce((a, c) => a + c.valorCentavos, 0) }; return o; }, {}),
     vendidoCentavos: corridas.reduce((a, c) => a + c.valorCentavos, 0),
-    cancelados: corridas.filter(c => c.cancelado).length,
+    cancelados: corridas.filter(c => c.cancelado).length, ocorrencias: corridas.filter(c => c.ocorrencia).length,
+    // Corridas sem acerto com mais de 45 dias (fora da soma): o dono inclui no acerto ou marca como pagas por fora
+    antigas: { qtd: antigasLista.length, centavos: antigasLista.reduce((a, p) => a + (p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, loja)), 0),
+      desde: antigasLista.length ? new Date(Math.min(...antigasLista.map(quando))).toISOString() : null, ids: antigasLista.slice(0, 450).map(p => p.id) },
     receberCentavos: receber, devolverCentavos: devolver, saldoCentavos: receber - devolver,
     emRota: pedidos.filter(p => p.status === 'entrega').length, chuvaAtiva: Boolean(rep.chuvaAtiva)
   };
@@ -1600,7 +1611,7 @@ async function acertosMotoboy(request, env) {
     }
     if (corpo.acao === 'previa') {
       const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
-      return jsonResponse({ ...(await extratoTurno(fs, lojaId, uid, loja, { periodo: corpo.periodo === 'dia' ? 'dia' : 'semana' })), chavePix: (ent && ent.chavePix) || null });
+      return jsonResponse({ ...(await extratoTurno(fs, lojaId, uid, loja, { periodo: corpo.periodo === 'dia' ? 'dia' : 'semana', incluirAntigas: corpo.incluirAntigas === true })), chavePix: (ent && ent.chavePix) || null });
     }
     // Corrida em disputa: o balcão corrige o valor (ou mantém) e ela volta a "pendente"
     if (corpo.acao === 'resolverDivergencia') {
@@ -1630,75 +1641,118 @@ async function acertosMotoboy(request, env) {
         }
       }
       try {
-        return await confirmarAcerto(autorizado);
+        for (let tentativa = 1; ; tentativa++) {
+          const r = await confirmarAcerto(autorizado);
+          if (r) return r;
+          if (tentativa >= 3) throw new ErroPedido('O caixa estava sendo mexido ao mesmo tempo. Nada foi gravado: tente de novo.', 409);
+        }
       } finally {
         await fs.apagar([trava]).catch(() => {});
       }
     }
+    // ✅ Acerto gravado de uma vez só (tudo ou nada): registro do acerto, corridas pagas, troco devolvido, turno do motoboy,
+    // dinheiro na gaveta e "A pagar". Se qualquer parte falhar, nada fica gravado e o caixa pode tentar de novo.
+    // Devolve null quando o caixa mudou no meio (outro lançamento no mesmo instante): quem chamou tenta de novo.
     async function confirmarAcerto(autorizado) {
       const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
       const periodo = corpo.periodo === 'dia' ? 'dia' : 'semana';
-      const ext = await extratoTurno(fs, lojaId, uid, loja, { periodo });
+      const incluirAntigas = corpo.incluirAntigas === true;
+      const ext = await extratoTurno(fs, lojaId, uid, loja, { periodo, incluirAntigas });
       if (ext.emRota) throw new ErroPedido('Este entregador ainda tem entrega em rota.', 409);
       if (!ext.corridas.length && !ext.fundoTrocoCentavos && !ext.diariaCentavos) throw new ErroPedido('Nada para acertar neste período.', 409);
+      if (ext.corridas.length > 420) throw new ErroPedido(`São ${ext.corridas.length} corridas: muitas para um acerto só. Faça o acerto "só de hoje" primeiro.`, 409);
       // Modelo novo (prestação de contas): o motoboy devolve TODO o dinheiro dos clientes + o troco (entra inteiro na gaveta)
       // e o ganho dele vai para "A pagar" — ou é pago agora (pagarAgora: 'dinheiro' | 'pix').
       // Telas antigas (sem pagarAgora) seguem o acerto antigo: desconta o ganho do dinheiro devolvido.
       const prestacao = 'pagarAgora' in corpo;
       const pagarAgora = corpo.pagarAgora === 'dinheiro' || corpo.pagarAgora === 'pix' ? corpo.pagarAgora : null;
       const pagoComo = prestacao ? (pagarAgora || 'a_pagar') : corpo.pagoComo === 'pix' ? 'pix' : 'dinheiro';
-      const { turnoId, terminalId } = await caixaDoAcerto(fs, lojaId, corpo, prestacao ? (ext.devolverCentavos > 0 || pagarAgora === 'dinheiro') : pagoComo === 'dinheiro');
+      const caixa = await caixaDoAcerto(fs, lojaId, corpo, prestacao ? (ext.devolverCentavos > 0 || pagarAgora === 'dinheiro') : pagoComo === 'dinheiro');
+      const terminalId = caixa.terminalId;
+      const turnoId = caixa.turnoId || await caixaAberto(fs, lojaId);
       if (prestacao && ext.devolverCentavos > 0 && !turnoId) throw new ErroPedido('Abra o caixa para receber o dinheiro do motoboy.', 409);
       const naGaveta = prestacao ? ext.devolverCentavos - (pagarAgora === 'dinheiro' ? ext.receberCentavos : 0)
         : pagoComo === 'dinheiro' ? ext.devolverCentavos - ext.receberCentavos : ext.devolverCentavos;
       if (naGaveta < 0) await conferirGaveta(fs, lojaId, turnoId, -naGaveta);
       const acertoId = 'a_' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
-      const resumo = { uid, nome: (ent && ent.nome) || 'Entregador', confirmadoPor: quem, confirmadoPorNome: nomeQuem, confirmadoEm: new Date(), pagoComo, periodo, ...(prestacao ? { prestacao: true } : {}),
+      const agora = new Date();
+      const nome = (ent && ent.nome) || 'Entregador';
+      const autorizadoPor = autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono';
+      const resumo = { uid, nome, confirmadoPor: quem, confirmadoPorNome: nomeQuem, confirmadoEm: agora, pagoComo, periodo, ...(prestacao ? { prestacao: true } : {}),
+        ...(incluirAntigas ? { incluiuAntigas: true } : {}),
         terminalId, turnoId, chavePix: (ent && ent.chavePix) || null, diasTrabalhados: ext.diasTrabalhados,
         porForma: ext.porForma, vendidoCentavos: ext.vendidoCentavos,
-        entregas: ext.entregas, diariaCentavos: ext.diariaCentavos, somaCorridasCentavos: ext.somaCorridasCentavos, bonusCentavos: ext.bonusCentavos,
+        entregas: ext.entregas, ocorrencias: ext.ocorrencias || 0, diariaCentavos: ext.diariaCentavos, somaCorridasCentavos: ext.somaCorridasCentavos, bonusCentavos: ext.bonusCentavos,
         fundoTrocoCentavos: ext.fundoTrocoCentavos, dinheiroRecebidoCentavos: ext.dinheiroRecebidoCentavos, cartaoCentavos: ext.cartaoCentavos,
         receberCentavos: ext.receberCentavos, devolverCentavos: ext.devolverCentavos, saldoCentavos: ext.saldoCentavos,
-        corridas: ext.corridas.map(c => ({ id: c.id, numero: c.numero, bairro: c.bairro, em: c.em, repasseCentavos: c.repasseCentavos, dinheiroCentavos: c.dinheiroCentavos, cancelado: c.cancelado, parada: Boolean(c.parada) })) };
-      if (!(await fs.criarSeNaoExiste(`lojas/${lojaId}/acertos_motoboy/${acertoId}`, resumo))) throw new ErroPedido('Tente de novo.', 409);
+        corridas: ext.corridas.map(c => ({ id: c.id, numero: c.numero, bairro: c.bairro, em: c.em, repasseCentavos: c.repasseCentavos, dinheiroCentavos: c.dinheiroCentavos, cancelado: c.cancelado, ocorrencia: Boolean(c.ocorrencia), parada: Boolean(c.parada) })) };
+      const escritas = [{ caminho: `lojas/${lojaId}/acertos_motoboy/${acertoId}`, novo: true, dados: resumo }];
       // Cada corrida fica marcada como paga (não dá para pagar duas vezes)
-      await fs.atualizarVarios(ext.corridas.map(c => ({ caminho: `lojas/${lojaId}/pedidos/${c.id}`, dados: { acertoId, repasseMotoboyStatus: pagoComo === 'a_pagar' ? 'a_pagar' : 'pago', freteEstado: 'frete_quitado', repassePagoCentavos: c.repasseCentavos, repasseQuitadoEm: new Date(), repasseQuitacaoId: acertoId } })));
-      // O troco que ele levou volta na gaveta junto com o acerto: as saídas "em trânsito" viram "devolvido"
+      for (const c of ext.corridas) escritas.push({ caminho: `lojas/${lojaId}/pedidos/${c.id}`, mascara: true, existe: true,
+        dados: { acertoId, repasseMotoboyStatus: pagoComo === 'a_pagar' ? 'a_pagar' : 'pago', freteEstado: 'frete_quitado', repassePagoCentavos: c.repasseCentavos, repasseQuitadoEm: agora, repasseQuitacaoId: acertoId } });
+      // Turno do motoboy: sobrou corrida fora do período (quitou só o dia) → continua aberto sem o troco; senão, fecha
       const turnoMb = await fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`);
-      await marcarTrocoDevolvido(fs, lojaId, uid, [...((turnoMb && Array.isArray(turnoMb.trocoTurnos)) ? turnoMb.trocoTurnos : []), turnoId], acertoId);
-      await espelharTroco(fs, lojaId, uid, 0);
-      // Sobrou corrida pendente fora do período (quitou só o dia): o turno dele continua aberto, sem o troco já devolvido
-      if (ext.pendentesForaDoPeriodo > 0) await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, dados: { fundoTrocoCentavos: 0, status: 'aberto', nome: resumo.nome } }]);
-      else await fs.apagar([`lojas/${lojaId}/turnosMotoboy/${uid}`]);
+      if (ext.pendentesForaDoPeriodo > 0) escritas.push({ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, mascara: true, dados: { fundoTrocoCentavos: 0, status: 'aberto', nome, trocoTurnos: [] } });
+      else if (turnoMb) escritas.push({ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, apagar: true });
       // Na gaveta: o motoboy entrega o dinheiro dos clientes + o troco; se a loja pagou em dinheiro, sai o ganho dele
-      const nome = resumo.nome;
       const movs = [];
       const sEnt = ext.entregas === 1 ? '' : 's';
       if (prestacao) {
         if (ext.dinheiroRecebidoCentavos > 0) movs.push({ tipo: 'entrada_motoboy', valorCentavos: ext.dinheiroRecebidoCentavos, descricao: `Acerto ${nome}: dinheiro dos clientes (${ext.entregas} entrega${sEnt})` });
-        if (ext.fundoTrocoCentavos > 0) movs.push({ tipo: 'troco_motoboy_volta', valorCentavos: ext.fundoTrocoCentavos, motoboyNome: nome, descricao: `Troco devolvido por ${nome}` });
+        if (ext.fundoTrocoCentavos > 0) movs.push({ tipo: 'troco_motoboy_volta', valorCentavos: ext.fundoTrocoCentavos, descricao: `Troco devolvido por ${nome}` });
         if (pagarAgora === 'dinheiro' && ext.receberCentavos > 0) movs.push({ tipo: 'pagamento_equipe', valorCentavos: ext.receberCentavos, tipoPessoa: 'motoboy', pessoaId: uid, descricao: `Pagamento motoboy ${nome} (${ext.entregas} entrega${sEnt})` });
       } else {
         if (naGaveta > 0) movs.push({ tipo: 'entrada_motoboy', valorCentavos: naGaveta, descricao: `Acerto ${nome}: ${pagoComo === 'dinheiro' ? 'devolveu (já descontado o ganho dele)' : 'dinheiro dos clientes + troco'}` });
         if (naGaveta < 0) movs.push({ tipo: 'saida_motoboy', valorCentavos: -naGaveta, descricao: `Pagamento Motoboy ${nome} (${ext.entregas} entrega${sEnt})` });
       }
+      const movsProntos = movs.map(m => ({ motoboyNome: nome, ...m, valorCentavos: Math.round(m.valorCentavos), pagoComo, por: quem, acertoId, motoboyId: uid, autorizadoPor, em: agora, id: crypto.randomUUID() }));
+      // Turnos do caixa: o troco "em trânsito" deste motoboy vira "devolvido" e os lançamentos do acerto entram na gaveta.
+      // Grava a lista inteira só se ninguém mexeu no turno desde a leitura (versão): se mexeu, tenta tudo de novo.
+      const reviver = (m) => { if (!m || typeof m !== 'object') return m; const o = { ...m }; for (const k of Object.keys(o)) if (typeof o[k] === 'string' && ISO_DATA.test(o[k])) o[k] = new Date(o[k]); return o; };
+      const turnosCaixa = [...new Set([...((turnoMb && Array.isArray(turnoMb.trocoTurnos)) ? turnoMb.trocoTurnos : []), turnoId].filter(t => /^[A-Za-z0-9]{6,40}$/.test(String(t || ''))))].slice(0, 20);
+      let noCaixa = false;
+      for (const tid of turnosCaixa) {
+        const r = await fs.lerComVersao(`lojas/${lojaId}/turnos/${tid}`);
+        if (!r) continue;
+        let mudou = false;
+        const lista = (Array.isArray(r.dados.movimentos) ? r.dados.movimentos : []).map(m => {
+          const o = reviver(m);
+          if (o && o.tipo === 'troco_motoboy' && o.motoboyId === uid && o.status === 'em_transito') { mudou = true; return { ...o, status: 'devolvido', devolvidoEm: agora, acertoId }; }
+          return o;
+        });
+        if (tid === turnoId && movsProntos.length) { lista.push(...movsProntos); mudou = true; noCaixa = true; }
+        if (mudou) escritas.push({ caminho: `lojas/${lojaId}/turnos/${tid}`, mascara: true, versao: r.versao, dados: { movimentos: lista } });
+      }
+      if (movsProntos.length && !noCaixa) throw new ErroPedido('Abra o caixa para lançar o acerto na gaveta.', 409);
       // Ganho do motoboy: guardado em "A pagar" (sai da gaveta só quando o gerente pagar) ou registrado como pago agora
       if (prestacao && ext.receberCentavos > 0) {
-        const emMs = Date.now();
-        if (pagoComo === 'a_pagar') {
-          await fs.gravarJuntos(escritasAPagar(`lojas/${lojaId}`, [{ id: uid, nome, tipo: 'motoboy', centavos: ext.receberCentavos }], { origem: 'acerto', acertoId, entregas: ext.entregas }, acertoId, emMs));
-        } else {
-          await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/equipePagamentos/${idAleatorio('p_')}`, novo: true, dados: { pessoaId: uid, nome, tipo: 'motoboy', valorCentavos: ext.receberCentavos,
-            pagoComo, em: new Date(emMs), por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null,
-            terminalId: terminalId || null, acertoId, entregas: ext.entregas, noAcerto: true } }]);
-        }
+        const emMs = agora.getTime();
+        if (pagoComo === 'a_pagar') escritas.push(...escritasAPagar(`lojas/${lojaId}`, [{ id: uid, nome, tipo: 'motoboy', centavos: ext.receberCentavos }], { origem: 'acerto', acertoId, entregas: ext.entregas }, acertoId, emMs));
+        else escritas.push({ caminho: `lojas/${lojaId}/equipePagamentos/${idAleatorio('p_')}`, novo: true, dados: { pessoaId: uid, nome, tipo: 'motoboy', valorCentavos: ext.receberCentavos,
+          pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor, turnoId: pagoComo === 'dinheiro' ? turnoId : null,
+          terminalId: terminalId || null, acertoId, entregas: ext.entregas, noAcerto: true } });
       }
-      let noCaixa = false;
-      for (const m of movs) noCaixa = (await lancarNoCaixa(fs, lojaId, { motoboyNome: nome, ...m, pagoComo, por: quem, acertoId, motoboyId: uid, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono' }, turnoId)) || noCaixa;
-      if (!movs.length) noCaixa = Boolean(turnoId);
+      if (escritas.length > 495) throw new ErroPedido('Acerto grande demais para gravar de uma vez. Faça o acerto "só de hoje" primeiro.', 409);
+      // Tudo ou nada
+      if (!(await fs.gravarJuntos(escritas))) return null;
+      // Depois de gravado: espelho do troco no app do motoboy e o registro de auditoria (não mexem em dinheiro)
+      await espelharTroco(fs, lojaId, uid, 0);
       await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId, turnoId, acao: 'QUITACAO_MOTOBOY', autorizadoPor: autorizado,
-        detalhes: { acertoId, nome, motoboyId: uid, entregas: ext.entregas, valorCentavos: ext.receberCentavos, pagoComo, periodo, naGavetaCentavos: naGaveta } });
-      return jsonResponse({ ok: true, acertoId, noCaixa, resumo: { ...resumo, confirmadoEm: new Date().toISOString() } });
+        detalhes: { acertoId, nome, motoboyId: uid, entregas: ext.entregas, ocorrencias: ext.ocorrencias || 0, valorCentavos: ext.receberCentavos, pagoComo, periodo, naGavetaCentavos: naGaveta, incluiuAntigas: incluirAntigas } }).catch(() => {});
+      return jsonResponse({ ok: true, acertoId, noCaixa: noCaixa || (!movsProntos.length && Boolean(turnoId)), resumo: { ...resumo, confirmadoEm: agora.toISOString() } });
+    }
+    // 🕰 Corridas com mais de 45 dias sem acerto que a loja já pagou fora do app: ficam marcadas como pagas (com PIN), sem mexer no caixa
+    if (corpo.acao === 'antigasPagasFora') {
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'marcar corridas antigas como pagas', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const ext = await extratoTurno(fs, lojaId, uid, loja);
+      const ids = (ext.antigas && ext.antigas.ids) || [];
+      if (!ids.length) throw new ErroPedido('Não há corridas antigas sem acerto.', 409);
+      const marca = 'fora_' + [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+      const agora = new Date();
+      await fs.atualizarVarios(ids.map(id => ({ caminho: `lojas/${lojaId}/pedidos/${id}`, dados: { acertoId: marca, repasseMotoboyStatus: 'pago', freteEstado: 'frete_quitado', repasseQuitadoEm: agora, repasseQuitacaoId: marca, repassePagoFora: true } })));
+      await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, acao: 'AJUSTE_REPASSE', autorizadoPor: autorizado,
+        detalhes: { tipo: 'corridas antigas pagas fora do app', motoboyId: uid, qtd: ids.length, centavos: ext.antigas.centavos, marca } }).catch(() => {});
+      return jsonResponse({ ok: true, qtd: ids.length });
     }
     // listar: um resumo por entregador cadastrado
     const [entregadores0, acertos, equipe, contasEquipe] = await Promise.all([fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/acertos_motoboy`), fs.listar(`lojas/${lojaId}/equipe`), fs.listar(`lojas/${lojaId}/equipeConta`).catch(() => [])]);
@@ -3999,17 +4053,18 @@ async function firestore(env) {
       }
       return r.localId;
     },
-    // Várias gravações juntas (tudo ou nada). Cada item: { caminho, dados, novo: true|false, versao (só se ninguém mexeu), horaServidor: [campos] }
+    // Várias gravações juntas (tudo ou nada). Cada item: { caminho, dados, novo: true|false, versao (só se ninguém mexeu), existe (só se já existir),
+    // mascara (grava só os campos enviados), horaServidor: [campos] } — ou { caminho, apagar: true }
     async gravarJuntos(itens) {
       const resp = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
         method: 'POST',
         headers: await cabecalhos(),
         body: JSON.stringify({
-          writes: itens.map(it => ({
+          writes: itens.map(it => it.apagar ? { delete: `${base}/${it.caminho}` } : ({
             update: { name: `${base}/${it.caminho}`, fields: paraCampos(it.dados) },
             // somas: soma nos campos (atômico) e grava só os campos enviados; mascara: grava só os campos enviados
             ...(it.somas || it.mascara ? { updateMask: { fieldPaths: Object.keys(it.dados) } } : {}),
-            ...(it.versao ? { currentDocument: { updateTime: it.versao } } : it.novo ? { currentDocument: { exists: false } } : {}),
+            ...(it.versao ? { currentDocument: { updateTime: it.versao } } : it.novo ? { currentDocument: { exists: false } } : it.existe ? { currentDocument: { exists: true } } : {}),
             updateTransforms: [...(it.horaServidor || []).map(c => ({ fieldPath: c, setToServerValue: 'REQUEST_TIME' })),
               ...Object.entries(it.somas || {}).map(([c, n]) => ({ fieldPath: c, increment: paraValor(n) }))]
           }))

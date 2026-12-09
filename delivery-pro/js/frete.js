@@ -203,7 +203,7 @@ export function calcularRepasse(rep, p, loja = null) {
 export function estadoFrete(p) {
   if (!p) return null;
   if (p.acertoId || p.repasseMotoboyStatus === 'pago') return 'frete_quitado';
-  if (p.status === 'concluido' || (p.status === 'cancelado' && p.manterRepasse)) return 'frete_devido';
+  if (p.status === 'concluido' || (p.status === 'ocorrencia' && p.motoboyId) || (p.status === 'cancelado' && p.manterRepasse)) return 'frete_devido';
   if (['preparo', 'pronto', 'entrega'].includes(p.status)) return 'frete_reservado';
   return 'frete_calculado';
 }
