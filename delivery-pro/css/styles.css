@@ -3995,3 +3995,30 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 
 /* ========== 🧮 Painel: um lugar só para as opções do caixa (v181) ========== */
 .pt-tile .pt-tile-sub { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); line-height: 1.2; }
+
+/* ========== 🍽 Conta da mesa: atalhos de pessoas, outro valor na tela e voltar à mesa (v182) ========== */
+.pdv-mesa-atalhos { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 10px; }
+.pdv-mesa-atalhos button { border: 1px solid #CBD5E1; background: transparent; color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.pdv-mesa-atalhos button.ativo { background: #16A34A; border-color: #16A34A; color: #fff; }
+.pdv-mesa-outro { border: 1px solid #CBD5E1; border-radius: 12px; padding: 10px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.pdv-mesa-outro label { display: block; font-weight: 700; margin-bottom: 6px; white-space: normal; overflow-wrap: anywhere; }
+.pdv-mesa-outro .pdv-finalizar { flex: 0 0 auto; }
+.pdv-mesa-outro label small { font-weight: 400; color: #64748B; }
+.pdv-mesa-outro > div { display: flex; gap: 8px; align-items: center; }
+.pdv-mesa-outro input { flex: 1; min-width: 0; height: 48px; font-size: 22px; font-weight: 700; text-align: right; border-radius: 10px; padding: 0 10px; margin: 0; }
+.pdv-mesa-outro .pdv-finalizar { width: auto; padding: 12px 18px; font-size: 18px; }
+.pdv-mesa-outro .btn-outline-sm { width: auto; }
+.pdv-ok .pdv-voltar-mesa { margin-bottom: 8px; }
+.pdv-ok .pdv-nova-sec { width: 100%; padding: 12px; font-weight: 700; }
+
+/* ========== 🛵 Acerto do motoboy mais curto (v182) ========== */
+.ac-resumo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.ac-resumo > div { border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; }
+.ac-resumo small { display: block; color: var(--text-muted); font-size: 12px; }
+.ac-resumo strong { font-size: 20px; }
+.ac-resumo > div:first-child { border-color: #16A34A; background: rgba(22, 163, 74, .08); }
+.ac-acertar { width: 100%; font-size: 17px; padding: 12px; }
+.ac-detalhes { margin-top: 8px; }
+.ac-ganho-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 10px; }
+.ac-ganho-linha .btn-outline-sm { width: auto; }
+.ac-mesmo-assim { width: 100%; margin-top: 8px; }

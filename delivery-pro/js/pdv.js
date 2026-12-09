@@ -1273,7 +1273,7 @@ function avisoTrocoSemGaveta(troco, saldo) {
 }
 
 // ===================== Venda concluída: recibo, WhatsApp, RawBT =====================
-function telaConcluida(r) {
+function telaConcluida(r, { voltarMesa = null } = {}) {
   const tel = String(r.clienteWhatsapp || '').replace(/\D/g, '');
   const android = /Android/i.test(navigator.userAgent);
   const troco = (r.pagamentos || []).reduce((a, p) => a + (p.trocoCentavos || 0), 0);
@@ -1293,8 +1293,10 @@ function telaConcluida(r) {
       </div>
       <p class="gc-dica" data-nfce-res></p>
       <label class="gc-check"><input type="checkbox" data-sempre ${lerPref('imprimirSempre') ? 'checked' : ''} /> Imprimir sempre ao finalizar</label>
-      <button type="button" class="pdv-finalizar" data-nova-venda>NOVA VENDA (Enter)</button>
+      ${voltarMesa ? `<button type="button" class="pdv-finalizar pdv-voltar-mesa" data-voltar-mesa>${esc(voltarMesa.texto)}</button>` : ''}
+      <button type="button" class="${voltarMesa ? 'btn-outline-sm pdv-nova-sec' : 'pdv-finalizar'}" data-nova-venda>NOVA VENDA (Enter)</button>
     </div>`);
+  if (voltarMesa) m.el.querySelector('[data-voltar-mesa]').onclick = () => { m.fechar(true); abrirContaMesa(voltarMesa.numero); };
   m.el.querySelector('[data-imprimir]').onclick = () => imprimir(r);
   const btnNfce = m.el.querySelector('[data-nfce]');
   if (btnNfce) btnNfce.onclick = () => emitirNfce(r.id, btnNfce, m.el.querySelector('[data-nfce-res]'));
@@ -2647,9 +2649,12 @@ function abrirMesasCaixa() {
 
 function abrirContaMesa(numero) {
   let mudando = false; // "Mudar divisão" depois que alguém já pagou
+  let outroAberto = false, outroTexto = ''; // "Receber outro valor" com o campo na própria tela
   const m = abrirModal('<div data-conta></div>', null, 'pdv-modal-mesa');
   const caixa = m.el.querySelector('[data-conta]');
   const render = () => {
+    const ativo = document.activeElement;
+    const focoOutro = Boolean(ativo && ativo.matches && ativo.matches('[data-outro-valor]') && caixa.contains(ativo));
     const x = mesasAbertas.find(y => y.id === numero);
     if (!x) { caixa.innerHTML = `<h3>Mesa ${esc(numero)}</h3><p>✅ Conta fechada. A mesa está livre.</p><button type="button" class="pdv-finalizar" data-ok>OK</button>`; caixa.querySelector('[data-ok]').onclick = () => m.fechar(); return; }
     const c = contaMesaPdv(x);
@@ -2679,12 +2684,17 @@ function abrirContaMesa(numero) {
       <div class="pdv-mesa-dividir"><span>Dividir por</span>
         <button type="button" data-pmenos aria-label="Menos uma pessoa" ${pessoas <= minimo ? 'disabled' : ''}>−</button><input type="number" inputmode="numeric" min="${minimo}" max="30" value="${pessoas}" data-pessoas aria-label="Número de pessoas" /><button type="button" data-pmais aria-label="Mais uma pessoa" ${pessoas >= 30 ? 'disabled' : ''}>+</button>
         <span>${pessoas > 1 ? `= <strong>${reais(parte)}</strong> por pessoa${d.pagas ? ` · já ${d.pagas === 1 ? 'pagou 1' : `pagaram ${d.pagas}`}` : ''}` : 'pessoa'}</span>
-        ${d.pagas ? '<button type="button" class="btn-outline-sm" data-div-ok>Pronto</button>' : ''}</div>`}
+        ${d.pagas ? '<button type="button" class="btn-outline-sm" data-div-ok>Pronto</button>' : ''}</div>
+      <div class="pdv-mesa-atalhos" aria-label="Dividir rápido">${[2, 3, 4, 5, 6].filter(n => n >= minimo).map(n => `<button type="button" class="${n === pessoas ? 'ativo' : ''}" data-patalho="${n}">${n} pessoas</button>`).join('')}</div>`}
       ${d.pagas && !d.restantes && c.falta ? `<p class="gc-dica">Todo mundo já pagou a sua parte, mas ainda falta ${reais(c.falta)}. Receba o resto ou mude a divisão.</p>` : ''}
       <div class="pdv-mesa-botoes">
         <button type="button" class="pdv-finalizar" data-receber="${c.falta}" ${c.falta ? '' : 'disabled'}>RECEBER TUDO · ${reais(c.falta)}</button>
         ${pessoas > 1 && d.restantes > 1 && c.falta > parte ? `<button type="button" class="btn-outline-sm" data-receber="${parte}" data-pessoa>Receber 1 parte (pessoa ${d.pagas + 1} de ${pessoas}) · ${reais(parte)}</button>` : ''}
-        <button type="button" class="btn-outline-sm" data-outro>Receber outro valor</button>
+        <button type="button" class="btn-outline-sm" data-outro ${outroAberto ? 'hidden' : ''}>Receber outro valor</button>
+        ${outroAberto ? `<div class="pdv-mesa-outro">
+          <label>Quanto vai receber agora? <small>(falta ${reais(c.falta)}${pessoas > 1 && d.restantes > 0 ? ` · conta como a parte da pessoa ${d.pagas + 1} de ${pessoas}` : ''})</small></label>
+          <div><span>R$</span><input data-outro-valor inputmode="decimal" placeholder="0,00" value="${esc(outroTexto)}" autocomplete="off" /><button type="button" class="pdv-finalizar" data-outro-ok>Receber</button><button type="button" class="btn-outline-sm" data-outro-x aria-label="Cancelar">✕</button></div>
+        </div>` : ''}
         <button type="button" class="btn-outline-sm" data-voltar-mesas>← Outras mesas</button>
       </div>`;
     const q = (sel) => caixa.querySelector(sel);
@@ -2706,15 +2716,24 @@ function abrirContaMesa(numero) {
       catch (err) { showToast(err instanceof TypeError ? 'Sem internet. Tente de novo.' : err.message, 6000); tx.checked = !tx.checked; tx.disabled = false; }
     };
     caixa.querySelectorAll('[data-receber]').forEach(b => b.onclick = () => receberMesa(numero, Number(b.dataset.receber), m, b.hasAttribute('data-pessoa')));
-    caixa.querySelector('[data-outro]').onclick = () => {
-      const dividida = pessoas > 1 && d.restantes > 0;
-      const t = prompt(`Quanto vai receber agora da mesa ${numero}? (falta ${reais(c.falta)})${dividida ? `\nConta como a parte da pessoa ${d.pagas + 1} de ${pessoas}; as próximas partes se ajustam sozinhas.` : ''}`);
-      if (t === null) return;
-      const v = paraCentavos(t);
-      if (!v || v < 1) return showToast('Valor inválido. Use o formato 50,00.');
-      if (v > c.falta) return showToast(`Falta só ${reais(c.falta)}.`);
-      receberMesa(numero, v, m, dividida);
-    };
+    caixa.querySelectorAll('[data-patalho]').forEach(b => b.onclick = () => mudarPessoas(Number(b.dataset.patalho)));
+    caixa.querySelector('[data-outro]').onclick = () => { outroAberto = true; render(); const f = q('[data-outro-valor]'); if (f) f.focus(); };
+    const campoOutro = q('[data-outro-valor]');
+    if (campoOutro) {
+      const receberOutro = () => {
+        const dividida = pessoas > 1 && d.restantes > 0;
+        const v = paraCentavos(campoOutro.value);
+        if (!v || v < 1) { showToast('Valor inválido. Use o formato 50,00.'); campoOutro.focus(); return; }
+        if (v > c.falta) { showToast(`Falta só ${reais(c.falta)}.`); campoOutro.focus(); return; }
+        outroAberto = false; outroTexto = '';
+        receberMesa(numero, v, m, dividida);
+      };
+      campoOutro.oninput = () => { outroTexto = campoOutro.value; };
+      campoOutro.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); receberOutro(); } };
+      q('[data-outro-ok]').onclick = receberOutro;
+      q('[data-outro-x]').onclick = () => { outroAberto = false; outroTexto = ''; render(); };
+    }
+    if (focoOutro && campoOutro) { campoOutro.focus(); campoOutro.setSelectionRange(campoOutro.value.length, campoOutro.value.length); }
   };
   renderContaMesa = render;
   m.aoFechar = () => { if (renderContaMesa === render) renderContaMesa = null; };
@@ -2798,7 +2817,14 @@ async function registrarMesa({ numero, pedidoId, valor, r, pagamentos, autorizad
   recibo.numeroPedido = salvo ? salvo.numero : (entradaNumeros.get(pedidoId) || null);
   recibo.pendente = Boolean(salvo);
   ultimoRecibo = recibo;
-  telaConcluida(recibo);
+  // Mesa ainda aberta (pagou uma parte): botão para voltar direto à conta, já com a divisão
+  let voltarMesa = null;
+  if (!fechou) {
+    const mx = mesasAbertas.find(y => y.id === numero);
+    const d = mx ? calcDivisao(Number(r.conta && r.conta.falta) || 0, divMesa(mx)) : null;
+    voltarMesa = { numero, texto: `🍽 Voltar à mesa ${numero}${d && d.pessoas > 1 && d.restantes ? ` (falta${d.restantes === 1 ? '' : 'm'} ${d.restantes} ${d.restantes === 1 ? 'pessoa' : 'pessoas'})` : ` (falta ${reais(Number(r.conta && r.conta.falta) || 0)})`}` };
+  }
+  telaConcluida(recibo, { voltarMesa });
   if (!fechou) showToast(`Recebido ${reais(valor)} da mesa ${numero}. Falta ${reais(Number(r.conta && r.conta.falta) || 0)}.`, 6000);
   else showToast(`✅ Mesa ${numero} fechada e livre.`, 5000);
 }

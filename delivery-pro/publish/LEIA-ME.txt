@@ -891,3 +891,12 @@ v181 (09/12/2026) — 🧮 Botões do caixa sem repetição (erro achado na conf
 - Botão do caixa carregando mostra 🔓 (não repete o 💰).
 - Testes (onb/bt.mjs + onb/ui.mjs): tudo certo; celular sem rolar para o lado.
 - sw.js: delivery-pro-v181.
+
+v182 (09/12/2026) — 🍽 Mesa e 🛵 acerto do motoboy mais simples (2ª conferência)
+- Mesa no caixa: atalhos "2 pessoas … 6 pessoas" para dividir com 1 toque.
+- Depois de receber uma parte, aparece o botão grande "🍽 Voltar à mesa 07 (faltam 2 pessoas)"; "Nova venda" fica como botão menor.
+- "Receber outro valor" abre um campo na própria tela (sem janelinha do navegador).
+- Motoboy: cartão resumido (Ele devolve na gaveta / Ganho dele / botão Fazer acerto); o resto fica em "Ver detalhes".
+- Acerto: escolha de período só aparece quando há corridas de outros dias; ganho em uma linha com botão "Mudar"; caixa fechado → botão "🔓 Abrir o caixa" (ou "Acertar mesmo assim").
+- Testes (mdiv/ui.mjs + onb/ac.mjs): tudo certo; computador e celular claro/escuro sem rolar para o lado.
+- sw.js: delivery-pro-v182.
