@@ -1472,7 +1472,7 @@ function abrirDelivery() {
       if (!p) return;
       m.fechar();
       // Mesma tela "Quem vai entregar?" do painel do Balcão (motoboy do app ou entregador da loja)
-      try { const { despacharParaEntregador } = await import('./balcao.js'); await despacharParaEntregador(p); }
+      try { const { despacharParaEntregador } = await import('./balcao.js'); await despacharParaEntregador(p, { caixa: estado && estado.turnoId ? { turnoId: estado.turnoId, terminalId: terminal ? terminal.id : null } : null }); }
       catch (err) { console.error(err); showToast('Não foi possível abrir a lista de motoboys.'); }
     });
     box.querySelectorAll('[data-forma-real]').forEach(b => b.onclick = () => trocarFormaReal(pedidosAbertos.find(p => p.id === b.dataset.formaReal)));

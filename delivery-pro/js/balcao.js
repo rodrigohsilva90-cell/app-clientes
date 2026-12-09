@@ -815,7 +815,7 @@ function criarCardPedidoBalcao(p) {
   const trocoCent = p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0;
   const nomePlat = p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : '';
   const pg = pagoOk ? ['pago', `✅ PAGO${nomePlat || (p.formaPagamento === 'pix' ? ' no Pix' : '')}`]
-    : p.formaPagamento === 'dinheiro' ? ['din', `💵 Dinheiro${trocoCent ? ` · troco ${formatarCentavos(trocoCent)}` : ''}`]
+    : p.formaPagamento === 'dinheiro' ? ['din', `💵 Dinheiro${trocoCent ? ` · troco ${formatarCentavos(trocoCent)}${p.trocoProprio ? ' (com o motoboy, dinheiro dele)' : ''}` : ''}`]
     : ['cartao', 'cartao_entrega'].includes(p.formaPagamento) ? ['car', `💳 Cartão${p.formaPagamento === 'cartao_entrega' || p.tipoEntrega !== 'retirada' ? ' na entrega' : ''}`]
     : p.formaPagamento === 'pix' ? ['pix', '💠 Pix']
     : ['outro', esc(p.formaPagamento || '')];
@@ -1053,11 +1053,11 @@ async function despacharSeguro(pedidoId, dados) {
   });
 }
 
-export async function despacharParaEntregador(p) {
+export async function despacharParaEntregador(p, { caixa = null } = {}) {
   let entregadores = [];
   try {
     const snap = await getDocs(collection(db, 'lojas', AppState.lojaId, 'entregadores'));
-    entregadores = snap.docs.map(d => ({ uid: d.id, nome: d.data().nome || 'Entregador' }));
+    entregadores = snap.docs.map(d => ({ uid: d.id, nome: d.data().nome || 'Entregador', trocoCentavos: Number(d.data().trocoLevadoCentavos) || 0 }));
   } catch (err) {
     console.error(err);
     showToast('Erro ao carregar a lista de entregadores.');
@@ -1117,8 +1117,26 @@ export async function despacharParaEntregador(p) {
           motoboyCoords: { naLoja: true }, // o cliente é avisado quando o motoboy desliza "Iniciar rota"
           atualizadoEm: serverTimestamp()
         });
-        overlay.remove();
-        showToast(`Pedido #${p.numeroPedido || ''} na bag de ${escolhido.nome}. O cliente é avisado quando ele iniciar a rota.`, 5000);
+        const troco = p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos && !(p.pagamentoStatus === 'aprovado') ? p.trocoParaCentavos - p.totalCentavos : 0;
+        if (!troco) {
+          overlay.remove();
+          showToast(`Pedido #${p.numeroPedido || ''} na bag de ${escolhido.nome}. O cliente é avisado quando ele iniciar a rota.`, 5000);
+          return;
+        }
+        // 💵 Pedido com troco: o app do motoboy só deixa sair com o troco. Já oferece mandar agora.
+        const cx = caixa || (estadoCaixa && estadoCaixa.caixaAberto ? { turnoId: estadoCaixa.turnoId, terminalId: estadoCaixa.terminalId || null } : null);
+        overlay.querySelector('.card').innerHTML = `
+          <h3>🛵 #${esc(p.numeroPedido || '')} na bag de ${esc(escolhido.nome)}</h3>
+          <div class="dp-troco-aviso">💵 Este pedido precisa de <strong>${formatarCentavos(troco)}</strong> de troco (cliente paga com ${formatarCentavos(p.trocoParaCentavos)}).
+            <small>O app do motoboy <strong>só deixa sair</strong> com o troco: registrado aqui no caixa ou confirmado por ele (dinheiro dele).</small>
+            ${escolhido.trocoCentavos ? `<small>Ele já está com ${formatarCentavos(escolhido.trocoCentavos)} de troco da loja.</small>` : ''}</div>
+          <button class="btn-primary" type="button" data-enviar-troco style="width:100%;">💵 Enviar troco agora (${formatarCentavos(troco)})</button>
+          <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Fechar</button>`;
+        overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+        overlay.querySelector('[data-enviar-troco]').onclick = () => {
+          overlay.remove();
+          abrirTrocoMotoboy({ turnoId: cx && cx.turnoId, terminalId: cx && cx.terminalId, uid: escolhido.uid, centavos: troco, pedidoId: p.id, obs: `troco do pedido #${p.numeroPedido || ''}` });
+        };
       } catch (err) {
         console.error(err);
         btn.disabled = false;

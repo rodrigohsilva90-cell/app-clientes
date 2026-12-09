@@ -513,7 +513,7 @@ function processarEntregas(motoboyUid) {
       showToast(`📤 ${novos.length > 1 ? `${novos.length} pedidos liberados` : `Pedido #${novos[0].numeroPedido || ''} liberado`} pelo balcão. Veja em 📦 Assumir entrega.`, 5000);
     }
     primeiraLeituraFila = false;
-    const assinatura = JSON.stringify([minhasEntregas.map(p => [p.id, p.status, p.enderecoTexto, p.totalCentavos, aindaNaLoja(p)]), disponiveis.map(p => [p.id, liberado(p)]), reservasAgora.map(p => [p.id, liberado(p)])]);
+    const assinatura = JSON.stringify([minhasEntregas.map(p => [p.id, p.status, p.enderecoTexto, p.totalCentavos, aindaNaLoja(p), Boolean(p.trocoProprio)]), disponiveis.map(p => [p.id, liberado(p)]), reservasAgora.map(p => [p.id, liberado(p)])]);
     minhasReservas = reservasAgora;
     atualizarAbasMotoboy(disponiveis.length);
     if (assinatura === assinaturaTela) return;
@@ -998,7 +998,8 @@ function renderizarPlanoRota(box, motoboyUid) {
   const cobrar = (p) => pago(p) ? `<span class="mb-pago">✅ Já pago${p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}: não cobrar` : ''}</span>`
     : p.formaPagamento === 'pix' ? '<span class="mb-cobrar">Pix: confirme com a loja</span>'
     : `<span class="mb-cobrar">💵 Cobrar ${formatarCentavos(p.totalCentavos)} · ${esc(FORMA[p.formaPagamento] || p.formaPagamento || '')}</span>`;
-  const troco = lista.reduce((a, p) => a + (p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0), 0);
+  const troco = lista.reduce((a, p) => a + trocoDoPedido(p), 0);
+  const falta = faltaTroco(lista);
   const manual = lerJson(CHAVE_MANUAL(), false);
   box.innerHTML = `
     <div class="card mb-plano">
@@ -1024,11 +1025,17 @@ function renderizarPlanoRota(box, motoboyUid) {
       </ol>
       ${manual && lista.length > 1 ? '<button class="btn-outline-sm" type="button" data-otimizar style="width:100%;">🧭 Voltar para o melhor caminho do app</button>' : ''}
       ${troco ? `<div class="mb-bag-total"><span>💵 Troco para levar</span><strong>${formatarCentavos(troco)}</strong></div>` : ''}
+      ${falta ? `<div class="mb-troco-trava" id="mb-troco-trava">
+        <strong>💵 Falta pegar ${formatarCentavos(falta)} de troco no caixa</strong>
+        <small>Sem troco você chega no cliente e não consegue receber. Peça ao caixa para registrar <b>Enviar troco</b>: a rota libera sozinha.${trocoComigo() ? ` Você já está com ${formatarCentavos(trocoComigo())} da loja.` : ''}</small>
+        <button type="button" class="btn-outline-sm" data-troco-proprio>Já estou com o troco (dinheiro meu)</button>
+      </div>` : troco ? `<p class="mb-troco-ok">✅ Troco garantido${lista.some(p => p.trocoProprio && trocoDoPedido(p)) ? ' (parte com dinheiro seu)' : ''}</p>` : ''}
       ${lista.length < maxRota() && !turnoEncerrado ? `<p class="gc-dica">Cabe mais ${maxRota() - lista.length} na bag. Quer aproveitar a viagem? Veja <a href="#" data-ver-fila>📦 Assumir entrega</a> antes de sair.</p>` : ''}
-      <div id="btn-iniciar-rota" class="mb-deslizar mb-deslizar-iniciar" role="slider" aria-label="Deslize para iniciar a rota" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+      ${falta ? `<div class="mb-deslizar mb-deslizar-travado" aria-disabled="true"><span class="mb-deslizar-texto">🔒 Pegue o troco para sair</span><span class="mb-deslizar-bola">💵</span></div>`
+      : `<div id="btn-iniciar-rota" class="mb-deslizar mb-deslizar-iniciar" role="slider" aria-label="Deslize para iniciar a rota" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
         <span class="mb-deslizar-texto">Deslize para iniciar rota →</span>
         <span class="mb-deslizar-bola">🛵</span>
-      </div>
+      </div>`}
     </div>`;
 
   const ids = lista.map(p => p.id);
@@ -1040,12 +1047,13 @@ function renderizarPlanoRota(box, motoboyUid) {
     gravarJson(CHAVE_MANUAL(), false); assinaturaTela = ''; renderizarEntregaAtiva(pedidoEmRotaAtual, motoboyUid);
   });
   box.querySelector('[data-ver-fila]')?.addEventListener('click', (e) => { e.preventDefault(); mostrarAbaMotoboy('fila'); });
+  box.querySelector('[data-troco-proprio]')?.addEventListener('click', (e) => confirmarTrocoProprio(e.currentTarget, motoboyUid));
   ligarDeslizar(document.getElementById('btn-iniciar-rota'), () => iniciarRota(motoboyUid));
 
   // Mapa: loja, as entregas numeradas na ordem e o caminho pelas ruas passando por todas
   setTimeout(async () => {
     const el = document.getElementById('mb-plano-mapa');
-    if (!el || typeof L === 'undefined') return;
+    if (!el || typeof L === 'undefined' || el._leaflet_id) return; // a tela foi redesenhada duas vezes seguidas: o mapa já existe
     const paradas = lista.filter(p => p.destinoCoords).map(p => p.destinoCoords);
     mapaPlano = criarMapaRastreamento('mb-plano-mapa', inicio || paradas[0] || { lat: -23.55, lng: -46.63 }, 14);
     const mapa = mapaPlano;
@@ -1090,6 +1098,8 @@ function renderizarPlanoRota(box, motoboyUid) {
 // O motoboy é quem diz que saiu: recalcula a ordem a partir de onde ele está, avisa os clientes e
 // mostra só a 1ª entrega (as outras ficam na lista "Próximas")
 function iniciarRota(motoboyUid) {
+  const falta = faltaTroco(minhasEntregas);
+  if (falta) { showToast(`💵 Falta pegar ${formatarCentavos(falta)} de troco antes de sair.`, 5000); assinaturaTela = ''; renderizarEntregaAtiva(pedidoEmRotaAtual, motoboyUid); return; }
   const aqui = ultimaLeitura || ultimaPosicao;
   if (aqui) ultimaPosicao = aqui;
   if (!lerJson(CHAVE_MANUAL(), false)) {
@@ -1473,7 +1483,38 @@ function escutarTrocoLevado(uid) {
       carregarExtrato();
     }
     if (extratoAtual) desenharPlacar();
+    // Ainda na loja esperando o troco: a trava do "Iniciar rota" libera na hora
+    if (mudou && minhasEntregas.some(aindaNaLoja)) { assinaturaTela = ''; processarEntregas(uid); }
   }, () => {});
+}
+
+// 💵 Troco: quanto cada pedido precisa, quanto a loja já passou e quanto falta para poder sair
+function trocoDoPedido(p) {
+  return p && p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos && !pago(p) ? p.trocoParaCentavos - p.totalCentavos : 0;
+}
+function trocoComigo() {
+  return trocoAoVivo !== null ? trocoAoVivo : Number(extratoAtual && extratoAtual.fundoTrocoCentavos) || 0;
+}
+function faltaTroco(lista) {
+  const precisa = (lista || []).filter(p => !p.trocoProprio).reduce((a, p) => a + trocoDoPedido(p), 0);
+  return Math.max(0, precisa - trocoComigo());
+}
+async function confirmarTrocoProprio(btn, motoboyUid) {
+  const pedidos = minhasEntregas.filter(p => !p.trocoProprio && trocoDoPedido(p));
+  const total = pedidos.reduce((a, p) => a + trocoDoPedido(p), 0);
+  if (!pedidos.length) return;
+  if (!confirm(`Confirma que está levando ${formatarCentavos(total)} de troco com o SEU dinheiro?\nA loja vai ver isso no pedido.`)) return;
+  btn.disabled = true; btn.textContent = '⏳ Salvando...';
+  try {
+    await Promise.all(pedidos.map(p => updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), { trocoProprio: true, trocoProprioEm: serverTimestamp() })));
+    pedidos.forEach(p => { p.trocoProprio = true; });
+    showToast('✅ Anotado: troco com você. Pode iniciar a rota.', 4000);
+    assinaturaTela = ''; renderizarEntregaAtiva(pedidoEmRotaAtual, motoboyUid);
+  } catch (err) {
+    console.error(err);
+    btn.disabled = false; btn.textContent = 'Já estou com o troco (dinheiro meu)';
+    showToast(navigator.onLine ? 'Não foi possível salvar. Tente de novo.' : '📵 Sem internet para confirmar o troco.', 5000);
+  }
 }
 
 async function carregarExtrato() {

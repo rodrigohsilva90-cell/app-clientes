@@ -4022,3 +4022,15 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .ac-ganho-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 10px; }
 .ac-ganho-linha .btn-outline-sm { width: auto; }
 .ac-mesmo-assim { width: 100%; margin-top: 8px; }
+
+/* ========== 💵 Troco obrigatório antes de sair (v184) ========== */
+.mb-troco-trava { margin: 10px 0; padding: 10px 12px; border: 2px solid #dc2626; background: rgba(220, 38, 38, .08); border-radius: 12px; display: flex; flex-direction: column; gap: 6px; }
+.mb-troco-trava strong { color: #b91c1c; font-size: 16px; }
+.mb-troco-trava .btn-outline-sm { width: 100%; }
+.mb-troco-ok { margin: 8px 0; font-weight: 700; color: #15803d; }
+.mb-deslizar.mb-deslizar-travado { background: #94a3b8; cursor: not-allowed; }
+.mb-deslizar.mb-deslizar-travado .mb-deslizar-bola { cursor: not-allowed; }
+.dp-troco-aviso { margin: 10px 0; padding: 10px 12px; border: 2px solid #f59e0b; background: rgba(245, 158, 11, .1); border-radius: 12px; }
+.dp-troco-aviso small { display: block; margin-top: 4px; }
+[data-theme="dark"] .mb-troco-trava strong { color: #f87171; }
+[data-theme="dark"] .mb-troco-ok { color: #4ade80; }

@@ -68,6 +68,8 @@ await t('motoboy inicia a rota (tira o naLoja)', true, () => updateDoc(P(db('m1'
 await t('motoboy dá baixa na entrega dele', true, () => updateDoc(P(db('m1'), 'p4'), { status: 'concluido', entregueEm: serverTimestamp(), coordsBaixa: { lat: 1, lng: 1 } }));
 await t('motoboy NÃO dá baixa em pedido cancelado (baixa atrasada sem sinal)', false, () => updateDoc(P(db('m1'), 'p5'), { status: 'concluido', entregueEm: serverTimestamp(), coordsBaixa: { lat: 1, lng: 1 } }));
 await t('motoboy NÃO mexe em pedido já concluído', false, () => updateDoc(P(db('m1'), 'p6'), { status: 'ocorrencia', justificativaBaixa: 'teste' }));
+await t('motoboy marca "troco com ele (dinheiro dele)"', true, () => updateDoc(P(db('m1'), 'p4'), { trocoProprio: true, trocoProprioEm: serverTimestamp() }));
+await t('motoboy NÃO marca troco em pedido de outro', false, () => updateDoc(P(db('m1'), 'p3'), { trocoProprio: true }));
 await t('motoboy lê o pedido dele que foi cancelado', true, () => getDoc(P(db('m1'), 'p5')));
 await t('motoboy conclui depois de uma ocorrência', true, () => updateDoc(P(db('m1'), 'p7'), { status: 'concluido', entregueEm: serverTimestamp() }));
 // CLIENTE SEM LOGIN

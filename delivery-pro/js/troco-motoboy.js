@@ -25,7 +25,7 @@ const NOMES_STATUS = { entrega: 'em rota', preparo: 'em preparo', novo: 'novo' }
 /**
  * Abre a janela. turnoId/terminalId = caixa de onde o dinheiro sai. aoEnviar(resposta) é chamado depois de gravar.
  */
-export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar = null } = {}) {
+export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar = null, uid = null, centavos = 0, pedidoId = null, obs = '' } = {}) {
   if (!turnoId) { showToast('Abra o caixa primeiro: o troco sai da gaveta.'); return; }
   if (document.getElementById('troco-motoboy-janela')) return;
   const overlay = document.createElement('div');
@@ -106,11 +106,15 @@ export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar 
       return;
     }
     selMoto.innerHTML = ents.map(e => `<option value="${esc(e.uid)}" ${e.encerrado ? 'disabled' : ''}>${esc(e.nome)}${e.encerrado ? ' (turno encerrado, falta o acerto)' : ''}${e.emRota ? ` · 🛵 ${e.emRota} em rota` : ''}${e.trocoCentavos ? ` · já leva ${formatarCentavos(e.trocoCentavos)}` : ''}</option>`).join('');
-    const primeiro = ents.find(e => !e.encerrado);
+    const pedido = uid ? ents.find(e => e.uid === uid && !e.encerrado) : null; // veio do despacho: já com o motoboy escolhido
+    const primeiro = pedido || ents.find(e => !e.encerrado);
     if (primeiro) selMoto.value = primeiro.uid;
     selMoto.disabled = false;
     $('[data-enviar]').disabled = !primeiro;
     desenharPedidos();
+    if (pedidoId && [...selPed.options].some(o => o.value === pedidoId)) selPed.value = pedidoId;
+    if (centavos > 0) campo.value = paraTexto(centavos);
+    if (obs) $('[data-obs]').value = obs;
     campo.focus();
   })();
 

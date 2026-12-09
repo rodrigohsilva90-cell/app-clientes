@@ -913,3 +913,11 @@ v183 (09/12/2026) — 🔧 Correções da revisão (frete, mesas, motoboy)
 - LEIA-ME: corrigida a frase antiga "Pedido cancelado NÃO devolve estoque" (devolve, se cancelado antes de sair).
 - Testes: regras 45/45 (+ mesas 24, suporte 15, estrelas 12), servidor v183 16/16, mesas 35/35, QR 37/37, checkout sem loja no mapa (foto).
 - sw.js: delivery-pro-v183.
+
+v184 (09/12/2026) — 💵 Motoboy só sai com o troco (pedido do dono)
+- App do motoboy (tela "Ainda na loja"): se a bag tem pedido em dinheiro com troco, o "Deslize para iniciar rota" fica travado ("🔒 Pegue o troco para sair") com o aviso "Falta pegar R$ X de troco no caixa". Libera sozinho quando o troco registrado pela loja (Enviar troco → espelho trocoLevadoCentavos; ou fundoTroco do extrato) cobre o troco da bag, ou quando o motoboy toca "Já estou com o troco (dinheiro meu)" (grava trocoProprio/trocoProprioEm no pedido). iniciarRota também confere.
+- Balcão/PDV: ao escolher o motoboy de um pedido com troco, aparece "Este pedido precisa de R$ X de troco" + botão "💵 Enviar troco agora" (abre a janela de troco já com motoboy, valor e pedido). Cartão do pedido mostra "(com o motoboy, dinheiro dele)".
+- Regras do Firestore: o entregador pode gravar trocoProprio/trocoProprioEm no pedido dele (só marcar true).
+- Mapa do plano de rota não inicia duas vezes quando a tela redesenha rápido.
+- Testes: regras 47/47 (+ mesas 24, suporte 15, estrelas 12); tela do motoboy: trava, libera pelo caixa e pelo "dinheiro meu", sem rolar para o lado.
+- sw.js: delivery-pro-v184.

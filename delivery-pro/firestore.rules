@@ -193,7 +193,9 @@ service cloud.firestore {
               && request.resource.data.status in ['entrega', 'concluido', 'ocorrencia']
               && request.resource.data.diff(resource.data).affectedKeys()
                    .hasOnly(['status', 'motoboyCoords', 'gpsAtualizadoEm', 'entregueEm', 'coordsBaixa', 'justificativaBaixa',
-                             'avisoChegadaSolicitado', 'avisoChegadaEm']));
+                             'avisoChegadaSolicitado', 'avisoChegadaEm', 'trocoProprio', 'trocoProprioEm'])
+              // 💵 "Já estou com o troco (dinheiro meu)": só marca true, nunca desmarca
+              && request.resource.data.get('trocoProprio', false) in [true, resource.data.get('trocoProprio', false)]);
 
         allow delete: if ehDono(lojaId);
 
