@@ -43,34 +43,50 @@ async function buscarPedidos(ini, fim) {
 
 const dataDe = (p) => (p.criadoEm && p.criadoEm.toDate ? p.criadoEm.toDate() : null);
 
-function calcular(pedidos, p) {
+// Regra única de faturamento (igual ao fechamento do caixa):
+// - só pedido CONCLUÍDO conta; os que ainda estão em andamento aparecem à parte
+// - o 10% dos garçons (é da equipe) e o consumo interno (não é venda) ficam fora, em linhas separadas
+// - mesa paga em partes conta como 1 pedido (o valor é a soma das partes)
+export function calcular(pedidos, p) {
   const r = { total: 0, qtd: 0, frete: 0, cancelados: 0, porDia: new Map(), porHora: Array(24).fill(0), porSemana: Array(7).fill(0),
-    produtos: new Map(), pagamentos: new Map(), entregas: 0, retiradas: 0, site: 0, balcao: 0, clientes: new Map() };
+    produtos: new Map(), pagamentos: new Map(), entregas: 0, retiradas: 0, mesas: 0, site: 0, balcao: 0, clientes: new Map(),
+    taxaServico: 0, consumo: 0, andamento: { qtd: 0, total: 0 } };
   // Dias do período (para o gráfico mostrar também os dias sem venda)
   for (let t = p.ini.getTime(); t < p.fim.getTime() && t <= Date.now(); t += DIA) r.porDia.set(inicioDoDia(new Date(t)).getTime(), { total: 0, qtd: 0 });
   for (const ped of pedidos) {
     if (ped.status === 'cancelado' || ped.status === 'ocorrencia') { r.cancelados++; continue; }
-    const valor = Number(ped.totalCentavos) || 0;
+    const bruto = Number(ped.totalCentavos) || 0;
+    if (ped.status !== 'concluido') { r.andamento.qtd++; r.andamento.total += bruto; continue; }
+    const partes = partesDoPagamento(ped);
+    const consumo = partes.filter(x => x.forma === 'consumo').reduce((a, x) => a + x.valorCentavos, 0);
+    const taxa = Number(ped.taxaServicoCentavos) || 0;
+    const valor = Math.max(0, bruto - taxa - consumo);
+    r.taxaServico += taxa; r.consumo += consumo;
+    // Conta 1 pedido: não conta as partes de uma mesa (só o pagamento que fechou a conta) nem o que foi só consumo interno
+    const conta = !(ped.mesa && ped.mesa.parte) && !(consumo && !valor);
     const d = dataDe(ped);
-    r.qtd++; r.total += valor; r.frete += Number(ped.freteCentavos) || 0;
+    if (conta) r.qtd++;
+    r.total += valor; r.frete += Number(ped.freteCentavos) || 0;
     if (d) {
       const dia = r.porDia.get(inicioDoDia(d).getTime());
-      if (dia) { dia.total += valor; dia.qtd++; }
-      r.porHora[d.getHours()]++;
+      if (dia) { dia.total += valor; if (conta) dia.qtd++; }
+      if (conta) r.porHora[d.getHours()]++;
       r.porSemana[d.getDay()] += valor;
     }
-    (ped.itens || []).forEach(i => {
+    if (valor) (ped.itens || []).forEach(i => {
       const nome = String(i.nome || 'Item');
       const x = r.produtos.get(nome) || { qtd: 0, total: 0 };
       const q = Number(i.quantidade) || 1;
       x.qtd += q; x.total += (Number(i.unitarioCentavos) || 0) * q;
       r.produtos.set(nome, x);
     });
-    for (const parte of partesDoPagamento(ped)) {
+    for (const parte of partes) {
+      if (parte.forma === 'consumo') continue; // consumo interno tem linha própria
       const forma = PAGAMENTOS[parte.forma] || 'Outro';
       r.pagamentos.set(forma, (r.pagamentos.get(forma) || 0) + parte.valorCentavos);
     }
-    if (ped.tipoEntrega === 'retirada') r.retiradas++; else r.entregas++;
+    if (!conta) continue;
+    if (ped.origem === 'mesa') r.mesas++; else if (ped.tipoEntrega === 'retirada') r.retiradas++; else r.entregas++;
     if (ped.canal === 'vitrine') r.site++; else r.balcao++;
     const tel = String(ped.clienteWhatsapp || '').replace(/\D/g, '');
     if (tel) {
@@ -185,6 +201,13 @@ export function montarRelatorioVendas(overlay) {
         <div class="rl-tile"><span>Ticket médio</span><strong>${formatarCentavos(r.ticket)}</strong>${variacao(r.ticket, a.ticket)}</div>
         <div class="rl-tile"><span>Cancelados</span><strong>${r.cancelados}</strong><span class="rl-var">${r.qtd + r.cancelados ? Math.round((r.cancelados / (r.qtd + r.cancelados)) * 100) : 0}% dos pedidos</span></div>
       </div>
+      <div class="rl-fora">
+        <p class="rl-fora-tit">Só pedidos concluídos. Fora do faturamento:</p>
+        ${r.taxaServico ? `<div class="tr-linha"><span>🍽 10% dos garçons <small>vai para a equipe</small></span><strong>${formatarCentavos(r.taxaServico)}</strong></div>` : ''}
+        ${r.consumo ? `<div class="tr-linha"><span>🎁 Consumo interno <small>não é venda</small></span><strong>${formatarCentavos(r.consumo)}</strong></div>` : ''}
+        ${r.andamento.qtd ? `<div class="tr-linha"><span>⏳ Em andamento: ${r.andamento.qtd} pedido${r.andamento.qtd === 1 ? '' : 's'} <small>entra quando for concluído</small></span><strong>${formatarCentavos(r.andamento.total)}</strong></div>` : ''}
+        ${!r.taxaServico && !r.consumo && !r.andamento.qtd ? '<div class="tr-linha"><span>Nada ficou de fora neste período.</span></div>' : ''}
+      </div>
 
       ${umDia ? '' : `<h4 class="gc-subtitulo">💰 Vendas por dia</h4>
       ${colunas(dias, x => { const d = new Date(x.t); if (dias.length <= 10) return `${SEMANA[d.getDay()]} ${d.getDate()}`; return d.getDate() === 1 || (d.getDate() % 5 === 0 && d.getDate() < 30) ? String(d.getDate()) : ''; },
@@ -204,11 +227,13 @@ export function montarRelatorioVendas(overlay) {
         <div>
           <h4 class="gc-subtitulo">💳 Formas de pagamento</h4>
           ${ranking(pagamentos, x => x.v, x => formatarCentavos(x.v))}
+          ${r.taxaServico ? '<p class="gc-dica">O que o cliente pagou, já com os 10% dos garçons.</p>' : ''}
         </div>
         <div>
           <h4 class="gc-subtitulo">🛵 Como pediram</h4>
           <div class="tr-linha"><span>Entrega</span><strong>${r.entregas} (${pct(r.entregas)}%)</strong></div>
           <div class="tr-linha"><span>Retirada</span><strong>${r.retiradas} (${pct(r.retiradas)}%)</strong></div>
+          ${r.mesas ? `<div class="tr-linha"><span>Mesa</span><strong>${r.mesas} (${pct(r.mesas)}%)</strong></div>` : ''}
           <div class="tr-linha"><span>Pelo link (site)</span><strong>${r.site} (${pct(r.site)}%)</strong></div>
           <div class="tr-linha"><span>Balcão / telefone</span><strong>${r.balcao} (${pct(r.balcao)}%)</strong></div>
           <div class="tr-linha"><span>Taxas de entrega</span><strong>${formatarCentavos(r.frete)}</strong></div>

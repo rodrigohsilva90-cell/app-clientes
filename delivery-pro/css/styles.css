@@ -3969,3 +3969,10 @@ a.lc-btn { text-decoration: none; box-sizing: border-box; }
 .pdv-modal .pdv-mesa-opc .pdv-levar { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; width: auto; }
 .pdv-modal .pdv-levar input[type="checkbox"] { width: 20px; height: 20px; margin: 0; flex: 0 0 auto; padding: 0; }
 .pdv-modal .pdv-levar select { width: auto; margin: 0; }
+
+/* ========== 📊 Relatório de vendas: o que fica fora do faturamento (v178) ========== */
+.rl-fora { margin-top: 8px; border: 1px dashed var(--border); border-radius: 12px; padding: 8px 12px; }
+.rl-fora-tit { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--text-muted); }
+.rl-fora .tr-linha { gap: 10px; font-size: 14px; }
+.rl-fora .tr-linha small { display: block; color: var(--text-muted); font-size: 12px; }
+.rl-fora .tr-linha strong { white-space: nowrap; }
