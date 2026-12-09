@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 54b9f0bfdc2869b651980492376d901d911be170a69828b96aa4155a9d79ab3b).
+worker.js = cópia EXATA do que está no ar (sha256 20da5439945be6470e79ff9801782b282af6644ba6b89450ad2f536598fe7bee).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -851,3 +851,10 @@ v176 (08/12/2026) — 📲 Pedido pelo QR Code da mesa + caixa lançando na mesa
 - Cozinha: rodada pelo celular marcada com 📲 e o nome do cliente; pedido pago no caixa aparece "💵 Pago · levar na mesa".
 - Servidor: rota pública nova /api/mesa-qr (entrar, status, pedir, chamar) que confere o código da mesa e os preços; /api/mesa ganhou qrConfirmar, qrRecusar, atender, levarMesa, qrCodigos, qrTrocar e "lancar" com origem caixa. Códigos em segredos/mesasQr (só o servidor lê). Sem mudança nas regras do Firebase. Testes do servidor (30 + 15 + 9 + 37) e das telas (celular claro e escuro, tablet, computador): passaram; sem erros.
 - sw.js: delivery-pro-v176.
+
+v177 (09/12/2026) — 🔒 Acerto do motoboy sem pagamento em dobro + gaveta só conta o dinheiro que chegou (erros achados na conferência)
+- Acerto do motoboy: trava por motoboy no servidor. Se dois (ou mais) aparelhos confirmarem o mesmo acerto juntos, só o primeiro paga; os outros veem "Este acerto já está sendo feito agora em outro aparelho". Antes saíam R$ 16 em vez de R$ 8 e o dinheiro dos clientes entrava duas vezes. Trava esquecida (aparelho caiu) libera sozinha em 2 minutos.
+- Gaveta: pedido para pagar em dinheiro na entrega/retirada só entra na conta da gaveta quando é concluído (entrega com motoboy do app continua entrando no acerto). Vale para o limite da gaveta (troco, sangria, pagar a equipe), o dinheiro esperado do fechamento e o Caixa ao vivo. Venda paga no caixa conta na hora, como antes.
+- Fechamento: aviso "Pedidos para pagar em dinheiro na entrega ou retirada, ainda não concluídos" (não entra na conta até concluir).
+- Testes: novos (dois e cinco aparelhos juntos, trava esquecida, gaveta com pedido em aberto) e antigos (30 + 15 + 9 + 37) passaram; telas de caixa, fechamento e cardápio sem erros.
+- sw.js: delivery-pro-v177.
