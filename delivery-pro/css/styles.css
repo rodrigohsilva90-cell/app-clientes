@@ -3984,3 +3984,11 @@ a.lc-btn { text-decoration: none; box-sizing: border-box; }
 .pdv-mesa-div-info { justify-content: space-between; border: 1px dashed var(--border, #CBD5E1); border-radius: 10px; padding: 8px 10px; }
 .pdv-mesa-div-info span { flex: 1 1 200px; }
 body:not(.pdv-tema-claro) .pdv-modal-mesa .pdv-mesa-dividir button:not(.btn-outline-sm) { background: #1E293B; color: #F8FAFC; border-color: #475569; }
+
+/* ========== 🚀 Começo da loja: aviso no topo do endereço e cartão com 7 passos (v180) ========== */
+.ce-aviso-inicio { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; font-weight: 600; }
+.dp-onb-passos { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .ce-aviso-inicio, html:not([data-theme="light"]) .aviso-endereco { background: #422006; color: #fde68a; border-color: #a16207; }
+}
+html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-endereco { background: #422006; color: #fde68a; border-color: #a16207; }

@@ -875,3 +875,11 @@ v179 (09/12/2026) — 🍽 Divisão da conta da mesa no caixa (erro achado na co
 - Botões − e + escuros no caixa escuro.
 - Testes: 22 novos (mdiv) + 42 antigos das mesas, tudo certo; celular claro e escuro sem rolagem para o lado.
 - sw.js: delivery-pro-v179.
+
+v180 (09/12/2026) — 🚀 Começo da loja (erro achado na conferência)
+- Loja sem endereço: a tela do endereço abre sozinha no painel do dono, com o aviso "Primeiro passo: coloque o endereço da loja" (1 vez por dia, até colocar). Espera outra janela fechar (ex.: termos) antes de abrir.
+- Nova faixa "A loja não tem horário: para os clientes ela aparece ABERTA 24 horas" com o botão 🕒 Colocar horário. As faixas de endereço e horário somem sozinhas quando o dono salva.
+- Cartão "Primeiros passos" com 7 itens: Endereço, Horário, Logo e cor, Produtos, Taxa de frete, Chave Pix, Abrir caixa CX1 (cada um se marca sozinho).
+- Guia "Como usar" (Primeiros passos) atualizado para os 7 itens.
+- Testes (onb): 17 verificações, tudo certo; computador e celular claro/escuro sem rolar para o lado.
+- sw.js: delivery-pro-v180.

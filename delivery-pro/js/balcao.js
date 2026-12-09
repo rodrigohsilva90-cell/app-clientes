@@ -271,6 +271,7 @@ export async function iniciarBalcao(opcoes = {}) {
   }
   document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => (veIndicadores ? abrirCentral() : document.getElementById('btn-caixa').click());
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
+    endereco: () => abrirConfigEntrega(), horario: () => abrirConfigHorarios(), pix: () => abrirConfigPixLoja(),
     aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
     caixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); }
   });
@@ -287,9 +288,11 @@ export async function iniciarBalcao(opcoes = {}) {
     catch (err) { console.error(err); showToast('Não foi possível abrir o mapa agora.'); }
   };
   // Sem endereço da loja, o cliente não vê mapa nem cálculo de entrega: avisa o dono
-  if (ehDono && !coordsValidas(AppState.lojaDados.localizacao)) {
-    (document.getElementById('pt-atalhos') || document.querySelector('.painel-topo')).insertAdjacentHTML('afterend', `<div class="card aviso-endereco">⚠ <span><strong>A loja ainda não tem endereço.</strong> Sem ele, o cliente não vê o mapa nem o valor da entrega.</span><button class="btn-primary" type="button" id="btn-por-endereco" style="width:auto;">📍 Colocar endereço</button></div>`);
-    document.getElementById('btn-por-endereco').onclick = () => abrirConfigEntrega();
+  // Sem horário, a loja aparece ABERTA 24 horas para o cliente: avisa também
+  if (ehDono) {
+    desenharAvisosLoja();
+    document.addEventListener('loja-atualizada', desenharAvisosLoja);
+    abrirEnderecoNoComeco(opcoes);
   }
   escutarPedidosDeAjuda();
   document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono });
@@ -544,6 +547,39 @@ function desenharNumeros() {
       olho.onclick = () => { try { localStorage.setItem('dp_ocultar_vendido', oculto ? '0' : '1'); } catch (_) {} desenharNumeros(); };
     }
   } else pinta('hoje', qtd, `✅ ${qtd === 1 ? 'Pedido feito' : 'Pedidos feitos'} hoje`);
+}
+
+// Faixas de aviso do dono: loja sem endereço e loja sem horário (somem sozinhas quando ele arruma)
+function desenharAvisosLoja() {
+  const loja = AppState.lojaDados || {};
+  const lugar = document.getElementById('pt-atalhos') || document.querySelector('.painel-topo');
+  if (!lugar) return;
+  const faixa = (id, mostrar, html, botao, abrir) => {
+    let el = document.getElementById(id);
+    if (!mostrar) { if (el) el.remove(); return; }
+    if (el) return;
+    lugar.insertAdjacentHTML('afterend', `<div class="card aviso-endereco" id="${id}">⚠ <span>${html}</span><button class="btn-primary" type="button" style="width:auto;">${botao}</button></div>`);
+    document.querySelector(`#${id} button`).onclick = abrir;
+  };
+  // A segunda chamada entra logo depois do topo, então o horário vem primeiro e o endereço fica em cima
+  faixa('aviso-sem-horario', !loja.horarios, '<strong>A loja não tem horário.</strong> Para os clientes ela aparece ABERTA 24 horas, até de madrugada.', '🕒 Colocar horário', () => abrirConfigHorarios());
+  faixa('aviso-sem-endereco', !coordsValidas(loja.localizacao), '<strong>A loja ainda não tem endereço.</strong> Sem ele, o cliente não vê o mapa nem o valor da entrega.', '📍 Colocar endereço', () => abrirConfigEntrega());
+}
+// Loja nova sem endereço: a tela do endereço abre sozinha (uma vez por dia, até ele ser colocado)
+function abrirEnderecoNoComeco(opcoes) {
+  if (opcoes.pdv || AppState.suporteSessao || coordsValidas((AppState.lojaDados || {}).localizacao)) return;
+  const chave = `dp_endereco_auto_${AppState.lojaId}`;
+  const hoje = new Date().toLocaleDateString('pt-BR');
+  try { if (localStorage.getItem(chave) === hoje) return; } catch (_) { return; }
+  // Espera outra janela fechar (ex.: aceite dos termos); só marca o dia quando a tela abre de verdade
+  let tentativas = 0;
+  const tentar = () => {
+    if (coordsValidas((AppState.lojaDados || {}).localizacao) || !document.getElementById('aviso-sem-endereco')) return;
+    if (document.querySelector('.gc-overlay')) { if (++tentativas < 150) setTimeout(tentar, 2000); return; }
+    try { localStorage.setItem(chave, hoje); } catch (_) {}
+    abrirConfigEntrega({ aviso: 'Primeiro passo: coloque o endereço da loja. É com ele que o app calcula o frete e mostra o mapa para o cliente e para o motoboy.' });
+  };
+  setTimeout(tentar, 900);
 }
 
 // Mostra se a loja está aceitando pedidos online agora (horário + pausa)

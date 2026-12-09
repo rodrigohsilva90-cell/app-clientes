@@ -1,17 +1,18 @@
 // "Como usar": guia do sistema dentro do próprio painel (funciona sem internet, não depende de link compartilhado)
 const SECOES = [
   { id: 'inicio', icone: '🚀', titulo: 'Primeiros passos', html: `
-    <p>No primeiro acesso, o painel mostra o quadro <b>Primeiros passos da loja</b> com 4 tarefas. Com elas feitas, a loja já pode vender.</p>
+    <p>No primeiro acesso, o painel mostra o quadro <b>Primeiros passos da loja</b> com 7 tarefas. Com elas feitas, a loja já pode vender. Enquanto a loja não tiver endereço, a tela do endereço abre sozinha uma vez por dia.</p>
     <ol>
+      <li><b>Endereço da loja</b>: escreva o endereço e acerte o pino no mapa. É com ele que o app calcula o frete e mostra o mapa ao cliente e ao motoboy.</li>
+      <li><b>Horário</b>: os dias e horas em que a loja abre. Sem horário, a loja aparece ABERTA 24 horas para os clientes; fora do horário, o site avisa que está fechada.</li>
       <li><b>Logo e cor</b>: coloque o logo, a foto de capa, as cores e o WhatsApp da loja.</li>
       <li><b>Produtos</b>: cadastre o cardápio com fotos e preços. Para ganhar tempo, use <b>Configurações → Importar cardápio</b> (modelo pronto do seu ramo ou planilha).</li>
-      <li><b>Taxa de frete</b>: informe o endereço da loja e como cobrar a entrega (por distância ou por bairro).</li>
+      <li><b>Taxa de frete</b>: como cobrar a entrega (taxa única, por distância ou por bairro).</li>
+      <li><b>Chave Pix</b>: o sistema gera o QR Code do Pix já com o valor, no caixa, no balcão e no app do motoboy.</li>
       <li><b>Abrir caixa CX1</b>: abra o primeiro caixa, informando quanto dinheiro tem na gaveta para troco.</li>
     </ol>
     <p>Depois, ajuste em <b>Configurações</b>:</p>
     <ul>
-      <li><b>Horários</b>: fora do horário, o site avisa que a loja está fechada.</li>
-      <li><b>Chave Pix da loja</b>: o sistema gera o QR Code do Pix já com o valor, no caixa, no balcão e no app do motoboy.</li>
       <li><b>Equipe e entregadores</b>: convide funcionários e motoboys.</li>
     </ul>
     <p>O link da sua loja fica no topo de <b>Configurações</b>, com <b>Copiar link</b> e <b>Ver como o cliente vê</b>. É esse link que você divulga no WhatsApp, Instagram e Google.</p>` },

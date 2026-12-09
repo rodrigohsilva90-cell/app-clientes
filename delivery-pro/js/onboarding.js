@@ -1,8 +1,10 @@
-// Cartão "Primeiros passos" do painel do dono: 1. Logo e cor → 2. Produtos → 3. Taxa de frete → 4. Abrir o caixa CX1.
-// Cada passo se marca sozinho quando a loja já tem aquilo; com os 4 feitos (100%) o cartão some.
+// Cartão "Primeiros passos" do painel do dono: 1. Endereço → 2. Horário → 3. Logo e cor → 4. Produtos → 5. Taxa de frete
+// → 6. Chave Pix → 7. Abrir o caixa CX1. Cada passo se marca sozinho quando a loja já tem aquilo; com todos feitos o cartão some.
 import { db, esc } from './config.js';
 import { AppState } from './router.js';
 import { icone } from './ui.js';
+import { coordsValidas } from './frete.js';
+import { pixLoja } from './pix-loja.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const CHAVE_OCULTO = (lojaId) => `onb_oculto_${lojaId}`;
@@ -22,9 +24,12 @@ export function montarOnboarding(box, acoes) {
     if (!box.isConnected) { pararTudo(); return; }
     const l = st.loja || {};
     const passos = [
+      { id: 'endereco', titulo: 'Endereço da loja', dica: 'Para o frete e o mapa', ic: 'mapa', feito: coordsValidas(l.localizacao) },
+      { id: 'horario', titulo: 'Horário', dica: 'Quando a loja abre', ic: 'relogio', feito: Boolean(l.horarios) },
       { id: 'aparencia', titulo: 'Logo e cor', dica: 'A cara da sua loja', ic: 'paleta', feito: Boolean(l.logoUrl && l.corPrimaria) },
       { id: 'produtos', titulo: 'Produtos', dica: 'Cadastre o cardápio', ic: 'lista', feito: st.produtos > 0 },
-      { id: 'frete', titulo: 'Taxa de frete', dica: 'Quanto cobrar na entrega', ic: 'mapa', feito: Boolean(l.frete && l.frete.modo) },
+      { id: 'frete', titulo: 'Taxa de frete', dica: 'Quanto cobrar na entrega', ic: 'rota', feito: Boolean(l.frete && l.frete.modo) },
+      { id: 'pix', titulo: 'Chave Pix', dica: 'QR com o valor certo', ic: 'pix', feito: Boolean(pixLoja(l)) },
       { id: 'caixa', titulo: 'Abrir caixa CX1', dica: 'Comece a vender', ic: 'caixa', feito: Boolean(st.estado && (st.estado.caixaAberto || st.estado.ultimoNumeroTurno || st.estado.turnoId)) }
     ];
     // Ainda carregando produtos/caixa: não mostra nada para não piscar

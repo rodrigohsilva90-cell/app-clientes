@@ -18,7 +18,7 @@ const numero = (t) => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
-export function abrirConfigEntrega() {
+export function abrirConfigEntrega({ aviso = '' } = {}) {
   const loja = AppState.lojaDados || {};
   const f = loja.frete || {};
   let local = coordsValidas(loja.localizacao) ? { ...loja.localizacao } : null;
@@ -43,6 +43,7 @@ export function abrirConfigEntrega() {
       ${cabecalhoCfg('🛵', 'Entrega e frete', 'Endereço da loja, quanto cobrar, adicionais, áreas e motoboys.').replace('data-fechar', 'data-fechar id="ce-fechar"')}
       <div class="ce-corpo">
         <div>
+          ${aviso ? `<p class="ce-aviso-inicio">📍 ${esc(aviso)}</p>` : ''}
           <p class="cfg-secao ce-passo"><b>1</b> Onde fica a loja?</p>
           <p class="gc-dica">Escreva o endereço e toque em <strong>🔎 Achar no mapa</strong> — ou toque direto no mapa. Arraste o pino para acertar a porta.</p>
           <div class="gc-form ce-endereco">
@@ -548,6 +549,7 @@ export function abrirConfigEntrega() {
       });
       AppState.lojaDados = { ...AppState.lojaDados, localizacao: local, frete, taxaEntregaTexto: textoTaxa || null, endereco, enderecoTexto: enderecoTexto || null, mostrarEndereco: $('#ce-mostrar').checked, motoboyMaxEntregas, motoboyDesvioKm };
       showToast('✅ Configuração de entrega salva!');
+      document.dispatchEvent(new CustomEvent('loja-atualizada'));
       fecharTudo(true); // deu tudo certo: volta para o menu do painel
     } catch (err) {
       console.error(err);
