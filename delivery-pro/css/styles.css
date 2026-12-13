@@ -4140,3 +4140,13 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .ms-sup-ferr { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
 .cfg-janela .ms-ramos { margin-top: 8px; }
 .cfg-janela textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--border); border-radius: 10px; font: inherit; background: var(--surface); color: var(--text); }
+
+/* v189: 🩺 Monitor de saúde das lojas (Painel Master) */
+.ms-cab-card .ms-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 640px) { .ms-cab-card .ms-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ms-saude { border-radius: 10px; padding: 8px 10px; margin: 4px 0 8px; font-size: 13.5px; border: 1px solid var(--border); line-height: 1.35; }
+.ms-saude small { display: block; font-size: 12.5px; margin-top: 2px; }
+.ms-saude-ok { background: rgba(22,163,74,.08); border-color: #86efac; }
+.ms-saude-atencao { background: rgba(245,158,11,.12); border-color: #fcd34d; }
+.ms-saude-risco { background: rgba(220,38,38,.1); border-color: #fca5a5; }
+.ms-saude-ajuda { margin: -4px 4px 10px; }

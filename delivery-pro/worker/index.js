@@ -4049,6 +4049,20 @@ async function firestore(env) {
       const d = r.find(x => x.document);
       return d ? deValor(d.document.fields.criadoEm || { nullValue: null }) : null;
     },
+    // Último turno de caixa aberto (Monitor de saúde do Master): quando abriu e se ainda está aberto
+    async ultimoTurno(lojaId) {
+      const resp = await fetch(`${url}/lojas/${lojaId}:runQuery`, {
+        method: 'POST',
+        headers: await cabecalhos(),
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'turnos' }], orderBy: [{ field: { fieldPath: 'abertoEm' }, direction: 'DESCENDING' }], limit: 1, select: { fields: [{ fieldPath: 'abertoEm' }, { fieldPath: 'status' }] } } })
+      });
+      if (!resp.ok) throw new Error(`Firestore query: ${resp.status} ${await resp.text()}`);
+      const r = await resp.json();
+      const d = r.find(x => x.document);
+      if (!d) return null;
+      const f = d.document.fields || {};
+      return { em: deValor(f.abertoEm || { nullValue: null }), aberto: deValor(f.status || { nullValue: null }) === 'aberto' };
+    },
     // Apaga documentos (tudo ou nada)
     async apagar(caminhos) {
       const resp = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
@@ -5279,6 +5293,14 @@ const emMs = (v) => {
 };
 // Recursos só do Pro (relatórios, auditoria, acerto e repasse) e limites por plano. Mesma regra de js/plano.js.
 function temPro(loja) { return !(loja && loja.plano === 'essencial'); }
+// Monitor de saúde do Master: 🟡 a partir de N dias sem pedido/caixa, 🔴 a partir de M (1 a 60, M > N). Padrão 3 e 7.
+function diasSaude(a, r) {
+  const ok = (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 60;
+  let atencao = ok(a) ? Number(a) : 3, risco = ok(r) ? Number(r) : 7;
+  if (risco <= atencao) risco = Math.min(60, atencao + 1);
+  if (risco <= atencao) atencao = risco - 1;
+  return { saudeAtencaoDias: atencao, saudeRiscoDias: risco };
+}
 const MSG_PRO = 'Este recurso é do plano Pro. Fale com o suporte para mudar de plano.';
 const LIMITES_PLANO = { essencial: { equipe: 1, motoboys: 2, caixas: 1 }, pro: { equipe: 10, motoboys: 15, caixas: 8 } };
 function limitesLoja(loja) {
@@ -5749,8 +5771,10 @@ async function painelMaster(request, env) {
       const estatisticas = {};
       await Promise.all(ids.map(async (id) => {
         try {
-          const [r, ultimo] = await Promise.all([fs.resumoPedidos(id, desde), fs.ultimoPedido(id)]);
-          estatisticas[id] = { pedidos7d: r.pedidos, total7dCentavos: r.totalCentavos, ultimoPedido: ultimo };
+          const [r, ultimo, turno] = await Promise.all([fs.resumoPedidos(id, desde), fs.ultimoPedido(id), fs.ultimoTurno(id).catch(() => undefined)]);
+          estatisticas[id] = { pedidos7d: r.pedidos, total7dCentavos: r.totalCentavos, ultimoPedido: ultimo,
+            // caixa: null = nunca abriu caixa (só delivery); undefined = não deu para ler agora
+            ...(turno === undefined ? {} : { caixa: turno }) };
         } catch (err) { console.error('estatisticas', id, err && err.message); }
       }));
       return jsonResponse({ estatisticas });
@@ -6031,7 +6055,9 @@ async function painelMaster(request, env) {
         responsavelNome: String(c.responsavelNome || '').trim().slice(0, 100) || null,
         responsavelDoc: String(c.responsavelDoc || '').replace(/[^0-9./-]/g, '').slice(0, 20) || null,
         emailContato: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.emailContato || '').trim()) ? String(c.emailContato).trim().slice(0, 100) : null,
-        guiaLancado: atualCfg.guiaLancado === true
+        guiaLancado: atualCfg.guiaLancado === true,
+        // Monitor de saúde: dias sem pedido/caixa para 🟡 atenção e 🔴 risco
+        ...diasSaude(c.saudeAtencaoDias, c.saudeRiscoDias)
       } }]);
       configSaasCache = { dados: null, expira: 0 };
       return jsonResponse({ ok: true });

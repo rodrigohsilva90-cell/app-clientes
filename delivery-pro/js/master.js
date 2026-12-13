@@ -12,6 +12,7 @@ let stats = {};
 let filtro = 'todas';
 let busca = '';
 let suportes = {}; // lojaId -> até quando o dono liberou o 🆘 Suporte remoto (ms)
+let saudeCfg = { atencao: 3, risco: 7 }; // Monitor de saúde: dias sem pedido/caixa (⚙ do Master)
 let modosSuporte = {}; // lojaId -> 'mexer' (abre o painel da loja) | 'ver' (visor só leitura)
 
 async function api(corpo) {
@@ -49,7 +50,31 @@ export async function iniciarMaster() {
   }
   render();
   carregarSuportes();
+  carregarSaudeCfg();
   carregarEstatisticas();
+}
+
+async function carregarSaudeCfg() {
+  try {
+    const c = (await api({ acao: 'lerConfig' })).config || {};
+    saudeCfg = { atencao: Number(c.saudeAtencaoDias) || 3, risco: Number(c.saudeRiscoDias) || 7 };
+    render();
+  } catch (_) { /* fica com 3 e 7 */ }
+}
+
+// 🩺 Saúde da loja: dias sem pedido e dias sem abrir o caixa (loja que nunca usou caixa não conta o caixa).
+// Só para lojas ativas que não são de demonstração. Devolve null enquanto os números não chegaram.
+function saudeDe(l, ass, st) {
+  if (!st || l.demo || !ass.ativa) return null;
+  const diasPed = diasDesde(st.ultimoPedido || l.criadoEm) ?? 0;
+  const usaCaixa = Boolean(st.caixa && st.caixa.em);
+  const diasCx = !usaCaixa ? null : st.caixa.aberto ? 0 : diasDesde(st.caixa.em);
+  const pior = Math.max(diasPed, diasCx ?? 0);
+  const nivel = pior >= saudeCfg.risco ? 'risco' : pior >= saudeCfg.atencao ? 'atencao' : 'ok';
+  const motivos = [];
+  if (diasPed >= saudeCfg.atencao) motivos.push(st.ultimoPedido ? `sem pedidos há ${diasPed} dias` : `nenhum pedido em ${diasPed} dias de loja`);
+  if (diasCx != null && diasCx >= saudeCfg.atencao) motivos.push(`caixa fechado há ${diasCx} dias`);
+  return { nivel, pior, motivos };
 }
 
 async function carregarSuportes() {
@@ -76,9 +101,9 @@ function classificar(l) {
   const ass = statusAssinatura(l);
   const st = stats[l.id];
   const pagante = ['essencial', 'pro'].includes(l.plano) && ass.ativa;
-  const parada = pagante && st && (st.ultimoPedido ? diasDesde(st.ultimoPedido) >= 5 : diasDesde(l.criadoEm) >= 5);
   const vencendo = ass.ativa && ass.fim && ass.fim - Date.now() < 2 * DIA_MS;
-  return { ass, st, pagante, parada, vencendo };
+  const saude = saudeDe(l, ass, st);
+  return { ass, st, pagante, vencendo, saude };
 }
 
 function render() {
@@ -90,22 +115,26 @@ function render() {
     pagantes: info.filter(x => x.pagante).length,
     bloqueadas: info.filter(x => !x.ass.ativa).length,
     vencendo: info.filter(x => x.vencendo).length,
-    paradas: info.filter(x => x.parada).length
+    risco: info.filter(x => x.saude && x.saude.nivel === 'risco').length,
+    atencao: info.filter(x => x.saude && x.saude.nivel === 'atencao').length
   };
   const visiveis = info.filter(x => {
     if (busca && !`${x.l.nome} ${x.l.slug} ${x.l.whatsapp || ''}`.toLowerCase().includes(busca)) return false;
     if (filtro === 'teste') return x.ass.emTeste;
     if (filtro === 'pagantes') return x.pagante;
     if (filtro === 'bloqueadas') return !x.ass.ativa;
-    if (filtro === 'alertas') return x.parada || x.vencendo;
+    if (filtro === 'vencendo') return x.vencendo;
+    if (filtro === 'risco') return x.saude && x.saude.nivel !== 'ok';
     return true;
   });
+  // Em risco: a pior primeiro (🔴 antes de 🟡, depois quem está há mais dias parada)
+  if (filtro === 'risco') visiveis.sort((a, b) => (b.saude.nivel === 'risco') - (a.saude.nivel === 'risco') || b.saude.pior - a.saude.pior);
   const parceiros = {};
   lojas.forEach(l => { if (l.origemParceiro) parceiros[l.origemParceiro] = (parceiros[l.origemParceiro] || 0) + 1; });
 
-  const resumo = [`${k.total} loja${k.total === 1 ? '' : 's'}`, `${k.pagantes} pagante${k.pagantes === 1 ? '' : 's'}`, k.vencendo + k.paradas ? `⚠ ${k.vencendo + k.paradas} alerta${k.vencendo + k.paradas === 1 ? '' : 's'}` : '✅ sem alertas'].join(' · ');
+  const resumo = [`${k.total} loja${k.total === 1 ? '' : 's'}`, `${k.pagantes} pagante${k.pagantes === 1 ? '' : 's'}`, k.risco ? `🔴 ${k.risco} em risco` : k.atencao ? `🟡 ${k.atencao} em atenção` : '🟢 todas saudáveis'].join(' · ');
   const ativos = lojas.filter(l => suportes[l.id] > Date.now());
-  const nomeFiltro = { todas: 'Todas as lojas', teste: 'Em teste', pagantes: 'Pagantes', bloqueadas: 'Bloqueadas', alertas: 'Com alerta' }[filtro];
+  const nomeFiltro = { todas: 'Todas as lojas', teste: 'Em teste', pagantes: 'Pagantes', bloqueadas: 'Bloqueadas', vencendo: 'Vencendo em 2 dias', risco: `🔴 Em risco e 🟡 atenção` }[filtro];
   root.innerHTML = `
     <div class="card ms-cab-card">
       <div class="cfg-cab ms-cab">
@@ -115,8 +144,8 @@ function render() {
         <button class="cfg-x ms-cab-btn" type="button" id="ms-config" title="Configurações do SaaS" aria-label="Configurações do SaaS">⚙</button>
       </div>
       <div class="ms-kpis">
-        ${[['Lojas', k.total, 'todas'], ['Teste', k.teste, 'teste'], ['Pagantes', k.pagantes, 'pagantes'], ['Bloqueadas', k.bloqueadas, 'bloqueadas'], ['Alertas', k.vencendo + k.paradas, 'alertas']]
-          .map(([t, v, f]) => `<button type="button" class="ms-kpi${filtro === f ? ' ativo' : ''}${f === 'alertas' && v ? ' ms-kpi-alerta' : ''}" data-filtro="${f}" aria-pressed="${filtro === f}"><strong>${v}</strong><span>${t}</span></button>`).join('')}
+        ${[['Lojas', k.total, 'todas'], ['Teste', k.teste, 'teste'], ['Pagantes', k.pagantes, 'pagantes'], ['Bloqueadas', k.bloqueadas, 'bloqueadas'], ['Vencendo', k.vencendo, 'vencendo'], ['🔴 Em risco', k.risco, 'risco']]
+          .map(([t, v, f]) => `<button type="button" class="ms-kpi${filtro === f ? ' ativo' : ''}${(f === 'risco' || f === 'vencendo') && v ? ' ms-kpi-alerta' : ''}" data-filtro="${f}" aria-pressed="${filtro === f}"><strong>${v}</strong><span>${t}</span></button>`).join('')}
       </div>
       <div class="ms-barra">
         <input id="ms-busca" type="search" placeholder="🔍 Buscar loja ou WhatsApp" value="${esc(busca)}" aria-label="Buscar loja, link ou WhatsApp" />
@@ -131,7 +160,8 @@ function render() {
       </form>
       ${ativos.map(l => `<div class="ms-sup-ativo"><span>🟢 <strong>${esc(l.nome)}</strong><small>${modosSuporte[l.id] === 'mexer' ? '🛠 Pode mexer' : '👀 Só olhar'} · até ${new Date(suportes[l.id]).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn-outline-sm" type="button" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel' : '👀 Ver a loja'}</button></div>`).join('')}
     </div>
-    <p class="cfg-secao ms-titulo-lista">🏪 ${esc(nomeFiltro)} (${visiveis.length})</p>
+    <p class="cfg-secao ms-titulo-lista">${filtro === 'risco' ? '' : '🏪 '}${esc(nomeFiltro)} (${visiveis.length})</p>
+    ${filtro === 'risco' ? `<p class="cfg-ajuda ms-saude-ajuda">🟡 a partir de ${saudeCfg.atencao} dias e 🔴 a partir de ${saudeCfg.risco} dias sem pedido ou sem abrir o caixa (troque no ⚙). A pior aparece primeiro.</p>` : ''}
     <div class="ms-lista">
       ${visiveis.length ? visiveis.map(cartao).join('') : '<div class="card"><p class="gc-dica">Nenhuma loja neste filtro.</p></div>'}
     </div>
@@ -175,31 +205,34 @@ const situacaoDe = (ass) => ass.plano === 'bloqueada' ? ['⛔ Bloqueada por voc�
 const rotuloPlanoDe = (ass) => ({ teste: 'Teste', essencial: 'Essencial', pro: 'Pro', bloqueada: 'Bloqueada', livre: 'Sem plano' }[ass.plano] || ass.plano);
 const textoLimites = (l) => { const lm = limitesLoja({ plano: l.plano, limites: l.limitesExtra }); return `👥 ${lm.equipe} · 🛵 ${lm.motoboys} · 💰 ${lm.caixas}${l.limitesExtra ? ' (personalizado)' : ''}`; };
 
-function cartao({ l, ass, st, parada, vencendo }) {
+function cartao({ l, ass, st, vencendo, saude }) {
   const [situacao, tom] = situacaoDe(ass);
   const zap = String(l.whatsapp || '').replace(/\D/g, '');
   const ultimo = st ? (st.ultimoPedido ? (diasDesde(st.ultimoPedido) === 0 ? 'hoje' : `há ${diasDesde(st.ultimoPedido)} dia(s)`) : 'nunca') : '…';
   const ramo = l.ramo && RAMOS[l.ramo] ? RAMOS[l.ramo].nome : '';
   const icone = l.demo ? '🎬' : (/^\p{Extended_Pictographic}/u.test(ramo) ? ramo.match(/^\p{Extended_Pictographic}\uFE0F?/u)[0] : '🏪');
+  const caixa = !st ? '…' : st.caixa === undefined ? '—' : !st.caixa || !st.caixa.em ? 'não usa' : st.caixa.aberto ? 'aberto agora' : diasDesde(st.caixa.em) === 0 ? 'abriu hoje' : `há ${diasDesde(st.caixa.em)} dia(s)`;
+  const fimTxt = ass.fim ? ` · até ${new Date(ass.fim).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : '';
+  const SAUDE = { ok: ['🟢', 'Saudável'], atencao: ['🟡', 'Atenção'], risco: ['🔴', 'Em risco'] };
   const celula = (ic, rot, val) => `<div class="ms-cel"><small>${ic} ${rot}</small><strong>${val}</strong></div>`;
   return `
-    <div class="card ms-loja${parada || vencendo ? ' alerta' : ''}">
+    <div class="card ms-loja${(saude && saude.nivel === 'risco') || vencendo ? ' alerta' : ''}">
       <div class="ms-l-topo">
         <span class="cfg-ic" aria-hidden="true">${icone}</span>
         <div class="ms-l-tit">
           <strong>${esc(l.nome)}</strong>
           <small><a href="/${esc(l.slug || '')}" target="_blank" rel="noopener">/${esc(l.slug || '—')}</a> · criada ${dataBr(l.criadoEm)}${l.origemParceiro ? ` · parceiro: ${esc(l.origemParceiro)}` : ''}</small>
-          <div class="ms-l-etiquetas">${l.demo ? '<span class="badge ms-demo">🎬 Demonstração</span>' : `<span class="badge">${esc(rotuloPlanoDe(ass))}</span>`}${ramo ? `<span class="ms-ramo-tag">${esc(ramo)}</span>` : ''}<span class="ms-situ ms-situ-${tom}">${situacao}</span></div>
+          <div class="ms-l-etiquetas">${l.demo ? '<span class="badge ms-demo">🎬 Demonstração</span>' : `<span class="badge">${esc(rotuloPlanoDe(ass))}</span>`}${ramo ? `<span class="ms-ramo-tag">${esc(ramo)}</span>` : ''}<span class="ms-situ ms-situ-${tom}">${situacao}${fimTxt}</span></div>
         </div>
       </div>
       <div class="ms-grade">
         ${celula('📦', 'Pedidos (7 dias)', st ? esc(String(st.pedidos7d ?? 0)) : '…')}
         ${celula('💰', 'Vendas (7 dias)', st ? formatarCentavos(st.total7dCentavos) : '…')}
         ${celula('🕒', 'Último pedido', ultimo)}
-        ${celula('📅', 'Vence', ass.fim ? new Date(ass.fim).toLocaleDateString('pt-BR') : '—')}
+        ${celula('🧾', 'Caixa', caixa)}
       </div>
+      ${saude ? `<div class="ms-saude ms-saude-${saude.nivel}"><strong>${SAUDE[saude.nivel][0]} ${SAUDE[saude.nivel][1]}</strong>${saude.motivos.length ? ` · ${esc(saude.motivos.join(' e '))}` : ''}${saude.nivel === 'risco' ? '<small>Ligue para o dono antes que ele desista.</small>' : ''}</div>` : ''}
       <p class="ms-limites" title="Limites: funcionários, motoboys e caixas">${textoLimites(l)}</p>
-      ${parada ? '<div class="pedido-aviso">⚠ Loja pagante parada há 5 dias ou mais — ligue para o dono antes que ele cancele.</div>' : ''}
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
       ${suportes[l.id] > Date.now() ? `<button class="btn-primary ms-btn-suporte" type="button" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel (suporte)' : '🆘 Voltar à sessão de suporte'}</button>` : ''}
       <div class="ms-acoes3">
@@ -380,14 +413,20 @@ async function abrirConfig() {
           <div><label>CPF ou CNPJ (opcional)</label><input name="respDoc" maxlength="20" value="${esc(cfg.responsavelDoc || '')}" /></div>
           <div><label>E-mail de contato</label><input name="respEmail" type="email" maxlength="100" value="${esc(cfg.emailContato || '')}" /></div>
         </div>
+        <p class="cfg-secao ce-passo"><b>3</b> 🩺 Saúde das lojas</p>
+        <p class="cfg-ajuda">Quantos dias sem pedido ou sem abrir o caixa deixam a loja em 🟡 atenção e em 🔴 risco.</p>
+        <div class="gc-linha">
+          <div><label>🟡 Atenção a partir de (dias)</label><input name="saudeAtencao" inputmode="numeric" maxlength="2" value="${Number(cfg.saudeAtencaoDias) || 3}" /></div>
+          <div><label>🔴 Risco a partir de (dias)</label><input name="saudeRisco" inputmode="numeric" maxlength="2" value="${Number(cfg.saudeRiscoDias) || 7}" /></div>
+        </div>
         <div data-sem-sujo>
-          <p class="cfg-secao ce-passo"><b>3</b> 🗺️ Guia de Lojas</p>
+          <p class="cfg-secao ce-passo"><b>4</b> 🗺️ Guia de Lojas</p>
           <div id="ms-guia"></div>
-          <p class="cfg-secao ce-passo"><b>4</b> 💳 Mensalidades por Pix (Mercado Pago)</p>
+          <p class="cfg-secao ce-passo"><b>5</b> 💳 Mensalidades por Pix (Mercado Pago)</p>
           <div id="ms-mp"><p class="gc-dica">Carregando...</p></div>
-          <p class="cfg-secao ce-passo"><b>5</b> 📷 Fotos dos modelos (Unsplash)</p>
+          <p class="cfg-secao ce-passo"><b>6</b> 📷 Fotos dos modelos (Unsplash)</p>
           <div id="ms-fotos"><p class="gc-dica">Carregando...</p></div>
-          <p class="cfg-secao ce-passo"><b>6</b> Últimos pagamentos de mensalidade</p>
+          <p class="cfg-secao ce-passo"><b>7</b> Últimos pagamentos de mensalidade</p>
           <div id="ms-cobrancas"><p class="gc-dica">Carregando...</p></div>
         </div>
       </div>
@@ -409,10 +448,15 @@ async function abrirConfig() {
       comissaoMarketplacePct: Math.min(50, Math.max(0, Number(f.pct.value) || 0)),
       responsavelNome: f.respNome.value.trim(),
       responsavelDoc: f.respDoc.value.trim(),
-      emailContato: f.respEmail.value.trim()
+      emailContato: f.respEmail.value.trim(),
+      saudeAtencaoDias: Number(f.saudeAtencao.value),
+      saudeRiscoDias: Number(f.saudeRisco.value)
     };
     if (dados.precoEssencialCentavos === null || dados.precoProCentavos === null) return showToast('Preço inválido.');
-    try { await api({ acao: 'salvarConfig', config: dados }); showToast('Configurações salvas!'); ctl.fechar(true); }
+    const diaOk = (n) => Number.isInteger(n) && n >= 1 && n <= 60;
+    if (!diaOk(dados.saudeAtencaoDias) || !diaOk(dados.saudeRiscoDias)) { showToast('Saúde das lojas: use dias de 1 a 60.'); return; }
+    if (dados.saudeRiscoDias <= dados.saudeAtencaoDias) { showToast('Saúde das lojas: o 🔴 risco precisa ser maior que a 🟡 atenção.'); f.saudeRisco.focus(); return; }
+    try { await api({ acao: 'salvarConfig', config: dados }); showToast('Configurações salvas!'); saudeCfg = { atencao: dados.saudeAtencaoDias, risco: dados.saudeRiscoDias }; ctl.fechar(true); render(); }
     catch (err) { showToast(err.message); }
   };
 }

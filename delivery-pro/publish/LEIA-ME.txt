@@ -959,3 +959,13 @@ v188 (13/12/2026) — 👑 Painel Master no mesmo padrão das ⚙ Configuraçõe
 - Janelas Limites, Configurações, Criar loja, Entregar ao cliente, Excluir, Fotos e Suporte no padrão novo (cabeçalho com ✕, seções, barra "● Alterações não salvas" e pergunta "Sair sem salvar?"). Ações e confirmações iguais às de antes; servidor sem mudança.
 - Sem mudança nas regras do Firebase.
 - sw.js: delivery-pro-v188. Publicada em 13/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório).
+
+v189 (13/12/2026) — 🩺 Monitor de saúde das lojas no Painel Master (pedido do dono)
+- Cada loja ativa (menos as de demonstração) ganha uma faixa de saúde: 🟢 Saudável, 🟡 Atenção (a partir de 3 dias sem pedido OU sem abrir o caixa) e 🔴 Em risco (a partir de 7 dias), com o motivo ("sem pedidos há 9 dias e caixa fechado há 9 dias") e, no 🔴, "Ligue para o dono antes que ele desista". Loja que nunca abriu caixa (só delivery) mostra "Caixa: não usa" e o caixa não conta.
+- Cartão: a célula "Vence" virou "🧾 Caixa" (aberto agora / abriu hoje / há N dia(s) / não usa); o vencimento foi para a etiqueta da situação ("🟢 Ativa · até 14/12").
+- Topo: 6 filtros (Lojas, Teste, Pagantes, Bloqueadas, Vencendo, 🔴 Em risco). "Em risco" lista 🔴 e 🟡, a pior primeiro. O antigo aviso "loja pagante parada há 5 dias" foi trocado pela faixa de saúde.
+- ⚙ Configurações do SaaS: nova parte "3 🩺 Saúde das lojas" com os dias de 🟡 e 🔴 (1 a 60; o 🔴 precisa ser maior). Gravados em config/saas (saudeAtencaoDias, saudeRiscoDias); o servidor corrige valores fora da regra (padrão 3 e 7).
+- Servidor (estatisticas do Master): manda também caixa = { em, aberto } do último turno (lojas/{id}/turnos, mais novo por abertoEm) ou null se nunca abriu caixa.
+- Sem mudança nas regras do Firebase.
+- Testes: servidor 10/10 (último turno certo e bastão ignorado, caixa aberto, nunca abriu = null, só o Master, dias salvos/corrigidos); antigos sem mudança; telas celular/PC claro/escuro sem erros e sem rolagem para o lado.
+- sw.js: delivery-pro-v189.
