@@ -948,4 +948,5 @@ v187 (13/12/2026) — 💰 Acerto do motoboy: sem dia de pagamento, o sistema pe
 - App do motoboy (aba Acerto): quadro verde "💰 Já acertado, falta a loja pagar: R$ X" com a lista dos acertos guardados (data, entregas, valor). Servidor (extrato do turno) manda guardadoLista (equipeLanc desde o último pagamento, até 30).
 - Sem mudança nas regras do Firebase.
 - Testes: servidor 3/3 novos (app antigo recusado e nada gravado; app novo guarda em A pagar) + 14 da v186 + acerto/troco antigos (só o teste que esperava a tela antiga pagar na hora agora falha, de propósito); telas claro/escuro.
+- Pagamento do motoboy pelo "A pagar" agora grava quantas entregas ele cobre: no app do motoboy, o "Já recebido" mostra o número certo (antes mostrava 0 entregas).
 - sw.js: delivery-pro-v187.

@@ -1438,7 +1438,16 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   const pagamentoId = idAleatorio('p_');
   const agora = new Date();
   const nome = String(c.nome || 'Equipe');
-  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: valor, saldoAntesCentavos: saldo, saldoDepoisCentavos: saldo - valor,
+  // Motoboy: quantas entregas este pagamento cobre (acertos guardados desde o último pagamento), para o "Já recebido" dele
+  let entregas = 0;
+  if (c.tipo === 'motoboy') {
+    try {
+      const corte = c.ultimoPagamentoEm ? String(c.ultimoPagamentoEm) : '';
+      entregas = (await fs.consultarIgual(`lojas/${lojaId}`, 'equipeLanc', 'pessoaId', pessoaId, 300))
+        .filter(l => l.em && String(l.em) > corte).reduce((a, l) => a + (Number(l.entregas) || 0), 0);
+    } catch (err) { console.error('entregas do pagamento', err && err.message); }
+  }
+  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: valor, ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldo - valor,
     pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null, terminalId: terminalId || null,
     desdeEm: c.ultimoPagamentoEm || c.cicloDesdeEm || null, ...(partes ? { partes } : {}), ...(origem || {}) };
   const ok = await fs.gravarJuntos([
