@@ -949,4 +949,5 @@ v187 (13/12/2026) — 💰 Acerto do motoboy: sem dia de pagamento, o sistema pe
 - Sem mudança nas regras do Firebase.
 - Testes: servidor 3/3 novos (app antigo recusado e nada gravado; app novo guarda em A pagar) + 14 da v186 + acerto/troco antigos (só o teste que esperava a tela antiga pagar na hora agora falha, de propósito); telas claro/escuro.
 - Pagamento do motoboy pelo "A pagar" agora grava quantas entregas ele cobre: no app do motoboy, o "Já recebido" mostra o número certo (antes mostrava 0 entregas).
+- PIN em branco (pagar equipe, acerto e outras ações com supervisor): o servidor agora diz "Digite o PIN do supervisor (4 números)." em vez de "PIN errado", e não conta como tentativa errada. Simulação de um dia inteiro com personagens (cliente site/mesa, cozinha, balcão, garçons, motoboy, supervisora, dono): 39 conferências certas, gaveta bate centavo por centavo.
 - sw.js: delivery-pro-v187.
