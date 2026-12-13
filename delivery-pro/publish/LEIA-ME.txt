@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 61331a7f2c14857eb2c54b5cf75f8612e2fa88092ccb8a13e84eeb14783f1087).
+worker.js = cópia EXATA do que está no ar (sha256 36e777bcf9415cc16767069d2f8a15bed77b2cd573192c71159b240e2304efbb).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -937,4 +937,4 @@ v186 (09/12/2026) — 💰 Acerto do motoboy mais seguro (pedido do dono)
 - 🕰 Corridas com mais de 45 dias sem acerto não somem mais em silêncio: aviso no cartão do acerto (balcão) e na aba Acerto do motoboy, com "➕ Incluir neste acerto" e "✔ Já paguei por fora" (os dois pedem PIN de quem não é dono; "por fora" marca como pagas sem mexer no caixa, com registro AJUSTE_REPASSE).
 - Sem mudança na diária, no troco e nas regras do Firebase.
 - Testes: servidor 14/14 novos (ocorrência paga, conflito e nova tentativa, 3 conflitos = nada gravado, antigas incluídas e pagas por fora) + 53 antigos do acerto/troco; 5 aparelhos confirmando juntos = só 1 acerto. Telas do balcão (claro/escuro, celular e PC) e do motoboy.
-- sw.js: delivery-pro-v186.
+- sw.js: delivery-pro-v186. Publicada em 13/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório).
