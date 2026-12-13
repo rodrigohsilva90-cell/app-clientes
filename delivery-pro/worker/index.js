@@ -1318,6 +1318,15 @@ async function turnoMotoboy(request, env) {
       aPagarCentavos: Number(contaAPagar && contaAPagar.aPagarCentavos) || 0, freqPagamento: (contaAPagar && contaAPagar.freq) || null, ultimoPagamentoEm: (contaAPagar && contaAPagar.ultimoPagamentoEm) || null,
       // Histórico do que já foi pago (aba Acerto)
       acertosRecentes: recebidos.slice(0, 10) };
+    // 💰 Acertos já feitos e ainda não pagos (guardados em "A pagar") desde o último pagamento: data, entregas e valor de cada um
+    if (ext.aPagarCentavos > 0) {
+      try {
+        const corte = contaAPagar && contaAPagar.ultimoPagamentoEm ? String(contaAPagar.ultimoPagamentoEm) : '';
+        ext.guardadoLista = (await fs.consultarIgual(`lojas/${lojaId}`, 'equipeLanc', 'pessoaId', usuario.sub, 300)).filter(l => l.em && String(l.em) > corte)
+          .sort((x, y) => String(y.em).localeCompare(String(x.em))).slice(0, 30)
+          .map(l => ({ em: l.em, valorCentavos: Number(l.valorCentavos) || 0, entregas: Number(l.entregas) || 0 }));
+      } catch (err) { console.error('guardado motoboy', err.message); ext.guardadoLista = []; }
+    }
     try { ext.pagoHistorico = await fs.somarPagoMotoboy(lojaId, usuario.sub); } catch (err) { console.error('soma pago motoboy', err.message); }
     if (corpo.acao === 'encerrar') {
       if (ext.emRota) throw new ErroPedido('Conclua as entregas em rota antes de encerrar o turno.', 409);

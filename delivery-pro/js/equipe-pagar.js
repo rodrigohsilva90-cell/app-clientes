@@ -45,7 +45,7 @@ function etiqueta(p) {
 }
 const venceu = (p) => { const v = vencimento(p); if (!v || !(p.aPagarCentavos > 0)) return false; const h = new Date(); h.setHours(0, 0, 0, 0); return v <= h; };
 
-export function abrirEquipeAPagar(ctx = null, abaInicial = null) {
+export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = null } = {}) {
   CTX = ctx;
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
@@ -77,6 +77,9 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null) {
       aba = temG || !temM ? 'garcom' : 'motoboy';
     }
     desenhar();
+    // Veio do cartão do motoboy ("Pagar agora"): abre direto o pagamento dele
+    const alvo = pagarId && dados.pessoas.find(p => p.id === pagarId && p.aPagarCentavos > 0);
+    if (alvo) { pagarId = null; pagar(alvo); }
   }
   function desenhar() {
     ov.querySelectorAll('[data-aba]').forEach(b => { b.classList.toggle('ativo', b.dataset.aba === aba); b.setAttribute('aria-selected', String(b.dataset.aba === aba)); });

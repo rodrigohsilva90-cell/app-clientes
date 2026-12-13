@@ -1647,7 +1647,15 @@ function desenharPlacar() {
   const an = e.antigas && e.antigas.qtd ? e.antigas : null;
   const avisoAntigas = an ? `<div class="mb-acerto-pendente atrasado">🕰 <strong>${an.qtd} corrida${an.qtd > 1 ? 's' : ''} com mais de 45 dias sem acerto</strong> · ${val(an.centavos)}
       <small>Elas não entram na conta sozinhas. Peça à loja para incluir no seu acerto (ou confirmar que já te pagou).</small></div>` : '';
+  // 💰 Ganho já acertado que a loja ainda vai pagar: o dinheiro não sumiu, está guardado
+  const guardado = Number(e.aPagarCentavos) || 0;
+  const FREQ_TXT = { dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' };
+  const avisoGuardado = guardado > 0 ? `<div class="mb-guardado-box">💰 <strong>Já acertado, falta a loja pagar: ${val(guardado)}</strong>
+      <small>${e.freqPagamento ? `A loja paga ${FREQ_TXT[e.freqPagamento] || ''}.` : 'Combine com a loja o dia do pagamento.'} Essas corridas saíram da lista porque o dinheiro dos clientes já foi devolvido.</small>
+      ${(e.guardadoLista || []).length ? (e.guardadoLista || []).map(l => `<div class="mb-bag-linha"><span>Acerto de ${quando(l.em)}${l.entregas ? ` · ${l.entregas} entrega${l.entregas > 1 ? 's' : ''}` : ''}</span><strong>${val(l.valorCentavos)}</strong></div>`).join('') : ''}
+    </div>` : '';
   box.innerHTML = `
+    ${avisoGuardado}
     ${avisoAntigas}
     ${avisoAcerto}
     <div class="mb-placar-topo">

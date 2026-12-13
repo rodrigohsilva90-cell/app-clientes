@@ -4067,6 +4067,12 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .ac-antigas button:hover { background: #ffedd5; }
 /* v187: no acerto, "Confirmar" fica apagado até escolher "A pagar" ou "Pagar agora" */
 .gc-overlay [data-ok]:disabled { opacity: .45; cursor: not-allowed; }
+/* v187: ganho já acertado e guardado ("A pagar"): no cartão do balcão e no app do motoboy */
+.ac-guardado { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 8px 0; padding: 10px 12px; border-radius: 12px; border: 2px solid #16a34a; background: rgba(22, 163, 74, .1); }
+.ac-guardado small { display: block; margin-top: 2px; color: var(--text-secondary); }
+.ac-guardado .btn-primary { width: auto; min-height: 44px; padding: 0 16px; }
+.mb-guardado-box { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; border: 2px solid #16a34a; background: rgba(22, 163, 74, .12); }
+.mb-guardado-box small { display: block; margin: 4px 0 6px; }
 .conc-devolver { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
 .pix-conferir-card { border: 2px solid #0ea5e9; }
 .pix-conferir-card .chegada-acoes .btn-primary { width: auto; flex: 1; }

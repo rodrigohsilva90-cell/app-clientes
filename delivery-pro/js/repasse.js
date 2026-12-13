@@ -206,6 +206,10 @@ export function montarAcertos(raiz, ctx = null) {
     corpo.querySelectorAll('[data-corridas]').forEach(b => {
       b.onclick = () => { const el = corpo.querySelector(`[data-lista="${b.dataset.corridas}"]`); const fechado = el.classList.toggle('hidden'); b.setAttribute('aria-expanded', String(!fechado)); b.textContent = fechado ? '📋 Ver detalhes' : '📋 Esconder detalhes'; };
     });
+    // 💰 Ganho já acertado e guardado: abre "Equipe: a pagar" direto no pagamento deste motoboy
+    corpo.querySelectorAll('[data-pagar-guardado]').forEach(b => {
+      b.onclick = () => { const ov = raiz.closest('.gc-overlay'); if (ov) ov.remove(); abrirEquipeAPagar(ctx, 'motoboy', { pagarId: b.dataset.pagarGuardado }); };
+    });
     corpo.querySelectorAll('[data-confirmar]').forEach(b => {
       b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.confirmar), d.caixaAberto, turnos);
     });
@@ -246,6 +250,8 @@ export function montarAcertos(raiz, ctx = null) {
       <div class="cl-item ac-motoboy">
         <div class="cl-topo"><div><strong>🛵 ${esc(e.nome)}</strong><small>${e.status === 'aguardando_acerto' ? '🧾 Encerrou o turno: faça o acerto' : e.emRota ? `🟢 Na rua agora (${e.emRota} na bag)` : e.corridas.length ? '🟢 Turno aberto' : '⚪ Sem corridas para acertar'}</small></div>
           <strong>${e.entregas} entrega(s)</strong></div>
+        ${e.aPagarCentavos > 0 ? `<div class="ac-guardado"><span>💰 Guardado para pagar a ele: <strong>${formatarCentavos(e.aPagarCentavos)}</strong><small>Já acertado: falta a loja pagar${e.freqPagamento ? ` (recebe ${FREQ_NOME[e.freqPagamento] || ''})` : ''}.</small></span>
+          <button class="btn-primary" type="button" data-pagar-guardado="${esc(e.uid)}">Pagar agora</button></div>` : ''}
         ${ah.acertos ? `<p class="gc-dica">Já acertado hoje: ${ah.entregas} entrega(s) · ganhou ${formatarCentavos(ah.receberCentavos)}</p>` : ''}
         ${e.disputas ? `<div class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) que o motoboy disse estar com valor/bairro errado. Confira antes de pagar:
           ${e.corridas.filter(c => c.disputa).map(c => `<div class="mb-bag-linha"><span>#${esc(c.numero || '')} ${esc(c.bairro || '')} · ${formatarCentavos(c.repasseCentavos)} · “${esc(c.divergencia || '')}”</span><button class="btn-outline-sm" type="button" data-resolver="${esc(c.id)}" data-uid="${esc(e.uid)}">Resolver</button></div>`).join('')}</div>` : ''}
