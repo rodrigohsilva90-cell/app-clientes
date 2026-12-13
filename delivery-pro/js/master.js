@@ -4,6 +4,7 @@ import { auth, db, formatarCentavos, showToast, esc } from './config.js';
 import { statusAssinatura, limitesLoja, DIAS_TESTE } from './plano.js';
 import { RAMOS, cardapioDoRamo, buscasDosModelos, BUSCA_FOTO, BUSCA_RAMO } from './importar-cardapio.js';
 import { doc, setDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 let lojas = [];
@@ -102,37 +103,43 @@ function render() {
   const parceiros = {};
   lojas.forEach(l => { if (l.origemParceiro) parceiros[l.origemParceiro] = (parceiros[l.origemParceiro] || 0) + 1; });
 
+  const resumo = [`${k.total} loja${k.total === 1 ? '' : 's'}`, `${k.pagantes} pagante${k.pagantes === 1 ? '' : 's'}`, k.vencendo + k.paradas ? `⚠ ${k.vencendo + k.paradas} alerta${k.vencendo + k.paradas === 1 ? '' : 's'}` : '✅ sem alertas'].join(' · ');
+  const ativos = lojas.filter(l => suportes[l.id] > Date.now());
+  const nomeFiltro = { todas: 'Todas as lojas', teste: 'Em teste', pagantes: 'Pagantes', bloqueadas: 'Bloqueadas', alertas: 'Com alerta' }[filtro];
   root.innerHTML = `
-    <div class="ms-kpis">
-      ${[['Lojas', k.total, 'todas'], ['Em teste', k.teste, 'teste'], ['Pagantes', k.pagantes, 'pagantes'], ['Bloqueadas', k.bloqueadas, 'bloqueadas'], ['Alertas', k.vencendo + k.paradas, 'alertas']]
-        .map(([t, v, f]) => `<button class="ms-kpi${filtro === f ? ' ativo' : ''}" data-filtro="${f}"><strong>${v}</strong><span>${t}</span></button>`).join('')}
+    <div class="card ms-cab-card">
+      <div class="cfg-cab ms-cab">
+        <span class="cfg-ic" aria-hidden="true">👑</span>
+        <div class="cfg-tit"><h3>Painel Master</h3><small>${resumo}</small></div>
+        <a class="cfg-x ms-cab-btn" href="/demo" target="_blank" rel="noopener" title="Simulador de rota" aria-label="Simulador de rota">🛵</a>
+        <button class="cfg-x ms-cab-btn" type="button" id="ms-config" title="Configurações do SaaS" aria-label="Configurações do SaaS">⚙</button>
+      </div>
+      <div class="ms-kpis">
+        ${[['Lojas', k.total, 'todas'], ['Teste', k.teste, 'teste'], ['Pagantes', k.pagantes, 'pagantes'], ['Bloqueadas', k.bloqueadas, 'bloqueadas'], ['Alertas', k.vencendo + k.paradas, 'alertas']]
+          .map(([t, v, f]) => `<button type="button" class="ms-kpi${filtro === f ? ' ativo' : ''}${f === 'alertas' && v ? ' ms-kpi-alerta' : ''}" data-filtro="${f}" aria-pressed="${filtro === f}"><strong>${v}</strong><span>${t}</span></button>`).join('')}
+      </div>
+      <div class="ms-barra">
+        <input id="ms-busca" type="search" placeholder="🔍 Buscar loja ou WhatsApp" value="${esc(busca)}" aria-label="Buscar loja, link ou WhatsApp" />
+        <button class="btn-primary" type="button" id="ms-criar-loja">🏪 Criar loja</button>
+      </div>
     </div>
-    <div class="ms-barra">
-      <input id="ms-busca" type="search" placeholder="🔍 Buscar loja, link ou WhatsApp" value="${esc(busca)}" />
-      <button class="btn-primary" id="ms-criar-loja" style="width:auto;">🏪 Criar loja para cliente</button>
-      <a class="btn-outline-sm" href="/demo" target="_blank" rel="noopener" style="text-decoration:none;">🛵 Simulador de rota</a>
-      <button class="btn-outline-sm" id="ms-config">⚙ Configurações</button>
+    <div class="card ms-secao">
+      <div class="ms-sec-cab"><span class="cfg-ic" aria-hidden="true">🆘</span><div><strong>Suporte remoto</strong><small>Peça ao dono: ⚙ Configurações → 🆘 Suporte remoto → <b>🛠 Pode mexer</b> (ou 👀 Só olhar). Ele te diz o número (muda a cada 60 segundos).</small></div></div>
+      <form class="ms-sup-entrar" data-sup-form>
+        <input data-sup-codigo inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="Código do cliente" />
+        <button class="btn-primary" type="submit">Entrar</button>
+      </form>
+      ${ativos.map(l => `<div class="ms-sup-ativo"><span>🟢 <strong>${esc(l.nome)}</strong><small>${modosSuporte[l.id] === 'mexer' ? '🛠 Pode mexer' : '👀 Só olhar'} · até ${new Date(suportes[l.id]).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn-outline-sm" type="button" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel' : '👀 Ver a loja'}</button></div>`).join('')}
     </div>
-    ${(() => {
-      const ativos = lojas.filter(l => suportes[l.id] > Date.now());
-      return `<div class="card ms-suporte">
-        <h3>🆘 Suporte remoto</h3>
-        <p class="gc-dica">Peça ao dono tocar em ⚙ Configurações → 🆘 Suporte remoto, escolher <strong>🛠 Pode mexer</strong> (ou 👀 Só olhar) e te dizer o número que aparece (muda a cada 60 segundos).</p>
-        <form class="ms-sup-entrar" data-sup-form>
-          <input data-sup-codigo inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="Código do cliente" />
-          <button class="btn-primary" type="submit" style="width:auto;">Entrar</button>
-        </form>
-        ${ativos.map(l => `<div class="tr-linha"><span><strong>${esc(l.nome)}</strong> · sessão até ${new Date(suportes[l.id]).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><button class="btn-outline-sm" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel da loja' : '👀 Voltar à loja'}</button></div>`).join('')}
-      </div>`;
-    })()}
+    <p class="cfg-secao ms-titulo-lista">🏪 ${esc(nomeFiltro)} (${visiveis.length})</p>
     <div class="ms-lista">
       ${visiveis.length ? visiveis.map(cartao).join('') : '<div class="card"><p class="gc-dica">Nenhuma loja neste filtro.</p></div>'}
     </div>
-    <div class="card">
-      <h3>🤝 Parceiros (indicações)</h3>
+    <div class="card ms-secao">
+      <div class="ms-sec-cab"><span class="cfg-ic" aria-hidden="true">🤝</span><div><strong>Parceiros (indicações)</strong><small>Link de indicação: <code>${esc(window.location.origin)}/?ref=NOME</code></small></div></div>
       ${Object.keys(parceiros).length
         ? Object.entries(parceiros).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<div class="tr-linha"><span>${esc(p)}</span><strong>${n} loja(s)</strong></div>`).join('')
-        : '<p class="gc-dica">Nenhuma loja veio por link de parceiro ainda. Link de indicação: <code>' + esc(window.location.origin) + '/?ref=NOME</code></p>'}
+        : '<p class="gc-dica">Nenhuma loja veio por link de parceiro ainda.</p>'}
     </div>
   `;
   root.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { filtro = b.dataset.filtro; render(); });
@@ -140,12 +147,8 @@ function render() {
   campoBusca.oninput = () => { busca = campoBusca.value.trim().toLowerCase(); const pos = campoBusca.selectionStart; render(); const novo = document.getElementById('ms-busca'); novo.focus(); novo.setSelectionRange(pos, pos); };
   root.querySelector('#ms-config').onclick = abrirConfig;
   root.querySelector('#ms-criar-loja').onclick = abrirCriarLoja;
-  root.querySelectorAll('[data-transferir]').forEach(b => b.onclick = () => abrirTransferir(lojas.find(l => l.id === b.dataset.transferir)));
-  root.querySelectorAll('[data-excluir]').forEach(b => b.onclick = () => abrirExcluir(lojas.find(l => l.id === b.dataset.excluir)));
-  root.querySelectorAll('[data-fotos]').forEach(b => b.onclick = () => colocarFotos(lojas.find(l => l.id === b.dataset.fotos), b));
-  root.querySelectorAll('[data-limites]').forEach(b => b.onclick = () => mudarLimites(b.dataset.limites));
-  root.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => executar(b.dataset.loja, b.dataset.acao, b.dataset.dias, b.dataset.manter === '1'));
-  root.querySelectorAll('[data-desbloquear]').forEach(b => b.onclick = () => desbloquear(b.dataset.desbloquear));
+  root.querySelectorAll('[data-plano-loja]').forEach(b => b.onclick = () => abrirPlano(lojas.find(l => l.id === b.dataset.planoLoja)));
+  root.querySelectorAll('[data-mais]').forEach(b => b.onclick = () => abrirMais(lojas.find(l => l.id === b.dataset.mais)));
   root.querySelectorAll('[data-suporte]').forEach(b => b.onclick = () => abrirSessaoSuporte(lojas.find(l => l.id === b.dataset.suporte)));
   const supForm = root.querySelector('[data-sup-form]');
   if (supForm) supForm.onsubmit = async (e) => {
@@ -167,46 +170,120 @@ function render() {
   };
 }
 
+const situacaoDe = (ass) => ass.plano === 'bloqueada' ? ['⛔ Bloqueada por você', 'ruim'] : ass.motivo === 'teste_vencido' ? ['🔴 Teste vencido', 'ruim'] : ass.motivo === 'pagamento_vencido' ? ['🔴 Pagamento vencido', 'ruim']
+  : !ass.ativa ? ['🔴 Bloqueada', 'ruim'] : ass.emCarencia ? ['🟠 Em tolerância', 'aviso'] : ass.emTeste ? [`🟡 Teste · ${ass.diasRestantes ?? '?'} dia(s)`, 'aviso'] : ['🟢 Ativa', 'ok'];
+const rotuloPlanoDe = (ass) => ({ teste: 'Teste', essencial: 'Essencial', pro: 'Pro', bloqueada: 'Bloqueada', livre: 'Sem plano' }[ass.plano] || ass.plano);
+const textoLimites = (l) => { const lm = limitesLoja({ plano: l.plano, limites: l.limitesExtra }); return `👥 ${lm.equipe} · 🛵 ${lm.motoboys} · 💰 ${lm.caixas}${l.limitesExtra ? ' (personalizado)' : ''}`; };
+
 function cartao({ l, ass, st, parada, vencendo }) {
-  const rotuloPlano = { teste: 'Teste', essencial: 'Essencial', pro: 'Pro', bloqueada: 'Bloqueada', livre: 'Sem plano' }[ass.plano] || ass.plano;
-  const situacao = ass.plano === 'bloqueada' ? '⛔ Bloqueada por você' : ass.motivo === 'teste_vencido' ? '🔴 Teste vencido' : ass.motivo === 'pagamento_vencido' ? '🔴 Pagamento vencido' : !ass.ativa ? '🔴 Bloqueada' : ass.emCarencia ? '🟠 Em tolerância' : ass.emTeste ? `🟡 Teste · ${ass.diasRestantes ?? '?'} dia(s)` : '🟢 Ativa';
+  const [situacao, tom] = situacaoDe(ass);
   const zap = String(l.whatsapp || '').replace(/\D/g, '');
-  const ultimo = st ? (st.ultimoPedido ? `há ${diasDesde(st.ultimoPedido)} dia(s)` : 'nunca') : '…';
+  const ultimo = st ? (st.ultimoPedido ? (diasDesde(st.ultimoPedido) === 0 ? 'hoje' : `há ${diasDesde(st.ultimoPedido)} dia(s)`) : 'nunca') : '…';
+  const ramo = l.ramo && RAMOS[l.ramo] ? RAMOS[l.ramo].nome : '';
+  const icone = l.demo ? '🎬' : (/^\p{Extended_Pictographic}/u.test(ramo) ? ramo.match(/^\p{Extended_Pictographic}\uFE0F?/u)[0] : '🏪');
+  const celula = (ic, rot, val) => `<div class="ms-cel"><small>${ic} ${rot}</small><strong>${val}</strong></div>`;
   return `
     <div class="card ms-loja${parada || vencendo ? ' alerta' : ''}">
-      <div class="ms-topo">
-        <div>
-          <strong>${esc(l.nome)}</strong> ${l.demo ? '<span class="badge ms-demo">🎬 Demonstração</span>' : `<span class="badge">${esc(rotuloPlano)}</span>`}${l.ramo && RAMOS[l.ramo] ? ` <span class="gc-dica">${esc(RAMOS[l.ramo].nome)}</span>` : ''}
-          <div class="gc-dica" style="margin:2px 0 0;">
-            <a href="/${esc(l.slug || '')}" target="_blank" rel="noopener">/${esc(l.slug || '—')}</a>
-            · criada ${dataBr(l.criadoEm)}${l.origemParceiro ? ` · parceiro: ${esc(l.origemParceiro)}` : ''}
-          </div>
+      <div class="ms-l-topo">
+        <span class="cfg-ic" aria-hidden="true">${icone}</span>
+        <div class="ms-l-tit">
+          <strong>${esc(l.nome)}</strong>
+          <small><a href="/${esc(l.slug || '')}" target="_blank" rel="noopener">/${esc(l.slug || '—')}</a> · criada ${dataBr(l.criadoEm)}${l.origemParceiro ? ` · parceiro: ${esc(l.origemParceiro)}` : ''}</small>
+          <div class="ms-l-etiquetas">${l.demo ? '<span class="badge ms-demo">🎬 Demonstração</span>' : `<span class="badge">${esc(rotuloPlanoDe(ass))}</span>`}${ramo ? `<span class="ms-ramo-tag">${esc(ramo)}</span>` : ''}<span class="ms-situ ms-situ-${tom}">${situacao}</span></div>
         </div>
-        <span class="ms-situacao">${situacao}</span>
       </div>
-      <div class="ms-dados">
-        <span>📦 7 dias: <strong>${st ? st.pedidos7d : '…'}</strong> pedidos</span>
-        <span>💰 ${st ? formatarCentavos(st.total7dCentavos) : '…'}</span>
-        <span>🕒 Último pedido: <strong>${ultimo}</strong></span>
-        <span>📅 Vence: ${ass.fim ? new Date(ass.fim).toLocaleDateString('pt-BR') : '—'}</span>
-        ${(() => { const lm = limitesLoja({ plano: l.plano, limites: l.limitesExtra }); return `<span title="Limites: funcionários, motoboys e caixas">👥 ${lm.equipe} · 🛵 ${lm.motoboys} · 💰 ${lm.caixas}${l.limitesExtra ? ' <b>(personalizado)</b>' : ''}</span>`; })()}
+      <div class="ms-grade">
+        ${celula('📦', 'Pedidos (7 dias)', st ? esc(String(st.pedidos7d ?? 0)) : '…')}
+        ${celula('💰', 'Vendas (7 dias)', st ? formatarCentavos(st.total7dCentavos) : '…')}
+        ${celula('🕒', 'Último pedido', ultimo)}
+        ${celula('📅', 'Vence', ass.fim ? new Date(ass.fim).toLocaleDateString('pt-BR') : '—')}
       </div>
+      <p class="ms-limites" title="Limites: funcionários, motoboys e caixas">${textoLimites(l)}</p>
       ${parada ? '<div class="pedido-aviso">⚠ Loja pagante parada há 5 dias ou mais — ligue para o dono antes que ele cancele.</div>' : ''}
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
-      <div class="ms-acoes">
-        ${suportes[l.id] > Date.now() ? `<button class="btn-primary" style="width:auto; font-size:13px; padding:6px 12px;" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel (suporte)' : '🆘 Voltar à sessão de suporte'}</button>` : ''}
-        ${zap ? `<a class="btn-outline-sm" href="https://wa.me/55${esc(zap.replace(/^55/, ''))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
-        ${l.slug ? `<a class="btn-outline-sm" href="/demo?loja=${esc(l.slug)}" target="_blank" rel="noopener" title="Simular uma entrega saindo desta loja">🎬 Simular entrega</a>` : ''}
-        ${l.demo ? `<a class="btn-outline-sm" href="/${esc(l.slug || '')}/painel" target="_blank" rel="noopener">🛠 Montar loja</a><button class="btn-primary" style="width:auto; font-size:13px; padding:6px 12px;" data-transferir="${esc(l.id)}">🤝 Entregar ao cliente</button><button class="btn-outline-sm" data-fotos="${esc(l.id)}">📷 Colocar fotos</button>` : ''}
-        <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="teste" data-dias="7">+7 dias de teste</button>
-        <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="essencial" data-dias="30">Essencial 30 dias</button>
-        <button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="pro" data-dias="30">Pro 30 dias</button>
-        ${['essencial', 'pro'].includes(l.plano) && l.pagoAte ? `<button class="btn-outline-sm" data-loja="${esc(l.id)}" data-acao="${l.plano === 'pro' ? 'essencial' : 'pro'}" data-dias="0" data-manter="1">↔ Mudar para ${l.plano === 'pro' ? 'Essencial' : 'Pro'} (mesmo vencimento)</button>` : ''}
-        ${ass.plano !== 'bloqueada' ? `<button class="btn-outline-sm gc-perigo" data-loja="${esc(l.id)}" data-acao="bloqueada">Bloquear</button>` : `<button class="btn-primary ms-desbloquear" data-desbloquear="${esc(l.id)}">🔓 Desbloquear</button>`}
-        <button class="btn-outline-sm" data-limites="${esc(l.id)}">⚙ Limites</button>
-        <button class="btn-outline-sm gc-perigo" data-excluir="${esc(l.id)}">🗑 Excluir loja</button>
+      ${suportes[l.id] > Date.now() ? `<button class="btn-primary ms-btn-suporte" type="button" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel (suporte)' : '🆘 Voltar à sessão de suporte'}</button>` : ''}
+      <div class="ms-acoes3">
+        ${zap ? `<a class="btn-outline-sm" href="https://wa.me/55${esc(zap.replace(/^55/, ''))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : '<span class="btn-outline-sm ms-sem" aria-disabled="true">💬 Sem WhatsApp</span>'}
+        <button class="btn-outline-sm" type="button" data-plano-loja="${esc(l.id)}">📅 Plano e prazo</button>
+        <button class="btn-outline-sm" type="button" data-mais="${esc(l.id)}" aria-label="Mais opções de ${esc(l.nome)}">⋯ Mais</button>
       </div>
     </div>`;
+}
+
+// Janela no padrão das ⚙ Configurações (cabeçalho com ícone e ✕). Devolve o overlay.
+function janela(html, { largura = 520 } = {}) {
+  const overlay = document.createElement('div');
+  overlay.className = 'gc-overlay';
+  overlay.innerHTML = html;
+  const j = overlay.firstElementChild;
+  if (j && largura !== 520) j.style.maxWidth = `${largura}px`;
+  document.body.appendChild(overlay);
+  return overlay;
+}
+const itemJanela = (ic, titulo, sub, attrs, perigo = false) =>
+  `<button type="button" class="cfg-item ms-item${perigo ? ' ms-item-perigo' : ''}" ${attrs}><span class="cfg-icone" aria-hidden="true">${ic}</span><span><strong>${titulo}</strong>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
+
+// 📅 Plano e prazo: dar dias, mudar de plano, limites e bloqueio (cada ação ainda pede confirmação)
+function abrirPlano(loja) {
+  if (!loja) return;
+  const ass = statusAssinatura(loja);
+  const [situacao] = situacaoDe(ass);
+  const pago = ['essencial', 'pro'].includes(loja.plano) && loja.pagoAte;
+  const outro = loja.plano === 'pro' ? 'essencial' : 'pro';
+  const ov = janela(`
+    <div class="card gc-form cfg-janela" role="dialog" aria-modal="true">
+      ${cabecalhoCfg('📅', 'Plano e prazo', `${esc(loja.nome)} · ${esc(rotuloPlanoDe(ass))} · ${situacao}${ass.fim ? ` · vence ${new Date(ass.fim).toLocaleDateString('pt-BR')}` : ''}`)}
+      <div class="cfg-rolagem">
+        <p class="cfg-secao">Dar prazo</p>
+        <div class="ms-itens">
+          ${itemJanela('🧪', '+7 dias de teste', 'Tudo liberado, sem cobrar', `data-acao="teste" data-dias="7"`)}
+          ${itemJanela('⭐', 'Essencial por 30 dias', 'Use depois de receber o pagamento', `data-acao="essencial" data-dias="30"`)}
+          ${itemJanela('🚀', 'Pro por 30 dias', 'Use depois de receber o pagamento', `data-acao="pro" data-dias="30"`)}
+          ${pago ? itemJanela('↔', `Mudar para ${outro === 'pro' ? 'Pro' : 'Essencial'}`, 'Mantém o mesmo vencimento', `data-acao="${outro}" data-dias="0" data-manter="1"`) : ''}
+        </div>
+        <p class="cfg-secao">Limites</p>
+        <div class="ms-itens">${itemJanela('⚙', 'Limites da loja', textoLimites(loja), 'data-limites')}</div>
+        <p class="cfg-secao">Bloqueio</p>
+        <div class="ms-itens">
+          ${ass.plano !== 'bloqueada'
+            ? itemJanela('⛔', 'Bloquear a loja', 'O cardápio e o painel ficam pausados', 'data-acao="bloqueada"', true)
+            : itemJanela('🔓', 'Desbloquear', 'Volta para o plano que tinha antes do bloqueio', 'data-desbloquear')}
+        </div>
+      </div>
+    </div>`);
+  ov.querySelector('[data-fechar]').onclick = () => ov.remove();
+  ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+  ov.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => { ov.remove(); executar(loja.id, b.dataset.acao, b.dataset.dias, b.dataset.manter === '1'); });
+  const lim = ov.querySelector('[data-limites]'); if (lim) lim.onclick = () => { ov.remove(); mudarLimites(loja.id); };
+  const des = ov.querySelector('[data-desbloquear]'); if (des) des.onclick = () => { ov.remove(); desbloquear(loja.id); };
+}
+
+// ⋯ Mais: links da loja, ferramentas da loja de demonstração e excluir (por último, em vermelho)
+function abrirMais(loja) {
+  if (!loja) return;
+  const ov = janela(`
+    <div class="card gc-form cfg-janela" role="dialog" aria-modal="true">
+      ${cabecalhoCfg(loja.demo ? '🎬' : '🏪', esc(loja.nome), loja.demo ? 'Loja de demonstração' : `/${esc(loja.slug || '—')}`)}
+      <div class="cfg-rolagem">
+        <div class="ms-itens">
+          ${loja.slug ? `<a class="cfg-item ms-item" href="/${esc(loja.slug)}" target="_blank" rel="noopener"><span class="cfg-icone" aria-hidden="true">🔗</span><span><strong>Abrir o cardápio</strong><small>Como o cliente vê</small></span></a>` : ''}
+          ${loja.slug ? `<a class="cfg-item ms-item" href="/demo?loja=${esc(loja.slug)}" target="_blank" rel="noopener"><span class="cfg-icone" aria-hidden="true">🎬</span><span><strong>Simular entrega</strong><small>Uma entrega saindo desta loja</small></span></a>` : ''}
+        </div>
+        ${loja.demo ? `<p class="cfg-secao">Loja de demonstração</p>
+        <div class="ms-itens">
+          <a class="cfg-item ms-item" href="/${esc(loja.slug || '')}/painel" target="_blank" rel="noopener"><span class="cfg-icone" aria-hidden="true">🛠</span><span><strong>Montar loja</strong><small>Logo, preços e fotos</small></span></a>
+          ${itemJanela('📷', 'Colocar fotos', 'Do banco de fotos, só onde falta', 'data-fotos')}
+          ${itemJanela('🤝', 'Entregar ao cliente', 'O cliente vira o dono e o teste começa', 'data-transferir')}
+        </div>` : ''}
+        <p class="cfg-secao">Cuidado</p>
+        <div class="ms-itens">${itemJanela('🗑', 'Excluir loja', 'Apaga de vez. Pede para digitar o endereço.', 'data-excluir', true)}</div>
+      </div>
+    </div>`);
+  ov.querySelector('[data-fechar]').onclick = () => ov.remove();
+  ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+  const fotos = ov.querySelector('[data-fotos]'); if (fotos) fotos.onclick = () => colocarFotos(loja, fotos);
+  const tr = ov.querySelector('[data-transferir]'); if (tr) tr.onclick = () => { ov.remove(); abrirTransferir(loja); };
+  ov.querySelector('[data-excluir]').onclick = () => { ov.remove(); abrirExcluir(loja); };
 }
 
 async function executar(lojaId, plano, dias, manterData = false) {
@@ -226,28 +303,42 @@ async function executar(lojaId, plano, dias, manterData = false) {
 }
 
 // Limites só desta loja (funcionários, motoboys, caixas). Em branco = padrão do plano.
-async function mudarLimites(lojaId) {
+function mudarLimites(lojaId) {
   const loja = lojas.find(l => l.id === lojaId);
   if (!loja) return;
   const padrao = limitesLoja({ plano: loja.plano });
   const atual = loja.limitesExtra || {};
-  const nomes = { equipe: 'funcionários (sem contar o dono)', motoboys: 'motoboys', caixas: 'caixas' };
-  const novos = {};
-  for (const k of ['equipe', 'motoboys', 'caixas']) {
-    const v = prompt(`"${loja.nome}" — quantos ${nomes[k]}?\n\nPadrão do plano: ${padrao[k]}. Deixe em branco para usar o padrão.`, atual[k] != null ? String(atual[k]) : '');
-    if (v === null) return;
-    if (v.trim() !== '') {
-      const n = Number(v.trim());
-      if (!Number.isInteger(n) || n < 0 || n > 99) { showToast('Use números de 0 a 99.'); return; }
+  const campos = [['equipe', '👥 Funcionários (sem contar o dono)'], ['motoboys', '🛵 Motoboys'], ['caixas', '💰 Caixas']];
+  const ov = janela(`
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('⚙', 'Limites da loja', esc(loja.nome))}
+      <div class="cfg-rolagem">
+        <p class="cfg-dica-box">Em branco = padrão do plano. Use números de 0 a 99.</p>
+        ${campos.map(([k, rot]) => `<label>${rot}</label><input name="${k}" inputmode="numeric" maxlength="2" value="${atual[k] != null ? esc(String(atual[k])) : ''}" placeholder="Padrão do plano: ${padrao[k]}" />`).join('')}
+      </div>
+      ${barraCfg()}
+    </form>`);
+  const ctl = ligarCfg(ov);
+  const f = ov.querySelector('form');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const novos = {};
+    for (const [k] of campos) {
+      const v = f[k].value.trim();
+      if (v === '') continue;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 99) { showToast('Use números de 0 a 99.'); f[k].focus(); return; }
       novos[k] = n;
     }
-  }
-  try {
-    const r = await api({ acao: 'limites', lojaId, limites: novos });
-    loja.limitesExtra = r.limitesExtra;
-    showToast(`Limites salvos: 👥 ${r.limites.equipe} · 🛵 ${r.limites.motoboys} · 💰 ${r.limites.caixas}. Em uso: ${r.uso.equipe} funcionário(s) e ${r.uso.motoboys} motoboy(s).`, 7000);
-    render();
-  } catch (err) { showToast(err.message); }
+    const btn = f.querySelector('.cfg-barra .btn-primary'); btn.disabled = true;
+    try {
+      const r = await api({ acao: 'limites', lojaId, limites: novos });
+      loja.limitesExtra = r.limitesExtra;
+      showToast(`Limites salvos: 👥 ${r.limites.equipe} · 🛵 ${r.limites.motoboys} · 💰 ${r.limites.caixas}. Em uso: ${r.uso.equipe} funcionário(s) e ${r.uso.motoboys} motoboy(s).`, 7000);
+      ctl.fechar(true);
+      render();
+    } catch (err) { showToast(err.message); btn.disabled = false; }
+  };
 }
 
 // Volta a loja para o plano de antes do bloqueio (mesmas datas). Se esse plano já venceu, avisa para dar dias.
@@ -267,42 +358,42 @@ async function abrirConfig() {
   let cfg = {};
   try { cfg = (await api({ acao: 'lerConfig' })).config || {}; } catch (_) {}
   const reais = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
-  const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
-  overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:440px; width:100%; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>⚙ Configurações do SaaS</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+  const overlay = janela(`
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('⚙', 'Configurações do SaaS', 'Seu contato, preços, Guia de Lojas, mensalidades e fotos dos modelos.')}
+      <div class="cfg-rolagem">
+        <p class="cfg-secao ce-passo"><b>1</b> Contato e preços</p>
+        <label>Seu WhatsApp de vendas/suporte (com DDD)</label>
+        <input name="zap" value="${esc(cfg.whatsappSuporte || '')}" placeholder="11999999999" inputmode="tel" />
+        <div class="gc-linha">
+          <div><label>Preço Essencial (R$/mês)</label><input name="essencial" inputmode="decimal" value="${reais(cfg.precoEssencialCentavos)}" /></div>
+          <div><label>Preço Pro (R$/mês)</label><input name="pro" inputmode="decimal" value="${reais(cfg.precoProCentavos)}" /></div>
+        </div>
+        <label>Comissão média dos apps de delivery (%)</label>
+        <input name="pct" inputmode="numeric" value="${Number(cfg.comissaoMarketplacePct) || 20}" />
+        <p class="cfg-ajuda">Usada no cálculo de economia que a loja vê.</p>
+        <p class="cfg-secao ce-passo"><b>2</b> Seus dados nos Termos e na Privacidade</p>
+        <p class="cfg-ajuda">Aparecem nas páginas /termos e /privacidade como responsável e contato (LGPD).</p>
+        <label>Seu nome ou razão social</label>
+        <input name="respNome" maxlength="100" value="${esc(cfg.responsavelNome || '')}" placeholder="Ex: Rodrigo Silva ou Delivery Pro Tecnologia Ltda" />
+        <div class="gc-linha">
+          <div><label>CPF ou CNPJ (opcional)</label><input name="respDoc" maxlength="20" value="${esc(cfg.responsavelDoc || '')}" /></div>
+          <div><label>E-mail de contato</label><input name="respEmail" type="email" maxlength="100" value="${esc(cfg.emailContato || '')}" /></div>
+        </div>
+        <div data-sem-sujo>
+          <p class="cfg-secao ce-passo"><b>3</b> 🗺️ Guia de Lojas</p>
+          <div id="ms-guia"></div>
+          <p class="cfg-secao ce-passo"><b>4</b> 💳 Mensalidades por Pix (Mercado Pago)</p>
+          <div id="ms-mp"><p class="gc-dica">Carregando...</p></div>
+          <p class="cfg-secao ce-passo"><b>5</b> 📷 Fotos dos modelos (Unsplash)</p>
+          <div id="ms-fotos"><p class="gc-dica">Carregando...</p></div>
+          <p class="cfg-secao ce-passo"><b>6</b> Últimos pagamentos de mensalidade</p>
+          <div id="ms-cobrancas"><p class="gc-dica">Carregando...</p></div>
+        </div>
       </div>
-      <label>Seu WhatsApp de vendas/suporte (com DDD)</label>
-      <input name="zap" value="${esc(cfg.whatsappSuporte || '')}" placeholder="11999999999" />
-      <div class="gc-linha">
-        <div><label>Preço Essencial (R$/mês)</label><input name="essencial" inputmode="decimal" value="${reais(cfg.precoEssencialCentavos)}" /></div>
-        <div><label>Preço Pro (R$/mês)</label><input name="pro" inputmode="decimal" value="${reais(cfg.precoProCentavos)}" /></div>
-      </div>
-      <label>Comissão média dos apps de delivery (%) — usada no cálculo de economia</label>
-      <input name="pct" inputmode="numeric" value="${Number(cfg.comissaoMarketplacePct) || 20}" />
-      <h4 class="gc-subtitulo">📄 Seus dados nos Termos e na Privacidade</h4>
-      <p class="gc-dica">Aparecem nas páginas /termos e /privacidade como responsável e contato (LGPD).</p>
-      <label>Seu nome ou razão social</label>
-      <input name="respNome" maxlength="100" value="${esc(cfg.responsavelNome || '')}" placeholder="Ex: Rodrigo Silva ou Delivery Pro Tecnologia Ltda" />
-      <div class="gc-linha">
-        <div><label>CPF ou CNPJ (opcional)</label><input name="respDoc" maxlength="20" value="${esc(cfg.responsavelDoc || '')}" /></div>
-        <div><label>E-mail de contato</label><input name="respEmail" type="email" maxlength="100" value="${esc(cfg.emailContato || '')}" /></div>
-      </div>
-      <button class="btn-primary" type="submit" style="margin-top:12px;">💾 Salvar</button>
-
-      <h4 class="gc-subtitulo">🗺️ Guia de Lojas (delivery-pro/lojas)</h4>
-      <div id="ms-guia"></div>
-      <h4 class="gc-subtitulo">💳 Receber mensalidades por Pix (Mercado Pago)</h4>
-      <div id="ms-mp"><p class="gc-dica">Carregando...</p></div>
-      <h4 class="gc-subtitulo">📷 Fotos dos modelos (Unsplash)</h4>
-      <div id="ms-fotos"><p class="gc-dica">Carregando...</p></div>
-      <h4 class="gc-subtitulo">Últimos pagamentos de mensalidade</h4>
-      <div id="ms-cobrancas"><p class="gc-dica">Carregando...</p></div>
-    </form>`;
-  document.body.appendChild(overlay);
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+      ${barraCfg()}
+    </form>`);
+  const ctl = ligarCfg(overlay);
   desenharGuia(overlay.querySelector('#ms-guia'), cfg.guiaLancado === true);
   desenharMercadoPago(overlay.querySelector('#ms-mp'));
   desenharCobrancas(overlay.querySelector('#ms-cobrancas'));
@@ -321,7 +412,7 @@ async function abrirConfig() {
       emailContato: f.respEmail.value.trim()
     };
     if (dados.precoEssencialCentavos === null || dados.precoProCentavos === null) return showToast('Preço inválido.');
-    try { await api({ acao: 'salvarConfig', config: dados }); showToast('Configurações salvas!'); overlay.remove(); }
+    try { await api({ acao: 'salvarConfig', config: dados }); showToast('Configurações salvas!'); ctl.fechar(true); }
     catch (err) { showToast(err.message); }
   };
 }
@@ -332,7 +423,7 @@ function desenharGuia(box, lancado) {
     <p class="gc-dica">${lancado
       ? '✅ <b>No ar para todos.</b> Clientes já veem a página de lojas e o link aparece no site.'
       : '🔒 <b>Escondido.</b> Só você (Master) vê a página. As lojas já podem ligar "Aparecer no Guia" nas configurações delas.'}</p>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <div class="ms-botoes">
       <a class="btn-outline-sm" href="/lojas" target="_blank" rel="noopener">👀 Ver a página</a>
       <a class="btn-outline-sm" href="/lojas?simulacao" target="_blank" rel="noopener">🧪 Simulação</a>
       <button class="btn-outline-sm" type="button" data-guia>${lancado ? '⏸ Esconder de novo' : '🚀 Lançar para todos'}</button>
@@ -393,22 +484,19 @@ async function desenharCobrancas(box) {
 const slugDe = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
 function abrirCriarLoja() {
-  const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
   const lista = Object.entries(RAMOS);
-  overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:560px; width:100%; max-height:94vh; overflow-y:auto; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>🏪 Criar loja para um cliente</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <p class="gc-dica">Monte a loja do cliente <strong>antes da visita</strong>, igual à que ele vai receber. Você fica como dono provisório para ajustar logo, preços e fotos; na visita, toque em "Entregar ao cliente".</p>
-
-      <label>1. Ramo do comércio (define cardápio, cores e visual)</label>
+  const overlay = janela(`
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🏪', 'Criar loja para um cliente', 'Monte antes da visita. Você fica como dono provisório até "Entregar ao cliente".')}
+      <div class="cfg-rolagem">
+      <p class="cfg-secao ce-passo"><b>1</b> Ramo do comércio</p>
+      <p class="cfg-ajuda">Define o cardápio, as cores e o visual.</p>
       <div class="ms-ramos">
         ${lista.map(([k, r]) => `<button type="button" class="ms-ramo" data-ramo="${k}" style="--cor-ramo:${r.cor};"><strong>${esc(r.nome)}</strong><span>${r.layout === 'varejo' ? 'Grade varejo' : 'Lista com foto'} · ${r.itens} itens</span></button>`).join('')}
       </div>
 
-      <label>2. Nome do comércio</label>
+      <p class="cfg-secao ce-passo"><b>2</b> Nome e endereço</p>
+      <label>Nome do comércio</label>
       <input name="nome" maxlength="60" placeholder="Ex: Pizzaria do Paulinho" />
       <label>Endereço do cardápio</label>
       <div class="cad-slug"><span>${esc(window.location.host)}/</span><input name="slug" maxlength="40" placeholder="pizzaria-do-paulinho" /></div>
@@ -416,14 +504,16 @@ function abrirCriarLoja() {
         <div><label>WhatsApp da loja (opcional)</label><input name="zap" inputmode="tel" placeholder="11999999999" /></div>
         <div><label>Cor principal</label><input name="cor" type="color" value="#ea1d2c" style="height:42px; padding:2px;" /></div>
       </div>
+      <p class="cfg-secao ce-passo"><b>3</b> Apresentação</p>
       <label>Frase de apresentação</label>
       <textarea name="desc" rows="2" maxlength="160"></textarea>
+      <input type="hidden" name="ramo" value="" />
 
       <div class="ms-previa" id="ms-previa"></div>
-      <button class="btn-primary" type="submit" style="margin-top:12px;">✨ Criar loja de demonstração</button>
-    </form>`;
-  document.body.appendChild(overlay);
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+      </div>
+      <div class="cfg-barra"><button class="btn-primary ms-barra-cheia" type="submit">✨ Criar loja de demonstração</button></div>
+    </form>`);
+  const ctl = ligarCfg(overlay);
   const f = overlay.querySelector('form');
   let ramo = null;
   let slugMexido = false;
@@ -442,7 +532,9 @@ function abrirCriarLoja() {
       overlay.querySelectorAll('[data-ramo]').forEach(x => x.classList.toggle('ativo', x === b));
       f.cor.value = RAMOS[ramo].cor;
       f.desc.value = RAMOS[ramo].descricao;
+      f.ramo.value = ramo;
       previa();
+      ctl.atualizar();
     };
   });
   f.nome.oninput = () => { if (!slugMexido) f.slug.value = slugDe(f.nome.value); previa(); };
@@ -477,17 +569,19 @@ function abrirCriarLoja() {
       await setDoc(doc(db, 'lojas', res.lojaId, 'publico', 'cardapio_completo'), { ...cardapio, atualizadoEm: serverTimestamp() });
       const link = `${window.location.origin}/${res.slug}`;
       f.innerHTML = `
-        <h3>✅ Loja criada!</h3>
-        <p class="gc-dica">A vitrine já está no ar com o cardápio de ${esc(r.nome)}. Antes da visita, abra "Montar loja" e toque em ⚙ Configurações para colocar o logo (🎨 Aparência), ajustar preços e fotos e, se quiser, o endereço da loja (🛵 Entrega e frete).</p>
+        ${cabecalhoCfg('✅', 'Loja criada!', esc(f.nome.value.trim()))}
+        <div class="cfg-rolagem">
+        <p class="cfg-dica-box">A vitrine já está no ar com o cardápio de ${esc(r.nome)}. Antes da visita, abra "Montar loja" e toque em ⚙ Configurações para colocar o logo (🎨 Aparência), ajustar preços e fotos e, se quiser, o endereço da loja (🛵 Entrega e frete).</p>
         <div class="ms-links">
           <a class="btn-primary" style="text-decoration:none; text-align:center;" href="/${esc(res.slug)}" target="_blank" rel="noopener">👀 Ver cardápio</a>
           <a class="btn-outline-sm" style="text-decoration:none; text-align:center;" href="/${esc(res.slug)}/painel" target="_blank" rel="noopener">🛠 Montar loja (logo, preços, fotos)</a>
           <a class="btn-outline-sm" style="text-decoration:none; text-align:center;" href="/demo?loja=${esc(res.slug)}" target="_blank" rel="noopener">🎬 Simular entrega desta loja</a>
           <button class="btn-outline-sm" type="button" id="ms-copiar">📋 Copiar link: ${esc(link)}</button>
         </div>
-        <button class="btn-outline-sm" type="button" data-fechar style="margin-top:10px;">Fechar</button>`;
+        </div>
+        <div class="cfg-barra"><button class="btn-primary ms-barra-cheia" type="button" data-fechar>Fechar</button></div>`;
       f.querySelector('#ms-copiar').onclick = async () => { try { await navigator.clipboard.writeText(link); showToast('Link copiado!'); } catch (_) { showToast(link, 8000); } };
-      f.querySelector('[data-fechar]').onclick = () => { overlay.remove(); iniciarMaster(); };
+      f.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => { overlay.remove(); iniciarMaster(); }; });
     } catch (err) {
       showToast(err.message, 6000);
       btn.disabled = false; btn.textContent = '✨ Criar loja de demonstração';
@@ -497,22 +591,19 @@ function abrirCriarLoja() {
 
 function abrirTransferir(loja) {
   if (!loja) return;
-  const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
-  overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:460px; width:100%; margin:0;" novalidate>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>🤝 Entregar "${esc(loja.nome)}"</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <p class="gc-dica">O cliente vira o dono da loja e os <strong>${DIAS_TESTE} dias de teste grátis começam agora</strong>. Se ele ainda não tem login, o sistema cria um com senha provisória. Você sai da equipe da loja.</p>
+  const overlay = janela(`
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🤝', 'Entregar ao cliente', esc(loja.nome))}
+      <div class="cfg-rolagem">
+      <p class="cfg-dica-box">O cliente vira o dono da loja e os <strong>${DIAS_TESTE} dias de teste grátis começam agora</strong>. Se ele ainda não tem login, o sistema cria um com senha provisória. Você sai da equipe da loja.</p>
       <label>Nome do dono</label>
       <input name="nome" maxlength="60" placeholder="Ex: Paulo Souza" />
       <label>E-mail do dono (será o login dele)</label>
       <input name="email" type="email" placeholder="cliente@email.com" />
-      <button class="btn-primary" type="submit" style="margin-top:12px;">Entregar a loja</button>
-    </form>`;
-  document.body.appendChild(overlay);
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+      </div>
+      <div class="cfg-barra"><button class="btn-primary ms-barra-cheia" type="submit">🤝 Entregar a loja</button></div>
+    </form>`);
+  ligarCfg(overlay);
   const f = overlay.querySelector('form');
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -526,19 +617,21 @@ function abrirTransferir(loja) {
       const texto = `Olá${f.nome.value.trim() ? `, ${f.nome.value.trim().split(/\s+/)[0]}` : ''}! Sua loja "${loja.nome}" está pronta 🎉\nCardápio para os clientes: ${window.location.origin}/${r.slug || loja.slug}\nSeu painel: ${painel}\nLogin: ${r.email}${r.senhaProvisoria ? `\nSenha provisória: ${r.senhaProvisoria}\n(Troque em "Entrar" → "Esqueci minha senha".)` : '\nEntre com a senha que você já usa.'}\nSão ${DIAS_TESTE} dias grátis com tudo liberado!`;
       const zap = String(loja.whatsapp || '').replace(/\D/g, '');
       f.innerHTML = `
-        <h3>✅ Loja entregue!</h3>
+        ${cabecalhoCfg('✅', 'Loja entregue!', esc(loja.nome))}
+        <div class="cfg-rolagem">
         <p>Login: <strong>${esc(r.email)}</strong></p>
         ${r.senhaProvisoria ? `<p>Senha provisória: <strong class="ms-senha">${esc(r.senhaProvisoria)}</strong></p><p class="gc-dica">Mostre ao cliente agora ou mande pelo WhatsApp. Ele pode trocar em "Entrar" → "Esqueci minha senha".</p>` : '<p class="gc-dica">Esse e-mail já tinha login: o cliente entra com a senha que já usa.</p>'}
         <div class="ms-links">
           ${zap ? `<a class="btn-primary btn-whats" style="text-decoration:none; text-align:center;" href="https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">📲 Enviar acesso no WhatsApp</a>` : ''}
           <button class="btn-outline-sm" type="button" id="ms-copiar-acesso">📋 Copiar mensagem de acesso</button>
         </div>
-        <button class="btn-outline-sm" type="button" data-fechar style="margin-top:10px;">Fechar</button>`;
+        </div>
+        <div class="cfg-barra"><button class="btn-primary ms-barra-cheia" type="button" data-fechar>Fechar</button></div>`;
       f.querySelector('#ms-copiar-acesso').onclick = async () => { try { await navigator.clipboard.writeText(texto); showToast('Mensagem copiada!'); } catch (_) { showToast('Não deu para copiar.'); } };
-      f.querySelector('[data-fechar]').onclick = () => { overlay.remove(); iniciarMaster(); };
+      f.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => { overlay.remove(); iniciarMaster(); }; });
     } catch (err) {
       showToast(err.message, 6000);
-      btn.disabled = false; btn.textContent = 'Entregar a loja';
+      btn.disabled = false; btn.textContent = '🤝 Entregar a loja';
     }
   };
 }
@@ -586,15 +679,12 @@ async function desenharFotosModelos(box) {
 // Galeria: mostra em qual ramo e categoria cada foto do banco vai entrar
 function abrirGaleria(banco) {
   const fotos = fotosProntas(banco, 'w=200&h=200');
-  const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
   const mini = (f, legenda, largo) => `<figure class="ms-gal-item${largo ? ' largo' : ''}">${f ? `<img src="${esc(f.url)}" alt="" loading="lazy" />` : '<span>sem foto ainda</span>'}<figcaption>${esc(legenda)}</figcaption></figure>`;
-  overlay.innerHTML = `
-    <div class="card gc-form" style="max-width:720px; width:100%; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>📷 Fotos dos modelos</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
-      </div>
-      <p class="gc-dica">Estas fotos entram sozinhas nas lojas de demonstração: ao <strong>criar</strong> uma loja nova, ou tocando em <strong>📷 Colocar fotos</strong> numa loja de demonstração que já existe.</p>
+  const overlay = janela(`
+    <div class="card gc-form cfg-janela" role="dialog" aria-modal="true">
+      ${cabecalhoCfg('📷', 'Fotos dos modelos', 'Em qual ramo e categoria cada foto entra')}
+      <div class="cfg-rolagem">
+      <p class="cfg-dica-box">Estas fotos entram sozinhas nas lojas de demonstração: ao <strong>criar</strong> uma loja nova, ou tocando em <strong>📷 Colocar fotos</strong> numa loja de demonstração que já existe.</p>
       ${Object.keys(BUSCA_RAMO).map(ramo => {
         const c = cardapioDoRamo(ramo, fotos);
         if (!c) return '';
@@ -603,8 +693,8 @@ function abrirGaleria(banco) {
           ${c.categorias.map(cat => `<h4 class="gc-subtitulo">${esc(cat.nome)}</h4><div class="ms-gal-grade">${c.produtos.filter(p => p.categoriaId === cat.id).map(p => mini(p.imagemUrl ? { url: p.imagemUrl } : null, p.nome)).join('')}</div>`).join('')}
         </details>`;
       }).join('')}
-    </div>`;
-  document.body.appendChild(overlay);
+      </div>
+    </div>`, { largura: 720 });
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
 }
@@ -613,7 +703,8 @@ function abrirGaleria(banco) {
 async function colocarFotos(loja, btn) {
   if (!loja) return;
   if (!loja.ramo || !BUSCA_RAMO[loja.ramo]) { showToast('Esta loja não tem ramo de modelo, então não sei quais fotos usar.', 6000); return; }
-  btn.disabled = true; btn.textContent = 'Colocando fotos...';
+  const original = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="cfg-icone" aria-hidden="true">⏳</span><span><strong>Colocando fotos...</strong></span>';
   try {
     const banco = (await api({ acao: 'lerFotos' })).fotos || {};
     const fotos = fotosProntas(banco, 'w=600&h=600');
@@ -643,30 +734,29 @@ async function colocarFotos(loja, btn) {
     });
     showToast(`✅ ${novas} foto(s) de produto${r.capa ? ', capa' : ''}${r.logo ? ' e logo' : ''} colocadas. Abra o cardápio para ver.`, 6000);
   } catch (err) { showToast(err.message, 6000); }
-  btn.disabled = false; btn.textContent = '📷 Colocar fotos';
+  btn.disabled = false; btn.innerHTML = original;
 }
 
 // Exclui a loja de vez (pede para digitar o endereço, para não apagar sem querer)
 function abrirExcluir(loja) {
   if (!loja) return;
   const alvo = loja.slug || loja.nome;
-  const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
-  overlay.innerHTML = `
-    <form class="card gc-form" style="max-width:420px; width:100%; margin:0;" novalidate>
-      <h3>🗑 Excluir "${esc(loja.nome)}"</h3>
+  const overlay = janela(`
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🗑', 'Excluir loja', esc(loja.nome))}
+      <div class="cfg-rolagem">
       <p>Isso apaga <strong>de vez</strong> a loja: cardápio, pedidos, equipe, fotos e o endereço <strong>/${esc(loja.slug || '')}</strong>. <strong>Não tem como desfazer.</strong></p>
       ${loja.demo ? '' : '<div class="pedido-aviso">⚠ Esta loja já pertence a um cliente. O dono perde o acesso ao cardápio e ao painel.</div>'}
       <label>Para confirmar, digite: <strong>${esc(alvo)}</strong></label>
       <input name="conf" autocomplete="off" autocapitalize="none" />
-      <div style="display:flex; gap:8px; margin-top:12px;">
-        <button class="btn-outline-sm" type="button" data-fechar>Cancelar</button>
-        <button class="btn-primary gc-perigo" type="submit" style="width:auto; background:#dc2626; border-color:#dc2626;">Excluir de vez</button>
       </div>
-    </form>`;
-  document.body.appendChild(overlay);
+      <div class="cfg-barra">
+        <button class="btn-outline-sm" type="button" data-fechar>Cancelar</button>
+        <button class="btn-primary ms-btn-perigo" type="submit">🗑 Excluir de vez</button>
+      </div>
+    </form>`);
   const f = overlay.querySelector('form');
-  overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+  overlay.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => overlay.remove(); });
   f.onsubmit = async (e) => {
     e.preventDefault();
     if (f.conf.value.trim().toLowerCase() !== String(alvo).toLowerCase()) { showToast('O texto não confere. Digite exatamente: ' + alvo, 5000); return; }
@@ -678,7 +768,7 @@ function abrirExcluir(loja) {
       overlay.remove();
       showToast('Loja excluída.');
       render();
-    } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = 'Excluir de vez'; }
+    } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = '🗑 Excluir de vez'; }
   };
 }
 
@@ -698,11 +788,10 @@ async function abrirSuporte(loja) {
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   ov.innerHTML = `
-    <div class="card ms-sup-card" role="dialog" aria-modal="true">
-      <div class="ms-sup-topo">
-        <div><h3>👀 ${esc(loja.nome)}</h3><small class="gc-dica" data-ate>Só ver: você não consegue mudar nada.</small></div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;"><button class="btn-outline-sm" type="button" data-recarregar>↻</button><button class="btn-outline-sm gc-perigo" type="button" data-encerrar>Encerrar suporte</button><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
-      </div>
+    <div class="card gc-form cfg-janela ms-sup-card" role="dialog" aria-modal="true">
+      <div class="cfg-cab"><span class="cfg-ic" aria-hidden="true">👀</span><div class="cfg-tit"><h3>${esc(loja.nome)}</h3><small data-ate>Só ver: você não consegue mudar nada.</small></div><button class="cfg-x" type="button" data-fechar aria-label="Fechar">✕</button></div>
+      <div class="cfg-rolagem">
+      <div class="ms-sup-ferr"><button class="btn-outline-sm" type="button" data-recarregar>↻ Atualizar</button><button class="btn-outline-sm gc-perigo" type="button" data-encerrar>Encerrar suporte</button></div>
       <div class="rl-periodos ms-sup-abas">
         <button type="button" class="rl-chip ativo" data-aba="resumo">📋 Resumo</button>
         <button type="button" class="rl-chip" data-aba="pedidos">📦 Pedidos</button>
@@ -710,6 +799,7 @@ async function abrirSuporte(loja) {
         <button type="button" class="rl-chip" data-aba="caixa">💰 Caixa e equipe</button>
       </div>
       <div data-corpo><p class="gc-dica">Carregando...</p></div>
+      </div>
     </div>`;
   document.body.appendChild(ov);
   const corpo = ov.querySelector('[data-corpo]');
