@@ -1567,7 +1567,13 @@ async function acertosMotoboy(request, env) {
         return { uid: e.id, nome: e.nome || 'Entregador', trocoCentavos: Number(t.fundoTrocoCentavos) || 0, encerrado: t.status === 'aguardando_acerto', emRota: rota.get(e.id) || 0, noTurno: tm.has(e.id) || rota.has(e.id) };
       }).sort((a, b) => (Number(b.noTurno) - Number(a.noTurno)) || a.nome.localeCompare(b.nome));
       const pedidos = [...emRota, ...preparo, ...novos].filter(p => p.tipoEntrega === 'entrega')
-        .slice(0, 60).map(p => ({ id: p.id, numero: p.numeroPedido || null, status: p.status, motoboyId: p.motoboyId || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '' }));
+        .slice(0, 60).map(p => {
+          // Troco que o pedido precisa: cliente paga em dinheiro (ainda não pago) com nota maior que o total
+          const total = Number(p.totalCentavos) || 0, nota = Number(p.trocoParaCentavos) || 0;
+          const precisa = p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && nota > total ? nota - total : 0;
+          return { id: p.id, numero: p.numeroPedido || null, status: p.status, motoboyId: p.motoboyId || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
+            trocoCentavos: precisa, trocoParaCentavos: precisa ? nota : 0 };
+        });
       return jsonResponse({ entregadores, pedidos });
     }
     // 💵 Enviar troco ao motoboy (separado de sangria/despesa): sai da gaveta agora e volta no acerto dele

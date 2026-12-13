@@ -50,6 +50,7 @@ export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar 
       </div>
       <label for="tm-pedido">Pedido vinculado <small>(opcional)</small></label>
       <select id="tm-pedido" data-pedido><option value="">— Nenhum —</option></select>
+      <div data-troco-info aria-live="polite"></div>
       <label for="tm-obs">Observação <small>(opcional)</small></label>
       <input id="tm-obs" data-obs type="text" maxlength="80" autocomplete="off" placeholder="Ex.: troco para nota de R$ 100" />
       <button class="btn-primary tm-enviar" type="submit" data-enviar disabled>💵 Enviar troco</button>
@@ -85,11 +86,49 @@ export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar 
     const atual = selPed.value;
     selPed.innerHTML = '<option value="">— Nenhum —</option>' + lista.map(p => {
       const dono = p.motoboyId ? opcoes.entregadores.find(x => x.uid === p.motoboyId) : null;
-      return `<option value="${esc(p.id)}">#${esc(p.numero || p.id.slice(0, 5))}${p.bairro ? ' · ' + esc(p.bairro) : ''} · ${NOMES_STATUS[p.status] || esc(p.status)}${dono ? ' com ' + esc(dono.nome.split(/\s+/)[0]) : ''}</option>`;
+      return `<option value="${esc(p.id)}">#${esc(p.numero || p.id.slice(0, 5))}${p.bairro ? ' · ' + esc(p.bairro) : ''} · ${NOMES_STATUS[p.status] || esc(p.status)}${dono ? ' com ' + esc(dono.nome.split(/\s+/)[0]) : ''}${p.trocoCentavos ? ' · 💵 troco ' + formatarCentavos(p.trocoCentavos) : ''}</option>`;
     }).join('');
     if (lista.some(p => p.id === atual)) selPed.value = atual;
+    desenharTroco();
   };
+
+  // 💵 Quanto de troco mandar: o do pedido vinculado e, se o motoboy leva mais de uma entrega com troco, a soma de todas
+  const nomePed = (p) => `#${esc(p.numero || p.id.slice(0, 5))}${p.bairro ? ' ' + esc(p.bairro) : ''}`;
+  const desenharTroco = () => {
+    const box = $('[data-troco-info]');
+    const uid = selMoto.value;
+    const ent = (opcoes.entregadores || []).find(x => x.uid === uid);
+    const ped = (opcoes.pedidos || []).find(p => p.id === selPed.value) || null;
+    const lista = (opcoes.pedidos || []).filter(p => p.trocoCentavos > 0 && p.motoboyId === uid);
+    if (ped && ped.trocoCentavos > 0 && !lista.some(p => p.id === ped.id)) lista.push(ped); // pedido ainda sem motoboy: vai com ele
+    let html = '';
+    if (ped && ped.trocoCentavos > 0) html += `<p class="tm-troco-pedido">💵 Este pedido precisa de <strong>${formatarCentavos(ped.trocoCentavos)}</strong> de troco (cliente paga com ${formatarCentavos(ped.trocoParaCentavos)}).</p>`;
+    else if (ped) html += '<p class="gc-dica">Este pedido não precisa de troco.</p>';
+    if (lista.length >= 2 || (lista.length === 1 && (!ped || ped.id !== lista[0].id))) {
+      const total = lista.reduce((a, p) => a + p.trocoCentavos, 0);
+      const leva = (ent && ent.trocoCentavos) || 0;
+      const falta = Math.max(0, total - leva);
+      html += `<div class="tm-troco-soma">
+        <strong>🛵 ${esc(ent ? ent.nome.split(/\s+/)[0] : 'Ele')} leva ${lista.length} entrega${lista.length > 1 ? 's' : ''} com troco</strong>
+        ${lista.map(p => `<div class="tm-troco-linha"><span>${nomePed(p)}</span><span>${formatarCentavos(p.trocoCentavos)}</span></div>`).join('')}
+        <div class="tm-troco-linha tm-troco-total"><span>Total de troco</span><span>${formatarCentavos(total)}</span></div>
+        ${leva ? `<div class="tm-troco-linha"><span>Ele já leva da loja</span><span>− ${formatarCentavos(leva)}</span></div>` : ''}
+        <div class="tm-troco-linha tm-troco-total"><span>Falta mandar</span><span>${formatarCentavos(falta)}</span></div>
+        ${falta ? `<button type="button" class="btn-outline-sm" data-usar="${falta}">Usar ${formatarCentavos(falta)}</button>` : '<small>Ele já leva troco suficiente.</small>'}
+      </div>`;
+    }
+    box.innerHTML = html;
+    const usar = box.querySelector('[data-usar]');
+    if (usar) usar.onclick = () => { campo.value = paraTexto(Number(usar.dataset.usar)); campo.dataset.auto = ''; campo.focus(); };
+  };
+  // Ao vincular um pedido com troco: o valor já vem preenchido (se o campo estava vazio ou foi preenchido assim)
+  const preencherDoPedido = () => {
+    const ped = (opcoes.pedidos || []).find(p => p.id === selPed.value);
+    if (ped && ped.trocoCentavos > 0 && (!paraCentavos(campo.value) || campo.dataset.auto === '1')) { campo.value = paraTexto(ped.trocoCentavos); campo.dataset.auto = '1'; }
+  };
+  campo.addEventListener('input', () => { campo.dataset.auto = ''; });
   selMoto.onchange = desenharPedidos;
+  selPed.onchange = () => { preencherDoPedido(); desenharTroco(); };
 
   (async () => {
     try {
@@ -114,6 +153,8 @@ export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar 
     desenharPedidos();
     if (pedidoId && [...selPed.options].some(o => o.value === pedidoId)) selPed.value = pedidoId;
     if (centavos > 0) campo.value = paraTexto(centavos);
+    else preencherDoPedido();
+    desenharTroco();
     if (obs) $('[data-obs]').value = obs;
     campo.focus();
   })();

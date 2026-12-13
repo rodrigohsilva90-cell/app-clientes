@@ -1508,6 +1508,14 @@ body.ce-aberto { overflow: hidden; }
 .tm-rapidos button { min-height: 44px; border-radius: 10px; border: 1px solid var(--dp-border); background: var(--bg-card); color: var(--text-primary); font-weight: 800; font-size: 15px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .tm-rapidos .tm-zerar { font-weight: 600; color: var(--text-secondary); }
 .tm-enviar { margin-top: 12px; min-height: 50px; font-size: 17px; }
+/* v187: troco que cada entrega precisa (pedido vinculado e soma das entregas do motoboy) */
+.tm-troco-pedido { margin: 8px 0; padding: 8px 10px; border: 2px solid #f59e0b; background: rgba(245, 158, 11, .1); border-radius: 10px; }
+.tm-troco-soma { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--dp-border); background: var(--bg-card); border-radius: 10px; }
+.tm-troco-soma > strong { display: block; margin-bottom: 4px; }
+.tm-troco-linha { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-variant-numeric: tabular-nums; }
+.tm-troco-total { font-weight: 800; border-top: 1px dashed var(--dp-border); margin-top: 2px; padding-top: 5px; }
+.tm-troco-soma button { margin-top: 8px; width: 100%; min-height: 44px; }
+.tm-troco-soma small { display: block; margin-top: 6px; color: var(--text-secondary); }
 .pdv-atalhos button.pdv-troco-motoboy { background: #B45309; color: #FFFFFF; font-weight: 700; }
 /* ⌨ Atalhos do PDV: "F4 / Alt+4" */
 .pdv-atalhos button kbd { font-family: inherit; font-size: 12px; font-weight: 800; background: #0F172A; color: #F8FAFC; border: 1px solid #475569; border-radius: 4px; padding: 1px 5px; margin-right: 4px; white-space: nowrap; }
