@@ -2214,6 +2214,8 @@ async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {})
   if (pinBloqueado(`pin:${lojaId}:${uid}`)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
   const sec = await fs.ler(`lojas/${lojaId}/segredos/pinDono`);
   if (!sec) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
+  // PIN em branco: só avisa (não conta como tentativa errada)
+  if (!String(pin || '').trim()) throw new ErroPedido('Digite o PIN do supervisor (4 números).', 403);
   const ok = /^\d{4}$/.test(String(pin || '')) && (await hashPin(sec.sal, String(pin))) === sec.hash;
   try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...extra, detalhes: { motivo: textoLimpo(motivo), autorizado: ok } }); } catch (_) {}
   if (!ok) { anotarErroPin(`pin:${lojaId}:${uid}`); throw new ErroPedido('PIN do supervisor errado.', 403); }
