@@ -327,8 +327,10 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   const gaveta = !CTX || CTX.gaveta !== false;
-  // Quem recebe todo dia já vem com "pagar agora"; os outros guardam em "A pagar"
-  let e = e0, periodo = 'semana', ganho = e0.freqPagamento === 'dia' ? (gaveta ? 'dinheiro' : 'pix') : 'guardar';
+  // Quem recebe todo dia já vem com "pagar agora"; com dia combinado (semana, quinzena, mês) guarda em "A pagar".
+  // Sem dia combinado: não vem nada marcado, o caixa tem que escolher "A pagar" ou "Pagar agora" (pedido do dono).
+  const perguntar = !e0.freqPagamento;
+  let e = e0, periodo = 'semana', ganho = e0.freqPagamento === 'dia' ? (gaveta ? 'dinheiro' : 'pix') : perguntar ? null : 'guardar';
   ov.innerHTML = `
     <div class="card gc-form" style="max-width:440px; width:100%; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center;"><h3>✅ Acerto de ${esc(e.nome)}</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button></div>
@@ -339,9 +341,10 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
       </div>` : ''}
       ${incluirAntigas ? `<p class="mb-alerta-pino" style="margin:6px 0;">🕰 Este acerto inclui as corridas com mais de 45 dias sem acerto.</p>` : ''}
       <div data-resumo></div>
-      <div class="ac-ganho-linha"><span>Ganho dele (<span data-ganho></span>): <strong data-ganho-como></strong></span><button type="button" class="btn-outline-sm" data-mudar-ganho>Mudar</button></div>
-      <div data-opcoes-ganho hidden>
-      <label class="ac-opcao"><input type="radio" name="ganho" value="guardar" ${ganho === 'guardar' ? 'checked' : ''} /> <span>💰 Guardar em “A pagar”<br/><small>Paga no dia combinado${e.freqPagamento ? ` (${FREQ_NOME[e.freqPagamento] || ''})` : ''}. Nada sai da gaveta agora.</small></span></label>
+      <div class="ac-ganho-linha"><span>Ganho dele (<span data-ganho></span>): <strong data-ganho-como></strong></span>${perguntar ? '' : '<button type="button" class="btn-outline-sm" data-mudar-ganho>Mudar</button>'}</div>
+      ${perguntar ? '<p class="mb-alerta-pino ac-pergunta" data-pergunta style="margin:6px 0;">❓ Este motoboy não tem dia de pagamento combinado. <strong>Escolha:</strong> guardar em “A pagar” ou pagar agora?</p>' : ''}
+      <div data-opcoes-ganho ${perguntar ? '' : 'hidden'}>
+      <label class="ac-opcao"><input type="radio" name="ganho" value="guardar" ${ganho === 'guardar' ? 'checked' : ''} /> <span>💰 ${perguntar ? 'A pagar (guardar)' : 'Guardar em “A pagar”'}<br/><small>${perguntar ? 'Fica guardado para pagar depois' : `Paga no dia combinado${e.freqPagamento ? ` (${FREQ_NOME[e.freqPagamento] || ''})` : ''}`}. Nada sai da gaveta agora.</small></span></label>
       <label class="ac-opcao"><input type="radio" name="ganho" value="dinheiro" ${ganho === 'dinheiro' ? 'checked' : ''} ${gaveta ? '' : 'disabled'} /> <span>💵 Pagar agora com dinheiro da gaveta${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}</span></label>
       <label class="ac-opcao"><input type="radio" name="ganho" value="pix" ${ganho === 'pix' ? 'checked' : ''} /> <span>📲 Pagar agora por Pix da loja<br/><small data-pix></small></span></label>
       </div>
@@ -366,11 +369,15 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
       ${e.disputas ? `<p class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) em disputa entram neste acerto. Se o valor estiver errado, feche e toque em “Resolver”.</p>` : ''}
       ${periodo === 'dia' && e.pendentesForaDoPeriodo ? `<p class="gc-dica">Ficam para depois ${e.pendentesForaDoPeriodo} corrida(s) de outros dias.</p>` : ''}`;
     $('[data-ganho]').textContent = formatarCentavos(e.receberCentavos);
-    $('[data-ganho-como]').textContent = ganho === 'guardar' ? '💰 guardar em “A pagar”' : ganho === 'dinheiro' ? '💵 pagar agora com dinheiro da gaveta' : '📲 pagar agora por Pix';
+    // Sem ganho a receber (ex.: só devolve o troco), não precisa perguntar
+    if (perguntar && !ganho && !(e.receberCentavos > 0)) ganho = 'guardar';
+    $('[data-ganho-como]').textContent = !ganho ? '👇 escolha abaixo' : ganho === 'guardar' ? '💰 guardar em “A pagar”' : ganho === 'dinheiro' ? '💵 pagar agora com dinheiro da gaveta' : '📲 pagar agora por Pix';
+    // A pergunta some depois da escolha (ou quando não há ganho para decidir)
+    const perg = $('[data-pergunta]'); if (perg) perg.hidden = ov.dataset.escolheu === '1' || !(e.receberCentavos > 0);
     const v = naGaveta();
     $('[data-gaveta]').innerHTML = v > 0 ? `Entra na gaveta agora: <strong>${formatarCentavos(v)}</strong>` : v < 0 ? `Sai da gaveta agora: <strong>${formatarCentavos(-v)}</strong>` : 'A gaveta não muda.';
     $('[data-pix]').innerHTML = e.chavePix ? `Chave Pix dele: <strong>${esc(e.chavePix)}</strong>` : 'Ele ainda não cadastrou a chave Pix no app.';
-    $('[data-ok]').disabled = !e.corridas.length && !e.fundoTrocoCentavos && !e.diariaCentavos;
+    $('[data-ok]').disabled = (!e.corridas.length && !e.fundoTrocoCentavos && !e.diariaCentavos) || !ganho;
   };
   desenhar();
   // Incluindo as antigas: recalcula a prévia com elas antes de confirmar
@@ -378,8 +385,8 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
     $('[data-resumo]').innerHTML = '<p class="gc-dica">Calculando com as corridas antigas...</p>';
     api({ acao: 'previa', uid: e0.uid, periodo, incluirAntigas: true }).then(x => { e = { ...e0, ...x }; desenhar(); }).catch(err => { $('[data-erro]').textContent = err.message; });
   }
-  ov.querySelectorAll('input[name="ganho"]').forEach(r => r.onchange = () => { ganho = r.value; desenhar(); });
-  $('[data-mudar-ganho]').onclick = () => { const box = $('[data-opcoes-ganho]'); box.hidden = !box.hidden; };
+  ov.querySelectorAll('input[name="ganho"]').forEach(r => r.onchange = () => { ganho = r.value; ov.dataset.escolheu = '1'; desenhar(); });
+  if ($('[data-mudar-ganho]')) $('[data-mudar-ganho]').onclick = () => { const box = $('[data-opcoes-ganho]'); box.hidden = !box.hidden; };
   const btAbrir = $('[data-abrir-caixa]');
   if (btAbrir) btAbrir.onclick = () => { ov.remove(); document.querySelectorAll('.gc-overlay').forEach(o => { if (o.querySelector('#ac-caixa')) o.remove(); }); const b = document.getElementById('btn-caixa'); if (b && !b.disabled) b.click(); };
   ov.querySelectorAll('[data-periodo]').forEach(b => b.onclick = async () => {
@@ -392,6 +399,7 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
   });
   $('[data-ok]').onclick = async (ev) => {
     const pin = ov.querySelector('[name="pin"]');
+    if (!ganho) { $('[data-erro]').textContent = 'Escolha: guardar em “A pagar” ou pagar agora.'; return; }
     if (pin && !/^\d{4}$/.test(pin.value.trim())) { $('[data-erro]').textContent = 'Digite o PIN do supervisor.'; return; }
     ev.target.disabled = true;
     try {

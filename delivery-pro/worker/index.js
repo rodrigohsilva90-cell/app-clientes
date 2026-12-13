@@ -1629,6 +1629,8 @@ async function acertosMotoboy(request, env) {
       return jsonResponse({ ok: true });
     }
     if (corpo.acao === 'confirmar') {
+      // App antigo (até a v172) não tinha "A pagar": o acerto pagava o motoboy na hora. Recusa: nada é gravado nem pago.
+      if (!('pagarAgora' in corpo)) throw new ErroPedido('Seu app está desatualizado: feche e abra o app de novo para fazer o acerto. Nada foi gravado.', 409);
       const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar o motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
       // 🔒 Um acerto por motoboy de cada vez: se outro aparelho confirmar junto, só o primeiro paga
       const trava = `lojas/${lojaId}/acertosTrava/${uid}`;
