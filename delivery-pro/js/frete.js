@@ -6,6 +6,7 @@
 //   noturnoAtivo, noturnoCentavos, noturnoInicio: '22:00', noturnoFim: '06:00',
 //   areas: [{ nome, pontos: [{lat,lng},...], sempre: bool, inicio: '20:00', fim: '06:00' }] }  (áreas sem entrega)
 import { agoraNoFuso } from './horario.js';
+import { recursoLiberado, freteSemKm } from './plano.js';
 
 export const FATOR_RUAS = 1.35; // linha reta x 1,35 ≈ distância real pelas ruas
 
@@ -113,6 +114,7 @@ export function kmDaFaixa(f, id) {
 export const LIMITE_PADRAO_KM = 50;
 // destino = { lat, lng, bairro? } — no modo 'bairro' o valor vem do bairro (o mapa só confere o raio e as áreas sem entrega)
 export function calcularFrete(loja, destino, data = new Date(), subtotalCentavos = 0) {
+  if (loja && loja.frete && !recursoLiberado(loja, 'freteKm')) loja = { ...loja, frete: freteSemKm(loja.frete) };
   const f = loja && loja.frete;
   if (!f) return { configurado: false, freteCentavos: 0 };
   const origem = loja && loja.localizacao;

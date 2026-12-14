@@ -2,6 +2,7 @@ import { auth, db, formatarCentavos, showToast, esc, saudacao, lerRapido } from 
 import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
+import { recursoLiberado } from './plano.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
@@ -179,6 +180,8 @@ function iniciarTelaMotoboy() {
 // antes da dele ("antes"), nunca os endereços dos outros. A 50 m do destino, para de transmitir
 // para aquele cliente e avisa "chegando" (privacidade).
 async function enviarPosicaoParaRota(coords) {
+  // 📍 Rastreio desligado pelo Master: o GPS continua no aparelho (mapa e cerca da entrega), mas a posição não vai para o cliente
+  if (!recursoLiberado(AppState.lojaDados, 'gps')) return;
   // Quem ainda está "na loja" não recebe posição (o cliente não pode achar que a moto já saiu)
   await Promise.all(minhasEntregas.filter(p => !aindaNaLoja(p)).map(async (p, indice) => {
     const d = p.destinoCoords;

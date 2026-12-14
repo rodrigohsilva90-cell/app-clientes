@@ -21,6 +21,30 @@ export function temPro(loja) {
 }
 // Quantos funcionários (além do dono), motoboys e caixas cada plano tem. O Master pode mudar por loja (loja.limites).
 export const LIMITES_PLANO = { essencial: { equipe: 1, motoboys: 2, caixas: 1 }, pro: { equipe: 10, motoboys: 15, caixas: 8 } };
+// 🎛 Chaves liga/desliga por loja (só o Master muda, em loja.recursos): 'on' = sempre ligado, 'off' = desligado,
+// sem valor = padrão do plano (mesas: só Pro; cozinha, GPS e frete por km/área: todos). A MESMA regra está no Worker.
+export const RECURSOS = [
+  ['kds', '🍳', 'Tela da cozinha (KDS)'],
+  ['mesas', '🍽', 'Mesas e app do garçom'],
+  ['gps', '📍', 'Rastreio do motoboy (GPS)'],
+  ['freteKm', '📏', 'Frete por km e áreas no mapa']
+];
+export function recursoLiberado(loja, chave) {
+  const r = loja && loja.recursos && loja.recursos[chave];
+  if (r === 'on') return true;
+  if (r === 'off') return false;
+  return chave === 'mesas' ? temPro(loja) : true;
+}
+// Frete por km/área desligado: 'distancia' e 'faixas' viram valor fixo (o fixo da loja, ou a taxa base, ou a menor faixa)
+// e as áreas sem entrega deixam de valer. MESMA conta do Worker (freteSemKm).
+export function freteSemKm(f) {
+  if (!f) return f;
+  const modo = f.modo || 'distancia';
+  if (modo !== 'distancia' && modo !== 'faixas') return { ...f, areas: [] };
+  const faixas = (Array.isArray(f.faixas) ? f.faixas : []).map(x => Number(x.centavos) || 0);
+  const valor = Number(f.fixoCentavos) > 0 ? Number(f.fixoCentavos) : modo === 'faixas' ? (faixas.length ? Math.min(...faixas) : 0) : Number(f.baseCentavos) || 0;
+  return { ...f, modo: 'fixo', fixoCentavos: valor, areas: [] };
+}
 export function limitesLoja(loja) {
   const base = { ...LIMITES_PLANO[temPro(loja) ? 'pro' : 'essencial'] };
   const extra = (loja && loja.limites) || {};

@@ -5,6 +5,7 @@ import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg, barraCfg, ligarCfg } from './ui.js';
 import { qrSvg } from './qr.js';
+import { recursoLiberado } from './plano.js';
 import { doc, updateDoc, collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 export async function apiMesa(corpo) {
@@ -20,7 +21,8 @@ export async function apiMesa(corpo) {
 export function salaoDaLoja(loja) {
   const s = (loja && loja.salao) || {};
   const n = (v, d, min, max) => { const x = Math.round(Number(v)); return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : d; };
-  return { ativo: s.ativo === true, mesas: n(s.mesas, 10, 1, 99), taxaServico: s.taxaServico !== false, taxaPct: n(s.taxaPct, 10, 0, 20), prioridadeMin: n(s.prioridadeMin ?? 10, 10, 0, 15),
+  // Mesas desligadas pelo Master (ou Essencial sem chave): o salão conta como desligado em todas as telas
+  return { ativo: s.ativo === true && recursoLiberado(loja, 'mesas'), mesas: n(s.mesas, 10, 1, 99), taxaServico: s.taxaServico !== false, taxaPct: n(s.taxaPct, 10, 0, 20), prioridadeMin: n(s.prioridadeMin ?? 10, 10, 0, 15),
     divisaoTaxa: s.divisaoTaxa === 'caixinha' ? 'caixinha' : 'por_garcom',
     qrModo: s.qrModo === 'direto' || s.qrModo === 'desligado' ? s.qrModo : 'confirmar' };
 }

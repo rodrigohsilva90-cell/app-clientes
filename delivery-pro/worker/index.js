@@ -3749,7 +3749,18 @@ function kmDaFaixa(f, id) {
 // Limite de segurança quando a loja não configurou a distância máxima de entrega
 const LIMITE_PADRAO_KM = 50;
 // destino = { lat, lng, bairro? } — no modo 'bairro' o valor vem do bairro (o mapa só confere o raio e as áreas sem entrega)
+// Frete por km/área desligado pelo Master: 'distancia' e 'faixas' viram valor fixo (o fixo da loja, ou a taxa base,
+// ou a menor faixa) e as áreas sem entrega (desenhadas no mapa) deixam de valer. A MESMA conta está em js/plano.js.
+function freteSemKm(f) {
+  if (!f) return f;
+  const modo = f.modo || 'distancia';
+  if (modo !== 'distancia' && modo !== 'faixas') return { ...f, areas: [] };
+  const faixas = (Array.isArray(f.faixas) ? f.faixas : []).map(x => Number(x.centavos) || 0);
+  const valor = Number(f.fixoCentavos) > 0 ? Number(f.fixoCentavos) : modo === 'faixas' ? (faixas.length ? Math.min(...faixas) : 0) : Number(f.baseCentavos) || 0;
+  return { ...f, modo: 'fixo', fixoCentavos: valor, areas: [] };
+}
 function calcularFrete(loja, destino, data = new Date(), subtotalCentavos = 0) {
+  if (loja && loja.frete && !recursoLiberado(loja, 'freteKm')) loja = { ...loja, frete: freteSemKm(loja.frete) };
   const f = loja && loja.frete;
   if (!f) return { configurado: false, freteCentavos: 0 };
   const origem = loja && loja.localizacao;
@@ -4734,7 +4745,7 @@ async function mesaApi(request, env) {
     const base = `lojas/${lojaId}`;
     const loja = await fs.ler(base);
     if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
-    if (!temPro(loja)) throw new ErroPedido(MSG_PRO, 403);
+    if (!recursoLiberado(loja, 'mesas')) throw new ErroPedido(msgRecurso(loja, 'mesas'), 403);
     const salao = salaoDaLoja(loja);
     const acao = String(corpo.acao || '');
     const caixa = papel === 'dono' || papel === 'balcao';
@@ -5098,7 +5109,7 @@ async function mesaQrApi(request, env) {
     const { loja, chaves } = await lojaEQrDaMesa(fs, base);
     if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
     const salao = salaoDaLoja(loja);
-    if (!temPro(loja) || !salao.ativo || Number(nn) > salao.mesas || !mesmoTexto(chaves[nn], k)) {
+    if (!recursoLiberado(loja, 'mesas') || !salao.ativo || Number(nn) > salao.mesas || !mesmoTexto(chaves[nn], k)) {
       throw new ErroPedido('Este QR Code está desatualizado. Peça ajuda ao garçom.', 403);
     }
     const acao = String(corpo.acao || 'status');
@@ -5302,6 +5313,17 @@ function diasSaude(a, r) {
   return { saudeAtencaoDias: atencao, saudeRiscoDias: risco };
 }
 const MSG_PRO = 'Este recurso é do plano Pro. Fale com o suporte para mudar de plano.';
+// 🎛 Chaves liga/desliga por loja (só o Master muda, em loja.recursos): 'on' = sempre ligado, 'off' = desligado,
+// sem valor = padrão do plano (mesas: só Pro; cozinha, GPS e frete por km/área: todos). A MESMA regra está em js/plano.js.
+const RECURSOS = ['kds', 'mesas', 'gps', 'freteKm'];
+function recursoLiberado(loja, chave) {
+  const r = loja && loja.recursos && loja.recursos[chave];
+  if (r === 'on') return true;
+  if (r === 'off') return false;
+  return chave === 'mesas' ? temPro(loja) : true;
+}
+const MSG_RECURSO = 'Este recurso não está liberado para a sua loja. Fale com o suporte.';
+const msgRecurso = (loja, chave) => (loja && loja.recursos && loja.recursos[chave] === 'off' ? MSG_RECURSO : MSG_PRO);
 const LIMITES_PLANO = { essencial: { equipe: 1, motoboys: 2, caixas: 1 }, pro: { equipe: 10, motoboys: 15, caixas: 8 } };
 function limitesLoja(loja) {
   const base = { ...LIMITES_PLANO[temPro(loja) ? 'pro' : 'essencial'] };
@@ -5694,7 +5716,7 @@ async function painelMaster(request, env) {
       const lojas = (await fs.listar('lojas')).map(l => ({
         id: l.id, nome: l.nome || l.id, slug: l.slug || null, plano: l.plano || null, demo: l.demo === true, ramo: l.ramo || null,
         trialAte: l.trialAte || null, pagoAte: l.pagoAte || null, criadoEm: l.criadoEm || null,
-        whatsapp: l.whatsapp || null, origemParceiro: l.origemParceiro || null, limitesExtra: l.limites || null
+        whatsapp: l.whatsapp || null, origemParceiro: l.origemParceiro || null, limitesExtra: l.limites || null, recursos: l.recursos || null
       }));
       // Lojas antigas sem "slug" gravado: busca no índice de endereços
       if (lojas.some(l => !l.slug)) {
@@ -5828,6 +5850,38 @@ async function painelMaster(request, env) {
       cacheLojas.clear();
       const r = await aplicarLimites(fs, lojaId, { ...loja, limites });
       return jsonResponse({ ok: true, limitesExtra: Object.keys(limites).length ? limites : null, ...r });
+    }
+
+    // 🎛 Recursos da loja: o que está em uso agora (para avisar antes de desligar)
+    if (corpo.acao === 'recursosUso' || corpo.acao === 'recursos') {
+      const lojaId = String(corpo.lojaId || '');
+      if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId)) throw new ErroPedido('Loja inválida.');
+      const loja = await fs.ler(`lojas/${lojaId}`);
+      if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+      const [mesas, equipe] = await Promise.all([fs.listar(`lojas/${lojaId}/mesas`).catch(() => []), fs.listar(`lojas/${lojaId}/equipe`).catch(() => [])]);
+      const fr = loja.frete || {};
+      const uso = {
+        mesasAbertas: mesas.filter(m => m.status && m.status !== 'livre').length,
+        salaoLigado: Boolean(loja.salao && loja.salao.ativo),
+        cozinha: equipe.filter(x => x.papel === 'cozinha').length,
+        freteKm: Boolean(loja.frete) && ['distancia', 'faixas'].includes(fr.modo || 'distancia'),
+        areas: Array.isArray(fr.areas) ? fr.areas.length : 0
+      };
+      if (corpo.acao === 'recursosUso') return jsonResponse({ recursos: loja.recursos || null, uso });
+      const novos = {};
+      for (const k of RECURSOS) {
+        const v = corpo.recursos && corpo.recursos[k];
+        if (v === 'on' || v === 'off') novos[k] = v;
+        else if (v !== undefined && v !== null && v !== 'padrao') throw new ErroPedido('Valor inválido.');
+      }
+      // Dinheiro primeiro: não desliga as mesas com conta aberta (o caixa ficaria sem como receber)
+      if (recursoLiberado(loja, 'mesas') && !recursoLiberado({ ...loja, recursos: novos }, 'mesas') && uso.mesasAbertas) {
+        throw new ErroPedido(`A loja tem ${uso.mesasAbertas} mesa(s) com conta aberta. Peça para fechar as contas e tente de novo.`, 409);
+      }
+      const recursos = Object.keys(novos).length ? novos : null;
+      await fs.atualizar(`lojas/${lojaId}`, { recursos });
+      cacheLojas.clear();
+      return jsonResponse({ ok: true, recursos, uso });
     }
 
     // Desbloquear: a loja volta para o plano que tinha antes do bloqueio (com as mesmas datas de vencimento)

@@ -1,7 +1,7 @@
 // Painel Master do SaaS (/master): lojas, planos, testes, alerta de loja parada, parceiros e configuração.
 // Tudo passa pelo Worker (/api/master), que confere se o login é de um Master.
 import { auth, db, formatarCentavos, showToast, esc } from './config.js';
-import { statusAssinatura, limitesLoja, DIAS_TESTE } from './plano.js';
+import { statusAssinatura, limitesLoja, DIAS_TESTE, RECURSOS, recursoLiberado } from './plano.js';
 import { RAMOS, cardapioDoRamo, buscasDosModelos, BUSCA_FOTO, BUSCA_RAMO } from './importar-cardapio.js';
 import { doc, setDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
@@ -203,6 +203,8 @@ function render() {
 const situacaoDe = (ass) => ass.plano === 'bloqueada' ? ['⛔ Bloqueada por você', 'ruim'] : ass.motivo === 'teste_vencido' ? ['🔴 Teste vencido', 'ruim'] : ass.motivo === 'pagamento_vencido' ? ['🔴 Pagamento vencido', 'ruim']
   : !ass.ativa ? ['🔴 Bloqueada', 'ruim'] : ass.emCarencia ? ['🟠 Em tolerância', 'aviso'] : ass.emTeste ? [`🟡 Teste · ${ass.diasRestantes ?? '?'} dia(s)`, 'aviso'] : ['🟢 Ativa', 'ok'];
 const rotuloPlanoDe = (ass) => ({ teste: 'Teste', essencial: 'Essencial', pro: 'Pro', bloqueada: 'Bloqueada', livre: 'Sem plano' }[ass.plano] || ass.plano);
+// 🎛 Recursos com chave diferente do padrão do plano (ex.: "🍳 desligado · 🍽 ligado")
+const textoRecursos = (l) => RECURSOS.filter(([k]) => l.recursos && l.recursos[k]).map(([k, ic]) => `${ic} ${l.recursos[k] === 'on' ? 'ligado' : 'desligado'}`).join(' · ');
 const textoLimites = (l) => { const lm = limitesLoja({ plano: l.plano, limites: l.limitesExtra }); return `👥 ${lm.equipe} · 🛵 ${lm.motoboys} · 💰 ${lm.caixas}${l.limitesExtra ? ' (personalizado)' : ''}`; };
 
 function cartao({ l, ass, st, vencendo, saude }) {
@@ -232,7 +234,7 @@ function cartao({ l, ass, st, vencendo, saude }) {
         ${celula('🧾', 'Caixa', caixa)}
       </div>
       ${saude ? `<div class="ms-saude ms-saude-${saude.nivel}"><strong>${SAUDE[saude.nivel][0]} ${SAUDE[saude.nivel][1]}</strong>${saude.motivos.length ? ` · ${esc(saude.motivos.join(' e '))}` : ''}${saude.nivel === 'risco' ? '<small>Ligue para o dono antes que ele desista.</small>' : ''}</div>` : ''}
-      <p class="ms-limites" title="Limites: funcionários, motoboys e caixas">${textoLimites(l)}</p>
+      <p class="ms-limites" title="Limites: funcionários, motoboys e caixas">${textoLimites(l)}${textoRecursos(l) ? ` · 🎛 ${textoRecursos(l)}` : ''}</p>
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
       ${suportes[l.id] > Date.now() ? `<button class="btn-primary ms-btn-suporte" type="button" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel (suporte)' : '🆘 Voltar à sessão de suporte'}</button>` : ''}
       <div class="ms-acoes3">
@@ -275,7 +277,7 @@ function abrirPlano(loja) {
           ${pago ? itemJanela('↔', `Mudar para ${outro === 'pro' ? 'Pro' : 'Essencial'}`, 'Mantém o mesmo vencimento', `data-acao="${outro}" data-dias="0" data-manter="1"`) : ''}
         </div>
         <p class="cfg-secao">Limites</p>
-        <div class="ms-itens">${itemJanela('⚙', 'Limites da loja', textoLimites(loja), 'data-limites')}</div>
+        <div class="ms-itens">${itemJanela('⚙', 'Limites da loja', textoLimites(loja), 'data-limites')}${itemJanela('🎛', 'Recursos da loja', textoRecursos(loja) || 'Cozinha, mesas, GPS e frete por km: padrão do plano', 'data-recursos')}</div>
         <p class="cfg-secao">Bloqueio</p>
         <div class="ms-itens">
           ${ass.plano !== 'bloqueada'
@@ -288,6 +290,7 @@ function abrirPlano(loja) {
   ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
   ov.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => { ov.remove(); executar(loja.id, b.dataset.acao, b.dataset.dias, b.dataset.manter === '1'); });
   const lim = ov.querySelector('[data-limites]'); if (lim) lim.onclick = () => { ov.remove(); mudarLimites(loja.id); };
+  const rec = ov.querySelector('[data-recursos]'); if (rec) rec.onclick = () => { ov.remove(); abrirRecursos(loja); };
   const des = ov.querySelector('[data-desbloquear]'); if (des) des.onclick = () => { ov.remove(); desbloquear(loja.id); };
 }
 
@@ -336,6 +339,58 @@ async function executar(lojaId, plano, dias, manterData = false) {
 }
 
 // Limites só desta loja (funcionários, motoboys, caixas). Em branco = padrão do plano.
+// 🎛 Chaves liga/desliga por loja: Padrão do plano / Sempre ligado / Desligado. Nada é apagado ao desligar.
+async function abrirRecursos(loja) {
+  if (!loja) return;
+  const atual = { ...(loja.recursos || {}) };
+  const padrao = (k) => recursoLiberado({ plano: loja.plano }, k);
+  const ov = janela(`
+    <form class="card gc-form cfg-janela" novalidate>
+      ${cabecalhoCfg('🎛', 'Recursos da loja', esc(loja.nome))}
+      <div class="cfg-rolagem">
+        <p class="cfg-dica-box">Desligar só esconde o recurso e o servidor passa a recusar. <strong>Nada é apagado</strong>: ao ligar de novo, tudo volta como estava.</p>
+        ${RECURSOS.map(([k, ic, nome]) => `
+          <div class="ms-rec">
+            <label for="ms-rec-${k}"><span aria-hidden="true">${ic}</span> ${esc(nome)}</label>
+            <select id="ms-rec-${k}" name="${k}">
+              <option value="padrao" ${!atual[k] ? 'selected' : ''}>Padrão do plano (${padrao(k) ? 'ligado' : 'desligado'})</option>
+              <option value="on" ${atual[k] === 'on' ? 'selected' : ''}>✅ Sempre ligado</option>
+              <option value="off" ${atual[k] === 'off' ? 'selected' : ''}>⛔ Desligado</option>
+            </select>
+            <small data-uso="${k}"></small>
+          </div>`).join('')}
+      </div>
+      ${barraCfg()}
+    </form>`);
+  const ctl = ligarCfg(ov);
+  const f = ov.querySelector('form');
+  let uso = null;
+  try {
+    uso = (await api({ acao: 'recursosUso', lojaId: loja.id })).uso;
+    const txt = {
+      kds: uso.cozinha ? `Em uso: ${uso.cozinha} pessoa(s) com a função Cozinha.` : 'Ninguém com a função Cozinha.',
+      mesas: uso.mesasAbertas ? `⚠ ${uso.mesasAbertas} mesa(s) com conta aberta agora: só dá para desligar depois de fechar as contas.` : uso.salaoLigado ? 'Salão ligado, nenhuma conta aberta agora.' : 'Salão desligado pela loja.',
+      gps: 'Desligado: o cliente não vê a moto no mapa (o motoboy continua usando o GPS no aparelho).',
+      freteKm: uso.freteKm || uso.areas ? `⚠ Em uso: ${uso.freteKm ? 'frete pela distância/faixas' : ''}${uso.freteKm && uso.areas ? ' e ' : ''}${uso.areas ? `${uso.areas} área(s) no mapa` : ''}. Desligado, vale a taxa única.` : 'A loja não usa frete por km nem áreas.'
+    };
+    for (const [k] of RECURSOS) ov.querySelector(`[data-uso="${k}"]`).textContent = txt[k];
+  } catch (_) { /* sem o uso: só não mostra o aviso */ }
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const novos = Object.fromEntries(RECURSOS.map(([k]) => [k, f[k].value]));
+    const vaiDesligar = RECURSOS.filter(([k]) => recursoLiberado(loja, k) && !recursoLiberado({ plano: loja.plano, recursos: Object.fromEntries(Object.entries(novos).filter(([, v]) => v !== 'padrao')) }, k));
+    if (vaiDesligar.length && !confirm(`Desligar na ${loja.nome}:\n${vaiDesligar.map(([, ic, nome]) => `${ic} ${nome}`).join('\n')}\n\nO lojista deixa de ver e o servidor recusa. Nada é apagado. Confirmar?`)) return;
+    const btn = f.querySelector('.cfg-barra .btn-primary'); btn.disabled = true;
+    try {
+      const r = await api({ acao: 'recursos', lojaId: loja.id, recursos: novos });
+      loja.recursos = r.recursos;
+      showToast('🎛 Recursos salvos.');
+      ctl.fechar(true);
+      render();
+    } catch (err) { showToast(err.message, 7000); btn.disabled = false; }
+  };
+}
+
 function mudarLimites(lojaId) {
   const loja = lojas.find(l => l.id === lojaId);
   if (!loja) return;

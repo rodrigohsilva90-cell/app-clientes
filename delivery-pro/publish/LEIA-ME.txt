@@ -969,3 +969,16 @@ v189 (13/12/2026) — 🩺 Monitor de saúde das lojas no Painel Master (pedido 
 - Sem mudança nas regras do Firebase.
 - Testes: servidor 10/10 (último turno certo e bastão ignorado, caixa aberto, nunca abriu = null, só o Master, dias salvos/corrigidos); antigos sem mudança; telas celular/PC claro/escuro sem erros e sem rolagem para o lado.
 - sw.js: delivery-pro-v189. Publicada em 13/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório).
+
+v190 (14/12/2026) — 🎛 Chaves liga/desliga por loja no Painel Master (pedido do dono)
+- Master: 📅 Plano e prazo → 🎛 Recursos da loja. Para cada recurso: "Padrão do plano" / "✅ Sempre ligado" / "⛔ Desligado". Recursos: 🍳 Tela da cozinha (KDS), 🍽 Mesas e app do garçom, 📍 Rastreio do motoboy (GPS), 📏 Frete por km e áreas no mapa. Gravado em loja.recursos (só o que não é padrão; "kds"/"mesas"/"gps"/"freteKm" = "on" | "off"). O cartão da loja mostra "🎛 🍳 desligado · ...". Antes de desligar, a janela mostra o que está em uso e pede confirmação. Nada é apagado: ligando de novo, volta tudo.
+- Padrão do plano = como era antes: mesas só no Pro; cozinha, GPS e frete por km em todos. "Sempre ligado" serve, por exemplo, para dar as mesas de cortesia a uma loja do Essencial.
+- Regra igual na tela (js/plano.js: recursoLiberado, freteSemKm) e no servidor (worker: recursoLiberado, freteSemKm, MSG_RECURSO).
+- Mesas desligadas: servidor recusa /api/mesa e /api/mesa-qr ("Este recurso não está liberado para a sua loja. Fale com o suporte."); botão Mesas, modo Garçom e Salão e mesas somem/viram aviso; salaoDaLoja() conta como desligado. O Master NÃO consegue desligar mesas com conta aberta (409: "A loja tem N mesa(s) com conta aberta...") — o dinheiro não fica preso.
+- Cozinha (KDS) desligada: botão 🍳 some do painel e do alternador; /cozinha (e a conta da cozinha) mostra "A tela da cozinha não está liberada..."; função Cozinha travada no cadastro da equipe.
+- GPS desligado: o app do motoboy não envia a posição para o pedido (o cliente não vê a moto no mapa); o GPS continua no aparelho para o mapa do motoboy e a cerca da entrega.
+- Frete por km desligado: "pela distância" e "por faixas" viram taxa única (o valor fixo da loja, ou a taxa base, ou a menor faixa) e as áreas desenhadas no mapa deixam de valer — no site, no caixa (/api/frete/calcular) e no pedido (servidor). Em ⚙ Entrega e frete esses jeitos ficam travados com aviso. Por bairro, fixo e grátis não mudam.
+- Aviso para o lojista: janela "🔒 [recurso] — Não está liberado para a sua loja", com botão "💬 Falar com o suporte" (WhatsApp do suporte).
+- Regras do Firebase: "limites" e "recursos" entram na lista de campos que o dono NÃO pode mudar (antes o dono conseguia mudar os próprios limites pelo navegador).
+- Testes: servidor 19/19 (regra, mesas recusam/voltam, não desliga com conta aberta, Essencial com cortesia, valor inválido, só o Master, listar, frete km/faixas/fixo/bairro, tela = servidor); antigos sem mudança; telas do Master e da loja (claro/escuro) sem erros.
+- sw.js: delivery-pro-v190.

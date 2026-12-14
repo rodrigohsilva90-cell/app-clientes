@@ -18,6 +18,7 @@ const abrirCadastroLoja = async (...a) => (await telas.cadastro()).abrirCadastro
 const iniciarMaster = async (...a) => (await telas.master()).iniciarMaster(...a);
 import { aplicarTema } from './tema.js';
 import { ligarOlhoSenha } from './ui.js';
+import { recursoLiberado } from './plano.js';
 try { ligarOlhoSenha(); } catch (e) { console.warn('olho senha', e); }
 
 // 1. Registro do Service Worker com atualização segura
@@ -320,10 +321,10 @@ onAuthStateChanged(auth, async (user) => {
 function configurarAlternadorPerfil(selectEl, profile) {
   const papeis = [...new Set(profile.roles || [profile.role || 'cliente'])];
   // Dono/balcão também pode abrir a tela do entregador (e precisa conseguir voltar dela)
-  if (papeis.includes('balcao') && !papeis.includes('cozinha')) papeis.push('cozinha');
+  if (papeis.includes('balcao') && !papeis.includes('cozinha') && recursoLiberado(AppState.lojaDados, 'kds')) papeis.push('cozinha');
   if (papeis.includes('balcao') && !papeis.includes('motoboy')) papeis.push('motoboy');
   // Salão ligado: dono/balcão também abrem as mesas (Modo Garçom)
-  if (papeis.includes('balcao') && !papeis.includes('garcom') && AppState.lojaDados && AppState.lojaDados.salao && AppState.lojaDados.salao.ativo) papeis.push('garcom');
+  if (papeis.includes('balcao') && !papeis.includes('garcom') && AppState.lojaDados && AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLiberado(AppState.lojaDados, 'mesas')) papeis.push('garcom');
   const partes = window.location.pathname.split('/').filter(Boolean);
   const slugLoja = AppState.slug || (partes[0] && !['master', 'demo', 'termos', 'privacidade', 'lojas'].includes(partes[0]) ? partes[0].toLowerCase() : null);
   if (!slugLoja) return; // fora de uma loja não há para onde trocar

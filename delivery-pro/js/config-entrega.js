@@ -3,6 +3,7 @@ import { db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg, ligarCfg } from './ui.js';
 import { calcularFrete, coordsValidas, valorFreteKm, calcularRepasse } from './frete.js';
+import { recursoLiberado, freteSemKm } from './plano.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reaisParaCentavos = (t) => {
@@ -26,6 +27,9 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
   // Áreas sem entrega (polígonos desenhados no mapa)
   let areas = (Array.isArray(f.areas) ? f.areas : []).map(a => ({ nome: a.nome || 'Área', pontos: (a.pontos || []).map(p => ({ lat: p.lat, lng: p.lng })), sempre: !!a.sempre, inicio: a.inicio || '20:00', fim: a.fim || '06:00' }));
   let desenhando = null; // pontos da área sendo desenhada
+  // 🎛 Frete por km e áreas no mapa desligado pelo Master: esses jeitos ficam travados
+  const kmLiberado = recursoLiberado(loja, 'freteKm');
+  const usaKmTravado = !kmLiberado && loja.frete && ['distancia', 'faixas'].includes(f.modo || 'distancia');
   const end0 = loja.endereco || {};
   // Jeito de cobrar: lojas antigas continuam "pela distância"; loja nova começa com taxa única (mais simples)
   let modo = ['fixo', 'distancia', 'faixas', 'bairro', 'gratis'].includes(f.modo) ? f.modo : (loja.frete ? 'distancia' : 'fixo');
@@ -72,13 +76,14 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
         </div>
         <div class="gc-form">
           <p class="cfg-secao ce-passo"><b>2</b> Quanto cobrar pela entrega?</p>
+          ${usaKmTravado ? `<p class="cfg-dica-box">🔒 O frete por km não está liberado para a sua loja. Hoje os clientes pagam a <strong>taxa única de ${formatarCentavos(freteSemKm(f).fixoCentavos)}</strong>. Escolha outro jeito de cobrar ou fale com o suporte.</p>` : ''}
           <div class="ce-modos">
             ${[['fixo', '🎯 Taxa única', 'Mesmo valor para qualquer endereço. O mais simples.'],
                ['distancia', '📏 Pela distância', 'Um valor até alguns km e um tanto a mais por km.'],
                ['faixas', '📊 Por faixas de km', 'Ex.: até 3 km R$ 5, até 6 km R$ 8.'],
                ['bairro', '🏘 Por bairro', 'Cada bairro com o seu valor. Ex.: Centro R$ 5, Vila Nova R$ 8.'],
                ['gratis', '🎁 Grátis', 'Não cobra entrega de ninguém.']].map(([v, t, d]) => `
-              <label class="ce-modo"><input type="radio" name="ce-modo" value="${v}" ${modo === v ? 'checked' : ''} /><span><strong>${t}</strong><small>${d}</small></span></label>`).join('')}
+              <label class="ce-modo"><input type="radio" name="ce-modo" value="${v}" ${modo === v ? 'checked' : ''} ${!kmLiberado && (v === 'distancia' || v === 'faixas') ? 'disabled' : ''} /><span><strong>${t}</strong><small>${d}${!kmLiberado && (v === 'distancia' || v === 'faixas') ? ' 🔒 Não liberado para a sua loja.' : ''}</small></span></label>`).join('')}
           </div>
           <div data-modo-campos="fixo">
             <label>Valor da entrega (R$)</label><input id="ce-fixo" inputmode="decimal" value="${centavosTexto(f.fixoCentavos ?? f.baseCentavos ?? 500)}" />
@@ -127,8 +132,9 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
 
           <p class="cfg-secao ce-passo"><b>5</b> Áreas sem entrega</p>
           <p class="gc-dica">Desenhe no mapa os bairros ou ruas onde vocês não entregam (sempre ou só à noite). Quem estiver dentro recebe a opção de <strong>retirar na loja</strong>.</p>
+          ${kmLiberado ? '' : '<p class="cfg-dica-box">🔒 As áreas desenhadas no mapa não estão liberadas para a sua loja: elas não valem agora. Fale com o suporte para liberar.</p>'}
           <div id="ce-areas"></div>
-          <button class="btn-outline-sm gc-largo" id="ce-nova-area" type="button">✏ Desenhar área no mapa</button>
+          <button class="btn-outline-sm gc-largo${kmLiberado ? '' : ' hidden'}" id="ce-nova-area" type="button">✏ Desenhar área no mapa</button>
           <div id="ce-desenho" class="ce-desenho hidden">
             <span id="ce-desenho-txt">Toque no mapa para marcar os cantos da área (pelo menos 3).</span>
             <div style="display:flex; gap:6px; margin-top:6px;">
@@ -299,7 +305,7 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
   function atualizarTeste() {
     const caixa = $('#ce-teste');
     if (!pontoTeste || !local) return;
-    const r = calcularFrete({ localizacao: local, frete: lerFrete(), fusoHorario: loja.fusoHorario }, pontoTeste);
+    const r = calcularFrete({ localizacao: local, frete: lerFrete(), fusoHorario: loja.fusoHorario, recursos: loja.recursos }, pontoTeste);
     if (r.precisaBairro) { caixa.innerHTML = `📍 Ponto de teste a <strong>${r.distanciaKm} km</strong>: dentro da área. No modo <strong>por bairro</strong>, o valor sai do bairro que o cliente escreve (veja a tabela).`; return; }
     caixa.innerHTML = r.fora
       ? `📍 Ponto de teste a <strong>${r.distanciaKm} km</strong>: <strong style="color:var(--danger);">fora da área de entrega</strong>.`

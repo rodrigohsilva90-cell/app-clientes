@@ -3,7 +3,7 @@
 import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
-import { limitesLoja, temPro } from './plano.js';
+import { limitesLoja, temPro, recursoLiberado } from './plano.js';
 import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FUNCOES = {
@@ -14,7 +14,8 @@ const FUNCOES = {
   dono: { nome: 'Dono', icone: '👑', dica: 'Acesso completo' }
 };
 
-const salaoLigado = () => Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo);
+const salaoLigado = () => Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLiberado(AppState.lojaDados, 'mesas'));
+const kdsLiberado = () => recursoLiberado(AppState.lojaDados, 'kds');
 
 async function chamarApi(corpo) {
   const token = await auth.currentUser.getIdToken();
@@ -42,8 +43,8 @@ export function abrirEquipe() {
           <span class="cfg-rot">O que ela vai fazer?</span>
           <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Função">
             ${['balcao', 'cozinha', 'garcom', 'entregador'].map((f, i) => `
-              <label class="cfg-opcao"><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} />
-                <span>${FUNCOES[f].icone} ${FUNCOES[f].nome}<small>${FUNCOES[f].dica}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}</small></span>
+              <label class="cfg-opcao"><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} ${f === 'cozinha' && !kdsLiberado() ? 'disabled' : ''} />
+                <span>${FUNCOES[f].icone} ${FUNCOES[f].nome}<small>${FUNCOES[f].dica}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}${f === 'cozinha' && !kdsLiberado() ? ' · 🔒 não liberada para a sua loja' : ''}</small></span>
               </label>`).join('')}
           </div>
           <div class="eq-aviso-salao" data-aviso-salao hidden>

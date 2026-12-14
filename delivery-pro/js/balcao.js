@@ -23,7 +23,7 @@ import { abrirRelatorios } from './relatorios.js';
 import { abrirClientes, abrirConfigFidelidade } from './clientes.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { linkResumoWhats, resumoAoAceitarLigado } from './whats-pedido.js';
-import { bannerAssinatura, telaBloqueio, exigirPro, cadeadoPro, lojaTemPro } from './assinatura.js';
+import { bannerAssinatura, telaBloqueio, exigirPro, cadeadoPro, lojaTemPro, recursoLoja, exigirRecurso, cadeadoRecurso } from './assinatura.js';
 import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
@@ -93,6 +93,9 @@ export async function iniciarBalcao(opcoes = {}) {
   if (foraDoLimite) return telaSoEquipe(root, 'plano', opcoes.cozinha);
   // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
   // Garçom: só a tela das mesas. Dono e balcão também abrem em /garcom (ou no botão 🍽 Mesas)
+  // 🎛 Recurso desligado pelo suporte (Master): cozinha e mesas mostram o aviso em vez da tela
+  if ((papel === 'garcom' || opcoes.garcom) && !recursoLoja('mesas')) return telaSoEquipe(root, 'recurso-mesas');
+  if ((papel === 'cozinha' || opcoes.cozinha) && !recursoLoja('kds')) return telaSoEquipe(root, 'recurso-kds', true);
   if (papel === 'garcom' || opcoes.garcom) {
     try { return (await import('./garcom.js')).iniciarGarcom(meuNome, { voltar: papel !== 'garcom', papel }); }
     catch (err) { console.error(err); root.innerHTML = '<div class="card"><h2>Não foi possível abrir as mesas.</h2><p>Confira a internet e abra de novo.</p></div>'; return; }
@@ -133,8 +136,8 @@ export async function iniciarBalcao(opcoes = {}) {
       <div class="painel-botoes pt-grade">
         <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
         <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
-        <a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>
-        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && lojaTemPro() ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
+        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>` : ''}
+        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLoja('mesas') ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
         ${veIndicadores ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
         ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
         ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
@@ -1342,7 +1345,7 @@ const menuConfig = () => [
     { icone: '⭐', busca: 'estrela estrelas avaliacao avaliacoes nota classificacao selo loja nova', nome: 'Estrelas no cardápio', dica: 'Mostrar a nota que os clientes deram à loja', abrir: () => abrirAvaliacoes() },
     { icone: '🕒', busca: 'horario abrir fechar aberto fechado dia feriado funcionamento', nome: 'Horários', dica: 'Dias e horas de funcionamento', abrir: () => abrirConfigHorarios() },
     { icone: '🛵', busca: 'taxa entrega frete bairro km distancia raio area endereco motoboy retirada pedido minimo', nome: 'Entrega e frete', dica: 'Endereço da loja, taxas e áreas', abrir: () => abrirConfigEntrega() },
-    { icone: '🍽', busca: 'salao mesa mesas garcom garcons 10% dez por cento servico gorjeta comanda cozinha', nome: cadeadoPro('Salão e mesas (garçom)'), dica: 'Mesas, 10% do garçom, PIN dos garçons e prioridade na cozinha', abrir: () => exigirPro('O salão com mesas') && import('./config-salao.js').then(m => m.abrirConfigSalao()) },
+    { icone: '🍽', busca: 'salao mesa mesas garcom garcons 10% dez por cento servico gorjeta comanda cozinha', nome: cadeadoRecurso('mesas', 'Salão e mesas (garçom)'), dica: 'Mesas, 10% do garçom, PIN dos garçons e prioridade na cozinha', abrir: () => exigirRecurso('mesas', 'O salão com mesas') && import('./config-salao.js').then(m => m.abrirConfigSalao()) },
     { icone: '🔳', busca: 'qr qrcode cartaz imprimir mesa link', nome: 'QR Code para mesa', dica: 'Cartaz para imprimir: o cliente pede pelo celular', abrir: () => abrirQrLoja() },
     { icone: '💠', busca: 'pix chave qr pagamento', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
     { icone: '💳', busca: 'pix mercado pago automatico online pagamento cartao', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() },
@@ -1752,8 +1755,10 @@ async function cancelarAceito(p) {
 
 // Painel e cozinha são só da equipe: sem login (ou com uma conta de fora), mostra a porta de entrada
 function telaSoEquipe(root, motivo, cozinha) {
-  const area = cozinha ? textoLoja('Cozinha', AppState.lojaDados) : 'Painel da loja';
-  const msg = motivo === 'login'
+  const area = cozinha ? textoLoja('Cozinha', AppState.lojaDados) : motivo === 'recurso-mesas' ? 'Mesas' : 'Painel da loja';
+  const msg = motivo === 'recurso-kds' || motivo === 'recurso-mesas'
+    ? `${motivo === 'recurso-kds' ? 'A tela da cozinha' : 'As mesas e o app do garçom'} não ${motivo === 'recurso-kds' ? 'está liberada' : 'estão liberados'} para a <strong>${esc(AppState.lojaDados.nome)}</strong>. Fale com o suporte para liberar.`
+    : motivo === 'login'
     ? `Esta é a área da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Entre com o e-mail e a senha que o dono cadastrou para você.`
     : motivo === 'plano'
       ? `A <strong>${esc(AppState.lojaDados.nome)}</strong> chegou ao limite de funcionários do plano, e esta conta ficou fora. Peça ao dono para mudar para o plano Pro ou remover outra pessoa da equipe.`
@@ -1766,6 +1771,7 @@ function telaSoEquipe(root, motivo, cozinha) {
       <p>${msg}</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
         ${motivo === 'login' ? '<button class="btn-primary" type="button" data-entrar style="width:auto;">Entrar</button>'
+          : motivo === 'recurso-kds' || motivo === 'recurso-mesas' ? `<a class="btn-primary" style="width:auto; text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}/painel">Voltar ao painel</a>`
           : motivo === 'erro' || motivo === 'plano' ? '<button class="btn-primary" type="button" data-recarregar style="width:auto;">Tentar de novo</button>'
           : '<button class="btn-primary" type="button" data-sair style="width:auto;">Entrar com outra conta</button>'}
         <a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a>

@@ -1,7 +1,7 @@
 // Faixa de "teste grátis" no painel e tela de bloqueio persuasiva quando o teste/plano vence.
 import { db, auth, formatarCentavos, esc } from './config.js';
 import { AppState } from './router.js';
-import { temPro, LIMITES_PLANO, DIAS_TESTE } from './plano.js';
+import { temPro, LIMITES_PLANO, DIAS_TESTE, recursoLiberado } from './plano.js';
 import { collection, query, where, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -257,6 +257,42 @@ export async function telaBloqueio(ass, ehDono) {
         }).join('')}
       </div>
     </div>`;
+}
+
+// ---- 🎛 Chaves por loja (o Master liga/desliga em loja.recursos). Mesas sem chave = regra do Pro ----
+export const recursoLoja = (chave) => recursoLiberado(AppState.lojaDados, chave);
+const desligadoPeloSuporte = (chave) => Boolean(AppState.lojaDados && AppState.lojaDados.recursos && AppState.lojaDados.recursos[chave] === 'off');
+export const cadeadoRecurso = (chave, texto) => (recursoLoja(chave) ? texto : `${texto} 🔒`);
+// Devolve true se a loja pode usar; se não, mostra o aviso (Pro ou "não liberado") e devolve false
+export function exigirRecurso(chave, nome) {
+  if (recursoLoja(chave)) return true;
+  if (desligadoPeloSuporte(chave)) avisoRecursoDesligado(nome); else avisoPro(nome);
+  return false;
+}
+export async function avisoRecursoDesligado(nome) {
+  document.querySelectorAll('.pro-aviso').forEach(e => e.remove());
+  const overlay = document.createElement('div');
+  overlay.className = 'gc-overlay lc-overlay pro-aviso';
+  overlay.innerHTML = `<div class="lc-janela pro-janela" role="dialog" aria-modal="true" aria-labelledby="pl-rec-tit">
+    <div class="lc-cab">
+      <span class="lc-ic" aria-hidden="true">🔒</span>
+      <div><h3 id="pl-rec-tit">${esc(nome || 'Este recurso')}</h3><small>Não está liberado para a sua loja</small></div>
+      <button class="lc-x" type="button" data-fechar-x aria-label="Fechar">✕</button>
+    </div>
+    <p class="pl-info">ℹ️ <span>Este recurso não está liberado para a sua loja. Fale com o suporte para liberar.</span></p>
+    <div data-acoes class="pl-acoes"></div>
+    <button class="pl-agora-nao" type="button" data-fechar>Fechar</button>
+  </div>`;
+  document.body.appendChild(overlay);
+  const fechar = () => overlay.remove();
+  overlay.querySelectorAll('[data-fechar], [data-fechar-x]').forEach(b => { b.onclick = fechar; });
+  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
+  overlay.onclick = (e) => { if (e.target === overlay) fechar(); };
+  const numero = String((await configSaas()).whatsappSuporte || '').replace(/\D/g, '');
+  if (numero) {
+    const texto = `Olá! Quero liberar "${nome}" na loja "${AppState.lojaDados.nome}" (${window.location.origin}/${AppState.slug}).`;
+    overlay.querySelector('[data-acoes]').insertAdjacentHTML('beforeend', `<a class="lc-btn" href="https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">💬 Falar com o suporte</a>`);
+  }
 }
 
 // ---- Recursos do plano Pro: no Essencial aparece um cadeado e esta janela ----

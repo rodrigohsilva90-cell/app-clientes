@@ -4150,3 +4150,10 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .ms-saude-atencao { background: rgba(245,158,11,.12); border-color: #fcd34d; }
 .ms-saude-risco { background: rgba(220,38,38,.1); border-color: #fca5a5; }
 .ms-saude-ajuda { margin: -4px 4px 10px; }
+
+/* v190: 🎛 Recursos da loja (chaves por loja no Master) */
+.ms-rec { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-top: 8px; display: grid; gap: 6px; }
+.ms-rec label { font-weight: 700; margin: 0; }
+.ms-rec select { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 0 10px; font: inherit; }
+.ms-rec small { font-size: 12.5px; color: var(--text-muted); line-height: 1.35; }
+.ms-rec small:empty { display: none; }
