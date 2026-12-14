@@ -43,7 +43,10 @@ if ('serviceWorker' in navigator) {
   const mostrarAviso = (sw) => {
     esperando = sw;
     // Acabou de abrir e não tem nada em andamento: atualiza sozinho, sem perguntar
-    if (Date.now() - carregadoEm < 10000 && !motivoParaEsperar()) { aplicar(); return; }
+    // (o motoboy que reabriu o app no meio da rota também não: as entregas ainda estão chegando do servidor)
+    let emRota = false;
+    try { emRota = localStorage.getItem('dp_motoboy_em_rota') === '1' && /\/motoboy/.test(location.pathname); } catch (_) {}
+    if (Date.now() - carregadoEm < 10000 && !motivoParaEsperar() && !emRota) { aplicar(); return; }
     const banner = document.getElementById('sw-update-banner');
     if (!banner) return;
     banner.querySelector('span').textContent = document.body.classList.contains('pdv-aberto') ? 'Nova versão disponível • Atualizar na troca de turno' : 'Nova versão disponível';
@@ -55,6 +58,14 @@ if ('serviceWorker' in navigator) {
     const banner = document.getElementById('sw-update-banner');
     if (!banner) return;
     banner.querySelector('span').textContent = 'Caixa fechado: boa hora para atualizar o app';
+    banner.classList.remove('hidden');
+  });
+  // Motoboy terminou a rota (bag vazia): se há versão nova esperando, o aviso discreto aparece. Nunca recarrega sozinho.
+  window.addEventListener('dp:rota-livre', () => {
+    if (!esperando) return;
+    const banner = document.getElementById('sw-update-banner');
+    if (!banner) return;
+    banner.querySelector('span').textContent = 'Rota concluída: boa hora para atualizar o app';
     banner.classList.remove('hidden');
   });
   navigator.serviceWorker.addEventListener('controllerchange', () => {

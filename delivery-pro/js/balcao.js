@@ -820,7 +820,7 @@ function criarCardPedidoBalcao(p) {
   const situacao = chegou ? '<div class="pedido-chegou">🙋 <strong>O cliente chegou no balcão!</strong> Entregue o pedido.</div>'
     : p.status === 'novo' && minutos >= MIN_ALERTA && pagoOk ? `<div class="pedido-aviso">⚠️ Cliente JÁ PAGOU e espera aceite há ${minutos} min. Aceite agora (pedido pago não é cancelado sozinho).</div>`
     : p.status === 'novo' && minutos >= MIN_ALERTA ? `<div class="pedido-aviso">⚠️ Aguardando aceite há ${minutos} min — cancela sozinho com ${MIN_CANCELAR} min</div>`
-    : p.status === 'entrega' && p.tentativaAusente ? `<div class="pedido-aviso">📵 Cliente não atendeu o motoboy. ${p.clienteWhatsapp ? `<a href="https://wa.me/55${esc(String(p.clienteWhatsapp).replace(/\D/g, '').replace(/^55/, ''))}" target="_blank" rel="noopener">📲 Chamar o cliente</a>` : 'Ligue para o cliente.'}</div>`
+    : p.status === 'entrega' && p.tentativaAusente ? `<div class="pedido-aviso">📵 Cliente não atendeu o motoboy${Number.isFinite(p.tentativaAusente.esperaMin) ? ` (esperou ${p.tentativaAusente.esperaMin} min na porta)` : ''}. ${p.clienteWhatsapp ? `<a href="https://wa.me/55${esc(String(p.clienteWhatsapp).replace(/\D/g, '').replace(/^55/, ''))}" target="_blank" rel="noopener">📲 Chamar o cliente</a>` : 'Ligue para o cliente.'}</div>`
     : naBagNaLoja ? `<div class="pedido-na-cozinha">🏪 Com ${esc(p.motoboyNome || 'o motoboy')}, ainda na loja</div>`
     : p.status === 'entrega' ? `<div class="pc-linha">🛵 Com <strong>${esc(p.motoboyNome || (p.motoboyId ? 'entregador (app)' : 'sem entregador'))}</strong>${p.entregaPropria ? ' · entrega própria' : ''}</div>`
     : p.status === 'preparo' && p.liberadoEm ? `<div class="pedido-liberado">📤 Liberado${p.liberadoEm.toMillis ? ` há ${Math.max(0, Math.round((Date.now() - p.liberadoEm.toMillis()) / 60000))} min` : ''} — esperando motoboy${p.pronto ? ' · ✅ pronto' : ' · 🍳 preparando'}</div>`
@@ -987,6 +987,18 @@ function renderizarChegadasMotoboy() {
   if (!box || papel === 'cozinha') return;
   const ms = (t) => (t?.toMillis ? t.toMillis() : 0);
   const lista = ultimosPedidos.filter(p => p.status === 'entrega' && p.avisoChegadaSolicitado && ms(p.avisoChegadaEm) > ms(p.avisoChegadaAtendidoEm));
+  // 🆘 Imprevisto na rua (queda, pneu, alagamento, risco): um cartão por motoboy, até a loja marcar "Ciente" ou ele "Resolvido"
+  const imprevistos = [];
+  ultimosPedidos.forEach(p => {
+    const im = p.status === 'entrega' && p.imprevisto;
+    if (!im || !im.em || im.resolvidoEm || im.vistoEm) return;
+    const chave = (p.motoboyId || '') + ':' + ms(im.em);
+    const ja = imprevistos.find(x => x.chave === chave);
+    if (ja) ja.pedidos.push(p); else imprevistos.push({ chave, im, pedidos: [p] });
+  });
+  const impNovos = imprevistos.filter(x => !chegadasTocadas.has('imp:' + x.chave));
+  impNovos.forEach(x => chegadasTocadas.add('imp:' + x.chave));
+  if (impNovos.length) { [0, 600, 1200, 1800].forEach(t => setTimeout(tocarAvisoChegada, t)); try { navigator.vibrate && navigator.vibrate([300, 100, 300, 100, 300]); } catch (_) {} }
   // 💠 Motoboy na porta pedindo para conferir um Pix
   const pixes = ultimosPedidos.filter(p => p.status === 'entrega' && p.formaPagamento === 'pix' && p.pagamentoStatus !== 'aprovado' && p.pixConferirEm && ms(p.pixConferirEm) > ms(p.pixConferidoEm));
   const novos = lista.filter(p => !chegadasTocadas.has(p.id + ':' + ms(p.avisoChegadaEm)));
@@ -994,9 +1006,21 @@ function renderizarChegadasMotoboy() {
   const pixNovos = pixes.filter(p => !chegadasTocadas.has('pix:' + p.id + ':' + ms(p.pixConferirEm)));
   pixNovos.forEach(p => chegadasTocadas.add('pix:' + p.id + ':' + ms(p.pixConferirEm)));
   if (novos.length || pixNovos.length) { tocarAvisoChegada(); setTimeout(tocarAvisoChegada, 700); if (pixNovos.length) setTimeout(tocarAvisoChegada, 1400); try { navigator.vibrate && navigator.vibrate([150, 80, 150]); } catch (_) {} }
-  box.classList.toggle('hidden', !lista.length && !pixes.length);
-  if (!lista.length && !pixes.length) { box.innerHTML = ''; return; }
-  box.innerHTML = pixes.map(p => {
+  box.classList.toggle('hidden', !lista.length && !pixes.length && !imprevistos.length);
+  if (!lista.length && !pixes.length && !imprevistos.length) { box.innerHTML = ''; return; }
+  box.innerHTML = imprevistos.map(({ im, pedidos }) => {
+    const min = Math.max(0, Math.round((Date.now() - ms(im.em)) / 60000));
+    const c = im.coords && Number.isFinite(Number(im.coords.lat)) ? im.coords : null;
+    return `<div class="card chegada-card imprevisto-card">
+      <div class="chegada-topo"><strong>🆘 Imprevisto com ${esc(im.motoboyNome || pedidos[0].motoboyNome || 'o entregador')}</strong><small>${min ? `há ${min} min` : 'agora'}</small></div>
+      <p><strong>${esc(im.tipo || '')}</strong></p>
+      <p class="gc-dica">Está com ${pedidos.length > 1 ? `${pedidos.length} pedidos` : 'o pedido'}: ${pedidos.map(p => '#' + esc(p.numeroPedido || p.id.slice(0, 4))).join(', ')}. Ligue para ele e combine o que fazer (outro motoboy, avisar o cliente...).</p>
+      <div class="chegada-acoes">
+        ${c ? `<a class="btn-primary" href="https://www.google.com/maps/search/?api=1&query=${Number(c.lat)},${Number(c.lng)}" target="_blank" rel="noopener">📍 Ver onde ele está</a>` : '<p class="gc-dica">Sem GPS no momento do aviso.</p>'}
+        <button type="button" class="btn-outline-sm" data-imprevisto-ok="${esc(pedidos.map(p => p.id).join(','))}">✓ Ciente</button>
+      </div>
+    </div>`;
+  }).join('') + pixes.map(p => {
     const min = Math.max(0, Math.round((Date.now() - ms(p.pixConferirEm)) / 60000));
     return `<div class="card chegada-card pix-conferir-card">
       <div class="chegada-topo"><strong>💠 O Pix caiu? · Pedido #${esc(p.numeroPedido || p.id.slice(0, 4))}</strong><small>${esc(p.motoboyNome || 'Entregador')} esperando na porta · ${min ? `há ${min} min` : 'agora'}</small></div>
@@ -1026,6 +1050,13 @@ function renderizarChegadasMotoboy() {
     updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', id), { avisoChegadaAtendidoEm: serverTimestamp(), avisoChegadaWhatsEm: serverTimestamp() }).catch(() => {});
   }));
   box.querySelectorAll('[data-chegada-ok]').forEach(b => { b.onclick = () => resolver(b.dataset.chegadaOk); });
+  box.querySelectorAll('[data-imprevisto-ok]').forEach(b => {
+    b.onclick = () => {
+      b.disabled = true;
+      Promise.all(b.dataset.imprevistoOk.split(',').map(id => updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', id), { 'imprevisto.vistoEm': serverTimestamp() })))
+        .catch(err => { console.error(err); b.disabled = false; showToast('Não foi possível marcar. Tente de novo.'); });
+    };
+  });
   box.querySelectorAll('[data-pix-resp]').forEach(b => {
     b.onclick = async () => {
       const caiu = b.dataset.pixResp === 'caiu';

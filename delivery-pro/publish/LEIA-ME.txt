@@ -1002,3 +1002,12 @@ v192 (14/12/2026) — 🗺️ Mapa e aba do motoboy: 6 melhorias seguras (pedido
 - Correção: os 3 setTimeout de invalidateSize do mapa do motoboy agora conferem se o mapa ainda existe.
 - css/styles.css: bloco v192 no fim.
 - sw.js: delivery-pro-v192. Publicada em 14/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório).
+
+v193 (14/12/2026) — 🛵 Segurança e respaldo do motoboy na rua (pedido do dono: itens 1, 2, 3, 4, 5 e 7; o 6 "ficha de emergência" ficou de fora)
+- ⏱ Contador de espera: o botão "📣 Cheguei · avisar a loja e contar a espera" grava a 1ª chegada no pedido (chegouLocal: hora do servidor + GPS, worker notificarChegada) e mostra um cronômetro no card. Depois de 10 min fica vermelho. "Cliente não atende" grava esperaMin (o balcão mostra "esperou X min na porta") e a ocorrência leva "· esperou X min na porta" na justificativa.
+- 🆘 Imprevisto na rota: botão no card (2 toques: Acidente/queda, Pneu/pane, Rua alagada, Risco/assalto, ou outro). Rota nova /api/motoboy/imprevisto (worker: só marca pedidos em rota DO PRÓPRIO motoboy; "resolvido: true" encerra). No celular: aviso vermelho com Borracharia/Posto perto (Google Maps), Ligar para a loja, e lembrete de 190/192 (só o motoboy liga; nada é discado sozinho). Sem sinal: guarda e reenvia quando voltar. No balcão: cartão vermelho com bipe, "Ver onde ele está" e "✓ Ciente" (imprevisto.vistoEm). LGPD: chegouLocal e imprevisto apagados junto com os dados do cliente.
+- 🔋 Bateria abaixo de 20% fora do carregador: aviso "ligue no carregador" e o GPS envia a cada 15 s (andando) / 45 s (parado) em vez de 8 s / 30 s.
+- 📱 Aberto dentro do WhatsApp/Instagram/Facebook: faixa amarela ensinando a abrir no Chrome (Android, com botão) ou Safari (iPhone).
+- 🔄 Atualização segura: já existia (versão nova nunca recarrega no meio da rota). Fechada a brecha: o motoboy que reabre o app no meio da rota não é atualizado nos primeiros segundos (js/router.js, dp_motoboy_em_rota) e, quando a bag esvazia, aparece "Rota concluída: boa hora para atualizar o app".
+- 💧 Lembrete de pausa: 4 h seguidas usando o app (45 min sem usar zera) → aviso discreto com "Fiz a pausa" / "Lembrar em 1 h".
+- sw.js: delivery-pro-v193. Ainda NÃO publicada (esperando o "sim" do dono). Regras do Firebase: sem mudança.

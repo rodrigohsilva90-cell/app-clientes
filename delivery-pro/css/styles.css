@@ -4186,3 +4186,37 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .mb-msg-rapidas button { min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; padding: 4px; cursor: pointer; line-height: 1.15; }
 .mb-msg-rapidas button span { font-size: 20px; }
 .mb-msg-rapidas button:disabled { opacity: .5; }
+
+/* v193 — contador de espera, imprevisto na rota, bateria, abrir no Chrome, lembrete de pausa */
+.mb-avisos-topo { display: grid; gap: 8px; margin: 8px 0; }
+.mb-avisos-topo:empty { display: none; }
+.mb-aviso-topo { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--border); background: var(--surface); color: var(--text); font-size: 15px; line-height: 1.35; }
+.mb-aviso-topo strong { font-size: 16px; }
+.mb-aviso-topo.imprevisto { border-color: #dc2626; background: #fef2f2; color: #7f1d1d; }
+.mb-aviso-topo.webview { border-color: #d97706; background: #fef3c7; color: #78350f; }
+.mb-aviso-topo.bateria { border-color: #d97706; background: #fffbeb; color: #78350f; }
+.mb-aviso-topo.pausa { border-color: #2563eb; background: rgba(37,99,235,.08); }
+[data-theme="dark"] .mb-aviso-topo.imprevisto { background: rgba(220,38,38,.18); color: #fecaca; }
+[data-theme="dark"] .mb-aviso-topo.webview, [data-theme="dark"] .mb-aviso-topo.bateria { background: rgba(217,119,6,.18); color: #fcd34d; }
+.mb-aviso-forte { font-weight: 700; }
+.mb-aviso-forte a { color: inherit; text-decoration: underline; }
+.mb-aviso-acoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.mb-aviso-acoes .btn-outline-sm, .mb-aviso-acoes .btn-primary { flex: 1 1 140px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; text-align: center; width: auto; margin: 0; }
+.mb-espera { display: grid; gap: 2px; margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: rgba(37,99,235,.1); font-size: 17px; }
+.mb-espera strong { font-variant-numeric: tabular-nums; font-size: 20px; }
+.mb-espera small { font-size: 13px; color: var(--text-muted); }
+.mb-espera.passou { background: rgba(220,38,38,.12); color: #b91c1c; }
+[data-theme="dark"] .mb-espera.passou { color: #fca5a5; }
+.mb-btn-imprevisto { width: 100%; margin-top: 8px; min-height: 48px; color: #dc2626; border-color: #dc2626; font-weight: 700; }
+.imprevisto-card { border: 2px solid #dc2626; background: #fef2f2; color: #7f1d1d; }
+[data-theme="dark"] .imprevisto-card { background: rgba(220,38,38,.18); color: #fecaca; }
+/* v193: avisos com fundo claro também no modo noturno da rua (botões sempre legíveis) */
+.mb-aviso-topo.imprevisto, .mb-aviso-topo.webview, .mb-aviso-topo.bateria { color: #1c1917; }
+.mb-aviso-topo.imprevisto strong { color: #991b1b; }
+.mb-aviso-topo .btn-outline-sm { background: #fff; color: #1c1917; border: 2px solid rgba(0,0,0,.25); font-weight: 700; }
+.mb-aviso-topo.pausa .btn-outline-sm { background: var(--surface); color: var(--text); border-color: var(--border); }
+html.mb-noite .mb-aviso-topo.pausa { background: #1e3a8a; color: #fff; }
+html.mb-noite .mb-aviso-topo.pausa .btn-outline-sm { background: #fff; color: #1c1917; }
+[data-theme="dark"] .mb-aviso-topo.imprevisto, [data-theme="dark"] .mb-aviso-topo.webview, [data-theme="dark"] .mb-aviso-topo.bateria { background: #fef3c7; color: #1c1917; }
+[data-theme="dark"] .mb-aviso-topo.imprevisto { background: #fef2f2; }
+.mb-espera span { display: block; }

@@ -144,6 +144,9 @@ export default {
       if (url.pathname === '/api/notificar-chegada' && request.method === 'POST') {
         return notificarChegada(request, env);
       }
+      if (url.pathname === '/api/motoboy/imprevisto' && request.method === 'POST') {
+        return imprevistoMotoboy(request, env);
+      }
       if (url.pathname === '/api/clientes' && request.method === 'POST') {
         return painelClientes(request, env);
       }
@@ -3027,12 +3030,58 @@ async function tentativaEntrega(request, env) {
     const [entregador, p] = await Promise.all([lerEntregadorOuEquipe(fs, lojaId, usuario.sub), fs.ler(`lojas/${lojaId}/pedidos/${pedidoId}`)]);
     if (!entregador || !p || p.motoboyId !== usuario.sub || p.status !== 'entrega') throw new ErroPedido('Sem permissão para este pedido.', 403);
     const c = corpo.coords && Number.isFinite(Number(corpo.coords.lat)) && Number.isFinite(Number(corpo.coords.lng)) ? { lat: Number(corpo.coords.lat), lng: Number(corpo.coords.lng) } : null;
-    await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { tentativaAusente: { em: new Date(), coords: c }, tentativasAusente: (Number(p.tentativasAusente) || 0) + 1 });
+    // ⏱ Quanto tempo o motoboy esperou na porta (desde o "Cheguei"), para a loja ver
+    const chegou = p.chegouLocal && p.chegouLocal.em ? new Date(p.chegouLocal.em).getTime() : 0;
+    const esperaMin = chegou ? Math.max(0, Math.min(180, Math.round((Date.now() - chegou) / 60000))) : null;
+    await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { tentativaAusente: { em: new Date(), coords: c, esperaMin }, tentativasAusente: (Number(p.tentativasAusente) || 0) + 1 });
     return jsonResponse({ ok: true });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('tentativaEntrega', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível registrar.' }, 500);
+  }
+}
+
+// 🆘 Imprevisto na rua (queda, pneu furado, rua alagada, risco): marca as entregas que estão com o motoboy,
+// para o balcão ver na hora com a localização. "resolvido: true" fecha o aviso. Nunca liga para ninguém sozinho.
+async function imprevistoMotoboy(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const ids = Array.isArray(corpo.pedidoIds) ? [...new Set(corpo.pedidoIds.map(String))].slice(0, 10) : [];
+    if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId) || !ids.length || ids.some(id => !/^[A-Za-z0-9_-]{6,100}$/.test(id))) throw new ErroPedido('Pedido inválido.');
+    const resolvido = corpo.resolvido === true;
+    const tipo = String(corpo.tipo || '').replace(/[<>]/g, '').trim().slice(0, 120);
+    if (!resolvido && tipo.length < 3) throw new ErroPedido('Escolha o que aconteceu.');
+    const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    let usuario;
+    try { usuario = await verificarTokenFirebase(token, conta.project_id); }
+    catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
+    const fs = await firestore(env);
+    const [entregador, ...pedidos] = await Promise.all([lerEntregadorOuEquipe(fs, lojaId, usuario.sub), ...ids.map(id => fs.ler(`lojas/${lojaId}/pedidos/${id}`))]);
+    if (!entregador) throw new ErroPedido('Sem permissão.', 403);
+    const meus = ids.filter((id, i) => pedidos[i] && pedidos[i].motoboyId === usuario.sub && pedidos[i].status === 'entrega');
+    if (!meus.length) throw new ErroPedido('Nenhuma entrega sua em rota agora.', 409);
+    const agora = new Date();
+    const c = corpo.coords && Number.isFinite(Number(corpo.coords.lat)) && Number.isFinite(Number(corpo.coords.lng)) ? { lat: Number(corpo.coords.lat), lng: Number(corpo.coords.lng) } : null;
+    const data = (v) => (v ? new Date(v) : null);
+    await Promise.all(meus.map(id => {
+      const im = pedidos[ids.indexOf(id)].imprevisto;
+      if (resolvido && !(im && im.em)) return null;
+      return fs.atualizar(`lojas/${lojaId}/pedidos/${id}`, {
+        imprevisto: resolvido
+          ? { tipo: String(im.tipo || ''), em: data(im.em), coords: im.coords || null, motoboyNome: String(im.motoboyNome || ''), vistoEm: data(im.vistoEm), resolvidoEm: agora }
+          : { tipo, em: agora, coords: c, motoboyNome: String(entregador.nome || '').slice(0, 60), vistoEm: null, resolvidoEm: null }
+      });
+    }));
+    return jsonResponse({ ok: true, pedidos: meus.length });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('imprevistoMotoboy', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível avisar a loja.' }, 500);
   }
 }
 
@@ -3061,6 +3110,11 @@ async function notificarChegada(request, env) {
     if (Date.now() - ultimo < 40000) return jsonResponse({ ok: true, repetido: true });
     const agora = new Date();
     const dados = { avisoChegadaSolicitado: true, avisoChegadaEm: agora };
+    // ⏱ Comprovante de espera: a PRIMEIRA chegada fica gravada (hora do servidor + GPS) e não muda mais
+    if (!p.chegouLocal) {
+      const cc = corpo.coords && Number.isFinite(Number(corpo.coords.lat)) && Number.isFinite(Number(corpo.coords.lng)) ? { lat: Number(corpo.coords.lat), lng: Number(corpo.coords.lng) } : null;
+      dados.chegouLocal = { em: agora, coords: cc };
+    }
 
     // WhatsApp automático (só com a API oficial configurada pelo dono)
     let whatsAuto = false;
@@ -3153,7 +3207,7 @@ async function painelClientes(request, env) {
       const emAndamento = pedidos.filter(x => ['novo', 'preparo', 'entrega', 'aguardando_pagamento'].includes(x.status));
       if (emAndamento.length) throw new ErroPedido('Este cliente tem um pedido em andamento. Conclua antes de apagar os dados.', 409);
       // Pedidos continuam no histórico (valores), mas sem nome, telefone e endereço
-      await fs.atualizarVarios(pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, dados: { clienteNome: 'Cliente anonimizado', clienteWhatsapp: '', enderecoTexto: x.tipoEntrega === 'entrega' ? 'Endereço removido (LGPD)' : (x.enderecoTexto || ''), destinoCoords: null, enderecoPartes: null, coordsBaixa: null, motoboyCoords: null, recebedorNome: null, recebedorWhats: null, observacao: null, tentativaAusente: null, ajudaCliente: null, ajudaAberta: false, anonimizadoEm: new Date() } })));
+      await fs.atualizarVarios(pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, dados: { clienteNome: 'Cliente anonimizado', clienteWhatsapp: '', enderecoTexto: x.tipoEntrega === 'entrega' ? 'Endereço removido (LGPD)' : (x.enderecoTexto || ''), destinoCoords: null, enderecoPartes: null, coordsBaixa: null, motoboyCoords: null, recebedorNome: null, recebedorWhats: null, observacao: null, tentativaAusente: null, chegouLocal: null, imprevisto: null, ajudaCliente: null, ajudaAberta: false, anonimizadoEm: new Date() } })));
       await fs.apagar([`lojas/${lojaId}/clientes/${wa}`, `lojas/${lojaId}/carrinhos/${wa}`]);
       return jsonResponse({ ok: true, pedidos: pedidos.length });
     }

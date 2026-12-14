@@ -120,6 +120,7 @@ function iniciarTelaMotoboy() {
       <button type="button" data-aba="acerto"><span class="mb2-aba-ic">🧾</span>Acerto</button>
     </nav>
     <div id="mb-sem-sinal" class="mb-sem-sinal hidden"></div>
+    <div id="mb-avisos-topo" class="mb-avisos-topo"></div>
     <div id="mb-devolver" class="hidden" role="status"></div>
 
     <div data-painel="fila">
@@ -185,8 +186,14 @@ function iniciarTelaMotoboy() {
   escutarTrocoLevado(user.uid);
   sincronizarFilaOffline();
   window.addEventListener('online', sincronizarFilaOffline);
+  window.addEventListener('online', () => enviarImprevisto());
 
   iniciarTelemetriaGPS(user.uid);
+  vigiarBateria();
+  setInterval(() => { pulsoTurno(); desenharAvisosTopo(); }, 60000);
+  pulsoTurno();
+  setInterval(atualizarEspera, 1000);
+  desenharAvisosTopo();
   escutarEntregas(user.uid);
   escutarDevolucoes(user.uid);
 }
@@ -345,11 +352,12 @@ async function iniciarTelemetriaGPS(motoboyUid) {
       // Frequência adaptativa: 8s se velocidade > 1 m/s (~3.6 km/h), senão 30s
       const emMovimento = (speed !== null && speed > 1.0) ||
         (ultimaPosicao && calcularDistanciaMetros(ultimaPosicao.lat, ultimaPosicao.lng, latitude, longitude) > 15);
-      const intervaloMinimo = emMovimento ? 8000 : 30000;
+      // 🔋 Bateria fraca (menos de 20%, fora do carregador): envia mais devagar para economizar
+      const intervaloMinimo = bateriaFraca() ? (emMovimento ? 15000 : 45000) : (emMovimento ? 8000 : 30000);
 
       const statusEl = document.getElementById('gps-status-badge');
       if (statusEl) {
-        statusEl.textContent = `🟢 GPS ok · ±${coords.accuracy} m`; statusEl.title = `GPS ativo (precisão ${coords.accuracy} m · envia a cada ${emMovimento ? '8' : '30'} s)`;
+        statusEl.textContent = `🟢 GPS ok · ±${coords.accuracy} m`; statusEl.title = `GPS ativo (precisão ${coords.accuracy} m · envia a cada ${Math.round(intervaloMinimo / 1000)} s)`;
         statusEl.style.color = 'var(--success)';
       }
 
@@ -529,7 +537,13 @@ function processarEntregas(motoboyUid) {
     avisarRespostaPix(minhas);
     sincronizarChats();
     pedidoEmRotaAtual = minhasEntregas[0] || null;
+    const estavaEmRota = AppState.entregaAtiva;
     AppState.entregaAtiva = Boolean(pedidoEmRotaAtual);
+    // 🔄 Versão nova do app só entra fora da rota (o aviso volta quando a bag esvazia)
+    try { localStorage.setItem('dp_motoboy_em_rota', AppState.entregaAtiva ? '1' : '0'); } catch (_) {}
+    if (estavaEmRota && !AppState.entregaAtiva) window.dispatchEvent(new CustomEvent('dp:rota-livre'));
+    limparChegadas(minhas);
+    desenharAvisosTopo();
     ajustarGps();
     // Parada anterior concluída: o próximo cliente já passa a ver a moto (sem esperar o próximo ciclo do GPS)
     const atualId = pedidoEmRotaAtual ? pedidoEmRotaAtual.id : null;
@@ -881,7 +895,8 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         <button type="button" class="mb-atalho-chat" data-chat="${esc(pedido.id)}">💬<span>Chat</span><b class="mb-chat-badge hidden" data-chat-badge="${esc(pedido.id)}">0</b></button>
         ${pedido.destinoCoords ? '' : `<span class="mb-atalho-off" title="Telefone protegido">📞<span>${zapContato ? esc(mascararTelefone(zapContato)) : 'Sem telefone'}</span></span>`}
       </div>
-      <button type="button" id="btn-avisar-chegada" class="mb-avisar-chegada">${pedido.avisoChegadaSolicitado ? '📣 Loja já avisada · avisar de novo' : '📣 Avisar que cheguei (via loja)'}</button>
+      <button type="button" id="btn-avisar-chegada" class="mb-avisar-chegada">${pedido.avisoChegadaSolicitado ? '📣 Loja já avisada · avisar de novo' : '📣 Cheguei · avisar a loja e contar a espera'}</button>
+      <p id="mb-espera" class="mb-espera hidden" role="timer" aria-live="off"></p>
       <div class="mb-msg-rapidas" aria-label="Mensagens prontas para o cliente">
         ${MSG_RAPIDAS.map(([ic, curto, texto]) => `<button type="button" data-msg-rapida="${esc(texto)}" title="${esc(texto)}"><span aria-hidden="true">${ic}</span>${esc(curto)}</button>`).join('')}
       </div>
@@ -891,6 +906,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         <span class="mb-deslizar-bola">✅</span>
       </div>
       <button id="btn-detalhes" class="btn-outline-sm mb-btn-detalhes" type="button">☰ Detalhes: mapa, itens, cliente não atende</button>
+      <button id="btn-imprevisto" class="btn-outline-sm mb-btn-imprevisto" type="button">🆘 Imprevisto na rota (queda, pneu, alagamento, risco)</button>
       ${proximas.length ? '<button id="btn-pular-entrega" class="btn-outline-sm mb-detalhe" type="button" style="width:100%; margin-top:8px;">⏭️ Cliente não atende — ir para a próxima e voltar depois</button>' : ''}
 
       <button id="btn-ocorrencia-entrega" class="btn-outline-sm mb-detalhe" style="width:100%; margin-top:8px; color:var(--danger); border-color:var(--danger);">
@@ -931,6 +947,8 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   box.querySelector('[data-manter]')?.addEventListener('click', () => { novosNoFim = []; assinaturaTela = ''; renderizarEntregaAtiva(pedidoEmRotaAtual, motoboyUid); });
   const btnChegada = document.getElementById('btn-avisar-chegada');
   if (btnChegada) btnChegada.onclick = () => avisarChegadaViaLoja(pedido, btnChegada);
+  document.getElementById('btn-imprevisto')?.addEventListener('click', abrirImprevisto);
+  atualizarEspera();
   minhasEntregas.forEach(p => chats.get(p.id)?.atualizarBadges());
   const ids = minhasEntregas.map(p => p.id);
   const trocar = (i, j) => { const n = [...ids]; [n[i], n[j]] = [n[j], n[i]]; mudarOrdem(n, motoboyUid); };
@@ -1071,6 +1089,7 @@ async function avisarChegadaViaLoja(pedido, btn) {
   }
   if (ok) {
     ultimoAvisoChegada = Date.now();
+    marcarChegada(pedido.id);
     pedido.avisoChegadaSolicitado = true;
     showToast('✅ A loja foi avisada e vai chamar o cliente. Use o 💬 Chat enquanto espera.', 6000);
     btn.textContent = '📣 Loja já avisada · avisar de novo';
@@ -1451,6 +1470,169 @@ function aplicarContrasteRua() {
 const MOTIVOS_LONGE = ['Portaria do condomínio', 'Cliente veio buscar na rua', 'GPS do celular errado', 'Entreguei na mão do cliente'];
 const MOTIVOS_SEM_GPS = ['Entreguei na mão do cliente', 'Deixei na portaria', 'GPS do celular desligado ou sem sinal'];
 const MOTIVOS_OCORRENCIA = ['Cliente não atendeu (esperei 10 min)', 'Endereço não existe ou não achei', 'Cliente recusou o pedido', 'Cliente sem como pagar'];
+// ⏱ Contador de espera na porta: começa no "Cheguei" (hora gravada também no servidor, com o GPS)
+const CHAVE_CHEGADA = () => `motoboy_chegada_${AppState.lojaId}`;
+function marcarChegada(id) {
+  const m = lerJson(CHAVE_CHEGADA(), {});
+  if (!m[id]) { m[id] = Date.now(); gravarJson(CHAVE_CHEGADA(), m); }
+  atualizarEspera();
+}
+function esperaDesde(p) {
+  if (!p) return 0;
+  const local = Number(lerJson(CHAVE_CHEGADA(), {})[p.id]) || 0;
+  const servidor = p.chegouLocal && p.chegouLocal.em && p.chegouLocal.em.toMillis ? p.chegouLocal.em.toMillis() : 0;
+  const v = [local, servidor].filter(Boolean);
+  return v.length ? Math.min(...v) : 0;
+}
+function limparChegadas(lista) {
+  const m = lerJson(CHAVE_CHEGADA(), {});
+  const ids = new Set(lista.map(p => p.id));
+  const fica = Object.fromEntries(Object.entries(m).filter(([id, t]) => ids.has(id) && Date.now() - t < 6 * 3600000));
+  if (Object.keys(fica).length !== Object.keys(m).length) gravarJson(CHAVE_CHEGADA(), fica);
+}
+const TOLERANCIA_ESPERA_MIN = 10;
+function atualizarEspera() {
+  const el = document.getElementById('mb-espera');
+  if (!el) return;
+  const desde = esperaDesde(pedidoEmRotaAtual);
+  el.classList.toggle('hidden', !desde);
+  if (!desde) return;
+  const s = Math.max(0, Math.floor((Date.now() - desde) / 1000));
+  const passou = s >= TOLERANCIA_ESPERA_MIN * 60;
+  el.classList.toggle('passou', passou);
+  const hora = new Date(desde).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  el.innerHTML = `<span>⏱ Esperando há <strong>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</strong> · desde ${hora}</span><small>${passou ? `Passou de ${TOLERANCIA_ESPERA_MIN} min. Se o cliente não aparecer, use "Cliente não atende" em ☰ Detalhes: a loja vê quanto você esperou.` : 'A loja vê esse tempo: ele te protege se o cliente não aparecer.'}</small>`;
+}
+
+// 🆘 Imprevisto na rota: 2 toques → a loja recebe na hora, com a localização. Nunca liga para ninguém sozinho.
+const IMPREVISTOS = ['🤕 Acidente / queda', '🛞 Pneu furado / pane na moto', '🌊 Rua alagada / interditada', '🚨 Risco / assalto'];
+const CHAVE_IMPREVISTO = () => `motoboy_imprevisto_${AppState.lojaId}`;
+async function chamarImprevisto(corpo) {
+  const u = auth.currentUser;
+  const r = await fetch('/api/motoboy/imprevisto', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, pedidoIds: minhasEntregas.map(p => p.id).slice(0, 10), ...corpo }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || 'Não foi possível avisar a loja.');
+  return d;
+}
+async function abrirImprevisto() {
+  const tipo = await escolherMotivo({ titulo: '🆘 O que aconteceu?', texto: 'A loja recebe o aviso na hora, com a sua localização. Primeiro, fique em lugar seguro.', opcoes: IMPREVISTOS });
+  if (!tipo) return;
+  let aqui = ultimaLeitura || ultimaPosicao || null;
+  // Sem posição ainda: tenta ler o GPS na hora (até 6 s) para a loja saber onde ele está
+  if (!aqui && 'geolocation' in navigator) {
+    aqui = await new Promise(res => navigator.geolocation.getCurrentPosition(
+      (pos) => res({ lat: pos.coords.latitude, lng: pos.coords.longitude }), () => res(null), { enableHighAccuracy: true, maximumAge: 60000, timeout: 6000 }));
+  }
+  const reg = { tipo, em: Date.now(), coords: aqui ? { lat: aqui.lat, lng: aqui.lng } : null, enviado: false };
+  gravarJson(CHAVE_IMPREVISTO(), reg);
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (_) {}
+  desenharAvisosTopo();
+  await enviarImprevisto();
+}
+async function enviarImprevisto() {
+  const reg = lerJson(CHAVE_IMPREVISTO(), null);
+  if (!reg || reg.enviado) return;
+  try {
+    await chamarImprevisto({ tipo: reg.tipo, coords: reg.coords });
+    reg.enviado = true; gravarJson(CHAVE_IMPREVISTO(), reg);
+    showToast(reg.coords ? '🆘 A loja foi avisada com a sua localização.' : '🆘 A loja foi avisada (sem GPS agora).', 6000);
+  } catch (err) {
+    showToast(navigator.onLine ? err.message : '📵 Sem internet: ligue para a loja. O aviso vai sozinho quando o sinal voltar.', 7000);
+  }
+  desenharAvisosTopo();
+}
+async function resolverImprevisto(btn) {
+  const reg = lerJson(CHAVE_IMPREVISTO(), null);
+  if (btn) btn.disabled = true;
+  if (reg && reg.enviado) { try { await chamarImprevisto({ resolvido: true }); } catch (_) { /* a loja ainda pode marcar "Ciente" */ } }
+  try { localStorage.removeItem(CHAVE_IMPREVISTO()); } catch (_) {}
+  showToast('✅ Que bom! Aviso encerrado.', 3000);
+  desenharAvisosTopo();
+}
+
+// 🔋 Bateria fraca: avisa para ligar no carregador (e o GPS envia mais devagar)
+let bateria = null;
+const bateriaFraca = () => Boolean(bateria && !bateria.charging && bateria.level < 0.2);
+async function vigiarBateria() {
+  if (!navigator.getBattery) return;
+  try {
+    bateria = await navigator.getBattery();
+    bateria.addEventListener('levelchange', desenharAvisosTopo);
+    bateria.addEventListener('chargingchange', desenharAvisosTopo);
+    desenharAvisosTopo();
+  } catch (_) {}
+}
+
+// 📱 Aberto dentro do WhatsApp/Instagram/Facebook: o GPS e a tela acesa falham. Ensina a abrir no Chrome.
+const ehNavegadorDeApp = () => /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|; wv\)/i.test(navigator.userAgent || '');
+const ehIphone = () => /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+// 💧 Lembrete de pausa: 4 h seguidas de turno (some se ficar 45 min+ sem usar o app)
+const PAUSA_MS = 4 * 3600000;
+function pulsoTurno() {
+  const agora = Date.now();
+  const ult = Number(lerJson('motoboy_pulso', 0)) || 0;
+  let desde = Number(lerJson('motoboy_ativo_desde', 0)) || 0;
+  if (!desde || agora - ult > 45 * 60000 || turnoEncerrado) desde = agora;
+  gravarJson('motoboy_pulso', agora);
+  gravarJson('motoboy_ativo_desde', desde);
+}
+
+let avisosTopoHtml = null;
+function desenharAvisosTopo() {
+  const box = document.getElementById('mb-avisos-topo');
+  if (!box) return;
+  const partes = [];
+  const reg = lerJson(CHAVE_IMPREVISTO(), null);
+  if (reg && Date.now() - reg.em > 12 * 3600000) { try { localStorage.removeItem(CHAVE_IMPREVISTO()); } catch (_) {} }
+  else if (reg) {
+    const perto = (q) => reg.coords ? `https://www.google.com/maps/search/${encodeURIComponent(q)}/@${reg.coords.lat},${reg.coords.lng},15z` : `https://www.google.com/maps/search/${encodeURIComponent(q + ' perto de mim')}`;
+    const tel = String((AppState.lojaDados && AppState.lojaDados.whatsapp) || '').replace(/\D/g, '');
+    const hora = new Date(reg.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    partes.push(`<div class="mb-aviso-topo imprevisto" role="alert">
+      <strong>🆘 ${esc(reg.tipo)} · ${hora}</strong>
+      <span>${reg.enviado ? `✅ A loja foi avisada${reg.coords ? ' com a sua localização' : ' (sem GPS agora: diga onde está quando ligarem)'}. Fique em lugar seguro e aguarde o contato.` : '⏳ Ainda não chegou na loja (sem sinal?). Ligue para a loja se puder.'}</span>
+      ${/Risco/.test(reg.tipo) ? '<span class="mb-aviso-forte">Em perigo agora? Ligue <a href="tel:190">190 (Polícia)</a>. Não reaja.</span>' : ''}
+      ${/Acidente/.test(reg.tipo) ? '<span class="mb-aviso-forte">Alguém ferido? Ligue <a href="tel:192">192 (SAMU)</a>.</span>' : ''}
+      <div class="mb-aviso-acoes">
+        ${/Pneu/.test(reg.tipo) ? `<a class="btn-outline-sm" href="${perto('borracharia')}" target="_blank" rel="noopener">🔧 Borracharia perto</a>` : ''}
+        <a class="btn-outline-sm" href="${perto('posto de gasolina')}" target="_blank" rel="noopener">⛽ Posto perto</a>
+        ${tel.length >= 10 ? `<a class="btn-outline-sm" href="tel:+55${tel.replace(/^55(?=\d{10,11}$)/, '')}">📞 Ligar para a loja</a>` : ''}
+        ${reg.enviado ? '' : '<button type="button" class="btn-outline-sm" data-imp-reenviar>↻ Avisar de novo</button>'}
+        <button type="button" class="btn-primary" data-imp-ok>✅ Tudo resolvido</button>
+      </div>
+    </div>`);
+  }
+  if (ehNavegadorDeApp() && !sessionStorage.getItem('mb_webview_ok')) {
+    const intent = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;end`;
+    partes.push(`<div class="mb-aviso-topo webview" role="alert">
+      <strong>⚠️ Abra no ${ehIphone() ? 'Safari' : 'Chrome'}</strong>
+      <span>Você abriu pelo WhatsApp/Instagram: aqui o GPS e a tela acesa podem falhar. ${ehIphone() ? 'Toque em ⋯ (ou no ícone de compartilhar) e escolha "Abrir no Safari".' : 'Toque no botão abaixo ou em ⋮ e "Abrir no Chrome".'}</span>
+      <div class="mb-aviso-acoes">${ehIphone() ? '' : `<a class="btn-primary" href="${intent}">🌐 Abrir no Chrome</a>`}<button type="button" class="btn-outline-sm" data-webview-ok>Entendi</button></div>
+    </div>`);
+  }
+  if (bateriaFraca()) {
+    partes.push(`<div class="mb-aviso-topo bateria" role="status"><strong>🔋 Bateria em ${Math.round(bateria.level * 100)}%</strong><span>Ligue o celular no carregador da moto. Até lá o GPS envia a posição mais devagar para economizar.</span></div>`);
+  }
+  const desde = Number(lerJson('motoboy_ativo_desde', 0)) || 0;
+  if (desde && !turnoEncerrado && Date.now() - desde >= PAUSA_MS && Date.now() >= (Number(lerJson('motoboy_pausa_depois', 0)) || 0)) {
+    const h = Math.floor((Date.now() - desde) / 3600000);
+    partes.push(`<div class="mb-aviso-topo pausa" role="status"><strong>💧 ${h} h de turno sem parar</strong><span>Quando estiver parado, beba água e descanse 5 minutos. Faz bem e evita acidente.</span>
+      <div class="mb-aviso-acoes"><button type="button" class="btn-outline-sm" data-pausa-feita>✅ Fiz a pausa</button><button type="button" class="btn-outline-sm" data-pausa-depois>⏰ Lembrar em 1 h</button></div></div>`);
+  }
+  const html = partes.join('');
+  if (html === avisosTopoHtml) return;
+  const novoPausa = html.includes('data-pausa-feita') && !(avisosTopoHtml || '').includes('data-pausa-feita');
+  avisosTopoHtml = html;
+  box.innerHTML = html;
+  if (novoPausa) { try { navigator.vibrate && navigator.vibrate(120); } catch (_) {} }
+  box.querySelector('[data-imp-ok]')?.addEventListener('click', (e) => resolverImprevisto(e.currentTarget));
+  box.querySelector('[data-imp-reenviar]')?.addEventListener('click', () => enviarImprevisto());
+  box.querySelector('[data-webview-ok]')?.addEventListener('click', () => { try { sessionStorage.setItem('mb_webview_ok', '1'); } catch (_) {} desenharAvisosTopo(); });
+  box.querySelector('[data-pausa-feita]')?.addEventListener('click', () => { gravarJson('motoboy_ativo_desde', Date.now()); showToast('💧 Boa! Próximo lembrete em 4 h.', 3000); desenharAvisosTopo(); });
+  box.querySelector('[data-pausa-depois]')?.addEventListener('click', () => { gravarJson('motoboy_pausa_depois', Date.now() + 3600000); desenharAvisosTopo(); });
+}
+
 function escolherMotivo({ titulo, texto, opcoes }) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
@@ -1513,6 +1695,9 @@ async function tentarFinalizarEntrega(pedido, tipoAcao) {
     justificativa = motivoOcorrencia;
   }
 
+  // ⏱ Ocorrência depois de esperar na porta: o tempo de espera vai junto (comprovante para o motoboy)
+  const esperou = tipoAcao === 'ocorrencia' ? esperaDesde(pedido) : 0;
+  if (esperou) justificativa = `${justificativa} · esperou ${Math.max(1, Math.round((Date.now() - esperou) / 60000))} min na porta`;
   const payload = {
     status: tipoAcao === 'concluido' ? 'concluido' : 'ocorrencia',
     entregueEm: new Date().toISOString(),
