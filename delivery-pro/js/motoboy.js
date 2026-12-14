@@ -9,7 +9,8 @@ import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
 import {
-  collection, query, where, onSnapshot, doc, getDoc, runTransaction, updateDoc, serverTimestamp, Timestamp
+  collection, query, where, onSnapshot, doc, getDoc, runTransaction, updateDoc, serverTimestamp, Timestamp,
+  getDocsFromServer, disableNetwork, enableNetwork
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let watchId = null;
@@ -97,6 +98,7 @@ function iniciarTelaMotoboy() {
       </div>
       <div class="mb2-dir">
         <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
+        <span id="mb-ao-vivo" class="mb-ao-vivo amarelo" role="status" title="Conectando à loja">🟡 Conectando…</span>
         <span class="mb2-troco" title="Troco para os clientes da rota">💵 Troco <strong id="carteira-troco-valor">R$ 0,00</strong></span>
       </div>
     </div>
@@ -114,6 +116,10 @@ function iniciarTelaMotoboy() {
     <div data-painel="fila">
       <!-- Fila de Pedidos Prontos Disponíveis na Loja -->
       <div id="box-fila-disponivel">
+        <div class="mb-atualizar-linha">
+          <small id="mb-atualizado-em" class="gc-dica"></small>
+          <button type="button" class="btn-outline-sm" id="mb-atualizar-lista">↻ Atualizar lista</button>
+        </div>
         <div id="lista-entregas-disponiveis"></div>
       </div>
     </div>
@@ -536,18 +542,126 @@ function processarEntregas(motoboyUid) {
     renderizarReservas(motoboyUid);
 }
 
+// 📡 Lista de entregas AO VIVO. O celular derruba a conexão quando a tela apaga, troca de app ou perde
+// sinal — e o Firebase nem sempre percebe sozinho (fica mostrando a lista antiga). Por isso:
+//  • erro na escuta → liga de novo sozinho (2 s, 4 s, 8 s... até 30 s);
+//  • voltou para o app / voltou o sinal / lista parada há muito tempo → reconecta e confere com o servidor;
+//  • a cada 20 s refaz a lista (reserva vencida volta para "Assumir" sem precisar recarregar);
+//  • botão "↻ Atualizar lista" faz tudo isso na hora.
+const vivo = { q: null, uid: null, parar: null, tentativas: 0, timerRetry: null, doServidorEm: 0, eventoEm: 0, emCacheDesde: 0, saiuEm: 0, conferindo: false, ligado: false };
+let transacoesAbertas = 0;
+const CONFERIR_PARADA_MS = 2 * 60 * 1000; // sem nenhuma notícia da escuta por 2 min (tela ligada): confere com o servidor
+const RECONECTAR_FORA_MS = 30 * 1000;   // ficou 30 s+ fora do app: reconecta ao voltar
+
+function pintarAoVivo(estado) {
+  const el = document.getElementById('mb-ao-vivo');
+  if (el) {
+    const t = { verde: ['🟢 Ao vivo', 'A lista se atualiza sozinha.'], amarelo: ['🟡 Reconectando…', 'Religando à loja. Os pedidos novos aparecem assim que voltar.'], cinza: ['📵 Sem sinal', 'Sem internet: a lista pode estar desatualizada.'] }[estado];
+    el.textContent = t[0]; el.title = t[1]; el.className = `mb-ao-vivo ${estado}`;
+  }
+  const quando = document.getElementById('mb-atualizado-em');
+  if (quando && vivo.doServidorEm) quando.textContent = `Atualizada às ${new Date(vivo.doServidorEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+}
+function estadoAoVivo() {
+  if (!navigator.onLine) return pintarAoVivo('cinza');
+  pintarAoVivo(vivo.timerRetry || !vivo.doServidorEm || vivo.emCacheDesde ? 'amarelo' : 'verde');
+}
+
+function ligarEscuta() {
+  if (vivo.parar) { try { vivo.parar(); } catch (_) {} vivo.parar = null; }
+  clearTimeout(vivo.timerRetry); vivo.timerRetry = null;
+  vivo.parar = onSnapshot(vivo.q, { includeMetadataChanges: true }, (snapshot) => {
+    vivo.tentativas = 0;
+    vivo.eventoEm = Date.now();
+    if (snapshot.metadata.fromCache) { if (!vivo.emCacheDesde) vivo.emCacheDesde = Date.now(); }
+    else { vivo.emCacheDesde = 0; vivo.doServidorEm = Date.now(); }
+    ultimoSnap = snapshot;
+    processarEntregas(vivo.uid);
+    estadoAoVivo();
+  }, (err) => {
+    console.error(err);
+    vivo.parar = null;
+    const semPermissao = err && err.code === 'permission-denied';
+    const lista = document.getElementById('lista-entregas-disponiveis');
+    if (lista && (semPermissao || !ultimoSnap)) lista.innerHTML = semPermissao
+      ? '<div class="card">🔒 Sua conta não está cadastrada como entregador desta loja.</div>'
+      : '<div class="card">📡 Religando à loja para buscar as entregas…</div>';
+    // Tenta de novo sozinho: 2 s, 4 s, 8 s, 16 s, 30 s (sem permissão: a cada 60 s, caso o dono cadastre agora)
+    const espera = semPermissao ? 60000 : Math.min(30000, 2000 * 2 ** vivo.tentativas++);
+    vivo.timerRetry = setTimeout(() => { vivo.timerRetry = null; ligarEscuta(); }, espera);
+    estadoAoVivo();
+  });
+}
+
+// Força o Firebase a abrir uma conexão nova (a antiga pode estar "morta" sem ele saber) e religa a escuta
+// (Com uma reserva em andamento não derruba a conexão, para não atrapalhar a reserva: só religa a escuta.)
+async function reconectar() {
+  if (!transacoesAbertas) {
+    try { await disableNetwork(db); } catch (_) {}
+    try { await enableNetwork(db); } catch (_) {}
+  }
+  ligarEscuta();
+}
+
+// Busca a lista direto no servidor. Se for diferente da que a escuta mostra, a escuta estava parada: reconecta.
+async function conferirComServidor(motivo, jaReconectou = false) {
+  if (vivo.conferindo || !vivo.q || !navigator.onLine) return false;
+  vivo.conferindo = true;
+  try {
+    const snap = await Promise.race([getDocsFromServer(vivo.q), new Promise((_, rej) => setTimeout(() => rej(new Error('demorou')), 12000))]);
+    const marca = (s) => s.docs.map(d => { const x = d.data(); return [d.id, x.status, x.motoboyId || '', x.reservadoPor || '', Boolean(x.liberadoEm) || x.pronto === true]; }).sort().join('|');
+    const parada = !ultimoSnap || marca(snap) !== marca(ultimoSnap);
+    if (parada) { ultimoSnap = snap; assinaturaTela = ''; processarEntregas(vivo.uid); }
+    vivo.doServidorEm = Date.now(); vivo.emCacheDesde = 0;
+    if (parada && !jaReconectou) reconectar(); // a escuta não tinha recebido a mudança: conexão nova
+    estadoAoVivo();
+    return true;
+  } catch (err) {
+    console.warn('conferir lista', motivo, err && (err.code || err.message));
+    if (!jaReconectou) reconectar();
+    return false;
+  } finally { vivo.conferindo = false; }
+}
+
 function escutarEntregas(motoboyUid) {
-  const q = query(
+  vivo.uid = motoboyUid;
+  vivo.q = query(
     collection(db, 'lojas', AppState.lojaId, 'pedidos'),
     where('status', 'in', ['preparo', 'entrega'])
   );
+  ligarEscuta();
+  if (vivo.ligado) return; // os vigias abaixo só são ligados uma vez
+  vivo.ligado = true;
 
-  onSnapshot(q, (snapshot) => { ultimoSnap = snapshot; processarEntregas(motoboyUid); }, (err) => {
-    console.error(err);
-    document.getElementById('lista-entregas-disponiveis').innerHTML = err.code === 'permission-denied'
-      ? '<div class="card">🔒 Sua conta não está cadastrada como entregador desta loja.</div>'
-      : '<div class="card">Erro ao carregar entregas.</div>';
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { vivo.saiuEm = Date.now(); return; }
+    const fora = vivo.saiuEm ? Date.now() - vivo.saiuEm : 0;
+    vivo.saiuEm = 0;
+    if (ultimoSnap) processarEntregas(vivo.uid);
+    if (fora >= RECONECTAR_FORA_MS) reconectar().then(() => conferirComServidor('voltou', true));
   });
+  window.addEventListener('online', () => { estadoAoVivo(); reconectar().then(() => conferirComServidor('sinal', true)); });
+  window.addEventListener('offline', estadoAoVivo);
+
+  setInterval(() => {
+    if (ultimoSnap) processarEntregas(vivo.uid); // reserva vencida, pedido esperando há mais tempo...
+    estadoAoVivo();
+    if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+    // Com internet mas só lendo da memória do celular há 20 s+: a conexão travou
+    if (vivo.emCacheDesde && Date.now() - vivo.emCacheDesde > 20000 && !vivo.timerRetry) { vivo.emCacheDesde = Date.now(); reconectar(); }
+    // Nenhuma notícia da escuta há 2 min: confere com o servidor (barato: só os pedidos em preparo/entrega)
+    else if (Date.now() - Math.max(vivo.eventoEm, vivo.doServidorEm) > CONFERIR_PARADA_MS) conferirComServidor('parada');
+  }, 20000);
+
+  const botao = document.getElementById('mb-atualizar-lista');
+  if (botao) botao.onclick = async () => {
+    if (!navigator.onLine) { showToast('📵 Sem internet. A lista atualiza sozinha quando o sinal voltar.', 5000); return; }
+    botao.disabled = true; botao.textContent = '↻ Atualizando…';
+    await reconectar();
+    const ok = await conferirComServidor('botao', true);
+    if (ok) { showToast('✅ Lista atualizada.', 2500); } else showToast('⚠ Não deu para falar com a loja agora. Tentando de novo sozinho…', 5000);
+    botao.disabled = false; botao.textContent = '↻ Atualizar lista';
+  };
 }
 
 // ↩️ Ocorrência (cliente ausente, recusou...): o pedido volta para a loja. O aviso fica na tela até o balcão
@@ -603,6 +717,7 @@ async function assumirEntregaAtomica(pedidoId, motoboyUid) {
         motoboyCoords: { naLoja: true }
       });
     });
+    transacoesAbertas++; tx.finally(() => { transacoesAbertas--; }).catch(() => {});
     await Promise.race([limite, tx]);
     clearTimeout(tempoEsgotado);
     showToast('🎒 Na sua bag! Quando estiver pronto para sair, deslize "Iniciar rota" em 🛵 Minha rota.', 5000);
@@ -1392,9 +1507,9 @@ function renderizarFilaDisponivel(pedidos, motoboyUid, bloqueadoPorRotaAtiva) {
     const par = parDe(avaliados.find(a => a.p === p));
     const dicas = [];
     if (p.id === melhorId) dicas.push(`<span class="mb-sugestao">⭐ Melhor para você${naRua ? '' : ' agora'}</span>`);
-    if (naRua && p.destinoCoords) dicas.push(foraDaRota ? `<small class="gc-dica">Longe da sua rota (+${kmTxt(desvio)}): reserve para a próxima saída</small>`
-      : longe ? `<small class="mb-cobrar">⚠ Fica fora do caminho das suas entregas (+${kmTxt(desvio)})</small>`
-      : `<small class="mb-combina">🧭 Combina com sua rota: +${kmTxt(desvio)}</small>`);
+    if (naRua && p.destinoCoords) dicas.push(foraDaRota ? `<small class="gc-dica">Longe da sua rota (≈ +${kmTxt(desvio)}): reserve para a próxima saída</small>`
+      : longe ? `<small class="mb-cobrar">⚠ Fica fora do caminho das suas entregas (≈ +${kmTxt(desvio)})</small>`
+      : `<small class="mb-combina">🧭 Combina com sua rota: ≈ +${kmTxt(desvio)}</small>`);
     if (par) dicas.push(`<small class="mb-combina">🔗 Leve junto com o #${esc(par.y.p.numeroPedido || '')} (ficam a ${par.d < 1000 ? Math.round(par.d) + ' m' : kmTxt(par.d)} um do outro)</small>`);
     if (espera >= 20) dicas.push(`<small class="mb-cobrar">⏰ Esperando há ${Math.round(espera)} min</small>`);
     return `

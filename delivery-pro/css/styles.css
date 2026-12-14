@@ -4157,3 +4157,12 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .ms-rec select { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 0 10px; font: inherit; }
 .ms-rec small { font-size: 12.5px; color: var(--text-muted); line-height: 1.35; }
 .ms-rec small:empty { display: none; }
+
+/* v191 — lista do motoboy ao vivo (religa sozinha) */
+.mb-ao-vivo { border-radius: 99px; padding: 3px 10px; font-size: 12px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+.mb-ao-vivo.verde { color: var(--success, #16a34a); background: rgba(22,163,74,.12); }
+.mb-ao-vivo.amarelo { color: var(--warning, #d97706); background: rgba(217,119,6,.14); }
+.mb-ao-vivo.cinza { color: var(--text-muted, #64748b); background: rgba(100,116,139,.14); }
+.mb-atualizar-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.mb-atualizar-linha .btn-outline-sm { width: auto; white-space: nowrap; }
+.mb-atualizar-linha small { margin: 0; }

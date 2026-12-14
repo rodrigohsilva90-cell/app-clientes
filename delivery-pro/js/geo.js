@@ -187,34 +187,69 @@ export function criarMarcadorMoto(map, coordsIniciais) {
   return { marker, moverSuavemente, moverPeloCaminho, posicao: () => ({ ...posAtual }) };
 }
 
-// Caminho pelas ruas (OSRM / OpenStreetMap, gratuito). Devolve [{lat,lng}...] ou null.
-export async function buscarRota(a, b) {
-  try {
-    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`);
-    if (!r.ok) return null;
-    const d = await r.json();
-    const pts = d.routes && d.routes[0] && d.routes[0].geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
-    return pts && pts.length > 1 ? pts : null;
-  } catch (_) { return null; }
+// Caminho pelas ruas (OSRM / OpenStreetMap, gratuito).
+// 1º servidor: FOSSGIS (routing.openstreetmap.de), mais estável que o servidor de teste do OSRM;
+// se falhar ou demorar, tenta o outro. Pede até 3 caminhos e fica com o MAIS CURTO em km
+// (desde que não demore muito mais que o mais rápido) — fica mais perto do que o Google Maps mostra.
+const SERVIDORES_ROTA = [
+  'https://routing.openstreetmap.de/routed-car/route/v1/driving',
+  'https://router.project-osrm.org/route/v1/driving'
+];
+const FOLGA_TEMPO = 1.25; // aceita um caminho até 25% mais demorado se ele for mais curto
+const cacheRotas = new Map();
+const chavePonto = (p) => `${Number(p.lng).toFixed(5)},${Number(p.lat).toFixed(5)}`;
+
+// Entre os caminhos que o servidor devolveu: o mais curto entre os que não demoram muito mais que o mais rápido
+export function escolherRotaMaisCurta(rotas) {
+  const ok = (rotas || []).filter(r => r && Number.isFinite(r.distance) && r.geometry);
+  if (!ok.length) return null;
+  const maisRapida = Math.min(...ok.map(r => Number(r.duration) || Infinity));
+  const aceitas = ok.filter(r => !(Number(r.duration) > maisRapida * FOLGA_TEMPO));
+  return (aceitas.length ? aceitas : ok).reduce((m, r) => (r.distance < m.distance ? r : m));
 }
 
-// Caminho pelas ruas COM as manobras (para a navegação "vire à direita na Rua X"). Devolve { pontos, passos } ou null.
+// Um trecho de A até B: devolve a rota escolhida (formato OSRM) ou null. Guarda por 3 min (o mapa redesenha várias vezes).
+async function rotaDoTrecho(a, b, passos = false) {
+  const chave = `${chavePonto(a)};${chavePonto(b)}${passos ? '|p' : ''}`;
+  const guardada = cacheRotas.get(chave);
+  if (guardada && Date.now() - guardada.em < 3 * 60000) return guardada.rota;
+  for (const base of SERVIDORES_ROTA) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+    try {
+      const r = await fetch(`${base}/${chavePonto(a)};${chavePonto(b)}?overview=full&geometries=geojson&alternatives=3${passos ? '&steps=true' : ''}`, ctl ? { signal: ctl.signal } : undefined);
+      if (!r.ok) continue;
+      const d = await r.json();
+      const rota = d && d.code === 'Ok' ? escolherRotaMaisCurta(d.routes) : null;
+      if (!rota) continue;
+      if (cacheRotas.size > 40) cacheRotas.delete(cacheRotas.keys().next().value);
+      cacheRotas.set(chave, { rota, em: Date.now() });
+      return rota;
+    } catch (_) { /* tenta o próximo servidor */ } finally { if (timer) clearTimeout(timer); }
+  }
+  return null;
+}
+const pontosDaRota = (rota) => rota.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+
+// Devolve [{lat,lng}...] ou null.
+export async function buscarRota(a, b) {
+  const rota = await rotaDoTrecho(a, b);
+  const pts = rota && pontosDaRota(rota);
+  return pts && pts.length > 1 ? pts : null;
+}
+
+// Caminho pelas ruas COM as manobras (para a navegação "vire à direita na Rua X"). Devolve { pontos, passos, metros } ou null.
 export async function buscarRotaComPassos(a, b) {
-  try {
-    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`);
-    if (!r.ok) return null;
-    const d = await r.json();
-    const rota = d.routes && d.routes[0];
-    if (!rota) return null;
-    const pontos = rota.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
-    const passos = [];
-    (rota.legs || []).forEach(leg => (leg.steps || []).forEach(st => {
-      const m = st.maneuver || {};
-      if (!Array.isArray(m.location)) return;
-      passos.push({ lat: m.location[1], lng: m.location[0], tipo: m.type || '', mod: m.modifier || '', saida: m.exit || null, rua: st.name || st.ref || '' });
-    }));
-    return pontos.length > 1 ? { pontos, passos } : null;
-  } catch (_) { return null; }
+  const rota = await rotaDoTrecho(a, b, true);
+  if (!rota) return null;
+  const pontos = pontosDaRota(rota);
+  const passos = [];
+  (rota.legs || []).forEach(leg => (leg.steps || []).forEach(st => {
+    const m = st.maneuver || {};
+    if (!Array.isArray(m.location)) return;
+    passos.push({ lat: m.location[1], lng: m.location[0], tipo: m.type || '', mod: m.modifier || '', saida: m.exit || null, rua: st.name || st.ref || '' });
+  }));
+  return pontos.length > 1 ? { pontos, passos, metros: rota.distance } : null;
 }
 
 // Texto da manobra em português + seta (estilo GPS de carro)
@@ -236,22 +271,22 @@ export function textoManobra(p) {
   return { seta, texto: `Vire ${lado}`, rua };
 }
 
-// Caminho pelas ruas passando por várias paradas, na ordem. Devolve { pontos, metros, segundos, trechos:[{metros,segundos}] } ou null.
+// Caminho pelas ruas passando por várias paradas, na ordem. Cada trecho é buscado separado, escolhendo
+// o mais curto (o OSRM só dá caminhos alternativos entre 2 pontos).
+// Devolve { pontos, metros, segundos, trechos:[{metros,segundos}] } ou null (se algum trecho falhar).
 export async function buscarRotaVarias(paradas) {
   const ok = paradas.filter(p => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
   if (ok.length < 2) return null;
-  try {
-    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${ok.map(p => `${p.lng},${p.lat}`).join(';')}?overview=full&geometries=geojson`);
-    if (!r.ok) return null;
-    const d = await r.json();
-    const rota = d.routes && d.routes[0];
-    if (!rota) return null;
-    return {
-      pontos: rota.geometry.coordinates.map(([lng, lat]) => ({ lat, lng })),
-      metros: rota.distance, segundos: rota.duration,
-      trechos: (rota.legs || []).map(l => ({ metros: l.distance, segundos: l.duration }))
-    };
-  } catch (_) { return null; }
+  const rotas = await Promise.all(ok.slice(1).map((b, i) => rotaDoTrecho(ok[i], b)));
+  if (rotas.some(r => !r)) return null;
+  const pontos = [];
+  rotas.forEach(r => { const pts = pontosDaRota(r); pontos.push(...(pontos.length ? pts.slice(1) : pts)); });
+  return {
+    pontos,
+    metros: rotas.reduce((t, r) => t + r.distance, 0),
+    segundos: rotas.reduce((t, r) => t + r.duration, 0),
+    trechos: rotas.map(r => ({ metros: r.distance, segundos: r.duration }))
+  };
 }
 
 // Linha azul do caminho que FALTA até o cliente. Busca a rota de novo a cada ~1 min (ou se a

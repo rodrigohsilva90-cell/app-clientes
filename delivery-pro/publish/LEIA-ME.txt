@@ -982,3 +982,12 @@ v190 (14/12/2026) — 🎛 Chaves liga/desliga por loja no Painel Master (pedido
 - Regras do Firebase: "limites" e "recursos" entram na lista de campos que o dono NÃO pode mudar (antes o dono conseguia mudar os próprios limites pelo navegador).
 - Testes: servidor 19/19 (regra, mesas recusam/voltam, não desliga com conta aberta, Essencial com cortesia, valor inválido, só o Master, listar, frete km/faixas/fixo/bairro, tela = servidor); antigos sem mudança; telas do Master e da loja (claro/escuro) sem erros.
 - sw.js: delivery-pro-v190.
+
+v191 (14/12/2026) — 🛵 Lista do motoboy sempre ao vivo + mapa mais perto do Google (pedido do dono)
+- Problema: o motoboy precisava recarregar a página para ver pedido novo. Causa: a escuta do Firebase caía (tela apagada, troca de app, sinal fraco) e não religava; e reserva vencida só voltava para a lista com outra mudança.
+- Agora (js/motoboy.js, "vivo"): erro na escuta → religa sozinho (2 s, 4 s, 8 s... até 30 s); voltou para o app após 30 s+ fora, ou voltou o sinal → conexão nova (disableNetwork/enableNetwork) e confere com o servidor (getDocsFromServer); só memória do celular (fromCache) por 20 s+ com internet → conexão nova; nenhuma notícia por 2 min com a tela ligada → confere com o servidor e, se estava diferente, reconecta; a cada 20 s refaz a lista (reserva vencida volta para "Assumir"). Com reserva em andamento não derruba a conexão.
+- Na tela: selo "🟢 Ao vivo / 🟡 Reconectando… / 📵 Sem sinal" no topo; em 📦 Assumir, "Atualizada às hh:mm:ss" e botão "↻ Atualizar lista" (atualiza sem recarregar a página).
+- Mapa (js/geo.js): rotas pelo servidor FOSSGIS (routing.openstreetmap.de, perfil carro/moto) e, se falhar ou passar de 8 s, pelo servidor antigo (router.project-osrm.org). Pede até 3 caminhos e usa o MAIS CURTO em km entre os que não demoram mais de 25% que o mais rápido. Várias paradas: cada trecho é buscado separado (alternativas só existem entre 2 pontos). Rotas guardadas 3 min.
+- "Combina com sua rota: ≈ +X km" ganhou o "≈" (é estimativa em linha reta). Taxa de entrega e repasse NÃO mudaram (continuam linha reta × 1,35).
+- Testes (tela do motoboy, relógio simulado): ao vivo, reserva vencida volta sozinha, erro religa (espera cresce), conexão morta → pedido novo aparece em até 2 min, voltar ao app reconecta, só memória → reconecta, botão atualiza, sem sinal, rota mais curta (4,2 km em vez de 5,0 km), servidor reserva; claro/escuro sem rolagem para o lado.
+- sw.js: delivery-pro-v191.
