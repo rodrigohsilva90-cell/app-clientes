@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 4becface99bdc802e024096fd186c111ee539adb6c749a967a8de13427c6b4a6).
+worker.js = cópia EXATA do que está no ar (sha256 872515334a731657dfc1c79cbb99a82927ca82d2306ed5662b6fa170c1a0c095).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -1016,4 +1016,4 @@ v194 (14/12/2026) — 💵 Troco ao motoboy em 3 passos + painel Delivery do PDV
 - js/troco-motoboy.js: tela nova. 1) motoboy em cartões grandes (entregas na mão, troco que já leva); 2) pedidos dele que precisam de troco, já marcados (soma sozinha; pedidos com troco ainda sem motoboy aparecem desmarcados); 3) valor grande "Entregar ao motoboy" = soma − o que ele já leva. "Mudar valor" abre o campo e os botões +R$ (que somam). Observação escondida em "+ Observação". Botão "✅ Entreguei R$ X ao Nome". Servidor sem mudança (enviarTroco: pedidoId só quando 1 pedido; com vários vai "pedidos #4, #7" na observação).
 - js/balcao.js: botão "💵 Troco ao motoboy" sempre à vista. Com o caixa fechado: "🔓 Abrir caixa agora" e, ao abrir, já segue para a tela do troco.
 - js/pdv.js (abrirDelivery): contadores Novos → Em preparo → Prontos viram filtro; cartões com nº, nome, bairro, "há X min", pagamento, "Levar troco R$ X" destacado, "Ver itens" e um botão grande do próximo passo (Aceitar → Está pronto → Escolher motoboy). Na rua: motoboy, "saiu há X min", troco que leva, "Cliente pagou diferente". Bloco "Dinheiro dos motoboys" (Dar troco / Acerto / Equipe a pagar). Vendas do balcão recolhidas em "Ver vendas do balcão (N)" com "🖨 Reimprimir" e "Estornar". Seções vazias viram uma linha. Lógica igual à de antes.
-- css/styles.css: blocos v194. sw.js: delivery-pro-v194. Ainda NÃO publicada.
+- css/styles.css: blocos v194. sw.js: delivery-pro-v194. Publicada em 14/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório). Regras do Firebase: sem mudança.
