@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 4e41defef971052dce4720db6e4f08ef100118a18c31db45f4494044defc2a5f).
+worker.js = cópia EXATA do que está no ar (sha256 4becface99bdc802e024096fd186c111ee539adb6c749a967a8de13427c6b4a6).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -1010,4 +1010,4 @@ v193 (14/12/2026) — 🛵 Segurança e respaldo do motoboy na rua (pedido do do
 - 📱 Aberto dentro do WhatsApp/Instagram/Facebook: faixa amarela ensinando a abrir no Chrome (Android, com botão) ou Safari (iPhone).
 - 🔄 Atualização segura: já existia (versão nova nunca recarrega no meio da rota). Fechada a brecha: o motoboy que reabre o app no meio da rota não é atualizado nos primeiros segundos (js/router.js, dp_motoboy_em_rota) e, quando a bag esvazia, aparece "Rota concluída: boa hora para atualizar o app".
 - 💧 Lembrete de pausa: 4 h seguidas usando o app (45 min sem usar zera) → aviso discreto com "Fiz a pausa" / "Lembrar em 1 h".
-- sw.js: delivery-pro-v193. Ainda NÃO publicada (esperando o "sim" do dono). Regras do Firebase: sem mudança.
+- sw.js: delivery-pro-v193. Publicada em 14/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório). Regras do Firebase: sem mudança.
