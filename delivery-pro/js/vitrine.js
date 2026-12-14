@@ -5,6 +5,7 @@ import { avisoCompraSegura } from './ui.js';
 import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanhar.js';
 import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja } from './frete.js';
 import { situacaoLoja } from './horario.js';
+import { calcularDistanciaMetros } from './geo.js';
 import { statusAssinatura } from './plano.js';
 import { lojaPedeCpf, lerDocumento, ligarMascaraDocumento, mascaraDigitando } from './fiscal.js';
 
@@ -866,22 +867,67 @@ async function localizarEndereco(c, perto) {
   if (soDigitos(c.cep).length === 8) params.set('postalcode', soDigitos(c.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2'));
   tentativas.push(params.toString() + caixa);
   tentativas.push(new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'br', 'accept-language': 'pt-BR', q: [c.rua + (c.numero ? ', ' + c.numero : ''), c.bairro, c.cidade, c.uf].filter(Boolean).join(', ') }).toString() + caixa);
+  const chaveCache = tentativas[0];
+  if (cacheEndereco.has(chaveCache)) return cacheEndereco.get(chaveCache);
+  let achou = null;
   for (const t of tentativas) {
     try {
       const r = await fetch(`https://nominatim.openstreetmap.org/search?${t}`);
+      if (!r.ok) break; // bloqueado ou fora do ar (429/5xx): vai direto para o 2º serviço
       const lista = await r.json();
-      if (Array.isArray(lista) && lista[0]) return { lat: Number(lista[0].lat), lng: Number(lista[0].lon), exato: ['house', 'building', 'place'].includes(lista[0].addresstype) };
-    } catch (_) {}
+      if (Array.isArray(lista) && lista[0]) { achou = { lat: Number(lista[0].lat), lng: Number(lista[0].lon), exato: ['house', 'building', 'place'].includes(lista[0].addresstype) }; break; }
+    } catch (_) { break; }
   }
-  return null;
+  if (!achou) achou = await localizarPhoton(c, perto);
+  if (achou) cacheEndereco.set(chaveCache, achou); // o mesmo endereço não é procurado duas vezes
+  return achou;
+}
+const cacheEndereco = new Map();
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+// 2º serviço de busca (Photon, gratuito): só quando o 1º falha ou não acha. Para não errar de cidade,
+// só aceita resultado na MESMA cidade (quando conhecida), com o nome da rua batendo e perto da loja.
+async function localizarPhoton(c, perto) {
+  try {
+    const q = [`${c.rua}${c.numero ? ' ' + c.numero : ''}`, c.bairro, c.cidade, c.uf].filter(Boolean).join(', ');
+    const caixa = perto ? `&bbox=${perto.lng - 0.35},${perto.lat - 0.35},${perto.lng + 0.35},${perto.lat + 0.35}&lat=${perto.lat}&lon=${perto.lng}` : '';
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5${caixa}`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    const ruaDigitada = semAcento(c.rua).replace(/^(rua|r\.|avenida|av\.?|travessa|tv\.?|alameda|al\.?|estrada|rodovia|praca|praça)\s+/, '');
+    const ok = (d.features || []).find(f => {
+      const pr = f.properties || {};
+      if (pr.countrycode && pr.countrycode !== 'BR') return false;
+      if (c.cidade && pr.city && semAcento(pr.city) !== semAcento(c.cidade)) return false;
+      const rua = semAcento(pr.type === 'street' ? pr.name : pr.street);
+      return Boolean(rua && ruaDigitada && rua.includes(ruaDigitada));
+    });
+    if (!ok) return null;
+    const [lng, lat] = ok.geometry.coordinates;
+    const pr = ok.properties;
+    return { lat: Number(lat), lng: Number(lng), exato: pr.type === 'house' && c.numero && String(pr.housenumber || '') === String(c.numero) };
+  } catch (_) { return null; }
 }
 
 // Ponto no mapa → rua e bairro (para quem usa o GPS e não sabe o endereço de cabeça)
 async function enderecoDoPonto(p) {
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${p.lat}&lon=${p.lng}&zoom=18&addressdetails=1&accept-language=pt-BR`);
-    const d = await r.json();
-    const a = (d && d.address) || {};
+    let a = null;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${p.lat}&lon=${p.lng}&zoom=18&addressdetails=1&accept-language=pt-BR`);
+      const d = r.ok ? await r.json() : null;
+      a = d && d.address && (d.address.road || d.address.pedestrian || d.address.residential) ? d.address : null;
+    } catch (_) {}
+    // 1º serviço fora do ar ou sem a rua: pergunta ao 2º (Photon)
+    if (!a) {
+      try {
+        const r = await fetch(`https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lng}&limit=1`);
+        const f = r.ok ? ((await r.json()).features || [])[0] : null;
+        const pr = (f && f.properties) || {};
+        if (pr.street || pr.name) a = { road: pr.street || (pr.type === 'street' ? pr.name : ''), house_number: pr.housenumber || '', suburb: pr.district || pr.locality || '', city: pr.city || '', postcode: pr.postcode || '' };
+      } catch (_) {}
+    }
+    a = a || {};
     const e = { rua: a.road || a.pedestrian || a.residential || '', numero: a.house_number || '',
       bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || a.residential || a.borough || a.district || a.hamlet || '',
       cidade: a.city || a.town || a.village || a.municipality || '', uf: String(a['ISO3166-2-lvl4'] || '').replace(/^BR-/, ''), cep: soDigitos(a.postcode) };
@@ -1184,7 +1230,7 @@ function abrirModalCheckout() {
       preencherCampos(e ? (e.campos || { rua: e.endereco }) : {});
       const radio = content.querySelector(`input[name="chk-apelido"][value="${e ? e.apelido : (APELIDOS.find(a => !enderecos.some(x => x.apelido === a)) || 'Outro')}"]`);
       if (radio) radio.checked = true;
-      destino = null; pinoConfirmado = false; pinoManual = false; preenchidoPeloPino = null;
+      destino = null; pinoConfirmado = false; pinoManual = false; preenchidoPeloPino = null; pontoDoTexto = null;
       const c = lerCampos();
       ultimaBusca = '';
       if (e && coordsValidas(e.destino)) {
@@ -1281,6 +1327,10 @@ function abrirModalCheckout() {
   const statusMapa = (t) => { const el = document.getElementById('chk-mapa-status'); if (el) el.innerHTML = t; };
   let buscaSeq = 0;
   let timerBusca = null;
+  // 📏 Onde o endereço DIGITADO caiu no mapa. Se o pino for parar a mais de 300 m dali, o app avisa.
+  let pontoDoTexto = null;
+  const PINO_LONGE_M = 300;
+  const distanciaDoTexto = () => (pontoDoTexto && destino ? Math.round(calcularDistanciaMetros(pontoDoTexto.lat, pontoDoTexto.lng, destino.lat, destino.lng)) : 0);
   let ultimaBusca = '';
   async function localizarNoMapa() {
     const c = lerCampos();
@@ -1296,11 +1346,13 @@ function abrirModalCheckout() {
     const p = await localizarEndereco(c, loja.localizacao);
     if (seq !== buscaSeq) return; // a pessoa continuou digitando
     if (!p) { statusMapa('⚠ Não achamos esse endereço no mapa. <strong>Toque no mapa</strong> no lugar da sua casa.'); return; }
+    pontoDoTexto = { lat: p.lat, lng: p.lng, texto: [c.rua, c.numero].filter(Boolean).join(', ') };
     marcar(p);
     if (mapa) mapa.setView([p.lat, p.lng], p.exato ? 18 : 17);
     statusMapa(p.exato ? '✅ Achamos! Confira se o pino está na sua porta.' : '📍 Achamos a rua. <strong>Arraste o mapa</strong> até o pino ficar na sua casa.');
   }
-  const agendarBusca = () => { clearTimeout(timerBusca); timerBusca = setTimeout(localizarNoMapa, 900); };
+  // Procura só quando a pessoa para de digitar (2 s) ou sai do campo — nunca a cada letra
+  const agendarBusca = () => { clearTimeout(timerBusca); timerBusca = setTimeout(localizarNoMapa, 2000); };
   // Loja "por bairro": o valor da entrega muda assim que o bairro muda
   if (loja.frete && loja.frete.modo === 'bairro') document.getElementById('chk-bairro').addEventListener('input', () => atualizarTotais());
   ['chk-rua', 'chk-numero', 'chk-bairro'].forEach(id => {
@@ -1466,14 +1518,18 @@ function abrirModalCheckout() {
     const rua = ruaDetectada ? `<small>📍 O pino está em: <strong>${esc(ruaDetectada)}</strong></small>` : '<small>📍 Identificando a rua...</small>';
     const c = lerCampos();
     const doPino = preenchidoPeloPino && normal(c.rua) === normal(preenchidoPeloPino.rua);
+    const longe = distanciaDoTexto();
+    const avisoLonge = longe > PINO_LONGE_M && !pinoConfirmado
+      ? `<p class="chk-pino-longe" role="alert">⚠ <span>O pino está a <strong>${longe >= 1000 ? (longe / 1000).toFixed(1).replace('.', ',') + ' km' : longe + ' m'}</strong> do endereço que você digitou (${esc(pontoDoTexto.texto)}). <strong>Confira se o endereço está certo</strong> antes de confirmar.</span></p>` : '';
     box.classList.toggle('ok', pinoConfirmado);
-    box.innerHTML = pinoConfirmado
+    box.classList.toggle('longe', Boolean(avisoLonge));
+    box.innerHTML = avisoLonge + (pinoConfirmado
       ? `<span>✅ <strong>Endereço e local confirmados.</strong> Se mexer no mapa, confirme de novo.</span>${rua}`
       : doPino
         ? `<span class="chk-pergunta">📍 Preenchemos pelo mapa: <strong>${esc([c.rua, c.bairro].filter(Boolean).join(' – '))}</strong>${cidadeUf.cidade ? ` (${esc(cidadeUf.cidade)})` : ''}.<br><strong>O endereço está certo?</strong>${c.numero ? '' : ' Falta só o <strong>número</strong>.'}</span>
            <button type="button" class="btn-primary" id="chk-confirmar-btn">✅ Sim, está certo</button>
            <button type="button" class="btn-outline-sm" id="chk-corrigir-btn">✏️ Não, quero corrigir</button>`
-        : `${rua}<button type="button" class="btn-primary" id="chk-confirmar-btn">✅ Confirmar este local no mapa</button><small>É aqui o seu portão? Se não for, arraste o mapa antes de confirmar.</small>`;
+        : `${rua}<button type="button" class="btn-primary" id="chk-confirmar-btn">✅ Confirmar este local no mapa</button><small>É aqui o seu portão? Se não for, arraste o mapa antes de confirmar.</small>`);
     const b = document.getElementById('chk-confirmar-btn');
     if (b) b.onclick = () => {
       if (doPino && !lerCampos().numero) { showToast('Coloque o número da casa e toque de novo.'); document.getElementById('chk-numero').focus(); return; }

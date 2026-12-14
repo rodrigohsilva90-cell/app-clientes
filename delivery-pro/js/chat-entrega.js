@@ -6,7 +6,7 @@ import { AppState } from './router.js';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const RAPIDAS = {
-  motoboy: ['🚪 Cheguei no portão', '📍 Estou na frente do endereço', '🔔 Pode descer, por favor', '🛵 Estou a caminho', '❓ Não acho o endereço, pode me orientar?'],
+  motoboy: ['🚪 Cheguei no portão', '📍 Estou na frente do endereço', '🔔 Pode descer, por favor', '🛵 Estou a caminho', '❓ Não acho o endereço, pode me orientar?', '🔢 Estou aqui na frente, mas não achei o número/complemento. Pode me confirmar?', '🏢 Deixei seu pedido na portaria, como combinado.'],
   cliente: ['🏃 Já estou descendo', '🏢 Pode deixar na portaria', '🔔 Toque o interfone, por favor', '⏳ Aguarde 2 minutos, por favor', '📍 Vou te esperar no portão']
 };
 const MAX = 300;
@@ -101,8 +101,8 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
 
   const enviar = async (texto) => {
     texto = String(texto || '').trim().slice(0, MAX);
-    if (!texto || enviando) return;
-    if (!aberto) { showToast('O chat foi encerrado: o pedido já foi entregue.'); return; }
+    if (!texto || enviando) return false;
+    if (!aberto) { showToast('O chat foi encerrado: o pedido já foi entregue.'); return false; }
     enviando = true;
     try {
       if (lado === 'cliente') {
@@ -123,9 +123,11 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
       }
       const campo = painel && painel.querySelector('.ce-campo');
       if (campo) campo.value = '';
+      return true;
     } catch (err) {
       console.error(err);
       showToast(err && err.mensagem ? err.mensagem : err && err.code === 'permission-denied' ? 'O chat está fechado para este pedido.' : 'Não foi possível enviar. Confira a internet.');
+      return false;
     } finally {
       enviando = false;
     }
@@ -209,6 +211,8 @@ export function criarChatEntrega({ lojaId, pedidoId, lado, outro }) {
     abrir,
     montarEm,
     atualizarBadges,
+    // Mensagem pronta de 1 toque (botões no card da entrega), sem abrir o chat. Devolve true se enviou.
+    enviarTexto: (t) => enviar(t),
     // Pedido saiu de "em rota" (entregue, cancelado...): fecha o envio
     definirAberto(v) { aberto = !!v; desenharMensagens(); },
     encerrar() { try { parar(); } catch (_) {} if (naoLidasPorPedido.delete(pedidoId)) avisarTotalNaoLidas(); if (inline) { painel = null; inline = false; } else fecharPainel(); }

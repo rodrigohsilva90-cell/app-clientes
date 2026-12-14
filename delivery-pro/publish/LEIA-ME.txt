@@ -991,3 +991,14 @@ v191 (14/12/2026) — 🛵 Lista do motoboy sempre ao vivo + mapa mais perto do 
 - "Combina com sua rota: ≈ +X km" ganhou o "≈" (é estimativa em linha reta). Taxa de entrega e repasse NÃO mudaram (continuam linha reta × 1,35).
 - Testes (tela do motoboy, relógio simulado): ao vivo, reserva vencida volta sozinha, erro religa (espera cresce), conexão morta → pedido novo aparece em até 2 min, voltar ao app reconecta, só memória → reconecta, botão atualiza, sem sinal, rota mais curta (4,2 km em vez de 5,0 km), servidor reserva; claro/escuro sem rolagem para o lado.
 - sw.js: delivery-pro-v191. Publicada em 14/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório; regras do Firebase no ar).
+
+v192 (14/12/2026) — 🗺️ Mapa e aba do motoboy: 6 melhorias seguras (pedido do dono, a partir da especificação técnica)
+- Checkout (js/vitrine.js): se o pino estiver a mais de 300 m do endereço digitado, aparece um aviso para o cliente conferir antes de confirmar.
+- Busca de endereço: se o Nominatim falhar, tenta o Photon (photon.komoot.io), só aceitando resultado no Brasil, na mesma cidade e na mesma rua. Endereço pelo GPS também tem o Photon como reserva. A busca espera 2 s depois de parar de digitar (antes 0,9 s).
+- Motoboy (js/motoboy.js): pedido novo que chega com o motoboy já na rua vai para o fim da fila, com aviso "Reorganizar / Manter assim".
+- Mensagens rápidas pelo chat interno (Cheguei / Não achei o nº / Deixei na portaria). O telefone do cliente continua escondido (js/chat-entrega.js: enviarTexto).
+- Cabeçalho do motoboy mostra "💰 Recebido R$ X" (dinheiro recebido no turno).
+- Conferência antes de sair (maquininha, troco, bebidas/itens): o "Iniciar rota" só libera com tudo marcado.
+- Correção: os 3 setTimeout de invalidateSize do mapa do motoboy agora conferem se o mapa ainda existe.
+- css/styles.css: bloco v192 no fim.
+- sw.js: delivery-pro-v192. Ainda NÃO publicada (esperando o "sim" do dono).

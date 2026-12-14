@@ -51,11 +51,19 @@ const liberadosVistos = new Set();
 const aindaNaLoja = (p) => p.status === 'entrega' && Boolean(p.motoboyCoords && p.motoboyCoords.naLoja);
 const CHAVE_MANUAL = () => `motoboy_ordem_manual_${AppState.lojaId}`;
 let primeiraLeituraFila = true;
+let novosNoFim = [];            // pedidos que entraram no fim da rota com a moto já na rua (aviso "Reorganizar?")
+const conferenciaSaida = new Set(); // itens da conferência antes de sair já marcados (sobrevive a redesenhar a tela)
 const reservaAtiva = (p) => Boolean(p.reservadoPor) && (Date.now() - (p.reservadoEm && p.reservadoEm.toMillis ? p.reservadoEm.toMillis() : 0)) < RESERVA_VALIDA_MS;
 const baixasGuardadas = () => new Set(lerJson(OFFLINE_QUEUE_KEY, []).map(i => i.pedidoId));
 const lerJson = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? padrao; } catch (_) { return padrao; } };
 const gravarJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
 const pago = (p) => p.pagamentoStatus === 'aprovado';
+// 💬 Mensagens prontas de 1 toque no card da entrega: [ícone, texto do botão, mensagem que o cliente recebe]
+const MSG_RAPIDAS = [
+  ['🚪', 'Cheguei', '🚪 Olá! Sou o entregador, já cheguei no endereço.'],
+  ['🔢', 'Não achei o nº', '🔢 Estou aqui na frente, mas não achei o número/complemento. Pode me confirmar?'],
+  ['🏢', 'Deixei na portaria', '🏢 Deixei seu pedido na portaria, como combinado.']
+];
 const FORMA = { dinheiro: 'Dinheiro', cartao_entrega: 'Cartão (maquininha)', cartao: 'Cartão (maquininha)', pix: 'Pix' };
 
 // Motoboy que passou do limite do plano da loja: tela de aviso (o resto do app nem começa)
@@ -100,6 +108,7 @@ function iniciarTelaMotoboy() {
         <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
         <span id="mb-ao-vivo" class="mb-ao-vivo amarelo" role="status" title="Conectando à loja">🟡 Conectando…</span>
         <span class="mb2-troco" title="Troco para os clientes da rota">💵 Troco <strong id="carteira-troco-valor">R$ 0,00</strong></span>
+        <span class="mb2-troco mb2-recebido" id="mb-recebido-box" title="Dinheiro que você recebeu dos clientes neste turno (entrega no acerto com o caixa)">💰 Recebido <strong id="mb-recebido-valor">…</strong></span>
       </div>
     </div>
 
@@ -241,11 +250,23 @@ function ordenarRota(lista) {
   if (!ordemRota.length) { const salva = lerJson(CHAVE_ORDEM(), []); if (Array.isArray(salva)) ordemRota = salva; } // ordem manual sobrevive a recarregar
   const idsAtuais = [...ordemRota].sort().join(',');
   if (ids !== idsAtuais) {
-    // Mudou o que está na bag: calcula de novo a partir de onde a moto está (ou da loja)
-    const ponto = ultimaLeitura || ultimaPosicao || AppState.lojaDados.localizacao || null;
-    ordemRota = otimizarOrdem(lista, ponto).map(p => p.id);
-    gravarJson(CHAVE_ORDEM(), ordemRota);
-    gravarJson(CHAVE_MANUAL(), false);
+    const ficam = ordemRota.filter(id => lista.some(p => p.id === id));
+    const novos = lista.filter(p => !ordemRota.includes(p.id));
+    // 🔒 Já na rua (alguma entrega já saiu da loja): a ordem combinada NÃO muda sozinha. Entregou uma? só sai da lista.
+    // Pedido novo? entra no FIM e o motoboy decide se quer reorganizar (aviso na tela).
+    if (ficam.length && lista.some(p => !aindaNaLoja(p))) {
+      const ultimo = [...ficam].reverse().map(id => lista.find(p => p.id === id)).find(p => p && p.destinoCoords);
+      ordemRota = [...ficam, ...otimizarOrdem(novos, ultimo ? ultimo.destinoCoords : (ultimaLeitura || ultimaPosicao || AppState.lojaDados.localizacao || null)).map(p => p.id)];
+      if (novos.length) novosNoFim = [...new Set([...novosNoFim.filter(id => lista.some(p => p.id === id)), ...novos.map(p => p.id)])];
+      gravarJson(CHAVE_ORDEM(), ordemRota);
+    } else {
+      // Ainda na loja (ou bag nova): calcula de novo a partir de onde a moto está (ou da loja)
+      const ponto = ultimaLeitura || ultimaPosicao || AppState.lojaDados.localizacao || null;
+      ordemRota = otimizarOrdem(lista, ponto).map(p => p.id);
+      novosNoFim = [];
+      gravarJson(CHAVE_ORDEM(), ordemRota);
+      gravarJson(CHAVE_MANUAL(), false);
+    }
   }
   return ordemRota.map(id => lista.find(p => p.id === id)).filter(Boolean);
 }
@@ -276,6 +297,7 @@ function desvioDoPedido(novo) {
 
 function mudarOrdem(novaOrdem, motoboyUid) {
   ordemRota = novaOrdem;
+  novosNoFim = [];
   gravarJson(CHAVE_ORDEM(), ordemRota);
   gravarJson(CHAVE_MANUAL(), true); // o motoboy escolheu: o app não troca mais a ordem sozinho
   minhasEntregas = ordemRota.map(id => minhasEntregas.find(p => p.id === id)).filter(Boolean);
@@ -410,7 +432,7 @@ function atualizarCerca() {
 function mostrarAbaMotoboy(aba) {
   document.querySelectorAll('#mb-abas [data-aba]').forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba));
   document.querySelectorAll('[data-painel]').forEach(p => p.classList.toggle('hidden', p.dataset.painel !== aba));
-  if (aba === 'rota' && mapaMotoboy) setTimeout(() => mapaMotoboy.invalidateSize(), 50);
+  if (aba === 'rota' && mapaMotoboy) setTimeout(() => mapaMotoboy && mapaMotoboy.invalidateSize(), 50);
   if (aba === 'hoje' || aba === 'acerto') carregarExtrato();
 }
 function atualizarAbasMotoboy(qtdDisponiveis) {
@@ -786,7 +808,16 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   // Quem recebe (se for outra pessoa com telefone) é quem o entregador chama na porta
   const zapContato = String(pedido.recebedorWhats || pedido.clienteWhatsapp || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
 
+  const novosAqui = novosNoFim.map(id => minhasEntregas.find(p => p.id === id)).filter(Boolean);
   box.innerHTML = `
+    ${novosAqui.length ? `
+      <div class="card mb-novo-fim" role="status">
+        <span>🆕 ${novosAqui.map(p => `<strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> (${minhasEntregas.indexOf(p) + 1}ª parada)`).join(', ')} ${novosAqui.length > 1 ? 'entraram' : 'entrou'} no <strong>fim da sua rota</strong>. A ordem das outras não mudou.</span>
+        <div class="mb-novo-fim-acoes">
+          <button type="button" class="btn-outline-sm" data-reorganizar>🧭 Reorganizar a rota</button>
+          <button type="button" class="btn-outline-sm" data-manter>👍 Manter assim</button>
+        </div>
+      </div>` : ''}
     ${minhasEntregas.length > 1 ? `
       <div class="card mb-bag mb-detalhe">
         <strong>🎒 Sua bag: ${minhasEntregas.length} entregas</strong>
@@ -851,6 +882,9 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         ${pedido.destinoCoords ? '' : `<span class="mb-atalho-off" title="Telefone protegido">📞<span>${zapContato ? esc(mascararTelefone(zapContato)) : 'Sem telefone'}</span></span>`}
       </div>
       <button type="button" id="btn-avisar-chegada" class="mb-avisar-chegada">${pedido.avisoChegadaSolicitado ? '📣 Loja já avisada · avisar de novo' : '📣 Avisar que cheguei (via loja)'}</button>
+      <div class="mb-msg-rapidas" aria-label="Mensagens prontas para o cliente">
+        ${MSG_RAPIDAS.map(([ic, curto, texto]) => `<button type="button" data-msg-rapida="${esc(texto)}" title="${esc(texto)}"><span aria-hidden="true">${ic}</span>${esc(curto)}</button>`).join('')}
+      </div>
       <a class="mb-maps" href="${mapsUrl}" target="_blank" rel="noopener">ou abrir no Google Maps</a>
       <div id="btn-concluir-entrega" class="mb-deslizar" role="slider" aria-label="Deslize para confirmar a entrega" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
         <span class="mb-deslizar-texto">Deslize para confirmar entrega →</span>
@@ -879,6 +913,22 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       </div>` : ''}
   `;
   box.querySelectorAll('[data-chat]').forEach(b => { b.onclick = () => chats.get(b.dataset.chat)?.abrir(); });
+  // 💬 Mensagem pronta de 1 toque (pelo chat do app: o motoboy não vê o telefone do cliente)
+  box.querySelectorAll('[data-msg-rapida]').forEach(b => {
+    b.onclick = async () => {
+      const chat = chats.get(pedido.id);
+      if (!chat) { showToast('Chat indisponível agora. Tente de novo em instantes.'); return; }
+      b.disabled = true;
+      const ok = await chat.enviarTexto(b.dataset.msgRapida);
+      b.disabled = false;
+      if (ok) { showToast('✅ Mensagem enviada ao cliente.', 2500); try { navigator.vibrate && navigator.vibrate(40); } catch (_) {} }
+    };
+  });
+  box.querySelector('[data-reorganizar]')?.addEventListener('click', () => {
+    mudarOrdem(otimizarOrdem(minhasEntregas, ultimaLeitura || ultimaPosicao || AppState.lojaDados.localizacao).map(p => p.id), motoboyUid);
+    showToast('🧭 Rota reorganizada pelo melhor caminho.', 3000);
+  });
+  box.querySelector('[data-manter]')?.addEventListener('click', () => { novosNoFim = []; assinaturaTela = ''; renderizarEntregaAtiva(pedidoEmRotaAtual, motoboyUid); });
   const btnChegada = document.getElementById('btn-avisar-chegada');
   if (btnChegada) btnChegada.onclick = () => avisarChegadaViaLoja(pedido, btnChegada);
   minhasEntregas.forEach(p => chats.get(p.id)?.atualizarBadges());
@@ -924,7 +974,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
     const piloto = box.classList.toggle('mb-piloto');
     gravarJson('motoboy_detalhes', !piloto);
     document.getElementById('btn-detalhes').textContent = piloto ? '☰ Detalhes: mapa, itens, cliente não atende' : '🛵 Voltar ao Modo Piloto';
-    if (!piloto && mapaMotoboy) setTimeout(() => mapaMotoboy.invalidateSize(), 50);
+    if (!piloto && mapaMotoboy) setTimeout(() => mapaMotoboy && mapaMotoboy.invalidateSize(), 50);
   };
   if (!box.classList.contains('mb-piloto')) document.getElementById('btn-detalhes').textContent = '🛵 Voltar ao Modo Piloto';
   // Mapa em tela cheia: a seta e a rua ficam em cima, o endereço embaixo
@@ -1191,6 +1241,9 @@ function renderizarPlanoRota(box, motoboyUid) {
   const troco = lista.reduce((a, p) => a + trocoDoPedido(p), 0);
   const falta = faltaTroco(lista);
   const manual = lerJson(CHAVE_MANUAL(), false);
+  const conferir = itensConferencia(lista, troco);
+  const chaveConf = (k) => `${lista.map(p => p.id).sort().join(',')}|${k}`;
+  const faltaConferir = () => conferir.filter(([k]) => !conferenciaSaida.has(chaveConf(k))).length;
   box.innerHTML = `
     <div class="card mb-plano">
       <div class="mb-plano-topo"><span class="badge">🏪 AINDA NA LOJA</span><strong>🎒 ${lista.length} ${lista.length > 1 ? 'entregas' : 'entrega'} na bag</strong></div>
@@ -1220,9 +1273,13 @@ function renderizarPlanoRota(box, motoboyUid) {
         <small>Sem troco você chega no cliente e não consegue receber. Peça ao caixa para registrar <b>Enviar troco</b>: a rota libera sozinha.${trocoComigo() ? ` Você já está com ${formatarCentavos(trocoComigo())} da loja.` : ''}</small>
         <button type="button" class="btn-outline-sm" data-troco-proprio>Já estou com o troco (dinheiro meu)</button>
       </div>` : troco ? `<p class="mb-troco-ok">✅ Troco garantido${lista.some(p => p.trocoProprio && trocoDoPedido(p)) ? ' (parte com dinheiro seu)' : ''}</p>` : ''}
+      ${conferir.length && !falta ? `<div class="mb-conferir" id="mb-conferir">
+        <strong>✅ Antes de sair, confira na bag:</strong>
+        ${conferir.map(([k, txt]) => `<label class="mb-conferir-item"><input type="checkbox" data-conf="${esc(k)}" ${conferenciaSaida.has(chaveConf(k)) ? 'checked' : ''} /><span>${txt}</span></label>`).join('')}
+      </div>` : ''}
       ${lista.length < maxRota() && !turnoEncerrado ? `<p class="gc-dica">Cabe mais ${maxRota() - lista.length} na bag. Quer aproveitar a viagem? Veja <a href="#" data-ver-fila>📦 Assumir entrega</a> antes de sair.</p>` : ''}
       ${falta ? `<div class="mb-deslizar mb-deslizar-travado" aria-disabled="true"><span class="mb-deslizar-texto">🔒 Pegue o troco para sair</span><span class="mb-deslizar-bola">💵</span></div>`
-      : `<div id="btn-iniciar-rota" class="mb-deslizar mb-deslizar-iniciar" role="slider" aria-label="Deslize para iniciar a rota" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+      : `<div id="btn-iniciar-rota" class="mb-deslizar mb-deslizar-iniciar${faltaConferir() ? ' mb-deslizar-pendente' : ''}" role="slider" aria-label="Deslize para iniciar a rota" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
         <span class="mb-deslizar-texto">Deslize para iniciar rota →</span>
         <span class="mb-deslizar-bola">🛵</span>
       </div>`}
@@ -1238,7 +1295,26 @@ function renderizarPlanoRota(box, motoboyUid) {
   });
   box.querySelector('[data-ver-fila]')?.addEventListener('click', (e) => { e.preventDefault(); mostrarAbaMotoboy('fila'); });
   box.querySelector('[data-troco-proprio]')?.addEventListener('click', (e) => confirmarTrocoProprio(e.currentTarget, motoboyUid));
-  ligarDeslizar(document.getElementById('btn-iniciar-rota'), () => iniciarRota(motoboyUid));
+  const trilho = document.getElementById('btn-iniciar-rota');
+  const pintarTrilho = () => {
+    if (!trilho) return;
+    const n = faltaConferir();
+    trilho.classList.toggle('mb-deslizar-pendente', Boolean(n));
+    trilho.querySelector('.mb-deslizar-texto').textContent = n ? `Confira ${n} ${n > 1 ? 'itens' : 'item'} acima para sair` : 'Deslize para iniciar rota →';
+  };
+  box.querySelectorAll('[data-conf]').forEach(c => {
+    c.onchange = () => { const k = chaveConf(c.dataset.conf); if (c.checked) conferenciaSaida.add(k); else conferenciaSaida.delete(k); pintarTrilho(); };
+  });
+  pintarTrilho();
+  ligarDeslizar(trilho, () => {
+    if (faltaConferir()) {
+      showToast('✅ Marque a conferência da bag antes de sair.', 4000);
+      document.getElementById('mb-conferir')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch (_) {}
+      return;
+    }
+    iniciarRota(motoboyUid);
+  });
 
   // Mapa: loja, as entregas numeradas na ordem e o caminho pelas ruas passando por todas
   setTimeout(async () => {
@@ -1283,6 +1359,21 @@ function renderizarPlanoRota(box, motoboyUid) {
       resumo.innerHTML += ` · <strong>${km(total)}</strong> em linha reta`;
     }
   }, 60);
+}
+
+// ✅ Conferência antes de sair: maquininha (se tem cartão a cobrar), troco e bebidas/itens. [chave, texto HTML]
+const RE_BEBIDA = /\b(refri|refrigerante|coca|guaran[aá]|fanta|sprite|pepsi|suco|cerveja|chopp?|[aá]gua|bebida|lata|long ?neck|energ[eé]tico|ch[aá] gelado|\d+(,\d+)?\s?(ml|l|litros?))\b/i;
+function itensConferencia(lista, troco) {
+  const itens = [];
+  const cartao = lista.filter(p => !pago(p) && /cartao/.test(p.formaPagamento || ''));
+  if (cartao.length) itens.push(['maquininha', `💳 Levar a <strong>maquininha</strong> (${cartao.length} ${cartao.length > 1 ? 'pedidos' : 'pedido'} no cartão: ${formatarCentavos(cartao.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0))})`]);
+  if (troco) itens.push(['troco', `💵 Contei o <strong>troco: ${formatarCentavos(troco)}</strong>`]);
+  const bebidas = [];
+  let qtd = 0;
+  lista.forEach(p => (p.itens || []).forEach(i => { qtd += Number(i.quantidade) || 1; if (RE_BEBIDA.test(String(i.nome || ''))) bebidas.push(`${Number(i.quantidade) || 1}x ${esc(i.nome)}`); }));
+  if (bebidas.length) itens.push(['bebidas', `🥤 Conferi as <strong>bebidas</strong>: ${bebidas.slice(0, 6).join(', ')}${bebidas.length > 6 ? '…' : ''}`]);
+  else if (qtd) itens.push(['itens', `📦 Conferi os <strong>${qtd} ${qtd > 1 ? 'itens' : 'item'}</strong> ${lista.length > 1 ? `dos ${lista.length} pedidos` : 'do pedido'}`]);
+  return itens;
 }
 
 // O motoboy é quem diz que saiu: recalcula a ordem a partir de onde ele está, avisa os clientes e
@@ -1744,6 +1835,9 @@ async function carregarExtrato() {
 function desenharPlacar() {
   const box = document.getElementById('mb-placar');
   const e = extratoAtual;
+  // 💰 Topo da tela: dinheiro recebido dos clientes no turno (atualiza ~3 s depois de cada entrega)
+  const recEl = document.getElementById('mb-recebido-valor');
+  if (recEl && e) recEl.textContent = formatarCentavos(Number(e.dinheiroRecebidoCentavos) || 0);
   desenharHoje(document.getElementById('mb-hoje'), e, val);
   if (!box || !e) return;
   const eraEncerrado = turnoEncerrado;

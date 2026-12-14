@@ -4166,3 +4166,23 @@ html[data-theme="dark"] .ce-aviso-inicio, html[data-theme="dark"] .aviso-enderec
 .mb-atualizar-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
 .mb-atualizar-linha .btn-outline-sm { width: auto; white-space: nowrap; }
 .mb-atualizar-linha small { margin: 0; }
+
+/* v192 — pino longe do endereço, conferência antes de sair, pedido novo no fim, mensagens prontas */
+.chk-confirmar.longe { border-color: #d97706; }
+.chk-pino-longe { display: flex; gap: 6px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: 10px; background: #fef3c7; color: #78350f; font-size: 14px; line-height: 1.35; }
+[data-theme="dark"] .chk-pino-longe { background: rgba(217,119,6,.18); color: #fcd34d; }
+.mb2-recebido { color: #15803d; background: rgba(22,163,74,.12); }
+[data-theme="dark"] .mb2-recebido { color: #4ade80; }
+.mb-conferir { display: grid; gap: 8px; margin: 10px 0; padding: 10px 12px; border: 2px solid var(--primary); border-radius: 12px; }
+.mb-conferir > strong { font-size: 15px; }
+.mb-conferir-item { display: flex; gap: 10px; align-items: center; min-height: 52px; padding: 6px 10px; border-radius: 10px; background: var(--bg); font-size: 16px; line-height: 1.3; cursor: pointer; margin: 0; font-weight: 500; }
+.mb-conferir-item input { width: 26px; height: 26px; flex: 0 0 26px; accent-color: #16a34a; margin: 0; }
+.mb-conferir-item:has(input:checked) { background: rgba(22,163,74,.12); }
+.mb-deslizar.mb-deslizar-pendente { background: #94a3b8; }
+.mb-novo-fim { display: grid; gap: 8px; border: 2px solid #2563eb; background: rgba(37,99,235,.08); font-size: 15px; line-height: 1.35; }
+.mb-novo-fim-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.mb-novo-fim-acoes .btn-outline-sm { flex: 1 1 140px; min-height: 48px; }
+.mb-msg-rapidas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.mb-msg-rapidas button { min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; padding: 4px; cursor: pointer; line-height: 1.15; }
+.mb-msg-rapidas button span { font-size: 20px; }
+.mb-msg-rapidas button:disabled { opacity: .5; }
