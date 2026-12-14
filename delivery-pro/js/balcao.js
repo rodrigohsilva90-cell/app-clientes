@@ -41,6 +41,7 @@ let pedidosConhecidos = new Set();
 let ultimosPedidos = [];
 let concluidosHoje = [];
 let estadoCaixa = { caixaAberto: false };
+let trocoDepoisDeAbrir = 0; // pediu troco com o caixa fechado: abre a tela do troco assim que o caixa abrir
 let papel = null;
 
 const MIN_ALERTA = 5;     // pedido novo sem aceite: alerta e campainha repetindo
@@ -129,7 +130,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>
         ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
         ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
-        <button id="btn-troco-motoboy" class="pt-tile" type="button" hidden><i>💵</i><span>Troco ao motoboy</span></button>
+        <button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>
         <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
       </div>
       <div class="pt-grupo">Loja</div>
@@ -301,7 +302,33 @@ export async function iniciarBalcao(opcoes = {}) {
   escutarPedidosDeAjuda();
   // Dono e gerente lançam despesa/sangria pela Central do caixa (um botão só); o caixa (balcão) tem o atalho
   if (document.getElementById('btn-despesa')) document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono });
-  document.getElementById('btn-troco-motoboy').onclick = () => abrirTrocoMotoboy({ turnoId: estadoCaixa && estadoCaixa.caixaAberto ? estadoCaixa.turnoId : null, terminalId: (estadoCaixa && estadoCaixa.terminalId) || null });
+  // 💵 Troco ao motoboy: o botão fica sempre à vista. Com o caixa fechado, oferece abrir o caixa e já segue para o troco.
+  const abrirTrocoDoCaixa = () => abrirTrocoMotoboy({ turnoId: estadoCaixa.turnoId, terminalId: estadoCaixa.terminalId || null });
+  document.getElementById('btn-troco-motoboy').onclick = () => {
+    if (estadoCaixa && estadoCaixa.caixaAberto) { abrirTrocoDoCaixa(); return; }
+    if (document.getElementById('troco-caixa-fechado')) return;
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.id = 'troco-caixa-fechado';
+    ov.innerHTML = `<div class="card gc-form tm-janela tm-caixa-fechado" role="dialog" aria-modal="true" aria-labelledby="tcf-titulo">
+        <div class="tm-topo"><h3 id="tcf-titulo">💵 Troco para o motoboy</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
+        <p class="tm-explica">O caixa está <strong>fechado</strong>. O troco sai da gaveta, então primeiro é preciso abrir o caixa.</p>
+        <button class="btn-primary tm-enviar" type="button" data-abrir>🔓 Abrir caixa agora</button>
+        <button class="btn-outline-sm" type="button" data-fechar>Agora não</button>
+      </div>`;
+    document.body.appendChild(ov);
+    const fechar = () => ov.remove();
+    ov.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
+    ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+    ov.querySelector('[data-abrir]').onclick = async () => {
+      fechar();
+      trocoDepoisDeAbrir = Date.now();
+      const abriu = await abrirCaixa();
+      if (!abriu) { trocoDepoisDeAbrir = 0; return; }
+      if (!campainhaAtiva) ativarSomEWakeLock();
+      if (estadoCaixa && estadoCaixa.caixaAberto && trocoDepoisDeAbrir) { trocoDepoisDeAbrir = 0; abrirTrocoDoCaixa(); }
+    };
+  };
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
   // 🆘 Suporte remoto em andamento (lembrete neste aparelho): mostra a faixa "Suporte online" no topo
   if (ehDono && !AppState.suporteSessao) { try { if (Number(localStorage.getItem(`dp_suporte_${AppState.lojaId}`)) > Date.now()) import('./suporte.js').then(m => m.atualizarFaixa()).catch(() => {}); } catch (_) {} }
@@ -336,8 +363,11 @@ export async function iniciarBalcao(opcoes = {}) {
     btn.disabled = false;
     const btnDesp = document.getElementById('btn-despesa');
     if (btnDesp) btnDesp.hidden = !estado.caixaAberto;
-    const btnTroco = document.getElementById('btn-troco-motoboy');
-    if (btnTroco) btnTroco.hidden = !estado.caixaAberto;
+    // Pediu troco com o caixa fechado e acabou de abrir: segue direto para a tela do troco
+    if (estado.caixaAberto && trocoDepoisDeAbrir && Date.now() - trocoDepoisDeAbrir < 5 * 60000) {
+      trocoDepoisDeAbrir = 0;
+      setTimeout(() => abrirTrocoMotoboy({ turnoId: estado.turnoId, terminalId: estado.terminalId || null }), 300);
+    }
     if (estado.caixaAberto) {
       const desde = estado.abertoEm?.toDate ? estado.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
       chipStatus(status, 'ok', `Caixa aberto${desde ? ` desde ${desde}` : ''}`);

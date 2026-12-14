@@ -1421,47 +1421,84 @@ function abrirDelivery() {
   const box = m.el.querySelector('[data-conteudo]');
   let vendasTurno = [];
   let pararVendas = null;
+  let filtro = null; // 'novo' | 'preparo' | 'pronto' | null (todos): os contadores viram filtro
+  const abertosItens = new Set();
+  let verVendas = false;
+  const minDesde = (t) => { const ms = t?.toMillis ? t.toMillis() : (t ? Date.parse(t) : 0); return ms ? Math.max(0, Math.round((Date.now() - ms) / 60000)) : null; };
+  const haMin = (t) => { const n = minDesde(t); return n === null ? '' : n < 1 ? 'agora' : n < 60 ? `há ${n} min` : `há ${Math.floor(n / 60)} h ${n % 60} min`; };
+  const trocoDe = (p) => (p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0);
+  const pagamentoDe = (p) => (p.plataforma ? `📱 pago no ${esc(nomeApp(p))}` : p.pagamentoStatus === 'aprovado' ? '✅ pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || ''));
+  const numero = (p) => `#${esc(p.numeroPedido || p.id.slice(0, 4))}`;
+  const nome1 = (p) => esc(String(p.clienteNome || '').split(/\s+/)[0]);
+  const bairro = (p) => esc((p.enderecoPartes && p.enderecoPartes.bairro) || '');
+  const itensDe = (p) => (abertosItens.has(p.id) ? `<ul class="pdv-del-itens">${(p.itens || []).map(i => `<li>${esc(i.quantidade)}x ${esc(i.nome)}${i.detalhes?.length ? ` <small>(${esc(i.detalhes.join(', '))})</small>` : ''}</li>`).join('') || '<li>Sem itens</li>'}${p.observacao ? `<li class="pdv-del-obs">📝 ${esc(p.observacao)}</li>` : ''}</ul>` : '');
+  const secao = (titulo, n, corpo, vazio) => (n ? `<h4>${titulo} (${n})</h4>${corpo}` : `<p class="pdv-del-vazio">${titulo}: ${vazio}</p>`);
   const render = () => {
     const ret = retiradasParaCobrar();
     const rua = pedidosAbertos.filter(p => p.status === 'entrega');
     const naLoja = entregasNaLoja();
     const qtd = (et) => naLoja.filter(p => etapaEntrega(p) === et).length;
+    const ORDEM = { novo: 0, preparo: 1, pronto: 2 };
+    const lista = (filtro ? naLoja.filter(p => etapaEntrega(p) === filtro) : naLoja).slice().sort((a, b) => (ORDEM[etapaEntrega(a)] ?? 3) - (ORDEM[etapaEntrega(b)] ?? 3));
+    const NOME_ETAPA = { novo: 'Novos', preparo: 'Em preparo', pronto: 'Prontos p/ motoboy' };
     const botaoEtapa = (p) => {
       const et = etapaEntrega(p);
-      if (et === 'novo') return `<button type="button" class="btn-primary" data-aceitar="${esc(p.id)}">✅ Aceitar pedido</button>`;
-      if (et === 'preparo') return `<button type="button" class="btn-primary" data-pronto="${esc(p.id)}">📦 Marcar pronto</button>`;
-      return `<button type="button" class="btn-primary" data-despachar="${esc(p.id)}">🛵 Vincular motoboy / Sair p/ entrega</button>`;
+      if (et === 'novo') return `<button type="button" class="btn-primary pdv-del-passo" data-aceitar="${esc(p.id)}">✅ Aceitar</button>`;
+      if (et === 'preparo') return `<button type="button" class="btn-primary pdv-del-passo" data-pronto="${esc(p.id)}">📦 Está pronto</button>`;
+      return `<button type="button" class="btn-primary pdv-del-passo" data-despachar="${esc(p.id)}">🛵 Escolher motoboy</button>`;
+    };
+    const contador = (et, icone) => `<button type="button" class="pdv-del-cont${qtd(et) ? ' tem-' + et : ''}${filtro === et ? ' ativo' : ''}" data-filtro="${et}" aria-pressed="${filtro === et}"><strong>${icone} ${qtd(et)}</strong><small>${NOME_ETAPA[et]}</small></button>`;
+    const cardLoja = (p) => {
+      const t = trocoDe(p);
+      return `<div class="pdv-del-card pdv-del-${etapaEntrega(p)}">
+        <div class="pdv-del-cab"><strong>${numero(p)} · ${nome1(p)}</strong><span>${reais(p.totalCentavos)}</span></div>
+        <small>${bairro(p) ? '📍 ' + bairro(p) + ' · ' : ''}${haMin(p.criadoEm)}${p.canal === 'balcao' ? ' · balcão/telefone' : ' · site'}${p.reservadoPor ? ' · 📌 reservado' : ''}</small>
+        <small>💳 ${pagamentoDe(p)}</small>
+        ${t ? `<div class="pdv-del-troco">💵 Levar troco ${reais(t)} <small>(cliente paga com ${reais(p.trocoParaCentavos)})</small></div>` : ''}
+        ${itensDe(p)}
+        <div class="pdv-del-acoes"><button type="button" class="btn-outline-sm" data-itens="${esc(p.id)}">${abertosItens.has(p.id) ? 'Esconder itens' : 'Ver itens'}</button>${botaoEtapa(p)}</div>
+      </div>`;
     };
     box.innerHTML = `
       <div class="pdv-del-topo"><h3>🔔 Delivery</h3><button type="button" class="btn-outline-sm" data-fechar-modal>✕</button></div>
       <h4>🛵 Pedidos de entrega na loja (${naLoja.length})</h4>
-      <div class="pdv-del-contadores">
-        <div class="${qtd('novo') ? 'tem' : ''}"><strong>${qtd('novo')}</strong><small>Novos</small></div>
-        <div><strong>${qtd('preparo')}</strong><small>Em preparo</small></div>
-        <div class="${qtd('pronto') ? 'pronto' : ''}"><strong>${qtd('pronto')}</strong><small>Prontos p/ motoboy</small></div>
+      <div class="pdv-del-contadores" role="group" aria-label="Mostrar só">
+        ${contador('novo', '🆕')}<span class="pdv-del-seta" aria-hidden="true">→</span>${contador('preparo', '🍳')}<span class="pdv-del-seta" aria-hidden="true">→</span>${contador('pronto', '📦')}
       </div>
-      ${naLoja.map(p => `<div class="pdv-del-linha pdv-del-${etapaEntrega(p)}">
-        <span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${reais(p.totalCentavos)}
-          <small>${esc((p.enderecoPartes && p.enderecoPartes.bairro) || '')}${p.canal === 'balcao' ? ' · balcão/telefone' : ' · site'} · ${p.plataforma ? `📱 pago no ${esc(nomeApp(p))}` : p.pagamentoStatus === 'aprovado' ? '✅ pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.reservadoPor ? ' · 📌 reservado' : ''}</small></span>
-        ${botaoEtapa(p)}
-      </div>`).join('') || '<p class="gc-dica">Nenhum pedido de entrega na loja agora.</p>'}
-      <h4>🏪 Retiradas para cobrar (${ret.length})</h4>
-      ${ret.map(p => `<div class="pdv-del-linha">
+      ${filtro ? `<p class="pdv-del-filtro">Mostrando só: <strong>${NOME_ETAPA[filtro]}</strong> <button type="button" class="tm-link" data-filtro="">Ver todos</button></p>` : ''}
+      ${lista.map(cardLoja).join('') || `<p class="pdv-del-vazio">${filtro ? `Nenhum pedido em “${NOME_ETAPA[filtro]}”.` : 'Nenhum pedido de entrega na loja agora.'}</p>`}
+      ${secao('🛵 Na rua', rua.length, rua.map(p => {
+        const t = trocoDe(p);
+        return `<div class="pdv-del-card pdv-del-rua">
+          <div class="pdv-del-cab"><strong>${numero(p)} · 🛵 ${esc(p.motoboyNome || 'motoboy')}</strong><span>${reais(p.totalCentavos)}</span></div>
+          <small>${bairro(p) ? '📍 ' + bairro(p) + ' · ' : ''}${p.saiuParaEntregaEm ? 'saiu ' + haMin(p.saiuParaEntregaEm) : 'na rua'} · 💳 ${pagamentoDe(p)}</small>
+          ${t ? `<div class="pdv-del-troco">💵 Leva troco ${reais(t)}</div>` : ''}
+          ${p.pagamentoStatus === 'aprovado' ? '' : `<div class="pdv-del-acoes"><button type="button" class="btn-outline-sm" data-forma-real="${esc(p.id)}" title="O cliente pagou de outro jeito">💱 Cliente pagou diferente</button></div>`}
+        </div>`;
+      }).join(''), 'nenhuma entrega')}
+      ${secao('🏪 Retiradas para cobrar', ret.length, ret.map(p => `<div class="pdv-del-linha">
         <span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${reais(p.totalCentavos)}
           <small>${p.plataforma ? `📱 já pago no ${esc(nomeApp(p))}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : p.pagamentoStatus === 'aprovado' ? '✅ já pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.status === 'novo' ? ' · aguardando aceite' : p.pronto ? ' · pronto' : ' · em preparo'}${p.clienteChegouEm ? ' · 🙋 chegou' : ''}</small></span>
         <button type="button" class="btn-primary" data-cobrar="${esc(p.id)}">${p.pagamentoStatus === 'aprovado' ? '✅ Entregar' : '💰 Cobrar'}</button>
-      </div>`).join('') || '<p class="gc-dica">Nenhuma retirada esperando.</p>'}
-      <h4>🛵 Entregas na rua (${rua.length})</h4>
-      ${rua.map(p => `<div class="pdv-del-linha"><span><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> ${esc(p.motoboyNome || 'motoboy')} · ${reais(p.totalCentavos)} <small>${esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}${p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? ` · levar troco ${reais(p.trocoParaCentavos - p.totalCentavos)}` : ''}</small></span>
-        ${p.pagamentoStatus === 'aprovado' ? '' : `<button type="button" class="btn-outline-sm" data-forma-real="${esc(p.id)}" title="O cliente pagou de outro jeito">💱 Forma</button>`}</div>`).join('') || '<p class="gc-dica">Nenhuma entrega na rua.</p>'}
-      <button type="button" class="btn-outline-sm pdv-largo" data-acertos>${cadeadoPro('🛵 Troco e acerto dos motoboys')}</button>
-      <button type="button" class="btn-outline-sm pdv-largo" data-equipe-pagar>${cadeadoPro('💰 Equipe: a pagar (garçons e motoboys)')}</button>
-      <h4>🧾 Vendas do balcão neste turno (${vendasTurno.length})</h4>
-      ${!estado.turnoId ? '<p class="gc-dica">Abra o caixa para ver as vendas do turno.</p>' : vendasTurno.slice(0, 40).map(p => `<div class="pdv-del-linha">
+      </div>`).join(''), 'nenhuma esperando')}
+      <h4>💰 Dinheiro dos motoboys</h4>
+      <div class="pdv-del-dinheiro">
+        <button type="button" class="btn-outline-sm pdv-largo" data-troco-moto>💵 Dar troco ao motoboy</button>
+        <button type="button" class="btn-outline-sm pdv-largo" data-acertos>${cadeadoPro('🧾 Acerto dos motoboys')}</button>
+        <button type="button" class="btn-outline-sm pdv-largo" data-equipe-pagar>${cadeadoPro('💰 Equipe a pagar')}</button>
+      </div>
+      ${!estado.turnoId ? '<p class="pdv-del-vazio">🧾 Vendas do balcão: abra o caixa para ver as vendas do turno.</p>' : `
+      <button type="button" class="btn-outline-sm pdv-largo pdv-del-vervendas" data-ver-vendas aria-expanded="${verVendas}">${verVendas ? '▾' : '▸'} 🧾 ${verVendas ? 'Esconder' : 'Ver'} vendas do balcão (${vendasTurno.length})</button>
+      ${verVendas ? (vendasTurno.slice(0, 40).map(p => `<div class="pdv-del-linha">
         <span><strong>#${esc(p.numeroPedido || '')}</strong> ${p.criadoEm?.toDate ? p.criadoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''} · ${reais(p.totalCentavos)} <small>${esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}</small></span>
-        <span class="pdv-del-botoes"><button type="button" class="btn-outline-sm" data-reimp="${esc(p.id)}">🖨</button><button type="button" class="btn-outline-sm gc-perigo" data-estornar="${esc(p.id)}">Estornar</button></span>
-      </div>`).join('') || '<p class="gc-dica">Nenhuma venda ainda.</p>'}`;
+        <span class="pdv-del-botoes"><button type="button" class="btn-outline-sm" data-reimp="${esc(p.id)}">🖨 Reimprimir</button><button type="button" class="btn-outline-sm gc-perigo" data-estornar="${esc(p.id)}">Estornar</button></span>
+      </div>`).join('') || '<p class="pdv-del-vazio">Nenhuma venda ainda.</p>') : ''}`}`;
     box.querySelector('[data-fechar-modal]').onclick = () => m.fechar();
+    box.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { const f = b.dataset.filtro || null; filtro = filtro === f ? null : f; render(); });
+    box.querySelectorAll('[data-itens]').forEach(b => b.onclick = () => { const id = b.dataset.itens; if (abertosItens.has(id)) abertosItens.delete(id); else abertosItens.add(id); render(); });
+    const bv = box.querySelector('[data-ver-vendas]');
+    if (bv) bv.onclick = () => { verVendas = !verVendas; render(); };
+    box.querySelector('[data-troco-moto]').onclick = () => { if (!estado.caixaAberto || !estado.turnoId) { showToast('Abra o caixa primeiro: o troco sai da gaveta.'); return; } m.fechar(); enviarTrocoMotoboy(); };
     box.querySelector('[data-acertos]').onclick = () => { if (!exigirPro('O acerto dos motoboys')) return; m.fechar(); abrirAcertos(contextoAcerto()); };
     box.querySelector('[data-equipe-pagar]').onclick = () => { if (!exigirPro('O pagamento da equipe')) return; m.fechar(); abrirEquipeAPagar(contextoAcerto()); };
     box.querySelectorAll('[data-cobrar]').forEach(b => b.onclick = () => cobrarRetirada(pedidosAbertos.find(p => p.id === b.dataset.cobrar), m));

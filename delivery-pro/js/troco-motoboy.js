@@ -20,10 +20,11 @@ async function api(corpo) {
   return d;
 }
 
-const NOMES_STATUS = { entrega: 'em rota', preparo: 'em preparo', novo: 'novo' };
+const NOMES_STATUS = { entrega: 'na rua', preparo: 'em preparo', novo: 'novo' };
 
 /**
- * Abre a janela. turnoId/terminalId = caixa de onde o dinheiro sai. aoEnviar(resposta) é chamado depois de gravar.
+ * Abre a janela em 3 passos: 1) qual motoboy, 2) pedidos dele que precisam de troco, 3) valor a entregar.
+ * turnoId/terminalId = caixa de onde o dinheiro sai. aoEnviar(resposta) é chamado depois de gravar.
  */
 export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar = null, uid = null, centavos = 0, pedidoId = null, obs = '' } = {}) {
   if (!turnoId) { showToast('Abra o caixa primeiro: o troco sai da gaveta.'); return; }
@@ -34,34 +35,42 @@ export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar 
   overlay.innerHTML = `
     <form class="card gc-form tm-janela" role="dialog" aria-modal="true" aria-labelledby="tm-titulo" novalidate>
       <div class="tm-topo">
-        <h3 id="tm-titulo">💵 Enviar troco ao motoboy</h3>
+        <h3 id="tm-titulo">💵 Troco para o motoboy</h3>
         <button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button>
       </div>
-      <p class="gc-dica">Sai da gaveta agora e <strong>volta no acerto</strong> do motoboy. Não conta como sangria nem despesa.</p>
-      <label for="tm-motoboy">Motoboy</label>
-      <select id="tm-motoboy" data-motoboy disabled><option>Carregando entregadores…</option></select>
-      <label for="tm-valor">Valor do troco (R$)</label>
-      <input id="tm-valor" data-valor type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" />
-      <div class="tm-rapidos" role="group" aria-label="Somar valor">
-        <button type="button" data-somar="2000">+R$ 20</button>
-        <button type="button" data-somar="5000">+R$ 50</button>
-        <button type="button" data-somar="10000">+R$ 100</button>
-        <button type="button" data-zerar class="tm-zerar">Limpar</button>
+      <p class="tm-explica">O dinheiro sai da gaveta agora e <strong>volta quando o motoboy fizer o acerto</strong>.</p>
+      <div class="tm-passo"><span class="tm-n">1</span>Para qual motoboy?</div>
+      <div class="tm-motos" data-motos role="radiogroup" aria-label="Motoboy"><p class="gc-dica">Carregando motoboys…</p></div>
+      <div class="tm-passo"><span class="tm-n">2</span>Pedidos que precisam de troco</div>
+      <div data-peds></div>
+      <div class="tm-passo"><span class="tm-n">3</span>Entregar ao motoboy</div>
+      <div class="tm-valor-box">
+        <strong class="tm-valor" data-tm-total>R$ 0,00</strong>
+        <div data-conta class="tm-conta"></div>
+        <button type="button" class="tm-link" data-mudar>✏️ Mudar valor</button>
       </div>
-      <label for="tm-pedido">Pedido vinculado <small>(opcional)</small></label>
-      <select id="tm-pedido" data-pedido><option value="">— Nenhum —</option></select>
-      <div data-troco-info aria-live="polite"></div>
-      <label for="tm-obs">Observação <small>(opcional)</small></label>
-      <input id="tm-obs" data-obs type="text" maxlength="80" autocomplete="off" placeholder="Ex.: troco para nota de R$ 100" />
-      <button class="btn-primary tm-enviar" type="submit" data-enviar disabled>💵 Enviar troco</button>
+      <div class="tm-manual hidden" data-manual>
+        <label for="tm-valor">Valor do troco (R$)</label>
+        <input id="tm-valor" data-valor type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" />
+        <small class="tm-dica-somar">Os botões abaixo <strong>somam</strong> ao valor do campo.</small>
+        <div class="tm-rapidos" role="group" aria-label="Somar valor">
+          <button type="button" data-somar="2000">+R$ 20</button>
+          <button type="button" data-somar="5000">+R$ 50</button>
+          <button type="button" data-somar="10000">+R$ 100</button>
+          <button type="button" data-zerar class="tm-zerar">Limpar</button>
+        </div>
+        <button type="button" class="tm-link" data-auto>↩ Voltar ao valor dos pedidos</button>
+      </div>
+      <button type="button" class="tm-link" data-mostrar-obs>+ Observação</button>
+      <input id="tm-obs" data-obs class="hidden" type="text" maxlength="60" autocomplete="off" placeholder="Ex.: troco em notas de R$ 10" aria-label="Observação" />
+      <button class="btn-primary tm-enviar" type="submit" data-enviar disabled>Escolha o motoboy</button>
     </form>`;
   document.body.appendChild(overlay);
   const $ = (q) => overlay.querySelector(q);
   const form = overlay.querySelector('form');
-  const selMoto = $('[data-motoboy]');
-  const selPed = $('[data-pedido]');
   const campo = $('[data-valor]');
   let opcoes = { entregadores: [], pedidos: [] };
+  const st = { uid: null, marcados: new Set(), manual: false };
 
   const fechar = () => { overlay.remove(); document.removeEventListener('keydown', teclas, true); };
   // Esc fecha; as teclas do PDV não disparam por baixo da janela
@@ -74,111 +83,129 @@ export function abrirTrocoMotoboy({ turnoId = null, terminalId = null, aoEnviar 
   $('[data-fechar]').onclick = fechar;
   overlay.addEventListener('click', (e) => { if (e.target === overlay) fechar(); });
 
+  const primeiroNome = (n) => String(n || '').trim().split(/\s+/)[0] || 'Motoboy';
+  const ent = () => (opcoes.entregadores || []).find(x => x.uid === st.uid) || null;
+  const comTroco = () => (opcoes.pedidos || []).filter(p => p.trocoCentavos > 0);
+  const dele = () => comTroco().filter(p => p.motoboyId === st.uid);
+  const semMotoboy = () => comTroco().filter(p => !p.motoboyId);
+  const nomePed = (p) => `#${esc(p.numero || p.id.slice(0, 5))}`;
+  // Quanto entregar agora: soma dos pedidos marcados menos o troco da loja que ele já leva
+  const conta = () => {
+    const soma = comTroco().filter(p => st.marcados.has(p.id)).reduce((a, p) => a + p.trocoCentavos, 0);
+    const leva = (ent() && ent().trocoCentavos) || 0;
+    return { soma, leva, falta: Math.max(0, soma - leva) };
+  };
+  const valor = () => (st.manual ? paraCentavos(campo.value) : conta().falta);
+
+  const desenharMotos = () => {
+    const box = $('[data-motos]');
+    const ents = opcoes.entregadores || [];
+    if (!ents.length) { box.innerHTML = '<p class="gc-dica">Nenhum motoboy cadastrado. Cadastre em ⚙ Configurações → Equipe.</p>'; return; }
+    box.innerHTML = ents.map(e => `<button type="button" role="radio" aria-checked="${e.uid === st.uid}" class="tm-moto${e.uid === st.uid ? ' ativo' : ''}" data-uid="${esc(e.uid)}" ${e.encerrado ? 'disabled' : ''}>
+        <strong>🛵 ${esc(e.nome)}</strong>
+        <small>${e.encerrado ? 'Encerrou o turno: falta o acerto' : `${e.emRota ? `${e.emRota} ${e.emRota > 1 ? 'entregas' : 'entrega'} na mão` : 'Sem entrega na mão'}${e.trocoCentavos ? ` · já leva ${formatarCentavos(e.trocoCentavos)}` : ''}`}</small>
+      </button>`).join('');
+    box.querySelectorAll('[data-uid]').forEach(b => { b.onclick = () => escolherMoto(b.dataset.uid); });
+  };
+  const escolherMoto = (uidNovo) => {
+    st.uid = uidNovo;
+    // Marca sozinho os pedidos dele que precisam de troco
+    st.marcados = new Set(dele().map(p => p.id));
+    desenharMotos(); desenharPedidos(); desenharValor();
+  };
+  const linhaPed = (p) => `<label class="tm-ped${st.marcados.has(p.id) ? ' marcado' : ''}">
+      <input type="checkbox" data-ped="${esc(p.id)}" ${st.marcados.has(p.id) ? 'checked' : ''} />
+      <span><strong>${nomePed(p)}${p.bairro ? ' · ' + esc(p.bairro) : ''}</strong>
+        <small>Cliente paga com ${formatarCentavos(p.trocoParaCentavos)} · ${NOMES_STATUS[p.status] || esc(p.status)}</small></span>
+      <b>troco ${formatarCentavos(p.trocoCentavos)}</b>
+    </label>`;
+  const desenharPedidos = () => {
+    const box = $('[data-peds]');
+    if (!st.uid) { box.innerHTML = '<p class="gc-dica">Escolha o motoboy primeiro.</p>'; return; }
+    const meus = dele();
+    const livres = semMotoboy();
+    let html = meus.length ? meus.map(linhaPed).join('') : `<p class="gc-dica">Nenhum pedido com ${esc(primeiroNome(ent() && ent().nome))} precisa de troco agora.</p>`;
+    if (livres.length) html += `<p class="tm-sub">Pedidos com troco ainda sem motoboy (marque se ele vai levar):</p>${livres.map(linhaPed).join('')}`;
+    if (!meus.length && !livres.length) html += '<p class="gc-dica">Quer mandar troco mesmo assim? Toque em <strong>✏️ Mudar valor</strong>.</p>';
+    box.innerHTML = html;
+    box.querySelectorAll('[data-ped]').forEach(c => {
+      c.onchange = () => { if (c.checked) st.marcados.add(c.dataset.ped); else st.marcados.delete(c.dataset.ped); c.closest('.tm-ped').classList.toggle('marcado', c.checked); desenharValor(); };
+    });
+  };
+  const desenharValor = () => {
+    const c = conta();
+    const v = valor();
+    $('[data-tm-total]').textContent = formatarCentavos(v);
+    const linhas = [];
+    if (!st.manual && c.soma) {
+      linhas.push(`Troco dos pedidos: ${formatarCentavos(c.soma)}`);
+      if (c.leva) linhas.push(`Ele já leva da loja: − ${formatarCentavos(c.leva)}`);
+      if (!c.falta) linhas.push('<strong>Ele já está com troco suficiente.</strong>');
+    } else if (st.manual) linhas.push('Valor digitado por você.');
+    $('[data-conta]').innerHTML = linhas.map(t => `<span>${t}</span>`).join('');
+    const e = ent();
+    const btn = $('[data-enviar]');
+    btn.disabled = !e || !v;
+    btn.textContent = !e ? 'Escolha o motoboy' : !v ? 'Nada para entregar' : `✅ Entreguei ${formatarCentavos(v)} ao ${primeiroNome(e.nome)}`;
+  };
+  const ligarManual = (ligar) => {
+    st.manual = ligar;
+    $('[data-manual]').classList.toggle('hidden', !ligar);
+    $('[data-mudar]').classList.toggle('hidden', ligar);
+    if (ligar) { if (!paraCentavos(campo.value)) campo.value = conta().falta ? paraTexto(conta().falta) : ''; campo.focus(); }
+    desenharValor();
+  };
+  $('[data-mudar]').onclick = () => ligarManual(true);
+  $('[data-auto]').onclick = () => { campo.value = ''; ligarManual(false); };
+  campo.addEventListener('input', desenharValor);
   overlay.querySelectorAll('[data-somar]').forEach(b => b.onclick = () => {
     campo.value = paraTexto(paraCentavos(campo.value) + Number(b.dataset.somar));
-    campo.focus();
+    campo.focus(); desenharValor();
   });
-  $('[data-zerar]').onclick = () => { campo.value = ''; campo.focus(); };
-
-  const desenharPedidos = () => {
-    const uid = selMoto.value;
-    const lista = [...opcoes.pedidos].sort((a, b) => Number(b.motoboyId === uid) - Number(a.motoboyId === uid));
-    const atual = selPed.value;
-    selPed.innerHTML = '<option value="">— Nenhum —</option>' + lista.map(p => {
-      const dono = p.motoboyId ? opcoes.entregadores.find(x => x.uid === p.motoboyId) : null;
-      return `<option value="${esc(p.id)}">#${esc(p.numero || p.id.slice(0, 5))}${p.bairro ? ' · ' + esc(p.bairro) : ''} · ${NOMES_STATUS[p.status] || esc(p.status)}${dono ? ' com ' + esc(dono.nome.split(/\s+/)[0]) : ''}${p.trocoCentavos ? ' · 💵 troco ' + formatarCentavos(p.trocoCentavos) : ''}</option>`;
-    }).join('');
-    if (lista.some(p => p.id === atual)) selPed.value = atual;
-    desenharTroco();
-  };
-
-  // 💵 Quanto de troco mandar: o do pedido vinculado e, se o motoboy leva mais de uma entrega com troco, a soma de todas
-  const nomePed = (p) => `#${esc(p.numero || p.id.slice(0, 5))}${p.bairro ? ' ' + esc(p.bairro) : ''}`;
-  const desenharTroco = () => {
-    const box = $('[data-troco-info]');
-    const uid = selMoto.value;
-    const ent = (opcoes.entregadores || []).find(x => x.uid === uid);
-    const ped = (opcoes.pedidos || []).find(p => p.id === selPed.value) || null;
-    const lista = (opcoes.pedidos || []).filter(p => p.trocoCentavos > 0 && p.motoboyId === uid);
-    if (ped && ped.trocoCentavos > 0 && !lista.some(p => p.id === ped.id)) lista.push(ped); // pedido ainda sem motoboy: vai com ele
-    let html = '';
-    if (ped && ped.trocoCentavos > 0) html += `<p class="tm-troco-pedido">💵 Este pedido precisa de <strong>${formatarCentavos(ped.trocoCentavos)}</strong> de troco (cliente paga com ${formatarCentavos(ped.trocoParaCentavos)}).</p>`;
-    else if (ped) html += '<p class="gc-dica">Este pedido não precisa de troco.</p>';
-    if (lista.length >= 2 || (lista.length === 1 && (!ped || ped.id !== lista[0].id))) {
-      const total = lista.reduce((a, p) => a + p.trocoCentavos, 0);
-      const leva = (ent && ent.trocoCentavos) || 0;
-      const falta = Math.max(0, total - leva);
-      html += `<div class="tm-troco-soma">
-        <strong>🛵 ${esc(ent ? ent.nome.split(/\s+/)[0] : 'Ele')} leva ${lista.length} entrega${lista.length > 1 ? 's' : ''} com troco</strong>
-        ${lista.map(p => `<div class="tm-troco-linha"><span>${nomePed(p)}</span><span>${formatarCentavos(p.trocoCentavos)}</span></div>`).join('')}
-        <div class="tm-troco-linha tm-troco-total"><span>Total de troco</span><span>${formatarCentavos(total)}</span></div>
-        ${leva ? `<div class="tm-troco-linha"><span>Ele já leva da loja</span><span>− ${formatarCentavos(leva)}</span></div>` : ''}
-        <div class="tm-troco-linha tm-troco-total"><span>Falta mandar</span><span>${formatarCentavos(falta)}</span></div>
-        ${falta ? `<button type="button" class="btn-outline-sm" data-usar="${falta}">Usar ${formatarCentavos(falta)}</button>` : '<small>Ele já leva troco suficiente.</small>'}
-      </div>`;
-    }
-    box.innerHTML = html;
-    const usar = box.querySelector('[data-usar]');
-    if (usar) usar.onclick = () => { campo.value = paraTexto(Number(usar.dataset.usar)); campo.dataset.auto = ''; campo.focus(); };
-  };
-  // Ao vincular um pedido com troco: o valor já vem preenchido (se o campo estava vazio ou foi preenchido assim)
-  const preencherDoPedido = () => {
-    const ped = (opcoes.pedidos || []).find(p => p.id === selPed.value);
-    if (ped && ped.trocoCentavos > 0 && (!paraCentavos(campo.value) || campo.dataset.auto === '1')) { campo.value = paraTexto(ped.trocoCentavos); campo.dataset.auto = '1'; }
-  };
-  campo.addEventListener('input', () => { campo.dataset.auto = ''; });
-  selMoto.onchange = desenharPedidos;
-  selPed.onchange = () => { preencherDoPedido(); desenharTroco(); };
+  $('[data-zerar]').onclick = () => { campo.value = ''; campo.focus(); desenharValor(); };
+  $('[data-mostrar-obs]').onclick = (e) => { e.currentTarget.classList.add('hidden'); $('[data-obs]').classList.remove('hidden'); $('[data-obs]').focus(); };
 
   (async () => {
     try {
       opcoes = await api({ acao: 'trocoOpcoes', turnoId, terminalId });
     } catch (err) {
-      selMoto.innerHTML = `<option>${esc(err.message)}</option>`;
+      $('[data-motos]').innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`;
       return;
     }
     if (!document.body.contains(overlay)) return;
     const ents = opcoes.entregadores || [];
-    if (!ents.length) {
-      selMoto.innerHTML = '<option>Nenhum motoboy cadastrado</option>';
-      showToast('Cadastre os motoboys em ⚙ Configurações → Equipe.');
-      return;
-    }
-    selMoto.innerHTML = ents.map(e => `<option value="${esc(e.uid)}" ${e.encerrado ? 'disabled' : ''}>${esc(e.nome)}${e.encerrado ? ' (turno encerrado, falta o acerto)' : ''}${e.emRota ? ` · 🛵 ${e.emRota} em rota` : ''}${e.trocoCentavos ? ` · já leva ${formatarCentavos(e.trocoCentavos)}` : ''}</option>`).join('');
-    const pedido = uid ? ents.find(e => e.uid === uid && !e.encerrado) : null; // veio do despacho: já com o motoboy escolhido
-    const primeiro = pedido || ents.find(e => !e.encerrado);
-    if (primeiro) selMoto.value = primeiro.uid;
-    selMoto.disabled = false;
-    $('[data-enviar]').disabled = !primeiro;
-    desenharPedidos();
-    if (pedidoId && [...selPed.options].some(o => o.value === pedidoId)) selPed.value = pedidoId;
-    if (centavos > 0) campo.value = paraTexto(centavos);
-    else preencherDoPedido();
-    desenharTroco();
-    if (obs) $('[data-obs]').value = obs;
-    campo.focus();
+    if (!ents.length) showToast('Cadastre os motoboys em ⚙ Configurações → Equipe.');
+    // Veio do despacho (motoboy já escolhido) ou só há um motoboy no turno: já começa escolhido
+    const ativos = ents.filter(e => !e.encerrado);
+    const inicial = (uid && ativos.find(e => e.uid === uid)) || (ativos.filter(e => e.noTurno).length === 1 ? ativos.find(e => e.noTurno) : null) || (ativos.length === 1 ? ativos[0] : null);
+    desenharMotos();
+    if (inicial) escolherMoto(inicial.uid); else { desenharPedidos(); desenharValor(); }
+    if (pedidoId && comTroco().some(p => p.id === pedidoId)) { st.marcados.add(pedidoId); desenharPedidos(); desenharValor(); }
+    if (centavos > 0 && centavos !== valor()) { campo.value = paraTexto(centavos); ligarManual(true); }
+    if (obs) { $('[data-obs]').value = obs; $('[data-mostrar-obs]').classList.add('hidden'); $('[data-obs]').classList.remove('hidden'); }
   })();
 
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const uid = selMoto.value;
-    const ent = (opcoes.entregadores || []).find(x => x.uid === uid);
-    const centavos = paraCentavos(campo.value);
-    if (!ent || ent.encerrado) { showToast('Escolha o motoboy.'); return; }
-    if (!centavos) { showToast('Informe o valor do troco. Ex.: 50,00'); campo.focus(); return; }
-    if (centavos > 500000) { showToast('Valor muito alto (até R$ 5.000,00).'); return; }
+    const en = ent();
+    const v = valor();
+    if (!en || en.encerrado) { showToast('Escolha o motoboy.'); return; }
+    if (!v) { showToast('Informe o valor do troco. Ex.: 50,00'); if (st.manual) campo.focus(); return; }
+    if (v > 500000) { showToast('Valor muito alto (até R$ 5.000,00).'); return; }
+    const marcados = comTroco().filter(p => st.marcados.has(p.id));
+    const textoPeds = marcados.length > 1 ? `pedidos ${marcados.map(p => '#' + (p.numero || p.id.slice(0, 5))).join(', ')}` : '';
+    const obsFinal = [textoPeds, $('[data-obs]').value.trim()].filter(Boolean).join(' · ').slice(0, 80);
     const btn = $('[data-enviar]');
     btn.disabled = true;
-    btn.textContent = 'Enviando…';
+    btn.textContent = 'Registrando…';
     try {
-      const r = await api({ acao: 'enviarTroco', uid, centavos, pedidoId: selPed.value || undefined, obs: $('[data-obs]').value.trim() || undefined, turnoId, terminalId });
+      const r = await api({ acao: 'enviarTroco', uid: en.uid, centavos: v, pedidoId: marcados.length === 1 ? marcados[0].id : undefined, obs: obsFinal || undefined, turnoId, terminalId });
       fechar();
-      showToast(`💵 ${formatarCentavos(centavos)} de troco com ${r.nome || ent.nome}. Volta no acerto.`);
+      showToast(`💵 ${formatarCentavos(v)} de troco com ${r.nome || en.nome}. Volta no acerto.`);
       if (aoEnviar) { try { aoEnviar(r); } catch (_) {} }
     } catch (err) {
       showToast(err.message, 5000);
-      btn.disabled = false;
-      btn.textContent = '💵 Enviar troco';
+      desenharValor();
     }
   };
 }
