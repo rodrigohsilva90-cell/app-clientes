@@ -524,9 +524,7 @@ function processarEntregas(motoboyUid) {
       if (p.status === 'entrega' && p.motoboyId === motoboyUid) {
         if (guardadas.has(p.id)) return; // baixa feita sem sinal: já saiu da rota (sincroniza depois)
         minhas.push(p);
-        if (p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos) {
-          trocoTotalCentavos += (p.trocoParaCentavos - p.totalCentavos);
-        }
+        trocoTotalCentavos += trocoDoPedido(p); // pedido já pago (ou de R$ 0,00) não tem troco
       } else if (!p.motoboyId && p.status === 'preparo' && p.tipoEntrega !== 'retirada') {
         // Reservado por mim: vai para "Minha rota"; reservado por outro: some da lista dos outros
         if (reservaAtiva(p) && p.reservadoPor === motoboyUid) reservasAgora.push(p);
@@ -795,9 +793,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   marcadorMoto = null;
   linhaRotaMoto = null;
   const proximas = minhasEntregas.slice(1);
-  const trocoNecessario = (pedido.formaPagamento === 'dinheiro' && pedido.trocoParaCentavos > pedido.totalCentavos)
-    ? pedido.trocoParaCentavos - pedido.totalCentavos
-    : 0;
+  const trocoNecessario = trocoDoPedido(pedido);
 
   const destinoCoords = pedido.destinoCoords || { lat: -23.325, lng: -46.721 }; // Fallback se sem pino
   const mapsUrl = pedido.destinoCoords
@@ -815,7 +811,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   // Resumo da bag: o que cobrar em cada parada e o que já está pago
   const aCobrar = minhasEntregas.filter(p => !pago(p) && p.formaPagamento !== 'pix');
   const totalCobrar = aCobrar.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
-  const trocoBag = minhasEntregas.reduce((a, p) => a + (p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0), 0);
+  const trocoBag = minhasEntregas.reduce((a, p) => a + trocoDoPedido(p), 0);
   const linhaCobranca = (p) => pago(p) ? `<span class="mb-pago">✅ Já pago${p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}: não cobrar` : ''}</span>`
     : p.formaPagamento === 'pix' ? '<span class="mb-cobrar">Pix: confirme com a loja</span>'
     : `<span class="mb-cobrar">💵 Cobrar ${formatarCentavos(p.totalCentavos)} · ${esc(FORMA[p.formaPagamento] || p.formaPagamento || '')}</span>`;

@@ -573,7 +573,8 @@ async function criarPedidoSeguro(request, env) {
       distanciaKm,
       totalCentavos,
       formaPagamento,
-      trocoParaCentavos: formaPagamento === 'dinheiro' ? trocoParaCentavos : 0,
+      // Pedido de R$ 0,00 (cupom/cashback pagou tudo) não tem troco: ninguém cobra nada na entrega
+      trocoParaCentavos: formaPagamento === 'dinheiro' && totalCentavos > 0 ? trocoParaCentavos : 0,
       // Frete congelado na criação (estado 1 de 4): o ganho do motoboy não muda depois, nem com cupom ou frete grátis
       ...(tipoEntrega === 'entrega' ? {
         freteEstado: 'frete_calculado', repasseMotoboyStatus: 'aguardando_entrega',
@@ -1941,6 +1942,18 @@ async function lancarNoCaixa(fs, lojaId, mov, turnoEscolhido = null) {
   } catch (err) { console.error('lancarNoCaixa', err && err.message); return false; }
 }
 
+// Grava o troco do motoboy (turnosMotoboy/{uid}) só se ninguém mudou o documento desde a leitura; senão lê de novo e refaz.
+// montar(tAtual) devolve os campos a gravar (e pode recusar com ErroPedido). Devolve o fundoTrocoCentavos gravado.
+async function somarTrocoMotoboy(fs, lojaId, uid, montar) {
+  const caminho = `lojas/${lojaId}/turnosMotoboy/${uid}`;
+  for (let tentativa = 0; tentativa < 5; tentativa++) {
+    const lido = await fs.lerComVersao(caminho);
+    const dados = montar((lido && lido.dados) || {});
+    const ok = lido ? await fs.atualizarSeVersao(caminho, dados, lido.versao) : await fs.criarSeNaoExiste(caminho, dados);
+    if (ok) return dados.fundoTrocoCentavos;
+  }
+  throw new ErroPedido('Outro caixa mexeu no troco deste motoboy agora. Confira o valor e tente de novo.', 409);
+}
 // Troco com o motoboy: o app dele lê este espelho (entregadores/{uid}) para atualizar o card "Troco levado" na hora
 async function espelharTroco(fs, lojaId, uid, centavos) {
   try { await fs.atualizar(`lojas/${lojaId}/entregadores/${uid}`, { trocoLevadoCentavos: Math.max(0, Math.round(centavos)), trocoAtualizadoEm: new Date() }); }
@@ -2142,10 +2155,14 @@ async function acertosMotoboy(request, env) {
         const saldo = await saldoGaveta(fs, lojaId, turnoUsado);
         if (saldo !== null && saldo < aMais) throw new ErroPedido(`A gaveta tem só ${(Math.max(0, saldo) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}. Não dá para tirar ${(aMais / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} de troco. Faça um reforço primeiro.`, 409);
       }
-      const trocoTurnos = [...new Set([...(Array.isArray(t.trocoTurnos) ? t.trocoTurnos : []), ...(turnoUsado ? [turnoUsado] : [])])].slice(-20);
-      await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, dados: { ...t, fundoTrocoCentavos: v, status: t.status || 'aberto', trocoTurnos } }]);
+      let antes = Number(t.fundoTrocoCentavos) || 0;
+      await somarTrocoMotoboy(fs, lojaId, uid, (tAtual) => {
+        antes = Number(tAtual.fundoTrocoCentavos) || 0;
+        return { fundoTrocoCentavos: v, status: tAtual.status || 'aberto',
+          trocoTurnos: [...new Set([...(Array.isArray(tAtual.trocoTurnos) ? tAtual.trocoTurnos : []), ...(turnoUsado ? [turnoUsado] : [])])].slice(-20) };
+      });
       // O troco sai da gaveta do caixa (ou volta, se diminuiu)
-      const dif = v - (Number(t.fundoTrocoCentavos) || 0);
+      const dif = v - antes;
       const nomeEnt = (ent && ent.nome) || 'motoboy';
       const noCaixa = dif ? await lancarNoCaixa(fs, lojaId, dif > 0
         ? { tipo: 'troco_motoboy', status: 'em_transito', motoboyId: uid, motoboyNome: nomeEnt, criadoEm: new Date(), valorCentavos: dif, descricao: `Troco em trânsito — ${nomeEnt}`, por: quem }
@@ -2172,7 +2189,7 @@ async function acertosMotoboy(request, env) {
         .slice(0, 60).map(p => {
           // Troco que o pedido precisa: cliente paga em dinheiro (ainda não pago) com nota maior que o total
           const total = Number(p.totalCentavos) || 0, nota = Number(p.trocoParaCentavos) || 0;
-          const precisa = p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && nota > total ? nota - total : 0;
+          const precisa = p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && total > 0 && nota > total ? nota - total : 0;
           return { id: p.id, numero: p.numeroPedido || null, status: p.status, motoboyId: p.motoboyId || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
             trocoCentavos: precisa, trocoParaCentavos: precisa ? nota : 0 };
         });
@@ -2204,9 +2221,12 @@ async function acertosMotoboy(request, env) {
       }
       const obs = String(corpo.obs || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 80);
       const nomeEnt = ent.nome || 'Entregador';
-      const novo = (Number(t.fundoTrocoCentavos) || 0) + v;
-      const trocoTurnos = [...new Set([...(Array.isArray(t.trocoTurnos) ? t.trocoTurnos : []), turnoId])].slice(-20);
-      await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, dados: { ...t, fundoTrocoCentavos: novo, status: t.status || 'aberto', nome: nomeEnt, trocoTurnos } }]);
+      // Soma ao troco que ele já leva conferindo a versão: dois caixas enviando ao mesmo tempo não perdem um dos envios
+      const novo = await somarTrocoMotoboy(fs, lojaId, uid, (tAtual) => {
+        if (tAtual.status === 'aguardando_acerto') throw new ErroPedido(`${nomeEnt} já encerrou o turno. Faça o acerto antes de enviar troco.`, 409);
+        return { fundoTrocoCentavos: (Number(tAtual.fundoTrocoCentavos) || 0) + v, status: tAtual.status || 'aberto', nome: nomeEnt,
+          trocoTurnos: [...new Set([...(Array.isArray(tAtual.trocoTurnos) ? tAtual.trocoTurnos : []), turnoId])].slice(-20) };
+      });
       const noCaixa = await lancarNoCaixa(fs, lojaId, {
         tipo: 'troco_motoboy', status: 'em_transito', motoboyId: uid, motoboyNome: nomeEnt, valorCentavos: v, criadoEm: new Date(),
         descricao: `Troco em trânsito — ${nomeEnt}${pedido && pedido.numero ? ` · pedido #${pedido.numero}` : ''}${obs ? ` · ${obs}` : ''}`,
@@ -2267,6 +2287,8 @@ async function acertosMotoboy(request, env) {
       const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
       const periodo = corpo.periodo === 'dia' ? 'dia' : 'semana';
       const incluirAntigas = corpo.incluirAntigas === true;
+      // Versão do turno do motoboy lida ANTES do extrato: se um troco for enviado no meio do acerto, a gravação falha e o acerto refaz a conta
+      const lidoMb = await fs.lerComVersao(`lojas/${lojaId}/turnosMotoboy/${uid}`);
       const ext = await extratoTurno(fs, lojaId, uid, loja, { periodo, incluirAntigas });
       if (ext.emRota) throw new ErroPedido('Este entregador ainda tem entrega em rota.', 409);
       if (!ext.corridas.length && !ext.fundoTrocoCentavos && !ext.diariaCentavos) throw new ErroPedido('Nada para acertar neste período.', 409);
@@ -2301,9 +2323,10 @@ async function acertosMotoboy(request, env) {
       for (const c of ext.corridas) escritas.push({ caminho: `lojas/${lojaId}/pedidos/${c.id}`, mascara: true, existe: true,
         dados: { acertoId, repasseMotoboyStatus: pagoComo === 'a_pagar' ? 'a_pagar' : 'pago', freteEstado: 'frete_quitado', repassePagoCentavos: c.repasseCentavos, repasseQuitadoEm: agora, repasseQuitacaoId: acertoId } });
       // Turno do motoboy: sobrou corrida fora do período (quitou só o dia) → continua aberto sem o troco; senão, fecha
-      const turnoMb = await fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`);
-      if (ext.pendentesForaDoPeriodo > 0) escritas.push({ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, mascara: true, dados: { fundoTrocoCentavos: 0, status: 'aberto', nome, trocoTurnos: [] } });
-      else if (turnoMb) escritas.push({ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, apagar: true });
+      const turnoMb = lidoMb ? lidoMb.dados : null;
+      const condicaoMb = lidoMb ? { versao: lidoMb.versao } : { novo: true };
+      if (ext.pendentesForaDoPeriodo > 0) escritas.push({ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, mascara: true, ...condicaoMb, dados: { fundoTrocoCentavos: 0, status: 'aberto', nome, trocoTurnos: [] } });
+      else if (turnoMb) escritas.push({ caminho: `lojas/${lojaId}/turnosMotoboy/${uid}`, apagar: true, ...condicaoMb });
       // Na gaveta: o motoboy entrega o dinheiro dos clientes + o troco; se a loja pagou em dinheiro, sai o ganho dele
       const movs = [];
       const sEnt = ext.entregas === 1 ? '' : 's';
@@ -4782,7 +4805,7 @@ async function firestore(env) {
         method: 'POST',
         headers: await cabecalhos(),
         body: JSON.stringify({
-          writes: itens.map(it => it.apagar ? { delete: `${base}/${it.caminho}` } : ({
+          writes: itens.map(it => it.apagar ? { delete: `${base}/${it.caminho}`, ...(it.versao ? { currentDocument: { updateTime: it.versao } } : {}) } : ({
             update: { name: `${base}/${it.caminho}`, fields: paraCampos(it.dados) },
             // somas: soma nos campos (atômico) e grava só os campos enviados; mascara: grava só os campos enviados
             ...(it.somas || it.mascara ? { updateMask: { fieldPaths: Object.keys(it.dados) } } : {}),

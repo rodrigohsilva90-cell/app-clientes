@@ -1426,7 +1426,7 @@ function abrirDelivery() {
   let verVendas = false;
   const minDesde = (t) => { const ms = t?.toMillis ? t.toMillis() : (t ? Date.parse(t) : 0); return ms ? Math.max(0, Math.round((Date.now() - ms) / 60000)) : null; };
   const haMin = (t) => { const n = minDesde(t); return n === null ? '' : n < 1 ? 'agora' : n < 60 ? `há ${n} min` : `há ${Math.floor(n / 60)} h ${n % 60} min`; };
-  const trocoDe = (p) => (p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0);
+  const trocoDe = (p) => (p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && Number(p.totalCentavos) > 0 && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0);
   const pagamentoDe = (p) => (p.plataforma ? `📱 pago no ${esc(nomeApp(p))}` : p.pagamentoStatus === 'aprovado' ? '✅ pago online' : esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || ''));
   const numero = (p) => `#${esc(p.numeroPedido || p.id.slice(0, 4))}`;
   const nome1 = (p) => esc(String(p.clienteNome || '').split(/\s+/)[0]);
