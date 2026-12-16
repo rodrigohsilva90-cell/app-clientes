@@ -1045,3 +1045,13 @@ v200 (16/12/2026) — 💵 Correções do troco do motoboy (pedido do dono: "Pub
 - (C) Pedido de R$ 0,00 ou já pago com "troco para": não pede mais troco no celular (barra, cartão LEVAR, bolsa), no balcão (trocoDe) nem nas opções de troco; o pedido novo de R$ 0,00 grava trocoParaCentavos 0.
 - sw.js: delivery-pro-v200. Publicada em 16/12/2026 02:41 UTC como versão 207 do Worker (3912fad2-da70-4b1b-b49e-dce265341ab6), conferida: sha no ar = worker.js deste commit (4e23172a...), 8 chaves, compat 2026-11-01 e cron 17 7 * * * mantidos. Voltar: versão 206 (4ef6e894-9466-44fe-9585-928f52e3dd70, sha 9f3af03d...).
 - Continua fora: regras do Firebase (commit 19d76de) e o ganho congelado ao cancelar em rota.
+
+v201 — publicada em 16/12/2026 02:56 UTC como Worker 208 (29dab8e5-21c6-4240-bb56-b058eec256ce), worker.js sha256 f55b146d18f2e84d…
+  Correções do acerto do motoboy (commit edd7f72), a pedido do dono ("Publicar sem fotos"):
+  (A) Diária vale uma vez por dia: dois acertos no mesmo dia, ou um acerto só do troco, não pagam a diária de novo.
+  (B) Bônus da meta conta todas as entregas do dia, mesmo divididas em vários acertos; barra da meta no app não zera.
+  (C) Encerrar o turno não grava mais o troco antigo por cima de troco enviado no mesmo instante.
+  (D) Lucro do turno conta as mesmas corridas que o acerto paga (cliente ausente e cancelado com ganho mantido).
+  Texto da configuração: "Diária por dia trabalhado".
+  Voltar: versão 207 (3912fad2-da70-4b1b-b49e-dce265341ab6, sha 4e23172a…).
+  Continuam fora: regras do Firebase (19d76de) e F7.
