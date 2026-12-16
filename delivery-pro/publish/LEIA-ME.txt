@@ -1055,3 +1055,14 @@ v201 — publicada em 16/12/2026 02:56 UTC como Worker 208 (29dab8e5-21c6-4240-b
   Texto da configuração: "Diária por dia trabalhado".
   Voltar: versão 207 (3912fad2-da70-4b1b-b49e-dce265341ab6, sha 4e23172a…).
   Continuam fora: regras do Firebase (19d76de) e F7.
+
+v202 (16/12/2026) — 💰 Pagamento combinado do motoboy + aviso no dia de pagar (pedido do dono: "quando o dono cadastrar o motoboy, ele já escolhe a forma que vai fazer o pagamento… e também o dono recebe uma notificação quando a data chegar")
+- Arquivo novo js/pagamento-combinado.js: campos (Pix ou dinheiro; todo dia / toda semana no dia X / a cada 15 dias / todo mês no dia 1–28; chave Pix), textos e proximoVencimento(). A mesma conta está no Worker (vencimentoCombinado): manter iguais.
+- Equipe (js/equipe.js): ao cadastrar entregador aparecem os campos e o combinado é salvo logo depois (equipeFreq). Cartão de cada motoboy mostra "💰 Paga toda segunda · Pix · Próximo: …" ou "Sem pagamento combinado" com botão 💰 Mudar/Combinar (editarCombinado).
+- Equipe a pagar (js/equipe-pagar.js): mostra o combinado; ao pagar, a forma combinada já vem marcada (dinheiro só com caixa aberto) e aparece a chave Pix com "copiar".
+- Painel do dono (js/balcao.js, só plano Pro): faixa amarela #dp-pagar-equipe com quem vence hoje/atrasado, total, forma e "Pagar agora"; dica de motoboy sem combinado; "Ligar aviso no celular" (Web Push). ?pagar=1 abre a tela de pagar.
+- App do motoboy: "📅 Próximo pagamento: segunda, 21/12 · por Pix" (ou "Hoje é dia de receber" / "Pagamento previsto: …") e o texto do combinado.
+- Worker: equipeFreq aceita formaPagamento, diaSemana, diaMes, chavePix (vira chavePixCombinada em lojas/{id}/equipeConta/{pessoa}); equipeLista e o extrato do motoboy devolvem esses campos; ações avisoDonoInscrever/Sair/Status (só dono) gravam avisosDono/{lojaId} {inscricoes (até 5), slug, ultimoAvisoDia}.
+- NOVO horário agendado (cron) no Worker: "7 12 * * *" = 9h07 de Brasília → avisarPagamentosEquipe manda "💰 Dia de pagar: R$ X" para as lojas que ligaram o aviso (uma vez por dia; tira aparelhos que saíram). Ao publicar, mandar a lista inteira de crons: "17 7 * * *" (limpeza) e "7 12 * * *".
+- Regras do Firebase: sem mudança (avisosDono e equipeConta só o Worker lê e grava).
+- sw.js: delivery-pro-v202.

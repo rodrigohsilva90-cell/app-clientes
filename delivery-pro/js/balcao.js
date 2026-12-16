@@ -109,6 +109,7 @@ export async function iniciarBalcao(opcoes = {}) {
     ${ehDono && !window.matchMedia('(max-width: 760px)').matches ? '<div id="dp-onboarding" class="card"></div>' : ''}
     <!-- Dono/gerente: divergências (passagem de caixa, entrega concluída longe do endereço) com o caminho para ver -->
     <div id="dp-avisos-dono" class="dp-avisos-dono hidden" role="alert"></div>
+    ${ehDono ? '<div id="dp-pagar-equipe" class="dp-pagar-equipe hidden" role="status"></div>' : ''}
     <div class="card painel-topo pt2">
       <div class="pt-cabeca">
         <div class="pt-ident">
@@ -394,6 +395,16 @@ export async function iniciarBalcao(opcoes = {}) {
   });
 
   bannerAssinatura(assinatura).then(html => { if (html) root.insertAdjacentHTML('afterbegin', html); });
+  // 💰 Dia de pagar a equipe (dono): faixa no painel + aviso no celular. Veio do aviso (?pagar=1): abre a tela de pagar
+  if (ehDono && lojaTemPro()) {
+    avisoPagarEquipe();
+    setInterval(avisoPagarEquipe, 30 * 60 * 1000);
+    window.addEventListener('dp:equipe-paga', () => avisoPagarEquipe());
+    if (new URLSearchParams(location.search).get('pagar') === '1') {
+      history.replaceState(null, '', location.pathname);
+      setTimeout(() => abrirEquipeAPagar(null, 'motoboy'), 600);
+    }
+  }
   if (ehDono && !AppState.lojaDados.demo && !AppState.suporteSessao) pedirAceiteTermos(); // loja de demonstração: o cliente aceita ao receber
   if (AppState.suporteSessao) import('./suporte.js').then(m => m.iniciarModoSuporte()).catch(() => {});
   escutarPedidosEmTempoReal();
@@ -2112,4 +2123,68 @@ function escutarPedidosDeAjuda() {
       };
     });
   }, (err) => console.error('ajudas', err));
+}
+
+// ===================== 💰 Dia de pagar a equipe (só o dono) =====================
+// Faixa amarela no topo do painel: quem vence hoje ou está atrasado, com o valor e a forma combinada.
+// Some sozinha quando o pagamento é feito. Também oferece ligar o aviso no celular (Web Push).
+async function avisoPagarEquipe() {
+  const box = document.getElementById('dp-pagar-equipe');
+  if (!box) return;
+  let pessoas = [];
+  try {
+    const { apiEquipe } = await import('./pagamento-combinado.js');
+    pessoas = (await apiEquipe({ acao: 'equipeLista' })).pessoas || [];
+  } catch (err) { console.error('aviso pagar equipe', err); return; }
+  const { proximoVencimento, diasParaVencer, FORMAS } = await import('./pagamento-combinado.js');
+  const devidas = pessoas.filter(p => p.aPagarCentavos > 0 && p.freq && (p.ultimoPagamentoEm || p.cicloDesdeEm) && proximoVencimento(p))
+    .map(p => ({ p, dias: diasParaVencer(p) })).filter(x => x.dias !== null && x.dias <= 0).sort((a, b) => a.dias - b.dias);
+  const semCombinado = pessoas.filter(p => p.tipo === 'motoboy' && !p.freq).length;
+  const pushOk = await avisoCelularLigado();
+  if (!devidas.length && !semCombinado) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const total = devidas.reduce((a, x) => a + x.p.aPagarCentavos, 0);
+  box.classList.remove('hidden');
+  box.classList.toggle('so-dica', !devidas.length);
+  box.innerHTML = `
+    ${devidas.length ? `<div class="dp-pe-tit">💰 ${devidas.some(x => x.dias < 0) ? 'Pagamento da equipe atrasado' : 'Hoje é dia de pagar a equipe'} · <strong>${formatarCentavos(total)}</strong></div>
+    <ul class="dp-pe-lista">${devidas.slice(0, 6).map(({ p, dias }) => `<li><span>${p.tipo === 'motoboy' ? '🛵' : '🧑‍🍳'} ${esc(p.nome)}${p.formaPagamento ? ` <small>${FORMAS[p.formaPagamento]}</small>` : ''}${dias < 0 ? ` <b class="dp-pe-atraso">atrasado há ${-dias} dia${dias === -1 ? '' : 's'}</b>` : ''}</span><strong>${formatarCentavos(p.aPagarCentavos)}</strong></li>`).join('')}</ul>
+    <button type="button" class="btn-primary dp-pe-pagar" data-pe-pagar>Pagar agora</button>` : ''}
+    ${semCombinado ? `<p class="dp-pe-dica">🛵 ${semCombinado} motoboy${semCombinado > 1 ? 's' : ''} sem pagamento combinado. <button type="button" class="tm-link" data-pe-equipe>Combinar agora</button></p>` : ''}
+    ${pushOk === false ? '<p class="dp-pe-dica">🔔 Quer receber este aviso no celular, mesmo com o app fechado? <button type="button" class="tm-link" data-pe-push>Ligar aviso no celular</button></p>' : ''}`;
+  const bp = box.querySelector('[data-pe-pagar]');
+  if (bp) bp.onclick = () => abrirEquipeAPagar(null, devidas[0].p.tipo === 'motoboy' ? 'motoboy' : 'garcom');
+  const be = box.querySelector('[data-pe-equipe]');
+  if (be) be.onclick = async () => (await import('./equipe.js')).abrirEquipe();
+  const bpush = box.querySelector('[data-pe-push]');
+  if (bpush) bpush.onclick = () => ligarAvisoCelular(bpush);
+}
+// true = ligado neste aparelho; false = dá para ligar; null = este aparelho não suporta (não oferece)
+async function avisoCelularLigado() {
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return null;
+  if (Notification.permission === 'denied') return null;
+  try { if (localStorage.getItem(`dp_aviso_pagar_${AppState.lojaId}`) === '1' && Notification.permission === 'granted') return true; } catch (_) {}
+  return false;
+}
+async function ligarAvisoCelular(botao) {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone);
+  if (ios) { showToast('No iPhone: toque em Compartilhar → "Adicionar à Tela de Início", abra o painel pelo ícone e ligue o aviso de lá.', 8000); return; }
+  botao.disabled = true; botao.textContent = 'Ligando…';
+  try {
+    const { configPublica } = await import('./push-cliente.js');
+    const cfg = await configPublica();
+    if (!cfg.push) throw new Error('Avisos indisponíveis agora.');
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Você não permitiu as notificações.');
+    const reg = await navigator.serviceWorker.ready;
+    const b64 = cfg.push.replace(/-/g, '+').replace(/_/g, '/');
+    const chave = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), c => c.charCodeAt(0));
+    const ins = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
+    const { apiEquipe } = await import('./pagamento-combinado.js');
+    await apiEquipe({ acao: 'avisoDonoInscrever', inscricao: ins.toJSON() });
+    try { localStorage.setItem(`dp_aviso_pagar_${AppState.lojaId}`, '1'); } catch (_) {}
+    showToast('🔔 Pronto! No dia de pagar, você recebe um aviso às 9h neste aparelho.', 6000);
+    avisoPagarEquipe();
+  } catch (err) {
+    showToast(err.message || 'Não foi possível ligar o aviso.', 6000);
+    botao.disabled = false; botao.textContent = 'Ligar aviso no celular';
+  }
 }

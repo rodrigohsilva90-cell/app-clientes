@@ -4,6 +4,7 @@
 // Servidor: /api/acertos (equipeLista, equipeLancamentos, equipeFreq, equipePagar).
 import { auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
+import { proximoVencimento, textoCombinado, FORMAS } from './pagamento-combinado.js';
 
 const reais = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
 const centavos = (t) => Math.round((Number(String(t || '').replace(/\./g, '').replace(',', '.')) || 0) * 100);
@@ -23,20 +24,12 @@ async function api(corpo) {
   return d;
 }
 
-// Quando vence o próximo pagamento (a partir do último pagamento ou do 1º valor guardado)
-function vencimento(p) {
-  if (!p.freq || !FREQ[p.freq]) return null;
-  const base = p.ultimoPagamentoEm || p.cicloDesdeEm;
-  if (!base) return null;
-  const d = new Date(base);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() + FREQ[p.freq][1]);
-  return d;
-}
+// Quando vence o próximo pagamento (último pagamento ou 1º valor guardado + o combinado: dia da semana, do mês...)
+const vencimento = (p) => (p.freq && FREQ[p.freq] && (p.ultimoPagamentoEm || p.cicloDesdeEm) ? proximoVencimento(p) : null);
 function etiqueta(p) {
   if (!(p.aPagarCentavos > 0)) return '<span class="ep-tag ep-ok">Nada a pagar</span>';
   const v = vencimento(p);
-  if (!v) return '<span class="ep-tag">Sem dia combinado</span>';
+  if (!v) return p.freq ? '' : '<span class="ep-tag">Sem dia combinado</span>';
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
   const dias = Math.round((v - hoje) / 86400000);
   if (dias < 0) return `<span class="ep-tag ep-atraso">Venceu ${dataCurta(v)}</span>`;
@@ -95,17 +88,15 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
       ${lista.length ? lista.map(cartao).join('') : `<p class="gc-dica">${vazio}</p>`}`;
     corpo.querySelectorAll('[data-pagar]').forEach(b => b.onclick = () => pagar(dados.pessoas.find(p => p.id === b.dataset.pagar)));
     corpo.querySelectorAll('[data-detalhe]').forEach(b => b.onclick = () => detalhe(dados.pessoas.find(p => p.id === b.dataset.detalhe), b));
-    corpo.querySelectorAll('[data-freq]').forEach(s => s.onchange = async () => {
-      const p = dados.pessoas.find(x => x.id === s.dataset.freq);
-      try { await api({ acao: 'equipeFreq', pessoaId: p.id, nome: p.nome, tipo: p.tipo, freq: s.value || null }); p.freq = s.value || null; if (!p.ultimoPagamentoEm && !p.cicloDesdeEm) p.cicloDesdeEm = new Date().toISOString(); showToast('✅ Combinado salvo.'); desenhar(); }
-      catch (err) { showToast(err.message, 5000); }
+    corpo.querySelectorAll('[data-freq]').forEach(b => b.onclick = async () => {
+      const p = dados.pessoas.find(x => x.id === b.dataset.freq);
+      const { editarCombinado } = await import('./equipe.js');
+      editarCombinado(p, (v) => { Object.assign(p, v, { chavePixCombinada: v.chavePix || null }); if (!p.ultimoPagamentoEm && !p.cicloDesdeEm) p.cicloDesdeEm = new Date().toISOString(); desenhar(); });
     });
   }
   function cartao(p) {
     const desde = p.ultimoPagamentoEm ? `último pagamento ${dataCurta(p.ultimoPagamentoEm)}` : p.cicloDesdeEm ? `guardando desde ${dataCurta(p.cicloDesdeEm)}` : 'ainda não recebeu por aqui';
-    const freq = souDono()
-      ? `<label class="ep-freq">Paga:<select data-freq="${esc(p.id)}"><option value="">sem dia combinado</option>${Object.entries(FREQ).map(([k, [n]]) => `<option value="${k}" ${p.freq === k ? 'selected' : ''}>${n.toLowerCase()}</option>`).join('')}</select></label>`
-      : `<small>${p.freq ? esc(FREQ[p.freq][0]) : 'Sem dia combinado'}</small>`;
+    const freq = `<span class="ep-freq">${p.freq ? `Paga ${esc(textoCombinado(p))}` : ''}${souDono() ? ` <button type="button" class="tm-link" data-freq="${esc(p.id)}">${p.freq ? 'mudar' : 'combinar'}</button>` : ''}</span>`;
     return `
       <div class="ep-pessoa ${venceu(p) ? 'ep-vence' : ''}">
         <div class="ep-linha1"><div><strong>${ICONE[p.tipo] || '🧑'} ${esc(p.nome)}</strong><small>${desde}</small></div><span class="ep-valor">${formatarCentavos(p.aPagarCentavos || 0)}</span></div>
@@ -143,7 +134,9 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
   function pagar(p) {
     const gaveta = !CTX || CTX.gaveta !== false;
     const temCaixa = dados.caixaAberto || (CTX && CTX.turnoId);
-    let como = gaveta && temCaixa ? 'dinheiro' : 'pix';
+    // Forma combinada já vem marcada (dinheiro só se houver caixa aberto com gaveta)
+    let como = p.formaPagamento === 'pix' ? 'pix' : p.formaPagamento === 'dinheiro' ? (gaveta && temCaixa ? 'dinheiro' : 'pix') : (gaveta && temCaixa ? 'dinheiro' : 'pix');
+    const chavePix = p.chavePixCombinada || p.chavePix || '';
     const caixinha = p.tipo === 'caixinha';
     const garcons = dados.garcons || [];
     const m = document.createElement('div');
@@ -157,9 +150,10 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
         ${caixinha ? `<p style="margin:10px 0 4px;"><b>Quem divide a caixinha (partes iguais)</b></p>
           ${garcons.length ? garcons.map(g => `<label class="ac-opcao"><input type="checkbox" data-g="${esc(g.id)}" data-nome="${esc(g.nome)}" checked /> <span>🧑‍🍳 ${esc(g.nome)}</span></label>`).join('') : '<p class="gc-dica">Nenhum garçom cadastrado (⚙ Salão e mesas ou ⚙ Equipe).</p>'}
           <p class="gc-dica" data-cada></p>` : ''}
-        <p style="margin:10px 0 4px;"><b>Como vai pagar?</b></p>
+        <p style="margin:10px 0 4px;"><b>Como vai pagar?</b>${p.formaPagamento ? ` <small class="ep-combinado">combinado: ${FORMAS[p.formaPagamento]}</small>` : ''}</p>
+        ${p.formaPagamento === 'dinheiro' && !(gaveta && temCaixa) ? '<p class="mb-alerta-pino">O combinado é dinheiro, mas o caixa está fechado. Abra o caixa ou pague por Pix.</p>' : ''}
         <label class="ac-opcao"><input type="radio" name="como" value="dinheiro" ${como === 'dinheiro' ? 'checked' : ''} ${gaveta && temCaixa ? '' : 'disabled'} /> <span>💵 Dinheiro da gaveta${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}<br/><small>Sai do caixa aberto hoje e aparece no fechamento dele.</small></span></label>
-        <label class="ac-opcao"><input type="radio" name="como" value="pix" ${como === 'pix' ? 'checked' : ''} /> <span>📲 Pix da conta da loja<br/><small>Não mexe na gaveta.</small></span></label>
+        <label class="ac-opcao"><input type="radio" name="como" value="pix" ${como === 'pix' ? 'checked' : ''} /> <span>📲 Pix da conta da loja<br/><small>Não mexe na gaveta.${chavePix ? `</small><small class="ep-chave">Chave dele: <strong>${esc(chavePix)}</strong> <button type="button" class="tm-link" data-copiar-chave>copiar</button>` : ''}</small></span></label>
         ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
         <p class="gc-dica" data-erro style="color:var(--danger); min-height:18px;"></p>
         <button class="btn-primary" type="button" data-ok>✅ Confirmar pagamento</button>
@@ -167,6 +161,8 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
     document.body.appendChild(m);
     const $ = (q) => m.querySelector(q);
     $('[data-fechar]').onclick = () => m.remove();
+    const cop = $('[data-copiar-chave]');
+    if (cop) cop.onclick = (e) => { e.preventDefault(); navigator.clipboard?.writeText(chavePix).then(() => showToast('Chave Pix copiada.')).catch(() => {}); };
     const escolhidos = () => [...m.querySelectorAll('[data-g]:checked')].map(c => ({ id: c.dataset.g, nome: c.dataset.nome }));
     const atualizarCada = () => {
       if (!caixinha) return;
@@ -191,6 +187,7 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
         m.remove();
         showToast(como === 'dinheiro' ? (r.noCaixa ? '✅ Pago e lançado no caixa de hoje.' : '✅ Pago (não achei caixa aberto para lançar a saída).') : '✅ Pagamento por Pix registrado.', 5000);
         recibo(r.pagamento);
+        try { window.dispatchEvent(new CustomEvent('dp:equipe-paga')); } catch (_) {}
         carregar();
       } catch (err) { erro(err.message); if (pin) pin.value = ''; ev.target.disabled = false; }
     };

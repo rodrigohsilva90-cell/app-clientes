@@ -1,6 +1,8 @@
 export default {
   // Tarefa diária (agendada na Cloudflare): apaga os registros de auditoria cujo prazo de guarda acabou
   async scheduled(event, env, ctx) {
+    // 💰 9h da manhã (Brasília): avisa no celular do dono quem ele precisa pagar hoje
+    if (event && event.cron === CRON_AVISO_PAGAMENTO) { ctx.waitUntil(avisarPagamentosEquipe(env).then(r => console.log('aviso pagamento', JSON.stringify(r))).catch(err => console.error('aviso pagamento', err && err.stack || err))); return; }
     ctx.waitUntil(limparAuditoriaVencida(env).then(r => console.log('limpeza auditoria', JSON.stringify(r))).catch(err => console.error('limpeza auditoria', err && err.stack || err)));
     ctx.waitUntil(limparSuportesVencidos(env).catch(err => console.error('limpeza suporte', err && err.stack || err)));
   },
@@ -1915,6 +1917,7 @@ async function turnoMotoboy(request, env) {
     ext = { ...ext, recebidoMesCentavos: doMes.reduce((a, x) => a + x.receberCentavos, 0), acertosMes: doMes.length, chavePix: entregador.chavePix || null,
       // Guardado para o próximo pagamento (já acertou o dinheiro, falta a loja pagar o ganho)
       aPagarCentavos: Number(contaAPagar && contaAPagar.aPagarCentavos) || 0, freqPagamento: (contaAPagar && contaAPagar.freq) || null, ultimoPagamentoEm: (contaAPagar && contaAPagar.ultimoPagamentoEm) || null,
+      cicloDesdeEm: (contaAPagar && contaAPagar.cicloDesdeEm) || null, ...(contaAPagar ? combinadoDaConta(contaAPagar) : {}),
       // Histórico do que já foi pago (aba Acerto)
       acertosRecentes: recebidos.slice(0, 10) };
     // 💰 Acertos já feitos e ainda não pagos (guardados em "A pagar") desde o último pagamento: data, entregas e valor de cada um
@@ -2027,6 +2030,31 @@ async function conferirGaveta(fs, lojaId, turnoId, precisa, entra = 0) {
   }
 }
 const FREQ_PAGAMENTO = ['dia', 'semana', 'quinzena', 'mes'];
+// Campos do pagamento combinado que vão para as telas (sem a conta inteira)
+function combinadoDaConta(c) {
+  return { formaPagamento: ['pix', 'dinheiro'].includes(c.formaPagamento) ? c.formaPagamento : null,
+    diaSemana: Number.isInteger(c.diaSemana) ? c.diaSemana : null, diaMes: Number.isInteger(c.diaMes) ? c.diaMes : null,
+    chavePixCombinada: c.chavePixCombinada || null };
+}
+// Próximo dia de pagamento ("AAAA-MM-DD", no fuso da loja). Mesma conta de js/pagamento-combinado.js
+function vencimentoCombinado(loja, c, agora = new Date()) {
+  if (!c || !FREQ_PAGAMENTO.includes(c.freq)) return null;
+  const baseBruta = c.ultimoPagamentoEm || c.cicloDesdeEm;
+  const [a, m, d] = diaDaLoja(loja, baseBruta ? new Date(baseBruta) : agora).split('-').map(Number);
+  const dt = new Date(Date.UTC(a, m - 1, d));
+  if (!baseBruta) dt.setUTCDate(dt.getUTCDate() - 1);
+  const iso = (x) => x.toISOString().slice(0, 10);
+  if (c.freq === 'semana' && Number.isInteger(c.diaSemana)) { dt.setUTCDate(dt.getUTCDate() + 1); while (dt.getUTCDay() !== c.diaSemana) dt.setUTCDate(dt.getUTCDate() + 1); return iso(dt); }
+  if (c.freq === 'mes' && Number.isInteger(c.diaMes)) {
+    const fim = (ano, mes) => new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate();
+    let ano = dt.getUTCFullYear(); let mes = dt.getUTCMonth();
+    let alvo = new Date(Date.UTC(ano, mes, Math.min(c.diaMes, fim(ano, mes))));
+    if (alvo <= dt) { mes += 1; if (mes > 11) { mes = 0; ano += 1; } alvo = new Date(Date.UTC(ano, mes, Math.min(c.diaMes, fim(ano, mes)))); }
+    return iso(alvo);
+  }
+  dt.setUTCDate(dt.getUTCDate() + ({ dia: 1, semana: 7, quinzena: 15, mes: 30 })[c.freq]);
+  return iso(dt);
+}
 const NOME_TIPO_EQUIPE = { garcom: 'garçom', caixinha: 'caixinha dos garçons', motoboy: 'motoboy' };
 const idAleatorio = (pre) => pre + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
 // Paga (no todo ou em parte) o que a pessoa tem em "A pagar". Grava o pagamento e, se for em dinheiro, a saída na gaveta.
@@ -2121,7 +2149,9 @@ async function acertosMotoboy(request, env) {
       entregadores.forEach(e => pessoa(e.id, e.nome || 'Entregador', 'motoboy'));
       contas.forEach(c => Object.assign(pessoa(c.id, c.nome || 'Equipe', c.tipo || 'garcom'), {
         nome: c.nome || 'Equipe', tipo: c.tipo || 'garcom', aPagarCentavos: Number(c.aPagarCentavos) || 0, freq: FREQ_PAGAMENTO.includes(c.freq) ? c.freq : null,
-        ultimoPagamentoEm: c.ultimoPagamentoEm || null, cicloDesdeEm: c.cicloDesdeEm || null, lancamentos: Number(c.lancamentos) || 0 }));
+        ultimoPagamentoEm: c.ultimoPagamentoEm || null, cicloDesdeEm: c.cicloDesdeEm || null, lancamentos: Number(c.lancamentos) || 0, ...combinadoDaConta(c) }));
+      // Chave Pix que o motoboy cadastrou no app (quando o dono não anotou outra)
+      entregadores.forEach(e => { const p = pessoas.get(e.id); if (p && e.chavePix && !p.chavePixCombinada) p.chavePix = textoLimpo(e.chavePix, 80); });
       if (salaoDaLoja(loja).divisaoTaxa === 'caixinha') pessoa('caixinha', 'Caixinha dos garçons', 'caixinha');
       return jsonResponse({
         pessoas: [...pessoas.values()], garcons, divisaoTaxa: salaoDaLoja(loja).divisaoTaxa, caixaAberto: Boolean(await caixaAberto(fs, lojaId)),
@@ -2138,13 +2168,42 @@ async function acertosMotoboy(request, env) {
         .sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 300);
       return jsonResponse({ lancamentos: lanc.map(l => ({ em: l.em, valorCentavos: Number(l.valorCentavos) || 0, origem: l.origem || null, mesa: l.mesa || null, entregas: l.entregas || null })) });
     }
+    // 🔔 Aviso no celular do dono quando chega o dia de pagar a equipe (v202)
+    if (corpo.acao === 'avisoDonoInscrever' || corpo.acao === 'avisoDonoSair' || corpo.acao === 'avisoDonoStatus') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono recebe esse aviso.', 403);
+      const caminho = `avisosDono/${lojaId}`;
+      const doc = await fs.ler(caminho);
+      const lista = (doc && Array.isArray(doc.inscricoes) ? doc.inscricoes : []).filter(x => x && x.endpoint);
+      const ins = corpo.inscricao || {};
+      const nova = { endpoint: String(ins.endpoint || ''), p256dh: String((ins.keys && ins.keys.p256dh) || ''), auth: String((ins.keys && ins.keys.auth) || '') };
+      if (corpo.acao === 'avisoDonoStatus') return jsonResponse({ ativo: lista.some(x => x.endpoint === nova.endpoint), aparelhos: lista.length });
+      let resto = lista.filter(x => x.endpoint !== nova.endpoint);
+      if (corpo.acao === 'avisoDonoInscrever') {
+        if (!env.VAPID_PRIVATE_JWK) throw new ErroPedido('Notificações indisponíveis.', 503);
+        if (!enderecoPushOk(nova.endpoint) || nova.endpoint.length > 1000 || !nova.p256dh || nova.p256dh.length > 200 || !nova.auth || nova.auth.length > 100) throw new ErroPedido('Inscrição inválida.');
+        resto = [...resto, { ...nova, uid: quem, em: new Date().toISOString() }].slice(-5); // até 5 aparelhos
+      }
+      const dados = { lojaId, slug: String((loja && loja.slug) || ''), inscricoes: resto, atualizadoEm: new Date() };
+      if (doc) await fs.atualizar(caminho, dados); else await fs.criarSeNaoExiste(caminho, dados);
+      if (corpo.acao === 'avisoDonoInscrever') {
+        const st = await enviarPush(env, nova, { title: '🔔 Avisos de pagamento ligados', body: 'Você vai receber um aviso no dia de pagar a equipe.', url: `/${dados.slug}/painel`, tag: 'pagar-equipe', icon: `/${dados.slug}/icone.svg` }, new URL(request.url).origin).catch(() => 0);
+        return jsonResponse({ ok: true, teste: st });
+      }
+      return jsonResponse({ ok: true });
+    }
     if (corpo.acao === 'equipeFreq') {
       if (papel !== 'dono') throw new ErroPedido('Só o dono muda o combinado de pagamento.', 403);
       const id = idPessoa(corpo.pessoaId);
       const freq = FREQ_PAGAMENTO.includes(corpo.freq) ? corpo.freq : null;
       const tipo = ['garcom', 'motoboy', 'caixinha'].includes(corpo.tipo) ? corpo.tipo : 'garcom';
       if (!id) throw new ErroPedido('Pessoa inválida.');
-      await fs.incrementar(`lojas/${lojaId}/equipeConta/${id}`, {}, { freq, nome: textoLimpo(corpo.nome, 40) || 'Equipe', tipo });
+      // 💰 Combinado completo (v202): forma (Pix/dinheiro), dia da semana ou do mês e a chave Pix que o dono anotou
+      const extra = {};
+      if ('formaPagamento' in corpo) extra.formaPagamento = ['pix', 'dinheiro'].includes(corpo.formaPagamento) ? corpo.formaPagamento : null;
+      if ('diaSemana' in corpo) extra.diaSemana = freq === 'semana' && Number.isInteger(corpo.diaSemana) && corpo.diaSemana >= 0 && corpo.diaSemana <= 6 ? corpo.diaSemana : null;
+      if ('diaMes' in corpo) extra.diaMes = freq === 'mes' && Number.isInteger(corpo.diaMes) && corpo.diaMes >= 1 && corpo.diaMes <= 28 ? corpo.diaMes : null;
+      if ('chavePix' in corpo) extra.chavePixCombinada = textoLimpo(corpo.chavePix, 80) || null;
+      await fs.incrementar(`lojas/${lojaId}/equipeConta/${id}`, {}, { freq, nome: textoLimpo(corpo.nome, 40) || 'Equipe', tipo, ...extra });
       return jsonResponse({ ok: true });
     }
     if (corpo.acao === 'equipePagar') {
@@ -4179,6 +4238,45 @@ async function fimSuporte(fs, lojaId, sup, quem, evento) {
   if (sup && sup.modo === 'mexer') { try { await acessoSuporte(fs, lojaId, sup.masterUid, 0); } catch (e) { console.error('suporte acesso', e && e.message); } }
   try { await gravarLogPdv(fs, lojaId, { ...quem, acao: 'SUPORTE', detalhes: { evento, modo: (sup && sup.modo) || 'ver', telas: trilhaSuporte(sup || {}) } }); } catch (e) { console.error('log suporte', e && e.message); }
 }
+// 💰 Aviso de pagamento da equipe: roda todo dia às 9h07 (Brasília). Só olha as lojas cujo dono ligou o aviso.
+const CRON_AVISO_PAGAMENTO = '7 12 * * *';
+const ORIGEM_SITE = 'https://delivery-pro.rodrigo-h-silva90.workers.dev';
+async function avisarPagamentosEquipe(env, agora = new Date()) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT || !env.VAPID_PRIVATE_JWK) return { pulado: true };
+  const fs = await firestore(env);
+  const docs = await fs.listar('avisosDono');
+  let enviados = 0;
+  for (const d of docs) {
+    try {
+      const lista = (Array.isArray(d.inscricoes) ? d.inscricoes : []).filter(x => x && x.endpoint);
+      if (!lista.length) continue;
+      const loja = await fs.ler(`lojas/${d.id}`);
+      if (!loja) continue;
+      const hoje = diaDaLoja(loja, agora);
+      if (d.ultimoAvisoDia === hoje) continue; // já avisou hoje
+      const contas = await fs.listar(`lojas/${d.id}/equipeConta`);
+      const devidas = contas.map(c => ({ c, venc: vencimentoCombinado(loja, c, agora) }))
+        .filter(x => x.venc && x.venc <= hoje && (Number(x.c.aPagarCentavos) || 0) > 0)
+        .sort((a, b) => a.venc.localeCompare(b.venc));
+      if (!devidas.length) continue;
+      const reais = (c) => 'R$ ' + ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
+      const dias = (v) => Math.round((Date.parse(hoje) - Date.parse(v)) / 86400000);
+      const partes = devidas.slice(0, 4).map(({ c, venc }) => `${String(c.nome || 'Equipe').split(/\s+/)[0]} ${reais(c.aPagarCentavos)}${c.formaPagamento === 'pix' ? ' (Pix)' : c.formaPagamento === 'dinheiro' ? ' (dinheiro)' : ''}${dias(venc) > 0 ? ` · atrasado ${dias(venc)} dia${dias(venc) > 1 ? 's' : ''}` : ''}`);
+      const total = devidas.reduce((a, x) => a + (Number(x.c.aPagarCentavos) || 0), 0);
+      const msg = { title: `💰 Dia de pagar: ${reais(total)}`, body: partes.join(' · ') + (devidas.length > 4 ? ` · e mais ${devidas.length - 4}` : ''),
+        url: `/${loja.slug || d.slug || ''}/painel?pagar=1`, tag: 'pagar-equipe', icon: `/${loja.slug || d.slug || ''}/icone.svg` };
+      const vivas = [];
+      for (const ins of lista) {
+        const st = await enviarPush(env, ins, msg, ORIGEM_SITE).catch(() => 0);
+        if (st !== 404 && st !== 410) vivas.push(ins); // aparelho que saiu: tira da lista
+        if (st >= 200 && st < 300) enviados++;
+      }
+      await fs.atualizar(`avisosDono/${d.id}`, { ultimoAvisoDia: hoje, ...(vivas.length !== lista.length ? { inscricoes: vivas } : {}) });
+    } catch (err) { console.error('aviso pagamento loja', d.id, err && err.message); }
+  }
+  return { lojas: docs.length, enviados };
+}
+
 // Rede de segurança (cron): tira acessos temporários de suporte que venceram sem ninguém encerrar
 async function limparSuportesVencidos(env) {
   if (!env.FIREBASE_SERVICE_ACCOUNT) return;
