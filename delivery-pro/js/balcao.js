@@ -1890,8 +1890,7 @@ function ligarIndicadorRede() {
 function cancelarEmRota(p) {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
-  // Vale o ganho congelado quando o pedido foi feito (a regra pode ter mudado depois)
-  const valor = p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(AppState.lojaDados.repasse, p, AppState.lojaDados);
+  const valor = calcularRepasse(AppState.lojaDados.repasse, p, AppState.lojaDados);
   overlay.innerHTML = `
     <div class="card" style="max-width:400px; width:100%; margin:0;">
       <h3>✖ Cancelar o pedido #${esc(p.numeroPedido || '')} em rota</h3>
