@@ -57,7 +57,8 @@ const reservaAtiva = (p) => Boolean(p.reservadoPor) && (Date.now() - (p.reservad
 const baixasGuardadas = () => new Set(lerJson(OFFLINE_QUEUE_KEY, []).map(i => i.pedidoId));
 const lerJson = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? padrao; } catch (_) { return padrao; } };
 const gravarJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
-const pago = (p) => p.pagamentoStatus === 'aprovado';
+// Já pago online, ou desconto (cupom/cashback) cobriu tudo: R$ 0,00 não tem nada para cobrar
+const pago = (p) => p.pagamentoStatus === 'aprovado' || (p.totalCentavos != null && Number(p.totalCentavos) <= 0);
 // 💬 Mensagens prontas de 1 toque no card da entrega: [ícone, texto do botão, mensagem que o cliente recebe]
 const MSG_RAPIDAS = [
   ['🚪', 'Cheguei', '🚪 Olá! Sou o entregador, já cheguei no endereço.'],
@@ -879,7 +880,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       <div id="mapa-motoboy" class="mb-detalhe" style="height:220px; border-radius:8px; margin:10px 0; z-index:1;"></div>
       ${pedido.destinoCoords ? `<div class="mb-cheio-barra">
         <div class="mb-cheio-end"><strong>#${esc(pedido.numeroPedido || '')} · ${esc(ep && ep.rua ? `${ep.rua}${ep.numero ? ', ' + ep.numero : ''}` : pedido.enderecoTexto || '')}</strong>
-          <small>${esc(ep && ep.compl ? ep.compl : ep && ep.bairro ? ep.bairro : '')}${pago(pedido) ? ' · ✅ pago' : pedido.formaPagamento ? ` · 💵 cobrar ${formatarCentavos(pedido.totalCentavos)}` : ''}</small></div>
+          <small>${esc(ep && ep.compl ? ep.compl : ep && ep.bairro ? ep.bairro : '')}${pago(pedido) ? ' · ✅ pago' : pedido.formaPagamento === 'pix' ? ' · 💠 Pix: confirme com a loja' : pedido.formaPagamento ? ` · ${pedido.formaPagamento === 'dinheiro' ? '💵' : '💳'} cobrar ${formatarCentavos(pedido.totalCentavos)}` : ''}</small></div>
         <button type="button" class="btn-primary" id="btn-sair-mapa-cheio">✕ Sair do mapa</button>
       </div>` : ''}
 
@@ -1724,7 +1725,11 @@ async function tentarFinalizarEntrega(pedido, tipoAcao) {
       entregueEm: serverTimestamp()
     });
     const resultado = await Promise.race([gravacao.then(() => 'ok'), new Promise(r => setTimeout(() => r('lento'), 8000))]);
-    if (resultado === 'lento') { guardarSemSinal(); return; }
+    if (resultado === 'lento') {
+      // A gravação continua por trás: quando chegar, conta o pedido (a cópia guardada na fila vai ser recusada por já estar baixado)
+      gravacao.then(() => { avisarCliente(pedido.id); if (tipoAcao === 'concluido') carimbarPedido(pedido.id); }).catch(() => {});
+      guardarSemSinal(); return;
+    }
     avisarCliente(pedido.id);
     if (tipoAcao === 'concluido') carimbarPedido(pedido.id);
     showToast(tipoAcao === 'concluido' ? 'Entrega concluída com sucesso!' : '⚠️ Ocorrência registrada. ↩️ Traga o pedido de volta para a loja.', 6000);
@@ -1863,6 +1868,8 @@ async function sincronizarFilaOffline() {
           const d = atual.exists() ? atual.data() : null;
           const meu = auth.currentUser && d && d.motoboyId === auth.currentUser.uid;
           mudou = !d || d.status === 'cancelado' || !meu;
+          // A baixa já tinha chegado (envio lento que terminou depois): garante que o pedido foi contado (o servidor conta uma vez só)
+          if (!mudou && d.status === 'concluido' && item.payload && item.payload.status === 'concluido') carimbarPedido(item.pedidoId, item.lojaId);
         } catch (_) { mudou = true; } // nem consegue ler: o pedido não é mais dele
         if (mudou) showToast(`⚠️ Pedido #${item.numero || item.pedidoId.slice(0, 4)} foi cancelado ou mudou no balcão: a baixa guardada foi descartada. Fale com a loja.`, 8000);
         continue;
@@ -1921,7 +1928,8 @@ function aposBaixa(feito) {
     const soma = (f) => v.filter(f).reduce((a, x) => a + x.valor, 0);
     const dinheiro = soma(x => x.resultado === 'concluido' && !x.pago && x.forma === 'dinheiro');
     const cartao = soma(x => x.resultado === 'concluido' && !x.pago && /cartao/.test(x.forma));
-    const pixOuPago = soma(x => x.resultado === 'concluido' && (x.pago || x.forma === 'pix'));
+    const jaPago = soma(x => x.resultado === 'concluido' && x.pago);
+    const pixConferir = soma(x => x.resultado === 'concluido' && !x.pago && x.forma === 'pix');
     const voltar = v.filter(x => x.resultado !== 'concluido');
     overlay.innerHTML = `
       <div class="card mb-transicao-card">
@@ -1929,7 +1937,8 @@ function aposBaixa(feito) {
         <strong>Acerto com o caixa</strong>
         <div class="mb-bag-total"><span>💵 Dinheiro recebido</span><strong>${formatarCentavos(dinheiro)}</strong></div>
         <div class="mb-bag-total"><span>💳 Na maquininha</span><strong>${formatarCentavos(cartao)}</strong></div>
-        <div class="mb-bag-total"><span>✅ Pix / já pago</span><strong>${formatarCentavos(pixOuPago)}</strong></div>
+        <div class="mb-bag-total"><span>✅ Já pago</span><strong>${formatarCentavos(jaPago)}</strong></div>
+        ${pixConferir ? `<div class="mb-bag-total"><span>💠 Pix a confirmar com a loja</span><strong>${formatarCentavos(pixConferir)}</strong></div>` : ''}
         ${voltar.length ? `<p class="mb-cobrar" style="margin-top:6px;">⚠ Volte com ${voltar.length} pedido(s) com problema: ${voltar.map(x => '#' + esc(x.numero)).join(', ')}</p>` : ''}
         <div class="gc-dica" style="margin-top:6px;">${v.map(x => `#${esc(x.numero)} ${esc(x.nome)} · ${x.resultado === 'concluido' ? formatarCentavos(x.valor) + ' ' + esc(FORMA[x.forma] || x.forma) + (x.pago ? ' (pago)' : '') : 'ocorrência'}`).join('<br/>')}</div>
         <button class="btn-primary mb-botao-gigante" type="button" data-acertado>👍 Acertado com o caixa</button>

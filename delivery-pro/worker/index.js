@@ -1697,7 +1697,8 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   const limite = incluirAntigas ? 0 : Date.now() - DIAS_EXTRATO * 24 * 60 * 60 * 1000;
   const hoje = diaDaLoja(loja);
   const quando = (p) => Date.parse(p.entregueEm || p.canceladoEm || p.criadoEm) || 0;
-  const pago = (p) => p.pagamentoStatus === 'aprovado';
+  // Já pago online, ou desconto (cupom/cashback) cobriu tudo: R$ 0,00 não tem nada para cobrar
+  const pago = (p) => p.pagamentoStatus === 'aprovado' || (p.totalCentavos != null && Number(p.totalCentavos) <= 0);
   const semAcerto = pedidos.filter(p => !p.acertoId && p.repasseMotoboyStatus !== 'pago' && corridaDevida(p));
   const pendentes = semAcerto.filter(p => quando(p) >= limite);
   const antigasLista = semAcerto.filter(p => quando(p) < limite);
