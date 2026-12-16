@@ -1031,3 +1031,10 @@ v198 (16/12/2026) — 🎟 Cupom com código, 💰 cashback, 📅 pedido agendad
 - Pixel do Meta e Google Analytics: IDs no painel, vazios por padrão; só carregam depois do "Aceitar" no aviso de cookies; sem dados pessoais.
 - Arquivos novos: js/config-marketing.js e js/rastreio.js. sw.js: delivery-pro-v198.
 - Publicada em 16/12/2026 02:01 UTC como versão 205 do Worker (782a053c-2f98-4922-9ba1-d693b52b2d9a), conferida: sha no ar = worker.js deste commit (a76cabda...). Voltar: versão 204 (a98ffccb-1b96-4799-b46c-b91932778661, sha 0502d974...).
+
+v199 (16/12/2026) — 🛵 Correções do motoboy achadas na simulação de um turno (pedido do dono: "Publicar sem fotos" as correções 1, 3 e 4)
+- (1) Baixa com sinal fraco: quando a gravação passa de 8 s e cai na fila, o pedido agora é contado assim que a gravação chega (ganho do motoboy, cashback do cliente); e a cópia da fila recusada por já estar baixada também garante a contagem (carimbarPedido, que o servidor faz uma vez só).
+- (3) Pedido de R$ 0,00 (cupom/cashback pagou tudo) conta como pago: no celular não aparece "cobrar R$ 0,00" e no acerto não entra como dinheiro (js/motoboy.js e worker/index.js extratoTurno).
+- (4) Pix não confirmado: a barra do mapa mostra "Pix: confirme com a loja" e o fim da viagem separa "Já pago" de "Pix a confirmar com a loja" (antes somava como pago).
+- Fora desta publicação: regras do Firebase (entregador só pega pedido de entrega, liberado e sem reserva de outro), no commit 19d76de deste ramo, ainda precisam ser publicadas no Firebase por quem tem acesso; e o ganho congelado ao cancelar em rota no balcão (tirado num commit próprio, não aprovado).
+- sw.js: delivery-pro-v199. Publicada em 16/12/2026 02:28 UTC como versão 206 do Worker (4ef6e894-9466-44fe-9585-928f52e3dd70), conferida: sha no ar = worker.js deste commit (9f3af03d...), 8 chaves, compat 2026-11-01 e cron 17 7 * * * mantidos. Voltar: versão 205 (782a053c-2f98-4922-9ba1-d693b52b2d9a, sha a76cabda...).
