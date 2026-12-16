@@ -1689,9 +1689,11 @@ const DIAS_EXTRATO = 45;
 // incluirAntigas: soma também as corridas sem acerto com mais de 45 dias (o dono decide no acerto, com PIN)
 async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluirAntigas = false } = {}) {
   const rep = (loja && loja.repasse) || {};
-  const [turno, pedidos] = await Promise.all([
+  const [turno, pedidos, acertosAnt] = await Promise.all([
     fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`),
-    fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'motoboyId', uid, 2000)
+    fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'motoboyId', uid, 2000),
+    // Acertos anteriores: dias cuja diária já foi paga (inclusive acerto sem corrida, só com a diária do dia)
+    fs.consultarIgual(`lojas/${lojaId}`, 'acertos_motoboy', 'uid', uid, 300).catch(() => [])
   ]);
   // Corridas ainda sem acerto dos últimos 45 dias (tem loja que acerta a cada 15 ou 30 dias).
   // As mais antigas não somem: voltam em "antigas" para o dono incluir no acerto ou marcar como pagas por fora.
@@ -1742,14 +1744,26 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
     .sort((a, b) => String(a.em).localeCompare(String(b.em)));
   const entregas = corridas.filter(c => !c.cancelado && !c.ocorrencia).length;
   const somaCorridas = corridas.reduce((a, c) => a + c.repasseCentavos, 0);
-  // Diária e bônus da meta valem por dia trabalhado (quitação da semana paga cada dia)
+  // Diária e bônus da meta valem por dia trabalhado (quitação da semana paga cada dia).
+  // Acerto parcial (dois acertos no mesmo dia): o dia que já recebeu diária num acerto anterior não recebe de novo,
+  // e a meta conta todas as entregas do dia (as já acertadas também) — o bônus sai uma vez, no acerto que bate a meta.
+  const diaDe = (p) => diaDaLoja(loja, new Date(quando(p)));
+  const acertadas = pedidos.filter(p => p.acertoId && corridaDevida(p) && quando(p) >= limite - 7 * 24 * 60 * 60 * 1000);
+  const diariaPaga = new Set(acertadas.map(diaDe));
+  for (const a of (Array.isArray(acertosAnt) ? acertosAnt : [])) for (const d of (Array.isArray(a.diasDiaria) ? a.diasDiaria : [])) diariaPaga.add(String(d));
+  const entregasAcertadas = (d) => acertadas.filter(p => p.status === 'concluido' && diaDe(p) === d).length;
   const dias = [...new Set(corridas.map(c => c.dia))];
   if (!dias.length && turno && periodo === 'semana') dias.push(hoje);
-  const diaria = dias.length * (Number(rep.diariaCentavos) || 0);
+  const diasDiaria = dias.filter(d => !diariaPaga.has(d));
+  const diaria = diasDiaria.length * (Number(rep.diariaCentavos) || 0);
   const meta = Number(rep.metaEntregas) || 0;
-  const diasMeta = meta ? dias.filter(d => corridas.filter(c => c.dia === d && !c.cancelado && !c.ocorrencia).length >= meta).length : 0;
-  const bonus = diasMeta * (Number(rep.bonusMetaCentavos) || 0);
-  const entregasHoje = corridas.filter(c => c.dia === hoje && !c.cancelado && !c.ocorrencia).length;
+  const diasBonus = meta ? dias.filter(d => {
+    const antes = entregasAcertadas(d);
+    return antes < meta && antes + corridas.filter(c => c.dia === d && !c.cancelado && !c.ocorrencia).length >= meta;
+  }) : [];
+  const bonus = diasBonus.length * (Number(rep.bonusMetaCentavos) || 0);
+  // Barra da meta no app: todas as entregas de hoje, inclusive as que já entraram num acerto
+  const entregasHoje = corridas.filter(c => c.dia === hoje && !c.cancelado && !c.ocorrencia).length + entregasAcertadas(hoje);
   const fundoTroco = Number(turno && turno.fundoTrocoCentavos) || 0;
   const dinheiroRecebido = corridas.reduce((a, c) => a + c.dinheiroCentavos, 0);
   const receber = diaria + somaCorridas + bonus;
@@ -1779,7 +1793,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   return {
     hoje, hojeLista,
     status: (turno && turno.status) || 'aberto', encerradoEm: (turno && turno.encerradoEm) || null,
-    periodo, diasTrabalhados: dias.length, entregasHoje, disputas: corridas.filter(c => c.disputa).length,
+    periodo, diasTrabalhados: dias.length, diasDiaria, diasBonus, entregasHoje, disputas: corridas.filter(c => c.disputa).length,
     pendentesForaDoPeriodo: pendentes.length - corridas.length,
     corridas, entregas, diariaCentavos: diaria, somaCorridasCentavos: somaCorridas, bonusCentavos: bonus,
     meta, bonusMetaCentavos: Number(rep.bonusMetaCentavos) || 0, fundoTrocoCentavos: fundoTroco,
@@ -1915,9 +1929,12 @@ async function turnoMotoboy(request, env) {
     try { ext.pagoHistorico = await fs.somarPagoMotoboy(lojaId, usuario.sub); } catch (err) { console.error('soma pago motoboy', err.message); }
     if (corpo.acao === 'encerrar') {
       if (ext.emRota) throw new ErroPedido('Conclua as entregas em rota antes de encerrar o turno.', 409);
-      const tAnt = (await fs.ler(`lojas/${lojaId}/turnosMotoboy/${usuario.sub}`)) || {};
-      await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/turnosMotoboy/${usuario.sub}`, dados: { fundoTrocoCentavos: ext.fundoTrocoCentavos, status: 'aguardando_acerto', encerradoEm: new Date(), nome: entregador.nome || 'Entregador', ...(Array.isArray(tAnt.trocoTurnos) ? { trocoTurnos: tAnt.trocoTurnos } : {}) } }]);
-      ext = { ...ext, status: 'aguardando_acerto' };
+      // Só marca o turno como encerrado, sem regravar o troco: um troco enviado pelo caixa no mesmo instante não some.
+      // (O troco que vale é o que está gravado agora; status e hora são gravados só se ninguém mexeu no documento no meio.)
+      const fundo = await somarTrocoMotoboy(fs, lojaId, usuario.sub, (tAtual) => ({
+        fundoTrocoCentavos: Number(tAtual.fundoTrocoCentavos) || 0, status: 'aguardando_acerto', encerradoEm: new Date(), nome: entregador.nome || tAtual.nome || 'Entregador'
+      }));
+      ext = { ...ext, status: 'aguardando_acerto', fundoTrocoCentavos: fundo, devolverCentavos: ext.dinheiroRecebidoCentavos + fundo, saldoCentavos: ext.receberCentavos - (ext.dinheiroRecebidoCentavos + fundo) };
     }
     return jsonResponse(ext);
   } catch (err) {
@@ -2312,7 +2329,7 @@ async function acertosMotoboy(request, env) {
       const autorizadoPor = autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono';
       const resumo = { uid, nome, confirmadoPor: quem, confirmadoPorNome: nomeQuem, confirmadoEm: agora, pagoComo, periodo, ...(prestacao ? { prestacao: true } : {}),
         ...(incluirAntigas ? { incluiuAntigas: true } : {}),
-        terminalId, turnoId, chavePix: (ent && ent.chavePix) || null, diasTrabalhados: ext.diasTrabalhados,
+        terminalId, turnoId, chavePix: (ent && ent.chavePix) || null, diasTrabalhados: ext.diasTrabalhados, diasDiaria: ext.diasDiaria || [], diasBonus: ext.diasBonus || [],
         porForma: ext.porForma, vendidoCentavos: ext.vendidoCentavos,
         entregas: ext.entregas, ocorrencias: ext.ocorrencias || 0, diariaCentavos: ext.diariaCentavos, somaCorridasCentavos: ext.somaCorridasCentavos, bonusCentavos: ext.bonusCentavos,
         fundoTrocoCentavos: ext.fundoTrocoCentavos, dinheiroRecebidoCentavos: ext.dinheiroRecebidoCentavos, cartaoCentavos: ext.cartaoCentavos,

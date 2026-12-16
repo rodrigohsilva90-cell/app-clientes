@@ -328,10 +328,13 @@ function calcularResumo(pedidos, estado) {
   r.motoboyPagoAntigoCentavos = soma('saida_motoboy');
   r.motoboys = resumoMotoboys(pedidos, movs, dinheiroComMotoboy);
   r.motoboysPedidos = r.motoboys.reduce((a, m) => ({ online: a.online + m.onlineCentavos, cartao: a.cartao + m.cartaoCentavos, acertado: a.acertado + m.dinheiroAcertadoCentavos, naRua: a.naRua + m.dinheiroNaRuaCentavos }), { online: 0, cartao: 0, acertado: 0, naRua: 0 });
-  // Repasse das corridas dos motoboys deste turno (o que a loja paga por entrega)
+  // Repasse das corridas dos motoboys deste turno (o que a loja paga por entrega): as mesmas corridas que o acerto paga
+  // (entregue, cliente ausente/ocorrência e cancelado com ganho mantido), pelo valor que o acerto pagou quando já foi acertada
   const rep = AppState.lojaDados && AppState.lojaDados.repasse;
-  r.corridasMotoboyCentavos = pedidos.filter(p => p.motoboyId && p.status === 'concluido')
-    .reduce((a, p) => a + (p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, AppState.lojaDados)), 0);
+  const corridaDevida = (p) => p.status === 'concluido' || p.status === 'ocorrencia' || (p.status === 'cancelado' && p.manterRepasse);
+  r.corridasMotoboyCentavos = pedidos.filter(p => p.motoboyId && corridaDevida(p))
+    .reduce((a, p) => a + (p.acertoId && p.repassePagoCentavos != null ? Number(p.repassePagoCentavos) || 0
+      : p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, AppState.lojaDados)), 0);
   return r;
 }
 

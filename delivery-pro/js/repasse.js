@@ -33,7 +33,7 @@ export function abrirConfigRepasse() {
       <div class="cfg-rolagem">
         <div class="cfg-exemplo" data-exemplo></div>
         <p class="cfg-secao">💵 Diária</p>
-        <label>Diária fixa por turno (R$, 0 se não paga)<input name="diaria" inputmode="decimal" value="${reais(r.diariaCentavos)}" /></label>
+        <label>Diária por dia trabalhado (R$, 0 se não paga)<input name="diaria" inputmode="decimal" value="${reais(r.diariaCentavos)}" /></label>
         <p class="cfg-secao">🛵 Cada entrega</p>
         <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Como paga cada entrega">
           <label class="cfg-opcao"><input type="radio" name="tipo" value="fixo" ${!r.tipo || r.tipo === 'fixo' ? 'checked' : ''} /><span>Valor fixo por entrega<small>O mesmo valor em qualquer corrida.</small></span></label>
