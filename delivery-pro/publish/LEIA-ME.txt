@@ -1023,3 +1023,11 @@ Versões 195 a 197 (16/12/2026, publicadas direto na Cloudflare pelo Claude Duet
 - v196 (cache delivery-pro-v196): painel do balcão melhor no celular, checkout com preenchimento automático (autocomplete nos campos de nome, WhatsApp e endereço) e zoom liberado / contraste melhor (index.html, css/styles.css, js/vitrine.js, js/balcao.js).
 - v197 (cache delivery-pro-v197): campainha de pedido novo no balcão: lembra a escolha por aparelho, faixa grande para ligar o som e liga no 1º toque. No celular o navegador ainda exige 1 toque cada vez que o painel abre.
 Conferido: rodando "node publish/build.mjs ." nesta pasta sai exatamente o worker.js acima (sha256 0502d974...).
+
+v198 (16/12/2026) — 🎟 Cupom com código, 💰 cashback, 📅 pedido agendado e 📈 Pixel do Meta / Google Analytics (pedido do dono: "Fazer os quatro")
+- Cupom: criado no painel (⚙), validado no servidor (/api/cupom/validar e de novo ao gravar o pedido): % com teto, valor fixo ou frete grátis; pedido mínimo, validade, limite total e por cliente (WhatsApp). Ordem do total: frete − fidelidade − cupom − cashback.
+- Cashback: % da compra vira saldo do cliente (por WhatsApp), com validade em dias; usado no checkout ("Usar o cashback"), descontado no servidor.
+- Pedido agendado: escolhe dia e hora dentro do horário da loja (dias à frente, intervalo e antecedência configuráveis); fica com status "agendado" (fora de vendas, caixa e turno) e aparece em "Agendados" no balcão; vira pedido novo na hora certa (ou em "Começar agora") e grava agendaLiberadaEm/agendaLiberadaPor (não usa liberadoEm, que é do motoboy).
+- Pixel do Meta e Google Analytics: IDs no painel, vazios por padrão; só carregam depois do "Aceitar" no aviso de cookies; sem dados pessoais.
+- Arquivos novos: js/config-marketing.js e js/rastreio.js. sw.js: delivery-pro-v198.
+- Publicada em 16/12/2026 02:01 UTC como versão 205 do Worker (782a053c-2f98-4922-9ba1-d693b52b2d9a), conferida: sha no ar = worker.js deste commit (a76cabda...). Voltar: versão 204 (a98ffccb-1b96-4799-b46c-b91932778661, sha 0502d974...).
