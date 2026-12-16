@@ -182,6 +182,12 @@ service cloud.firestore {
           || (ehEntregador(lojaId)
               && resource.data.get('motoboyId', null) == null
               && resource.data.status == 'preparo'
+              // igual ao app: não é retirada, o balcão já liberou e não está reservado (90 min) para outro entregador
+              && resource.data.get('tipoEntrega', 'entrega') != 'retirada'
+              && (resource.data.get('liberadoEm', null) != null || resource.data.get('pronto', false) == true)
+              && (resource.data.get('reservadoPor', null) in [null, request.auth.uid]
+                  || resource.data.get('reservadoEm', null) == null
+                  || resource.data.reservadoEm < request.time - duration.value(90, 'm'))
               && request.resource.data.motoboyId == request.auth.uid
               && request.resource.data.status == 'entrega'
               && request.resource.data.diff(resource.data).affectedKeys()
