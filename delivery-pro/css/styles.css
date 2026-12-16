@@ -4277,3 +4277,26 @@ html.mb-noite .mb-aviso-topo.pausa .btn-outline-sm { background: #fff; color: #1
 .pdv-del-vazio { margin: 10px 0; padding: 6px 10px; border-radius: 8px; background: var(--surface); color: var(--text-muted); font-size: 13px; }
 .pdv-del-dinheiro { display: flex; flex-direction: column; gap: 6px; }
 .pdv-del-vervendas { margin-top: 12px; text-align: left; }
+
+/* Zoom liberado: campos com 16px no celular para o iPhone não ampliar a tela ao tocar */
+@media (max-width: 760px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: max(16px, 1em); }
+}
+/* Contraste mínimo (WCAG AA) nos textos verdes da vitrine */
+.vt-preco.vt2-of { color: #15803d; }
+.vt-aberto { color: #166534; }
+
+.pt-ferramentas > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; padding: 6px 0; }
+.pt-ferramentas > summary::-webkit-details-marker { display: none; }
+.pt-ferramentas > summary::after { content: '▾'; margin-left: auto; color: var(--text-muted); }
+.pt-ferramentas[open] > summary::after { content: '▴'; }
+.pt-ferramentas > summary small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+@media (min-width: 761px) { .pt-ferramentas > summary { display: none; } }
+
+/* Faixa do som bloqueado no painel: grande, no topo, pulsando */
+.dp-aviso-som { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin: 0 0 12px; padding: 14px 16px; border: 2px solid #f59e0b; border-radius: 14px; background: #fffbeb; color: #78350f; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 4px 14px rgba(245, 158, 11, .25); animation: dp-som-pulsa 1.6s ease-in-out infinite; }
+.dp-aviso-som b { font-size: 17px; }
+.dp-aviso-som span { font-size: 14px; }
+.dp-aviso-som-urgente { border-color: #dc2626; background: #fef2f2; color: #7f1d1d; box-shadow: 0 4px 18px rgba(220, 38, 38, .35); }
+@keyframes dp-som-pulsa { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.015); } }
+@media (prefers-reduced-motion: reduce) { .dp-aviso-som { animation: none; } }

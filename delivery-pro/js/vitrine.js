@@ -1010,10 +1010,10 @@ function abrirModalCheckout() {
 
     <div class="ck2-bl">
     ${etapa('👤', 'az', '1. Seus dados', 'Para a loja falar com você')}
-    <label style="${rotulo}">Seu Nome</label>
-    <input id="chk-nome" type="text" placeholder="Ex: João Silva" value="${esc(salvo.nome || '')}" style="${campo}" />
+    <label for="chk-nome" style="${rotulo}">Seu Nome</label>
+    <input id="chk-nome" type="text" autocomplete="name" autocapitalize="words" enterkeyhint="next" placeholder="Ex: João Silva" value="${esc(salvo.nome || '')}" style="${campo}" />
 
-    <label style="${rotulo}">WhatsApp (com DDD)</label>
+    <label for="chk-whats" style="${rotulo}">WhatsApp (com DDD)</label>
     <input id="chk-whats" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="(11) 98765-4321" value="${esc(mascaraWhats(salvo.whatsapp || ''))}" style="${campo}" />
     <p class="chk-whats-conf hidden" id="chk-whats-conf"></p>
     <p class="gc-dica" style="margin:-6px 0 10px;">Usado só para falar sobre este pedido${loja.fidelidade && loja.fidelidade.ativo ? ' e para o seu cartão fidelidade' : ''}.</p>
@@ -1044,16 +1044,16 @@ function abrirModalCheckout() {
           <button type="button" class="chk-end" data-end="_novo"><strong>＋ Novo</strong><small>outro endereço</small></button>
         </div>` : ''}
       <div class="chk-end-grade">
-        <div class="cep"><label style="${rotulo}">CEP <small style="font-weight:400;">(opcional)</small></label>
-          <input id="chk-cep" type="tel" inputmode="numeric" maxlength="9" placeholder="00000-000" value="${esc(c0.cep || '')}" style="${campo}" /></div>
-        <div class="rua"><label style="${rotulo}">Rua / Avenida</label>
+        <div class="cep"><label for="chk-cep" style="${rotulo}">CEP <small style="font-weight:400;">(opcional)</small></label>
+          <input id="chk-cep" type="tel" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="${esc(c0.cep || '')}" style="${campo}" /></div>
+        <div class="rua"><label for="chk-rua" style="${rotulo}">Rua / Avenida</label>
           <input id="chk-rua" type="text" autocomplete="address-line1" placeholder="Rua das Flores" value="${esc(c0.rua || (c0.rua === undefined && salvo.endereco ? salvo.endereco : ''))}" style="${campo}" /></div>
-        <div class="num"><label style="${rotulo}">Número</label>
+        <div class="num"><label for="chk-numero" style="${rotulo}">Número</label>
           <input id="chk-numero" type="text" inputmode="numeric" placeholder="123" value="${esc(c0.numero || '')}" style="${campo}" /></div>
-        <div class="bairro"><label style="${rotulo}">Bairro</label>
-          <input id="chk-bairro" type="text" placeholder="Centro" value="${esc(c0.bairro || '')}" style="${campo}" /></div>
-        <div class="compl"><label style="${rotulo}">Complemento / referência</label>
-          <input id="chk-compl" type="text" placeholder="Apto 12, portão azul, perto da padaria" value="${esc(c0.compl || '')}" style="${campo}" /></div>
+        <div class="bairro"><label for="chk-bairro" style="${rotulo}">Bairro</label>
+          <input id="chk-bairro" type="text" autocomplete="address-level3" placeholder="Centro" value="${esc(c0.bairro || '')}" style="${campo}" /></div>
+        <div class="compl"><label for="chk-compl" style="${rotulo}">Complemento / referência</label>
+          <input id="chk-compl" type="text" autocomplete="address-line2" placeholder="Apto 12, portão azul, perto da padaria" value="${esc(c0.compl || '')}" style="${campo}" /></div>
       </div>
       <label style="${rotulo}">Tipo de local</label>
       <div class="chk-tipo chk-tipo-local ck2-quad">
@@ -1061,9 +1061,9 @@ function abrirModalCheckout() {
       </div>
       <label class="chk-lembrar" style="margin-top:2px;"><input type="checkbox" id="chk-outro" ${c0.recebedorNome ? 'checked' : ''} /> <span>Outra pessoa vai receber <small>Ex.: pedido para seus pais ou para o trabalho.</small></span></label>
       <div id="chk-box-recebedor" class="chk-end-grade${c0.recebedorNome ? '' : ' hidden'}">
-        <div class="bairro"><label style="${rotulo}">Nome de quem recebe</label>
+        <div class="bairro"><label for="chk-rec-nome" style="${rotulo}">Nome de quem recebe</label>
           <input id="chk-rec-nome" type="text" placeholder="Ex.: Dona Maria" value="${esc(c0.recebedorNome || '')}" style="${campo}" /></div>
-        <div class="bairro"><label style="${rotulo}">WhatsApp de quem recebe</label>
+        <div class="bairro"><label for="chk-rec-whats" style="${rotulo}">WhatsApp de quem recebe</label>
           <input id="chk-rec-whats" type="tel" inputmode="numeric" placeholder="(opcional)" value="${esc(mascaraWhats(c0.recebedorWhats || ''))}" style="${campo}" /></div>
       </div>
       ${temFrete ? `
@@ -1102,7 +1102,7 @@ function abrirModalCheckout() {
     <p class="gc-dica chk-pag-dica" id="chk-pag-dica"></p>
 
     <div id="box-troco" class="hidden" style="margin-bottom:10px;">
-      <label style="${rotulo}">Troco para quanto? (R$)</label>
+      <label for="chk-troco" style="${rotulo}">Troco para quanto? (R$)</label>
       <input id="chk-troco" type="number" inputmode="decimal" placeholder="Ex: 100 (deixe em branco se não precisar)" value="${esc(rascunho.troco || '')}" style="${campo}" />
     </div>
     <div id="chk-seguro"></div>
@@ -1636,7 +1636,14 @@ function abrirModalCheckout() {
     const campos = lerCampos();
     const endereco = montarEnderecoTexto(campos);
     const pagamento = selPag.value;
-    const trocoParaCentavos = pagamento === 'dinheiro' ? Math.round((Number(document.getElementById('chk-troco').value) || 0) * 100) : 0;
+    const campoTroco = document.getElementById('chk-troco');
+    // Campo numérico com texto que o navegador não entende (ex.: "100 reais") devolve "" — antes virava "sem troco" em silêncio
+    if (pagamento === 'dinheiro' && campoTroco.validity && campoTroco.validity.badInput) {
+      showToast('Confira o valor do troco: só números, ex.: 100 ou 100,50.');
+      campoTroco.focus();
+      return;
+    }
+    const trocoParaCentavos = pagamento === 'dinheiro' ? Math.round((Number(campoTroco.value) || 0) * 100) : 0;
 
     // Mostra TUDO o que falta, marca cada campo em vermelho e leva a pessoa até o primeiro
     const falta = [];

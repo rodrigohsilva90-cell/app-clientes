@@ -106,7 +106,7 @@ export async function iniciarBalcao(opcoes = {}) {
   const veIndicadores = ehDono || souGerente;
 
   root.innerHTML = `
-    ${ehDono ? '<div id="dp-onboarding" class="card"></div>' : ''}
+    ${ehDono && !window.matchMedia('(max-width: 760px)').matches ? '<div id="dp-onboarding" class="card"></div>' : ''}
     <!-- Dono/gerente: divergências (passagem de caixa, entrega concluída longe do endereço) com o caminho para ver -->
     <div id="dp-avisos-dono" class="dp-avisos-dono hidden" role="alert"></div>
     <div class="card painel-topo pt2">
@@ -125,6 +125,8 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-pedido-manual" class="pt-cta" type="button"><span class="pt-cta-ico">🧾</span><span>Novo pedido<small>Balcão / Telefone</small></span></button>
       </div>
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
+      <details class="pt-ferramentas" ${window.matchMedia('(max-width: 760px)').matches ? '' : 'open'}>
+      <summary class="pt-ferr-tit">🧰 Caixa e loja <small>fechar caixa, troco, pausar, estoque, motoboys</small></summary>
       <div class="pt-grupo">Caixa</div>
       <div class="painel-botoes pt-grade">
         <button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>
@@ -143,6 +145,7 @@ export async function iniciarBalcao(opcoes = {}) {
         ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
         ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
       </div>
+      </details>
     </div>
 
     <!-- Pix gerado e ainda não confirmado (o pedido só entra na fila depois de pago) -->
@@ -177,6 +180,8 @@ export async function iniciarBalcao(opcoes = {}) {
       </div>
     </div>
 
+    ${ehDono && window.matchMedia('(max-width: 760px)').matches ? '<div id="dp-onboarding" class="card" style="margin-top:14px;"></div>' : ''}
+
     <!-- Barra fixa de baixo (só no celular), na zona do polegar -->
     <nav class="bc-nav" id="bc-nav">
       <button type="button" data-nav="pedidos">📋<span>Pedidos</span></button>
@@ -190,7 +195,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <div id="print-receipt"></div>
   `;
 
-  document.getElementById('status-som').onclick = ativarSomEWakeLock;
+  prepararCampainha();
   if (AppState.lojaDados.pixOnline) escutarPixPendentes();
   // Abas do celular: mostra uma coluna por vez
   const mostrarAba = (aba) => {
@@ -391,22 +396,162 @@ export async function iniciarBalcao(opcoes = {}) {
   iniciarCaoDeGuarda();
 }
 
-async function ativarSomEWakeLock() {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') await audioCtx.resume();
-    tocarBipeCampainha();
-    campainhaAtiva = true;
+// ── Campainha de pedido novo ──────────────────────────────────────────────
+// Os navegadores só liberam som depois de um toque na página. Por isso: a escolha da loja fica
+// guardada neste aparelho, o painel tenta ligar sozinho e, se o navegador bloquear, mostra uma
+// faixa grande e liga no primeiro toque em qualquer lugar da tela.
+let esperandoToqueSom = false;
+let pedidoSemSom = false;
+let campainhaOuvintes = false;
+let ativandoSomEm = 0;
+const chaveSom = () => 'dp_campainha_' + (AppState.lojaId || '');
+function escolhaSom() { try { return localStorage.getItem(chaveSom()); } catch (_) { return null; } }
+function guardarEscolhaSom(v) { try { localStorage.setItem(chaveSom(), v); } catch (_) {} }
+const somLiberado = () => !!audioCtx && audioCtx.state === 'running';
 
-    if ('wakeLock' in navigator) {
-      try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
-    }
-
-    chipStatus(document.getElementById('status-som'), 'ok', '🔊 Campainha ligada · tela acordada');
-  } catch (err) {
-    showToast('Não foi possível ativar o áudio automático.');
-  }
+function criarSom() {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch (_) {}
+  return audioCtx;
 }
+// Precisa rodar dentro do toque: o iPhone só libera tocando algo nesse instante
+function destravarSom() {
+  const ctx = criarSom();
+  if (!ctx) return null;
+  let r = null;
+  try { if (ctx.state !== 'running') r = ctx.resume(); } catch (_) {}
+  try { const b = ctx.createBuffer(1, 1, 22050), f = ctx.createBufferSource(); f.buffer = b; f.connect(ctx.destination); f.start(0); } catch (_) {}
+  return r;
+}
+async function pedirTelaAcordada() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  if (wakeLock && !wakeLock.released) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+}
+
+// Um toque gera vários eventos (dedo encosta, solta, clique): todos destravam o som, mas só um liga
+let ativacaoEmCurso = null;
+async function esperarSomLiberado(ms) {
+  for (let t = 0; t < ms && !somLiberado(); t += 50) await new Promise(ok => setTimeout(ok, 50));
+  return somLiberado();
+}
+function ativarSomEWakeLock() {
+  ativandoSomEm = Date.now();
+  destravarSom();
+  if (ativacaoEmCurso) return ativacaoEmCurso;
+  ativacaoEmCurso = (async () => {
+    try {
+      if (!audioCtx) throw new Error('sem áudio');
+      if (!(await esperarSomLiberado(1500))) { campainhaAtiva = false; esperarToqueParaSom(); atualizarCampainha(); return; }
+      campainhaAtiva = true;
+      pedidoSemSom = false;
+      guardarEscolhaSom('1');
+      pararDeEsperarToque();
+      limparTituloPedido();
+      tocarBipeCampainha();
+      await pedirTelaAcordada();
+      atualizarCampainha();
+    } catch (err) {
+      showToast('Não foi possível ligar o som neste aparelho.');
+    } finally { ativacaoEmCurso = null; }
+  })();
+  return ativacaoEmCurso;
+}
+
+function desligarCampainha() {
+  if (!confirm('Desligar a campainha de pedidos novos neste aparelho?\nOs pedidos continuam chegando na tela, mas sem som.')) return;
+  campainhaAtiva = false;
+  pedidoSemSom = false;
+  guardarEscolhaSom('0');
+  pararDeEsperarToque();
+  try { if (wakeLock) wakeLock.release(); } catch (_) {}
+  wakeLock = null;
+  atualizarCampainha();
+}
+
+// Liga no primeiro toque em qualquer lugar da página
+function aoPrimeiroToque() {
+  if (!esperandoToqueSom || campainhaAtiva) return;
+  ativarSomEWakeLock();
+}
+function esperarToqueParaSom() {
+  if (esperandoToqueSom) return;
+  esperandoToqueSom = true;
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, aoPrimeiroToque, true));
+}
+function pararDeEsperarToque() {
+  esperandoToqueSom = false;
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => document.removeEventListener(ev, aoPrimeiroToque, true));
+}
+
+// Chip do topo + faixa grande quando o som está bloqueado
+function atualizarCampainha() {
+  const chip = document.getElementById('status-som');
+  if (campainhaAtiva) chipStatus(chip, 'ok', wakeLock && !wakeLock.released ? '🔊 Campainha ligada · tela acordada' : '🔊 Campainha ligada');
+  else if (escolhaSom() === '0') chipStatus(chip, 'alerta', '🔇 Campainha desligada · toque para ligar');
+  else chipStatus(chip, 'perigo', '🔇 Som bloqueado · toque na tela');
+  let faixa = document.getElementById('dp-aviso-som');
+  const mostrar = !campainhaAtiva && escolhaSom() !== '0';
+  if (!mostrar) { if (faixa) faixa.remove(); return; }
+  if (!faixa) {
+    const topo = document.querySelector('#app-root .painel-topo');
+    if (!topo) return;
+    faixa = document.createElement('button');
+    faixa.type = 'button';
+    faixa.id = 'dp-aviso-som';
+    faixa.className = 'dp-aviso-som';
+    faixa.setAttribute('role', 'alert');
+    topo.insertAdjacentElement('beforebegin', faixa);
+  }
+  faixa.classList.toggle('dp-aviso-som-urgente', pedidoSemSom);
+  faixa.innerHTML = pedidoSemSom
+    ? '<b>🔔 Chegou pedido novo e o som está bloqueado</b><span>Toque aqui para ligar a campainha</span>'
+    : '<b>🔔 Toque aqui para ligar o som dos pedidos</b><span>O navegador só libera o som depois de um toque na tela. Basta tocar uma vez.</span>';
+}
+
+// Chamado sempre que o painel abre
+async function prepararCampainha() {
+  const chip = document.getElementById('status-som');
+  if (chip) chip.onclick = (e) => { e.stopPropagation(); if (Date.now() - ativandoSomEm < 2000) return; if (campainhaAtiva) desligarCampainha(); else ativarSomEWakeLock(); };
+  if (!campainhaOuvintes) {
+    campainhaOuvintes = true;
+    // O navegador solta a tela acordada e às vezes pausa o som quando a aba some: retoma ao voltar
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (campainhaAtiva && audioCtx && audioCtx.state !== 'running') {
+        try { await Promise.race([audioCtx.resume(), new Promise(ok => setTimeout(ok, 800))]); } catch (_) {}
+        if (!somLiberado()) { campainhaAtiva = false; esperarToqueParaSom(); }
+      }
+      if (campainhaAtiva) pedirTelaAcordada().then(atualizarCampainha);
+      else atualizarCampainha();
+      limparTituloPedido();
+    });
+  }
+  if (campainhaAtiva && somLiberado()) { pedirTelaAcordada().then(atualizarCampainha); return; }
+  campainhaAtiva = false;
+  if (escolhaSom() === '0') { atualizarCampainha(); return; }
+  // Tenta ligar sem toque (o navegador deixa em alguns casos, como no computador)
+  const ctx = criarSom();
+  if (ctx && ctx.state !== 'running') { try { await Promise.race([ctx.resume(), new Promise(ok => setTimeout(ok, 400))]); } catch (_) {} }
+  if (somLiberado()) {
+    campainhaAtiva = true;
+    guardarEscolhaSom('1');
+    await pedirTelaAcordada();
+  } else {
+    esperarToqueParaSom();
+  }
+  atualizarCampainha();
+}
+
+// Pedido novo com o som bloqueado: avisa de outro jeito
+let tituloSemAviso = '';
+function avisarPedidoSemSom() {
+  if (escolhaSom() === '0') return;
+  pedidoSemSom = true;
+  atualizarCampainha();
+  try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate([400, 150, 400, 150, 400]); } catch (_) {}
+  if (document.visibilityState !== 'visible' && !document.title.startsWith('🔔 ')) { tituloSemAviso = document.title; document.title = '🔔 Pedido novo · ' + tituloSemAviso; }
+}
+function limparTituloPedido() { if (tituloSemAviso) { document.title = tituloSemAviso; tituloSemAviso = ''; } }
 
 // Cão de guarda: alerta com 5 min sem aceite e cancela com 15 min
 function iniciarCaoDeGuarda() {
@@ -468,7 +613,7 @@ function escutarPixPendentes() {
       ${lista.map(p => `<div class="mb-bag-linha" style="align-items:center;">
         <span>#${esc(p.numeroPedido || p.id.slice(0, 4))} · ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${formatarCentavos(p.totalCentavos)} <small>· há ${Math.max(0, Math.round((Date.now() - (p.criadoEm?.toMillis?.() || Date.now())) / 60000))} min</small></span>
         <button type="button" class="btn-outline-sm" data-verificar-pix="${esc(p.id)}">🔄 Verificar no banco</button>
-      </div>`).join('')}`;
+      </div>${p.pixDivergente ? `<p class="mb-alerta-pino">⚠️ #${esc(p.numeroPedido || '')}: o banco aprovou um Pix de ${formatarCentavos(p.pixDivergente.pagoCentavos)}, mas o pedido é de ${formatarCentavos(p.pixDivergente.esperadoCentavos)}. Confira no Mercado Pago e combine com o cliente antes de liberar.</p>` : ''}`).join('')}`;
     box.querySelectorAll('[data-verificar-pix]').forEach(b => {
       b.onclick = async () => {
         b.disabled = true; b.textContent = 'Conferindo...';
@@ -515,7 +660,8 @@ function escutarPedidosEmTempoReal() {
     renderizarColunas();
     adotarPedidosNoTurno();
     renderizarChegadasMotoboy();
-    if (temNovoPedido && campainhaAtiva) tocarBipeCampainha();
+    if (temNovoPedido && campainhaAtiva && somLiberado()) tocarBipeCampainha();
+    else if (temNovoPedido) avisarPedidoSemSom();
   }, (err) => {
     console.error(err);
     document.getElementById('col-novo').innerHTML = err.code === 'permission-denied'
@@ -1526,7 +1672,7 @@ function abrirMenuConfig() {
 const clientesChegaramAvisados = new Set();
 function tocarAvisoChegada() {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = somLiberado() ? audioCtx : new (window.AudioContext || window.webkitAudioContext)();
     [0, 0.25].forEach((t, i) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 660 + i * 330; o.connect(g); g.connect(ctx.destination); g.gain.setValueAtTime(0.3, ctx.currentTime + t); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.18); });
   } catch (_) {}
 }

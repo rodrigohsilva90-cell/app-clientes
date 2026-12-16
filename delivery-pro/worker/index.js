@@ -275,7 +275,8 @@ async function criarPedidoSeguro(request, env) {
     const observacao = String(corpo.observacao || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
     const optInMarketing = corpo.optInMarketing === true;
     const formaPagamento = String(corpo.formaPagamento || '');
-    const trocoParaCentavos = Number(corpo.trocoParaCentavos) || 0;
+    const trocoBruto = corpo.trocoParaCentavos;
+    const trocoParaCentavos = (trocoBruto === undefined || trocoBruto === null || trocoBruto === '') ? 0 : Number(trocoBruto);
     const origem = String(corpo.origem || 'direto').replace(/[^a-z0-9_-]/gi, '').slice(0, 30) || 'direto';
     const docFiscal = lerDocumentoFiscal(corpo.cpfCnpj);
     if (!docFiscal.ok) throw new ErroPedido(docFiscal.erro);
@@ -430,6 +431,22 @@ async function criarPedidoSeguro(request, env) {
     }
     const devolverPremio = async () => { if (descontoFidelidadeCentavos) { try { await fs.incrementar(caminhoCliente, { premiosUsados: -1 }); } catch (_) {} } };
 
+    // Estoque vivo: reserva ANTES de gravar o pedido, conferindo e baixando numa gravação só.
+    // Dois clientes disputando a última unidade: um leva, o outro recebe "esgotado" (antes os dois levavam).
+    const itensEstoque = itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, variacao: i.variacao || null }));
+    const temControle = itens.some(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); });
+    let reservou = false;
+    if (temControle) {
+      const r = await reservarEstoque(fs, lojaId, loja, itensEstoque);
+      if (!r.ok) {
+        await devolverPremio();
+        const f = r.faltas[0];
+        throw new ErroPedido(`"${f.nome}"${f.variacao ? ` (${f.variacao.split('|').filter(x => x !== '-').join(' / ')})` : ''} acabou de esgotar ou não tem a quantidade pedida. Atualize a sacola.`, 409);
+      }
+      reservou = true;
+    }
+    const devolverEstoque = async () => { if (reservou) { try { await desfazerReserva(fs, lojaId, loja, itensEstoque); } catch (err) { console.error('desfazer reserva', err && err.message); } } };
+
     const pedido = {
       checkoutToken: token,
       numeroPedido: await proximoNumeroPedido(fs, lojaId, loja),
@@ -472,7 +489,7 @@ async function criarPedidoSeguro(request, env) {
 
     // O ID do pedido é o próprio token: clicar duas vezes não cria dois pedidos
     const criado = await fs.criarSeNaoExiste(caminho, pedido, ['criadoEm']);
-    if (!criado) await devolverPremio();
+    if (!criado) { await devolverPremio(); await devolverEstoque(); }
     if (criado && pedido.fiscal) {
       try { await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/fiscalPedidos/${token}`, dados: { documento: docFiscal.numero, tipo: docFiscal.tipo, por: 'cliente', em: new Date() } }]); }
       catch (err) { console.error('fiscal pedido', err && err.message); }
@@ -485,12 +502,12 @@ async function criarPedidoSeguro(request, env) {
         console.error('pix', err && err.message);
         try { await fs.apagar([caminho]); } catch (_) {}
         await devolverPremio();
+        await devolverEstoque();
         throw new ErroPedido('O Pix automático está indisponível agora. Escolha outra forma de pagamento ou tente de novo em instantes.', 502);
       }
     }
     if (criado) { try { await fs.apagar([`lojas/${lojaId}/carrinhos/${whatsapp}`]); } catch (_) {} }
-    // Estoque vivo: dá baixa do que foi vendido (com trava de versão para dois pedidos ao mesmo tempo)
-    if (criado) { try { await baixarEstoque(fs, lojaId, loja, itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, variacao: i.variacao || null }))); } catch (err) { console.error('estoque', err && err.message); } }
+    // (a baixa do estoque agora acontece antes de gravar: ver reservarEstoque)
     // Ficha do cliente (CRM da loja): só dados do último pedido + contadores, sem histórico duplicado
     if (criado) {
       try {
@@ -638,6 +655,13 @@ async function sincronizarPagamento(env, fs, lojaId, mpId) {
   if (pag.status === 'approved' && valorOk) {
     await fs.atualizar(caminho, { status: 'novo', pagoEm: new Date(), pagamentoStatus: 'aprovado', pagamentoMpId: String(mpId) });
     return { pedidoId, status: 'novo', pago: true };
+  }
+  if (pag.status === 'approved' && !valorOk) {
+    const pagoCentavos = Math.round(Number(pag.transaction_amount) * 100) || 0;
+    if (!pedido.pixDivergente || pedido.pixDivergente.mpId !== String(mpId)) {
+      await fs.atualizar(caminho, { pixDivergente: { mpId: String(mpId), pagoCentavos, esperadoCentavos: Math.round(Number(pedido.totalCentavos)) || 0, em: new Date() } });
+    }
+    return { pedidoId, status: 'aguardando_pagamento', divergente: true, pagoCentavos };
   }
   if (['cancelled', 'rejected', 'expired'].includes(pag.status)) {
     await fs.atualizar(caminho, { status: 'cancelado', motivoCancelamento: 'Pix não foi pago a tempo', canceladoEm: new Date() });
@@ -1879,6 +1903,8 @@ async function mexerNoEstoque(fs, lojaId, loja, mudar) {
       mexeu = true;
     }
     if (!mexeu) return resultado;
+    // Reserva de estoque do site: se faltar qualquer item, não grava nada (o pedido é recusado)
+    if (mudar.tudoOuNada && mudar.faltas && mudar.faltas.length) return null;
     if (await fs.atualizarSeVersao(caminho, { produtos }, lido.versao)) return resultado;
   }
   throw new Error('estoque: muitas gravações ao mesmo tempo');
@@ -1896,6 +1922,35 @@ async function baixarEstoque(fs, lojaId, loja, itens, faltas = null) {
     return Object.keys(deltas).length ? deltas : null;
   };
   return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas });
+}
+
+// Reserva atômica para o pedido do site: confere e baixa na MESMA gravação (trava de versão).
+// Devolve { ok: false, faltas } se algum item não tiver quantidade suficiente — nesse caso nada é baixado.
+async function reservarEstoque(fs, lojaId, loja, itens) {
+  const faltas = [];
+  const qtd = {};
+  itens.forEach(i => { qtd[i.produtoId] = (qtd[i.produtoId] || 0) + (Number(i.quantidade) || 0); });
+  const grade = (p) => {
+    const deltas = {};
+    itens.filter(i => i.produtoId === p.id).forEach(i => {
+      const k = i.variacao || chaveGrade(p, i.selecoes);
+      if (k) deltas[k] = (deltas[k] || 0) - (Number(i.quantidade) || 0);
+    });
+    return Object.keys(deltas).length ? deltas : null;
+  };
+  await mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas, tudoOuNada: true });
+  return { ok: faltas.length === 0, faltas };
+}
+// Desfaz uma reserva (pedido repetido ou Pix que não pôde ser criado)
+async function desfazerReserva(fs, lojaId, loja, itens) {
+  const qtd = {};
+  itens.forEach(i => { qtd[i.produtoId] = (qtd[i.produtoId] || 0) + (Number(i.quantidade) || 0); });
+  const grade = (p) => {
+    const deltas = {};
+    itens.filter(i => i.produtoId === p.id).forEach(i => { if (i.variacao) deltas[i.variacao] = (deltas[i.variacao] || 0) + (Number(i.quantidade) || 0); });
+    return Object.keys(deltas).length ? deltas : null;
+  };
+  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual + qtd[p.id] : undefined), grade });
 }
 
 // Pedido cancelado antes de sair da loja: devolve ao estoque o que foi baixado na venda e devolve o
@@ -3778,10 +3833,12 @@ function valorFreteKm(f, km) {
 // Modo 'bairro': tabela "bairro = R$ X". Bairro fora da lista usa o valor de "outros bairros" (ou não entrega).
 // O nome é comparado sem acento, maiúscula ou pontuação ("Jd. São José" = "jd sao jose").
 const normalizarBairro = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const ABREV_BAIRRO = { jd: 'jardim', jdm: 'jardim', vl: 'vila', pq: 'parque', prq: 'parque', res: 'residencial', resid: 'residencial', cj: 'conjunto', conj: 'conjunto', sta: 'santa', sto: 'santo', nsa: 'nossa', sra: 'senhora' };
+const chaveBairro = (s) => normalizarBairro(s).split(' ').map(p => ABREV_BAIRRO[p] || p).join(' ');
 function valorPorBairro(f, bairro) {
-  const n = normalizarBairro(bairro);
+  const n = chaveBairro(bairro);
   if (!n || !f) return null;
-  const b = (Array.isArray(f.bairros) ? f.bairros : []).find(x => normalizarBairro(x.nome) === n);
+  const b = (Array.isArray(f.bairros) ? f.bairros : []).find(x => chaveBairro(x.nome) === n);
   if (b) return { centavos: Math.max(0, Number(b.centavos) || 0), nome: b.nome };
   const outros = f.bairroOutrosCentavos;
   return outros !== null && outros !== undefined && outros !== '' && Number(outros) >= 0 ? { centavos: Number(outros), nome: null, outros: true } : null;

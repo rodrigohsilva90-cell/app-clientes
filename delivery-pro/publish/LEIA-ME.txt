@@ -1,6 +1,6 @@
 Worker "delivery-pro" (Cloudflare) — https://delivery-pro.rodrigo-h-silva90.workers.dev
 
-worker.js = cópia EXATA do que está no ar (sha256 872515334a731657dfc1c79cbb99a82927ca82d2306ed5662b6fa170c1a0c095).
+worker.js = cópia EXATA do que está no ar (sha256 0502d974781d49d0189d3f1f924bccbdd9e49495149c02ebc5e72782ae17c104, cache delivery-pro-v197).
 Ele junta worker/index.js + todos os arquivos do app (index.html, css, js, sw.js) num arquivo só.
 
 Para gerar de novo depois de mudar algum arquivo (rodar dentro da pasta delivery-pro):
@@ -1017,3 +1017,9 @@ v194 (14/12/2026) — 💵 Troco ao motoboy em 3 passos + painel Delivery do PDV
 - js/balcao.js: botão "💵 Troco ao motoboy" sempre à vista. Com o caixa fechado: "🔓 Abrir caixa agora" e, ao abrir, já segue para a tela do troco.
 - js/pdv.js (abrirDelivery): contadores Novos → Em preparo → Prontos viram filtro; cartões com nº, nome, bairro, "há X min", pagamento, "Levar troco R$ X" destacado, "Ver itens" e um botão grande do próximo passo (Aceitar → Está pronto → Escolher motoboy). Na rua: motoboy, "saiu há X min", troco que leva, "Cliente pagou diferente". Bloco "Dinheiro dos motoboys" (Dar troco / Acerto / Equipe a pagar). Vendas do balcão recolhidas em "Ver vendas do balcão (N)" com "🖨 Reimprimir" e "Estornar". Seções vazias viram uma linha. Lógica igual à de antes.
 - css/styles.css: blocos v194. sw.js: delivery-pro-v194. Publicada em 14/12/2026 (Worker conferido: sha no ar = worker.js; arquivos do site iguais ao repositório). Regras do Firebase: sem mudança.
+
+Versões 195 a 197 (16/12/2026, publicadas direto na Cloudflare pelo Claude Duet e salvas aqui depois, a partir do código no ar):
+- v195 (cache delivery-pro-v195): 4 correções achadas numa simulação de 58 pedidos. (1) Estoque: o pedido do site reserva o estoque ANTES de gravar (reservarEstoque, tudo ou nada); dois clientes disputando a última unidade: um leva, o outro recebe "acabou de esgotar"; pedido repetido ou Pix que falhou devolve a reserva (desfazerReserva). (2) Troco enviado como texto ("abc") agora é recusado em vez de virar 0. (3) Pix aprovado com valor diferente do pedido: continua sem liberar, mas grava pixDivergente {mpId, pagoCentavos, esperadoCentavos} e o balcão avisa. (4) Frete por bairro entende abreviações (Jd./Jardim, Vl./Vila, Pq./Parque, Res., Cj., Sta./Sto. ...) com chaveBairro (Worker e js/frete.js iguais).
+- v196 (cache delivery-pro-v196): painel do balcão melhor no celular, checkout com preenchimento automático (autocomplete nos campos de nome, WhatsApp e endereço) e zoom liberado / contraste melhor (index.html, css/styles.css, js/vitrine.js, js/balcao.js).
+- v197 (cache delivery-pro-v197): campainha de pedido novo no balcão: lembra a escolha por aparelho, faixa grande para ligar o som e liga no 1º toque. No celular o navegador ainda exige 1 toque cada vez que o painel abre.
+Conferido: rodando "node publish/build.mjs ." nesta pasta sai exatamente o worker.js acima (sha256 0502d974...).

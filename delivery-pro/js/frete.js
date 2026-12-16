@@ -88,10 +88,12 @@ export function valorFreteKm(f, km) {
 // Modo 'bairro': tabela "bairro = R$ X". Bairro fora da lista usa o valor de "outros bairros" (ou não entrega).
 // O nome é comparado sem acento, maiúscula ou pontuação ("Jd. São José" = "jd sao jose").
 export const normalizarBairro = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const ABREV_BAIRRO = { jd: 'jardim', jdm: 'jardim', vl: 'vila', pq: 'parque', prq: 'parque', res: 'residencial', resid: 'residencial', cj: 'conjunto', conj: 'conjunto', sta: 'santa', sto: 'santo', nsa: 'nossa', sra: 'senhora' };
+export const chaveBairro = (s) => normalizarBairro(s).split(' ').map(p => ABREV_BAIRRO[p] || p).join(' ');
 export function valorPorBairro(f, bairro) {
-  const n = normalizarBairro(bairro);
+  const n = chaveBairro(bairro);
   if (!n || !f) return null;
-  const b = (Array.isArray(f.bairros) ? f.bairros : []).find(x => normalizarBairro(x.nome) === n);
+  const b = (Array.isArray(f.bairros) ? f.bairros : []).find(x => chaveBairro(x.nome) === n);
   if (b) return { centavos: Math.max(0, Number(b.centavos) || 0), nome: b.nome };
   const outros = f.bairroOutrosCentavos;
   return outros !== null && outros !== undefined && outros !== '' && Number(outros) >= 0 ? { centavos: Number(outros), nome: null, outros: true } : null;
