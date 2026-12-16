@@ -4300,3 +4300,48 @@ html.mb-noite .mb-aviso-topo.pausa .btn-outline-sm { background: #fff; color: #1
 .dp-aviso-som-urgente { border-color: #dc2626; background: #fef2f2; color: #7f1d1d; box-shadow: 0 4px 18px rgba(220, 38, 38, .35); }
 @keyframes dp-som-pulsa { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.015); } }
 @media (prefers-reduced-motion: reduce) { .dp-aviso-som { animation: none; } }
+
+/* ===== v198: cupom, cashback, pedido agendado e Pixel/Analytics ===== */
+/* Painel → ⚙ Cupons de desconto */
+.cfg-linha2 > label[hidden] { display: none !important; }
+.mk-lista { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.mk-cupom { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+.mk-cupom.desligado { opacity: .55; }
+.mk-cupom small { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+.mk-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; letter-spacing: .04em; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); padding: 2px 8px; border-radius: 6px; }
+.mk-selo { font-size: 13px; font-weight: 700; }
+.mk-acoes { display: flex; gap: 6px; }
+.mk-acoes button { width: auto; min-height: 36px; padding: 6px 12px; }
+
+/* Painel do balcão: caixa de pedidos agendados */
+.agendados { border-color: #6366f1; }
+.agendados .ag-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.agendados .ag-botoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.agendados .ag-botoes button { min-height: 40px; }
+
+/* Vitrine → finalizar: quando, cupom e cashback */
+.ck2 .chk-quando .ck2-quad { grid-template-columns: 1fr 1fr; }
+.chk-agenda { margin-top: 10px; }
+.chk-ag-dias, .chk-ag-horas { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: thin; }
+.chk-ag-horas { flex-wrap: wrap; overflow: visible; }
+.chk-ag-chip { flex-shrink: 0; border: 1.5px solid var(--border); background: var(--surface); color: inherit; border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 14px; min-height: 40px; cursor: pointer; }
+.chk-ag-chip.ativo { border-color: var(--primary); background: var(--primary); color: #fff; }
+.chk-ag-horas .chk-ag-chip { padding: 8px 12px; font-variant-numeric: tabular-nums; }
+.chk-cupom { margin: 6px 0 4px; display: block !important; }
+.chk-cupom-linha { display: flex; gap: 6px; }
+.chk-cupom-linha input { flex: 1; min-width: 0; padding: 10px 12px; border: 1.5px dashed var(--border); border-radius: 12px; text-transform: uppercase; font-weight: 700; letter-spacing: .04em; }
+.chk-cupom-linha button { width: auto; flex-shrink: 0; min-height: 42px; border-radius: 12px; }
+.chk-cupom-ok { display: flex !important; justify-content: space-between; align-items: center; gap: 8px; background: rgba(34,197,94,.1); color: #166534; border-radius: 12px; padding: 8px 10px; }
+.chk-cupom-ok.hidden { display: none !important; }
+.chk-cupom-ok button { width: auto; min-height: 34px; padding: 4px 10px; }
+.chk-cupom-aviso { display: block; color: #b45309; font-size: 12px; margin-top: 2px; }
+.chk-cupom-msg { display: block; color: #b91c1c; font-size: 13px; margin-top: 4px; }
+.ck2 .chk-cb { background: rgba(34,197,94,.1); color: #166534; }
+:root[data-theme="dark"] .chk-cupom-ok, :root[data-theme="dark"] .ck2 .chk-cb { color: #86efac; }
+:root[data-theme="dark"] .chk-cupom-msg { color: #fca5a5; }
+
+/* Vitrine: aviso de cookies (só aparece se a loja ligou Pixel ou Analytics) */
+.vt-consentimento { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 900; max-width: 560px; margin: 0 auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.18); font-size: 13px; }
+.vt-consentimento p { margin: 0 0 10px; line-height: 1.4; }
+.vt-consentimento-botoes { display: flex; gap: 8px; justify-content: flex-end; }
+.vt-consentimento-botoes button { width: auto; min-height: 40px; padding: 8px 16px; }

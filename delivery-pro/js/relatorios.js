@@ -38,7 +38,7 @@ async function buscarPedidos(ini, fim) {
     where('criadoEm', '>=', Timestamp.fromDate(ini)), where('criadoEm', '<', Timestamp.fromDate(fim)));
   const snap = await getDocs(q);
   return snap.docs.map(d => ({ id: d.id, ...d.data() }))
-    .filter(p => p.status !== 'aguardando_pagamento'); // Pix que nunca foi pago não é venda
+    .filter(p => !['aguardando_pagamento', 'agendado'].includes(p.status)); // Pix que nunca foi pago e agendado que ainda não entrou não são venda
 }
 
 const dataDe = (p) => (p.criadoEm && p.criadoEm.toDate ? p.criadoEm.toDate() : null);

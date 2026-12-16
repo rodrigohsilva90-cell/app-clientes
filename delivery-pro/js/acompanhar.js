@@ -289,6 +289,18 @@ function renderStatus(p) {
     return;
   }
 
+  // 📅 Pedido agendado: ainda não entrou na fila da loja (entra sozinho perto da hora marcada)
+  if (p.status === 'agendado') {
+    const dia = /^\d{4}-\d{2}-\d{2}$/.test(p.agendadoDia || '') ? `${p.agendadoDia.slice(8, 10)}/${p.agendadoDia.slice(5, 7)}` : '';
+    box.classList.add('ac2-hero');
+    box.innerHTML = `
+      <div class="ac2-l1">
+        <span class="ac2-em" aria-hidden="true">📅</span>
+        <div><h2>Pedido agendado</h2><p>Marcado para <strong>${esc(dia)}${dia ? ' às ' : ''}${esc(p.agendadoHora || '')}</strong>. A loja começa a preparar perto da hora e você acompanha tudo por aqui.</p></div>
+      </div>`;
+    return;
+  }
+
   const etapas = etapasDo(p);
   const atual = Math.max(0, etapas.findIndex(e => e.status === p.status));
   const agora = etapas[atual];
@@ -461,6 +473,9 @@ function renderItens(p) {
       </div>
     `).join('')}
     ${p.freteCentavos ? `<div class="ac2-tot"><span>Entrega</span><span>${formatarCentavos(p.freteCentavos)}</span></div>` : ''}
+    ${Number(p.descontoCupomCentavos) > 0 ? `<div class="ac2-tot"><span>🏷️ Cupom ${esc((p.cupom && p.cupom.codigo) || '')}</span><span>−${formatarCentavos(Number(p.descontoCupomCentavos))}</span></div>` : ''}
+    ${Number(p.cashbackUsadoCentavos) > 0 ? `<div class="ac2-tot"><span>💸 Cashback usado</span><span>−${formatarCentavos(Number(p.cashbackUsadoCentavos))}</span></div>` : ''}
+    ${p.agendadoHora && p.status !== 'agendado' ? `<div class="ac2-tot"><span>📅 Agendado para</span><span>${esc(p.agendadoHora)}</span></div>` : ''}
     <div class="ac2-tot ac2-tot-g"><span>Total</span><strong>${formatarCentavos(p.totalCentavos)}</strong></div>
     <div class="ac2-chips">
       ${forma ? `<span class="ac2-chip">${forma}</span>` : ''}

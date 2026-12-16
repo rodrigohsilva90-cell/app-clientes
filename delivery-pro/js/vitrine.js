@@ -13,10 +13,19 @@ import { lojaPedeCpf, lerDocumento, ligarMascaraDocumento, mascaraDigitando } fr
 let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
 import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js';
+import { iniciarRastreio, rastrear, rastreioLigado } from './rastreio.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let carrinho = [];
 let mesaQr = null; // 📲 cliente veio pelo QR Code da mesa: a sacola vai para a conta da mesa
+// Cupom, cashback, pedido agendado e Pixel/Analytics (o Worker confere tudo de novo ao receber o pedido)
+let extra = {};
+const agendaAtiva = () => Boolean(extra.agendamento && extra.agendamento.ativo) && !mesaQr;
+const cashbackAtivo = () => Boolean(extra.cashback && extra.cashback.ativo) && !mesaQr;
+function buscarExtra(slug) {
+  const pedido = fetch(`/api/loja-extra?slug=${encodeURIComponent(slug)}`).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
+  return Promise.race([pedido, new Promise(res => setTimeout(() => res({}), 2500))]);
+}
 const chaveCarrinho = () => (mesaQr ? `carrinho_${AppState.lojaId}_mesa` : `carrinho_${AppState.lojaId}`);
 let produtoSelecionado = null;
 let selecoesAtuais = {};
@@ -107,10 +116,12 @@ export async function iniciarVitrine() {
   // Esqueleto enquanto o cardápio chega (no 4G fraco a tela não fica em branco)
   root.innerHTML = `<div class="sk-capa"></div><div class="sk-linha" style="width:60%"></div><div class="sk-linha" style="width:40%"></div>${'<div class="sk-card"><div class="sk-foto"></div><div style="flex:1"><div class="sk-linha"></div><div class="sk-linha" style="width:70%"></div></div></div>'.repeat(4)}`;
   // Cardápio (documento único) e aberto/fechado buscados ao mesmo tempo (abre mais rápido)
-  const [cardapioSnap, estadoLoja] = await Promise.all([
+  const [cardapioSnap, estadoLoja, extraLoja] = await Promise.all([
     getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo')),
-    getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'estado')).then(e => (e.exists() ? e.data() : null)).catch(() => null)
+    getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'estado')).then(e => (e.exists() ? e.data() : null)).catch(() => null),
+    buscarExtra(AppState.slug)
   ]);
+  extra = extraLoja && typeof extraLoja === 'object' ? extraLoja : {};
   const dadosCardapio = cardapioSnap.exists() ? cardapioSnap.data() : { categorias: [], produtos: [] };
   situacao = situacaoLoja(loja, estadoLoja);
 
@@ -151,6 +162,7 @@ export async function iniciarVitrine() {
           <span class="vt-aberto${situacao.aberta ? '' : ' fechado'}">● ${esc(situacao.aberta && situacao.semHorario ? 'Aberto' : situacao.texto)}</span>
           ${seloEstrelas(loja)}
           ${fidelidadeTexto ? `<span class="vt2-fid">${fidelidadeTexto}</span>` : ''}
+          ${cashbackAtivo() ? `<span class="vt2-fid">💸 ${esc(extra.cashback.percentual)}% de volta em cashback</span>` : ''}
         </div>
         ${infos.length ? `<div class="vt2-infos">${infos.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('')}</div>` : ''}
         ${(loja.mostrarEndereco && loja.enderecoTexto) || loja.instagram ? `<div class="vt2-links">
@@ -174,7 +186,7 @@ export async function iniciarVitrine() {
     ${situacao.aberta ? '' : `
       <div class="vt-fechado-aviso">🔒 <strong>${situacao.pausada ? 'A loja pausou os pedidos por alguns minutos.' : 'A loja está fechada agora.'}</strong>
         ${situacao.pausada ? '' : `<span>${esc(situacao.texto.replace('Fechado · ', '').replace(/^./, c => c.toUpperCase()))}.</span>`}
-        ${textoLoja('Você pode olhar o cardápio à vontade.', loja)}</div>`}
+        ${agendaAtiva() ? '<span>📅 <strong>Você pode agendar seu pedido</strong> para um horário em que a loja estiver aberta.</span>' : textoLoja('Você pode olhar o cardápio à vontade.', loja)}</div>`}
 
     ${pedidosRecentes(AppState.lojaId).filter(p => p.avaliar).map(p => `
       <div class="card vt-avaliar" data-avaliar="${esc(p.id)}">
@@ -247,12 +259,13 @@ export async function iniciarVitrine() {
         limpar: () => { carrinho = []; try { localStorage.removeItem(chaveCarrinho()); } catch (_) {} atualizarBarraCarrinho(); } });
       return;
     }
-    if (!situacao.aberta) {
+    if (!situacao.aberta && !agendaAtiva()) {
       showToast(situacao.pausada ? 'A loja pausou os pedidos. Tente em alguns minutos.' : `A loja está fechada. ${situacao.texto.replace('Fechado · ', '').replace(/^./, c => c.toUpperCase())}.`, 5000);
       return;
     }
     abrirModalCheckout();
   };
+  if (!mesaQr) iniciarRastreio(AppState.lojaId, AppState.slug, extra.rastreio);
 }
 
 // Menor preço possível do produto (para mostrar "A partir de")
@@ -433,6 +446,7 @@ function renderizarProdutos(dados, modoLayout) {
 
 function abrirModalProduto(prod) {
   produtoSelecionado = prod;
+  rastrear('ViewContent', { valorCentavos: precoMinimo(prod), itens: [{ id: prod.id, nome: prod.nome, quantidade: 1, unitarioCentavos: precoMinimo(prod) }] });
   selecoesAtuais = {};
   const modal = document.getElementById('modal-produto');
   const content = document.getElementById('modal-produto-conteudo');
@@ -686,7 +700,7 @@ function mostrarPedirDeNovo(dados) {
       <button class="btn-primary" type="button" id="btn-repetir" style="width:auto;">${formatarCentavos(total)} · Repetir</button>
     </div>`;
   document.getElementById('btn-repetir').onclick = () => {
-    if (!situacao.aberta) {
+    if (!situacao.aberta && !agendaAtiva()) {
       showToast(situacao.pausada ? 'A loja pausou os pedidos. Tente em alguns minutos.' : 'A loja está fechada agora.', 5000);
       return;
     }
@@ -707,6 +721,7 @@ function adicionarAoCarrinho(item) {
   atualizarBarraCarrinho();
   try { navigator.vibrate && navigator.vibrate(40); } catch (_) {}
   showToast(`${item.nome} adicionado!`);
+  rastrear('AddToCart', { valorCentavos: item.unitarioCentavos, itens: [{ id: item.produtoId, nome: item.nome, quantidade: 1, unitarioCentavos: item.unitarioCentavos }] });
 }
 
 function atualizarBarraCarrinho() {
@@ -940,6 +955,21 @@ async function enderecoDoPonto(p) {
   } catch (_) { return null; }
 }
 
+// Mesma conta do Worker (descontoDoCupom), só para mostrar o total; o Worker refaz ao receber o pedido
+function contaCupom(regra, { subtotalCentavos, descontoFidelidadeCentavos = 0, freteCentavos = 0, tipoEntrega }) {
+  if (!regra) return { desconto: 0 };
+  if (Number(regra.minimoCentavos) > 0 && subtotalCentavos < Number(regra.minimoCentavos)) return { desconto: 0, erro: `Vale para pedidos a partir de ${formatarCentavos(Number(regra.minimoCentavos))} (sem a entrega).` };
+  if (regra.tipo === 'frete') {
+    if (tipoEntrega !== 'entrega') return { desconto: 0, erro: 'Cupom de entrega grátis: vale só com entrega.' };
+    if (!(freteCentavos > 0)) return { desconto: 0, erro: 'Sua entrega já está sem taxa.' };
+    return { desconto: freteCentavos };
+  }
+  const base = Math.max(0, subtotalCentavos - descontoFidelidadeCentavos);
+  let d = regra.tipo === 'percentual' ? Math.floor(base * Number(regra.valor) / 100) : Math.min(Number(regra.valor) || 0, base);
+  if (regra.tipo === 'percentual' && Number(regra.maxDescontoCentavos) > 0) d = Math.min(d, Number(regra.maxDescontoCentavos));
+  return { desconto: Math.max(0, d) };
+}
+
 function abrirModalCheckout() {
   const modal = document.getElementById('modal-checkout');
   const content = document.getElementById('modal-checkout-conteudo');
@@ -965,6 +995,14 @@ function abrirModalCheckout() {
   let ignorarMovimento = false;
   let descontoPremio = 0;     // prêmio do cartão fidelidade escolhido (o Worker confere de novo)
   let usarPremio = false;
+  // 🏷️ Cupom (só o código vai para o Worker), 💸 cashback e 📅 agendamento: ficam no rascunho ao redesenhar
+  const lojaFechada = !situacao.aberta;
+  let cupomAtual = rascunho.cupomMk || null;      // { codigo, texto, regra }
+  let usarCb = rascunho.usarCb !== false;
+  let saldoCb = 0, validadeCb = null;
+  let quando = lojaFechada ? 'agendar' : (rascunho.quando === 'agendar' && agendaAtiva() ? 'agendar' : 'agora');
+  let agendaDias = null;
+  let descontoCupom = 0, avisoCupom = '', descontoCb = 0, seqCb = 0;
   const campo = 'width:100%; padding:11px 12px; margin:4px 0 10px; border:1.5px solid var(--border); border-radius:12px;';
   const rotulo = 'display:block; font-size:13px; font-weight:700;';
   // Cabeçalho de cada cartão (ícone colorido, título e explicação)
@@ -999,6 +1037,20 @@ function abrirModalCheckout() {
       `).join('')}
     </div>
 
+    ${agendaAtiva() ? `
+    <div class="ck2-bl chk-quando" id="chk-quando">
+      ${etapa('📅', 've', 'Quando?', lojaFechada ? 'A loja está fechada agora: escolha o dia e a hora' : 'Agora ou num horário marcado')}
+      ${lojaFechada ? '' : `<div class="chk-tipo ck2-quad">
+        <label><input type="radio" name="chk-quando" value="agora" ${quando === 'agora' ? 'checked' : ''} /><span class="chk-pag-ic">⚡</span>Agora</label>
+        <label><input type="radio" name="chk-quando" value="agendar" ${quando === 'agendar' ? 'checked' : ''} /><span class="chk-pag-ic">📅</span>Agendar</label>
+      </div>`}
+      <div id="chk-agenda" class="chk-agenda${quando === 'agendar' ? '' : ' hidden'}">
+        <div class="chk-ag-dias" id="chk-ag-dia" role="group" aria-label="Dia"><small>Carregando os horários…</small></div>
+        <div class="chk-ag-horas" id="chk-ag-hora" role="group" aria-label="Horário"></div>
+        <p class="gc-dica" id="chk-ag-resumo"></p>
+      </div>
+    </div>` : ''}
+
     ${temGuardado && !rascunho.confirmado ? `
       <div class="chk-salvo" id="chk-salvo">
         <div><strong>👋 Já pediu neste aparelho?</strong><small>Tem dados salvos de ${esc(String(guardado.nome || 'um cliente').split(/\s+/)[0])}.</small></div>
@@ -1017,6 +1069,7 @@ function abrirModalCheckout() {
     <input id="chk-whats" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="(11) 98765-4321" value="${esc(mascaraWhats(salvo.whatsapp || ''))}" style="${campo}" />
     <p class="chk-whats-conf hidden" id="chk-whats-conf"></p>
     <p class="gc-dica" style="margin:-6px 0 10px;">Usado só para falar sobre este pedido${loja.fidelidade && loja.fidelidade.ativo ? ' e para o seu cartão fidelidade' : ''}.</p>
+    ${cashbackAtivo() ? `<div class="chk-fid chk-cb" id="chk-cb">💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong> para usar no próximo pedido. Digite seu WhatsApp para ver o seu saldo.</span></div>` : ''}
     ${loja.fidelidade && loja.fidelidade.ativo ? `<div class="chk-fid" id="chk-fid">🎁 <span>Esta loja tem <strong>cartão fidelidade</strong>: a cada ${esc(loja.fidelidade.meta || 10)} pedidos você ganha ${formatarCentavos(loja.fidelidade.premioCentavos || 0)} de desconto. Digite seu WhatsApp para ver seus carimbos.</span></div>` : ''}
 
     ${daLoja ? '<p class="gc-dica">🔒 Você está logado na loja: os dados deste cliente não ficam salvos neste aparelho.</p>' : `
@@ -1113,6 +1166,16 @@ function abrirModalCheckout() {
       <div><span>Subtotal</span><span>${formatarCentavos(subtotalCentavos)}</span></div>
       <div id="chk-linha-frete"><span>Entrega</span><span id="chk-frete">—</span></div>
       <div id="chk-linha-premio" class="hidden"><span>🎁 Prêmio fidelidade</span><span id="chk-premio"></span></div>
+      <div id="chk-linha-cupom" class="hidden"><span id="chk-cupom-nome">🏷️ Cupom</span><span id="chk-cupom-valor"></span></div>
+      <div id="chk-linha-cb" class="hidden"><span>💸 Cashback usado</span><span id="chk-cb-valor"></span></div>
+      ${extra.temCupons && !mesaQr ? `<div class="chk-cupom" id="chk-cupom-box">
+        <div class="chk-cupom-linha${cupomAtual ? ' hidden' : ''}" id="chk-cupom-form">
+          <input id="chk-cupom" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="Tem cupom? Digite o código" aria-label="Código do cupom" />
+          <button type="button" class="btn-outline-sm" id="chk-cupom-aplicar">Aplicar</button>
+        </div>
+        <div class="chk-cupom-ok${cupomAtual ? '' : ' hidden'}" id="chk-cupom-ok"></div>
+        <small class="chk-cupom-msg hidden" id="chk-cupom-msg" role="status"></small>
+      </div>` : ''}
       <div class="chk-total"><span>Total</span><strong id="chk-total">${formatarCentavos(subtotalCentavos)}</strong></div>
       <p id="chk-aviso-frete" class="chk-aviso hidden"></p>
     </div>
@@ -1275,6 +1338,7 @@ function abrirModalCheckout() {
     const completo = digitos.length === 11 || (digitos.length === 10 && !/^\d{2}9/.test(digitos));
     conf.classList.toggle('hidden', !completo);
     if (completo) conf.innerHTML = `📲 O acompanhamento ao vivo vai para <strong>${esc(mascaraWhats(digitos))}</strong>. Confira se o número está certo.`;
+    if (cashbackAtivo()) consultarCb(completo ? digitos : '');
     const box = document.getElementById('chk-fid');
     if (!box) return;
     if (!completo) { usarPremio = false; descontoPremio = 0; atualizarTotais(); return; }
@@ -1452,6 +1516,21 @@ function abrirModalCheckout() {
     document.getElementById('chk-linha-premio').classList.toggle('hidden', !desconto);
     document.getElementById('chk-premio').textContent = `−${formatarCentavos(desconto)}`;
     totalAtual = subtotalCentavos + (freteAtual.freteCentavos || 0) - desconto;
+    // Cupom: a mesma conta do Worker (ele refaz ao receber; aqui é só para mostrar)
+    const calc = cupomAtual ? contaCupom(cupomAtual.regra, { subtotalCentavos, descontoFidelidadeCentavos: desconto, freteCentavos: retirada ? 0 : (freteAtual.freteCentavos || 0), tipoEntrega: retirada ? 'retirada' : 'entrega' }) : { desconto: 0 };
+    descontoCupom = Math.min(calc.desconto || 0, Math.max(0, totalAtual));
+    avisoCupom = cupomAtual ? (calc.erro || '') : '';
+    totalAtual -= descontoCupom;
+    document.getElementById('chk-linha-cupom').classList.toggle('hidden', !cupomAtual);
+    if (cupomAtual) {
+      document.getElementById('chk-cupom-nome').textContent = `🏷️ Cupom ${cupomAtual.codigo}`;
+      document.getElementById('chk-cupom-valor').textContent = descontoCupom ? `−${formatarCentavos(descontoCupom)}` : 'não vale aqui';
+      mostrarCupom();
+    }
+    descontoCb = cashbackAtivo() && usarCb && saldoCb > 0 && totalAtual > 0 ? Math.min(saldoCb, totalAtual) : 0;
+    totalAtual -= descontoCb;
+    document.getElementById('chk-linha-cb').classList.toggle('hidden', !descontoCb);
+    document.getElementById('chk-cb-valor').textContent = `−${formatarCentavos(descontoCb)}`;
     document.getElementById('chk-total').textContent = formatarCentavos(totalAtual);
     btn.textContent = textoBotao();
     desenharConfirmacao();
@@ -1601,6 +1680,112 @@ function abrirModalCheckout() {
   }
   if (campoWhats.value) atualizarWhats();
 
+  // 💸 Cashback: saldo do cliente (só o "quero usar" vai no pedido; o Worker tira o valor do saldo)
+  async function consultarCb(digitos) {
+    const box = document.getElementById('chk-cb');
+    const seq = ++seqCb;
+    if (!digitos) { saldoCb = 0; if (box) box.innerHTML = `💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong> para usar no próximo pedido. Digite seu WhatsApp para ver o seu saldo.</span>`; atualizarTotais(); return; }
+    let r = null;
+    try { const resp = await fetch(`/api/cashback?loja=${encodeURIComponent(AppState.slug)}&whats=${digitos}`); r = resp.ok ? await resp.json() : null; } catch (_) { r = null; }
+    if (seq !== seqCb || !box) return;
+    saldoCb = r && r.ativo ? Math.max(0, Math.round(Number(r.saldoCentavos) || 0)) : 0;
+    validadeCb = r && r.validoAte ? r.validoAte : null;
+    if (saldoCb > 0) {
+      box.innerHTML = `💸 <span><strong>Você tem ${formatarCentavos(saldoCb)} de cashback</strong>${validadeCb ? ` (vale até ${esc(validadeCb.slice(8, 10))}/${esc(validadeCb.slice(5, 7))})` : ''}.
+        <label class="chk-lembrar" style="margin:6px 0 0;"><input type="checkbox" id="chk-usar-cb" ${usarCb ? 'checked' : ''} /> <span>Usar o cashback neste pedido</span></label></span>`;
+      document.getElementById('chk-usar-cb').onchange = (e) => { usarCb = e.target.checked; rascunho.usarCb = usarCb; atualizarTotais(); };
+    } else {
+      box.innerHTML = `💸 <span>Este pedido devolve <strong>${esc(extra.cashback.percentual)}%</strong> em cashback para a sua próxima compra aqui.</span>`;
+    }
+    atualizarTotais();
+  }
+
+  // 🏷️ Cupom: o Worker confere o código e diz quanto vale
+  function mostrarCupom() {
+    const ok = document.getElementById('chk-cupom-ok');
+    if (!ok || !cupomAtual) return;
+    ok.innerHTML = `<span>🏷️ <strong>${esc(cupomAtual.codigo)}</strong> · ${esc(cupomAtual.texto || '')}${avisoCupom ? `<small class="chk-cupom-aviso">⚠️ ${esc(avisoCupom)}</small>` : ''}</span><button type="button" class="btn-outline-sm" id="chk-cupom-tirar" aria-label="Tirar o cupom">✕</button>`;
+    document.getElementById('chk-cupom-tirar').onclick = () => {
+      cupomAtual = null; rascunho.cupomMk = null;
+      document.getElementById('chk-cupom-form').classList.remove('hidden');
+      ok.classList.add('hidden');
+      atualizarTotais();
+    };
+  }
+  const botaoCupom = document.getElementById('chk-cupom-aplicar');
+  if (botaoCupom) {
+    const campoCupom = document.getElementById('chk-cupom');
+    const msgCupom = document.getElementById('chk-cupom-msg');
+    const aplicar = async () => {
+      const codigo = campoCupom.value.toUpperCase().replace(/\s+/g, '');
+      msgCupom.classList.add('hidden');
+      if (!codigo) { campoCupom.focus(); return; }
+      botaoCupom.disabled = true;
+      botaoCupom.textContent = 'Conferindo…';
+      try {
+        const retirada = tipoAtual() === 'retirada';
+        const resp = await fetch('/api/cupom/validar', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ slug: AppState.slug, codigo, subtotalCentavos, descontoFidelidadeCentavos: usarPremio ? descontoPremio : 0, freteCentavos: retirada ? 0 : (freteAtual.freteCentavos || 0), tipoEntrega: retirada ? 'retirada' : 'entrega', whatsapp: campoWhats.value.replace(/\D/g, '') })
+        });
+        const r = await resp.json().catch(() => ({}));
+        if (!resp.ok || !r.ok) throw new Error(r.erro || 'Não foi possível conferir o cupom agora.');
+        cupomAtual = { codigo: r.codigo, texto: r.texto, regra: r.regra || { tipo: r.tipo } };
+        rascunho.cupomMk = cupomAtual;
+        document.getElementById('chk-cupom-form').classList.add('hidden');
+        document.getElementById('chk-cupom-ok').classList.remove('hidden');
+        atualizarTotais();
+        if (r.primeiraCompra) showToast('Cupom de primeira compra: a loja confere pelo seu WhatsApp.', 5000);
+      } catch (err) {
+        msgCupom.textContent = `⚠️ ${err.message}`;
+        msgCupom.classList.remove('hidden');
+      } finally {
+        botaoCupom.disabled = false;
+        botaoCupom.textContent = 'Aplicar';
+      }
+    };
+    botaoCupom.onclick = aplicar;
+    campoCupom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); aplicar(); } });
+  }
+
+  // 📅 Agendamento: dias e horários livres vêm do Worker (respeita o horário da loja e a lotação)
+  function desenharAgenda() {
+    const boxDia = document.getElementById('chk-ag-dia');
+    const boxHora = document.getElementById('chk-ag-hora');
+    const resumo = document.getElementById('chk-ag-resumo');
+    if (!boxDia) return;
+    if (!agendaDias) { boxDia.innerHTML = '<small>Carregando os horários…</small>'; boxHora.innerHTML = ''; return; }
+    if (!agendaDias.length) { boxDia.innerHTML = '<small>⚠️ Não há horários livres para agendar agora.</small>'; boxHora.innerHTML = ''; resumo.textContent = ''; return; }
+    if (!agendaDias.some(d => d.dia === rascunho.agDia)) rascunho.agDia = agendaDias[0].dia;
+    const dia = agendaDias.find(d => d.dia === rascunho.agDia);
+    if (!dia.horarios.includes(rascunho.agHora)) rascunho.agHora = '';
+    boxDia.innerHTML = agendaDias.map(d => `<button type="button" class="chk-ag-chip${d.dia === rascunho.agDia ? ' ativo' : ''}" data-ag-dia="${esc(d.dia)}" aria-pressed="${d.dia === rascunho.agDia}">${esc(d.rotulo)}</button>`).join('');
+    boxHora.innerHTML = dia.horarios.map(h => `<button type="button" class="chk-ag-chip${h === rascunho.agHora ? ' ativo' : ''}" data-ag-hora="${esc(h)}" aria-pressed="${h === rascunho.agHora}">${esc(h)}</button>`).join('');
+    resumo.innerHTML = rascunho.agHora ? `✅ Seu pedido fica marcado para <strong>${esc(dia.rotulo.toLowerCase() === 'hoje' || dia.rotulo.toLowerCase() === 'amanhã' ? dia.rotulo.toLowerCase() : dia.rotulo)} às ${esc(rascunho.agHora)}</strong>. A loja começa a preparar perto da hora.` : 'Toque no horário que você quer receber.';
+    boxDia.querySelectorAll('[data-ag-dia]').forEach(b => { b.onclick = () => { rascunho.agDia = b.dataset.agDia; rascunho.agHora = ''; desenharAgenda(); }; });
+    boxHora.querySelectorAll('[data-ag-hora]').forEach(b => { b.onclick = () => { rascunho.agHora = b.dataset.agHora; desenharAgenda(); }; });
+  }
+  async function carregarAgenda() {
+    if (agendaDias) { desenharAgenda(); return; }
+    try {
+      const resp = await fetch(`/api/agenda?slug=${encodeURIComponent(AppState.slug)}`);
+      const r = await resp.json().catch(() => ({}));
+      agendaDias = resp.ok && r.ativo ? (r.dias || []) : [];
+      if (!resp.ok && r.erro) showToast(r.erro, 5000);
+    } catch (_) { agendaDias = []; }
+    desenharAgenda();
+  }
+  if (agendaAtiva()) {
+    content.querySelectorAll('input[name="chk-quando"]').forEach(r => r.addEventListener('change', () => {
+      quando = r.value; rascunho.quando = quando;
+      document.getElementById('chk-agenda').classList.toggle('hidden', quando !== 'agendar');
+      if (quando === 'agendar') carregarAgenda();
+    }));
+    if (quando === 'agendar') carregarAgenda();
+  }
+  const agendadoPara = () => (agendaAtiva() && quando === 'agendar' && rascunho.agDia && rascunho.agHora ? `${rascunho.agDia}T${rascunho.agHora}` : '');
+  rastrear('InitiateCheckout', { valorCentavos: subtotalCentavos, itens: carrinho.map(i => ({ id: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos })) });
+
   // Avisos de "falta preencher": lista em cima do botão + cada campo em vermelho com a explicação embaixo
   function mostrarFaltando(falta) {
     content.querySelectorAll('.campo-erro').forEach(el => el.classList.remove('campo-erro'));
@@ -1647,6 +1832,7 @@ function abrirModalCheckout() {
 
     // Mostra TUDO o que falta, marca cada campo em vermelho e leva a pessoa até o primeiro
     const falta = [];
+    if (agendaAtiva() && quando === 'agendar' && !agendadoPara()) falta.push({ id: 'chk-ag-hora', rotulo: 'Dia e hora do agendamento', msg: '' });
     if (!nome) falta.push({ id: 'chk-nome', rotulo: 'Nome', msg: 'Escreva seu nome.' });
     if (whatsapp.length < 10 || whatsapp.length > 11) falta.push({ id: 'chk-whats', rotulo: 'WhatsApp', msg: 'WhatsApp com DDD, ex.: (11) 98765-4321.' });
     if (tipoEntrega === 'entrega') {
@@ -1697,6 +1883,9 @@ function abrirModalCheckout() {
           recebedorWhats: campos.recebedorWhats,
           optInMarketing: Boolean(document.getElementById('chk-optin')?.checked),
           usarPremio: usarPremio && descontoPremio > 0,
+          ...(cupomAtual && descontoCupom > 0 ? { cupom: cupomAtual.codigo } : {}),
+          ...(descontoCb > 0 ? { usarCashback: true } : {}),
+          ...(agendadoPara() ? { agendadoPara: agendadoPara() } : {}),
           formaPagamento: pagamento,
           trocoParaCentavos,
           observacao: document.getElementById('chk-obs').value.trim().slice(0, 200),
@@ -1726,15 +1915,17 @@ function abrirModalCheckout() {
       }
       if (!lembrar()) esquecerCliente();
       rascunho = null; // próximo pedido começa limpo
+      rastrear('Purchase', { valorCentavos: resultado.totalCentavos, pedidoId: resultado.id, itens: carrinho.map(i => ({ id: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos })) });
       guardarUltimoPedido(carrinho);
       carrinho = [];
       localStorage.removeItem(chaveCarrinho());
       checkoutToken = novoCheckoutToken();
       cpfNotaDigitado = '';
       salvarPedidoLocal(AppState.lojaId, { id: resultado.id, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });
-      showToast(resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : 'Pedido enviado com sucesso!', 5000);
-      // Vai direto para a tela de acompanhamento (o link fica salvo no aparelho)
-      window.location.href = `/${AppState.slug}/pedido/${resultado.id}`;
+      showToast(resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : resultado.agendado ? '📅 Pedido agendado! A loja começa a preparar perto da hora.' : 'Pedido enviado com sucesso!', 5000);
+      // Vai direto para a tela de acompanhamento (o link fica salvo no aparelho).
+      // Com Pixel/Analytics aceito, espera um instante para o evento de compra sair.
+      setTimeout(() => { window.location.href = `/${AppState.slug}/pedido/${resultado.id}`; }, rastreioLigado() ? 400 : 0);
     } catch (err) {
       console.error(err);
       renovarTurnstile();

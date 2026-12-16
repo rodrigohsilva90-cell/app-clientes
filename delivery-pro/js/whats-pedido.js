@@ -53,6 +53,8 @@ export function textoResumoPedido(p, loja = AppState.lojaDados || {}, slug = App
     ...itens,
     '',
     Number(p.descontoFidelidadeCentavos) ? `🎁 Desconto fidelidade: −${formatarCentavos(p.descontoFidelidadeCentavos)}` : null,
+    Number(p.descontoCupomCentavos) ? `🏷️ Cupom ${p.cupom?.codigo || ''}: −${formatarCentavos(p.descontoCupomCentavos)}` : null,
+    Number(p.cashbackUsadoCentavos) ? `💸 Cashback usado: −${formatarCentavos(p.cashbackUsadoCentavos)}` : null,
     !retirada ? `*Taxa de entrega*: ${Number(p.freteCentavos) ? formatarCentavos(p.freteCentavos) : 'Grátis'}` : null,
     `*TOTAL*: ${formatarCentavos(p.totalCentavos)}`,
     '',

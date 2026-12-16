@@ -131,7 +131,7 @@ export function pedirPinServidor(motivo, ehDono = false) {
 // pedidos: lista do turno. api(corpo) chama /api/pdv. Devolve true se algum pedido mudou.
 const NOME_FORMA = { dinheiro: 'Dinheiro', cartao: 'Cartão', cartao_entrega: 'Cartão', debito: 'Débito', credito: 'Crédito', pix: 'Pix' };
 export function corrigirPagamento({ pedidos = [], ehDono = false, api }) {
-  const elegiveis = pedidos.filter(p => !['cancelado', 'aguardando_pagamento'].includes(p.status) && NOME_FORMA[p.formaPagamento]
+  const elegiveis = pedidos.filter(p => !['cancelado', 'aguardando_pagamento', 'agendado'].includes(p.status) && NOME_FORMA[p.formaPagamento]
     && !(p.pagamentoStatus === 'aprovado' && ['pix', 'cartao', 'credito', 'debito'].includes(p.formaPagamento))
     && !(Array.isArray(p.pagamentos) && p.pagamentos.length > 1) && !p.acertoId)
     .sort((a, b) => (Number(b.numeroPedido) || 0) - (Number(a.numeroPedido) || 0));

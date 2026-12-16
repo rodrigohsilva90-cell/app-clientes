@@ -872,7 +872,7 @@ function abrirExcluir(loja) {
 }
 
 // ===================== 🆘 Suporte remoto: ver o painel da loja (só leitura) =====================
-const NOME_STATUS = { aguardando_pagamento: '⏳ Aguardando Pix', novo: '🆕 Novo', preparo: '👨‍🍳 Em preparo', pronto: '✅ Pronto', entrega: '🛵 Em rota', concluido: '✔ Concluído', cancelado: '✖ Cancelado', ocorrencia: '⚠ Ocorrência' };
+const NOME_STATUS = { aguardando_pagamento: '⏳ Aguardando Pix', agendado: '📅 Agendado', novo: '🆕 Novo', preparo: '👨‍🍳 Em preparo', pronto: '✅ Pronto', entrega: '🛵 Em rota', concluido: '✔ Concluído', cancelado: '✖ Cancelado', ocorrencia: '⚠ Ocorrência' };
 const NOME_PAPEL = { dono: 'Dono', balcao: 'Balcão', cozinha: 'Cozinha', garcom: 'Garçom' };
 const NOME_FRETE = { fixo: 'Taxa fixa', faixas: 'Por distância (faixas)', km: 'Por km', bairro: 'Por bairro', gratis: 'Grátis', texto: 'Texto livre', nenhum: '⚠ Não configurado' };
 
@@ -948,7 +948,7 @@ async function abrirSuporte(loja) {
     },
     pedidos() {
       if (!d.pedidos.length) return '<p class="gc-dica">Nenhum pedido nas últimas 48 horas.</p>';
-      const abertos = d.pedidos.filter(p => ['aguardando_pagamento', 'novo', 'preparo', 'pronto', 'entrega'].includes(p.status));
+      const abertos = d.pedidos.filter(p => ['aguardando_pagamento', 'agendado', 'novo', 'preparo', 'pronto', 'entrega'].includes(p.status));
       return `<p class="gc-dica">Últimas 48 horas: ${d.pedidos.length} pedido(s), ${abertos.length} em andamento. Só o primeiro nome do cliente.</p>
         <div class="ms-sup-tabela">${d.pedidos.map(p => `
           <div class="ms-sup-ped">

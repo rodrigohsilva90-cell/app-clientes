@@ -16,7 +16,7 @@ const NOMES_PAGAMENTO = { app: 'App de entrega', dinheiro: 'Dinheiro', cartao: '
 // Pedido "pagar em dinheiro na entrega/retirada" ainda não concluído: o dinheiro ainda não está na gaveta
 // (venda paga no caixa tem a lista "pagamentos" e conta na hora). Mesma regra do servidor.
 export const dinheiroAReceber = (p) => !(Array.isArray(p.pagamentos) && p.pagamentos.length) && p.formaPagamento === 'dinheiro'
-  && p.pagamentoStatus !== 'aprovado' && !['concluido', 'cancelado', 'ocorrencia', 'aguardando_pagamento'].includes(p.status);
+  && p.pagamentoStatus !== 'aprovado' && !['concluido', 'cancelado', 'ocorrencia', 'aguardando_pagamento', 'agendado'].includes(p.status);
 
 export function partesDoPagamento(p) {
   if (Array.isArray(p.pagamentos) && p.pagamentos.length) return p.pagamentos.map(x => ({ forma: x.forma, valorCentavos: Number(x.valorCentavos) || 0 }));
@@ -227,7 +227,7 @@ function calcularResumo(pedidos, estado) {
   let tempoSoma = 0, tempoQtd = 0;
   const produtos = new Map();
   for (const p of pedidos) {
-    if (p.status === 'aguardando_pagamento') continue; // Pix ainda não pago não é venda
+    if (['aguardando_pagamento', 'agendado'].includes(p.status)) continue; // Pix ainda não pago e agendado que ainda não entrou não são venda
     if (p.status === 'cancelado') {
       r.cancelados++;
       // Estorno de venda paga em dinheiro: o dinheiro entrou e voltou para o cliente
@@ -268,7 +268,7 @@ function calcularResumo(pedidos, estado) {
     if (p.canal === 'vitrine') r.porCanal.vitrine++; else r.porCanal.balcao++;
     if (p.tipoEntrega === 'retirada') r.retiradas++; else r.entregas++;
     // Tempo de entrega: do pedido (ou do pagamento do Pix) até a entrega
-    const ini = p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : null;
+    const ini = p.agendaLiberadaEm?.toMillis ? p.agendaLiberadaEm.toMillis() : p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : null;
     const fimEnt = p.entregueEm?.toMillis ? p.entregueEm.toMillis() : null;
     if (p.tipoEntrega !== 'retirada' && p.status === 'concluido' && ini && fimEnt && fimEnt > ini && fimEnt - ini <= 3 * 3600000) { tempoSoma += (fimEnt - ini) / 60000; tempoQtd++; }
     for (const i of p.itens || []) {

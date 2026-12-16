@@ -100,7 +100,7 @@ function caixaAoVivo(box) {
 }
 
 function cartaoTurno(t, lista) {
-  const validos = lista.filter(p => !['cancelado', 'aguardando_pagamento', 'ocorrencia'].includes(p.status));
+  const validos = lista.filter(p => !['cancelado', 'aguardando_pagamento', 'agendado', 'ocorrencia'].includes(p.status));
   const porForma = {};
   let consumo = 0, descontos = 0;
   validos.forEach(p => {
@@ -200,7 +200,7 @@ export function fechamentoGeral(box) {
         ehHoje ? getDocs(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('status', '==', 'aberto'))) : Promise.resolve({ docs: [] }),
         ehHoje ? apiAcertos({ acao: 'listar' }).catch(() => null) : Promise.resolve(null)
       ]);
-      const pedidos = sp.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !['cancelado', 'aguardando_pagamento', 'ocorrencia'].includes(p.status));
+      const pedidos = sp.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !['cancelado', 'aguardando_pagamento', 'agendado', 'ocorrencia'].includes(p.status));
       const turnos = new Map();
       [...st.docs, ...sa.docs].forEach(d => turnos.set(d.id, { id: d.id, ...d.data() }));
       // Bloco A: uma linha por caixa/turno (só o que foi pago no caixa: sem os pedidos pagos online)

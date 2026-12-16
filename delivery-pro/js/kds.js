@@ -25,7 +25,7 @@ function bipe() {
   osc.stop(audio.currentTime + 0.5);
 }
 
-const inicioDe = (p) => p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : (typeof p.criadoEm === 'number' ? p.criadoEm : null);
+const inicioDe = (p) => p.agendaLiberadaEm?.toMillis ? p.agendaLiberadaEm.toMillis() : p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : (typeof p.criadoEm === 'number' ? p.criadoEm : null);
 const minutosDesde = (p) => { const t = inicioDe(p); return t ? Math.max(0, Math.floor((Date.now() - t) / 60000)) : 0; };
 // 0–10 min neutro · 11–20 âmbar · mais de 20 vermelho
 const corTempo = (min) => (min > 20 ? 'kds-t-vermelho' : min > 10 ? 'kds-t-ambar' : 'kds-t-neutro');

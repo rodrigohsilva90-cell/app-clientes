@@ -47,7 +47,7 @@ let papel = null;
 const MIN_ALERTA = 5;     // pedido novo sem aceite: alerta e campainha repetindo
 const MIN_CANCELAR = 15;  // pedido novo sem aceite: cancelado automaticamente
 // Pedido pago por Pix só chega ao balcão depois de pago: o relógio conta a partir do pagamento
-const inicioDoPedido = (p) => (p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : null);
+const inicioDoPedido = (p) => (p.agendaLiberadaEm?.toMillis ? p.agendaLiberadaEm.toMillis() : p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : null);
 const minutosDesde = (p) => (inicioDoPedido(p) ? (Date.now() - inicioDoPedido(p)) / 60000 : 0);
 
 export async function iniciarBalcao(opcoes = {}) {
@@ -151,6 +151,9 @@ export async function iniciarBalcao(opcoes = {}) {
     <!-- Pix gerado e ainda não confirmado (o pedido só entra na fila depois de pago) -->
     <div id="pix-pendentes" class="card pix-pendentes hidden"></div>
 
+    <!-- Pedidos agendados: entram sozinhos na fila de novos perto da hora -->
+    <div id="agendados" class="card pix-pendentes agendados hidden"></div>
+
     <!-- Entregador chegou no cliente e pediu para a loja avisar (1 clique abre o WhatsApp da loja) -->
     <div id="chegadas-motoboy" class="chegadas-motoboy hidden" role="alert"></div>
 
@@ -197,6 +200,7 @@ export async function iniciarBalcao(opcoes = {}) {
 
   prepararCampainha();
   if (AppState.lojaDados.pixOnline) escutarPixPendentes();
+  if (papel !== 'cozinha') escutarAgendados();
   // Abas do celular: mostra uma coluna por vez
   const mostrarAba = (aba) => {
     document.querySelectorAll('#bc-abas [data-aba]').forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba));
@@ -629,6 +633,80 @@ function escutarPixPendentes() {
   }, (err) => console.error('pix pendentes', err));
 }
 
+// 📅 Pedidos agendados: caixa própria no painel. Quando chega perto da hora (⚙ Pedido agendado →
+// "quanto tempo antes"), o Worker passa o pedido para "novo" (com número do dia e relógio do aceite
+// começando ali). Qualquer painel aberto pede a liberação; o Worker garante que sai uma vez só.
+let agendadosAtuais = [];
+async function apiAgendados(corpo) {
+  const u = auth.currentUser;
+  const r = await fetch('/api/agendados', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || 'Não foi possível agora. Confira a internet.');
+  return d;
+}
+const msAgendado = (p) => (p.agendadoPara?.toMillis ? p.agendadoPara.toMillis() : 0);
+function quandoAgendado(p) {
+  const ms = msAgendado(p);
+  if (!ms) return '';
+  const d = new Date(ms), hoje = new Date(), amanha = new Date(Date.now() + 864e5);
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === hoje.toDateString()) return `hoje às ${hora}`;
+  if (d.toDateString() === amanha.toDateString()) return `amanhã às ${hora}`;
+  return `${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} às ${hora}`;
+}
+function escutarAgendados() {
+  const q = query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('status', '==', 'agendado'));
+  onSnapshot(q, (snap) => {
+    agendadosAtuais = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => msAgendado(a) - msAgendado(b));
+    desenharAgendados();
+    liberarAgendadosNaHora();
+  }, (err) => console.error('agendados', err));
+  setInterval(liberarAgendadosNaHora, 60000);
+}
+function desenharAgendados() {
+  const box = document.getElementById('agendados');
+  if (!box) return;
+  const lista = agendadosAtuais;
+  box.classList.toggle('hidden', !lista.length);
+  if (!lista.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<strong>📅 Agendados (${lista.length})</strong>
+    <p class="gc-dica">Entram sozinhos na fila de pedidos novos perto do horário. Para fazer antes, toque em "Começar agora".</p>
+    ${lista.slice(0, 30).map(p => `<div class="mb-bag-linha ag-linha">
+      <span><strong>${esc(quandoAgendado(p))}</strong> · ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${p.tipoEntrega === 'retirada' ? 'retirada' : esc(p.enderecoPartes?.bairro || 'entrega')} · ${formatarCentavos(p.totalCentavos)}${p.pagamentoStatus === 'aprovado' ? ' · <b>PAGO</b>' : ''}
+        <small>${(p.itens || []).map(i => `${esc(i.quantidade)}x ${esc(i.nome)}`).join(', ').slice(0, 140)}</small></span>
+      <span class="ag-botoes"><button type="button" class="btn-outline-sm" data-ag-comecar="${esc(p.id)}">▶ Começar agora</button>
+        <button type="button" class="btn-outline-sm" data-ag-cancelar="${esc(p.id)}">✕ Cancelar</button></span>
+    </div>`).join('')}`;
+  box.querySelectorAll('[data-ag-comecar]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await apiAgendados({ acao: 'liberar', pedidoId: b.dataset.agComecar }); showToast('Pedido agendado foi para a fila de novos.'); }
+      catch (err) { showToast(err.message, 5000); b.disabled = false; }
+    };
+  });
+  box.querySelectorAll('[data-ag-cancelar]').forEach(b => {
+    b.onclick = async () => {
+      const p = agendadosAtuais.find(x => x.id === b.dataset.agCancelar);
+      if (!p) return;
+      const pago = p.pagamentoStatus === 'aprovado';
+      const motivo = prompt(`Cancelar o pedido agendado de ${String(p.clienteNome || '').split(/\s+/)[0]} (${quandoAgendado(p)})?${pago ? '\n\nATENÇÃO: o cliente JÁ PAGOU pelo Pix. Devolva o dinheiro pelo Mercado Pago.' : ''}\n\nMotivo (o cliente vê):`, 'Não vamos conseguir atender nesse horário');
+      if (motivo === null) return;
+      b.disabled = true;
+      try { await apiAgendados({ acao: 'cancelar', pedidoId: p.id, motivo }); avisarCliente(p.id); showToast(pago ? 'Cancelado. Lembre de devolver o Pix ao cliente.' : 'Pedido agendado cancelado.', 6000); }
+      catch (err) { showToast(err.message, 5000); b.disabled = false; }
+    };
+  });
+}
+let liberandoAgendados = false;
+async function liberarAgendadosNaHora() {
+  // O Worker decide quem já pode sair (pela antecedência que o dono escolheu); aqui só evita chamar à toa
+  if (liberandoAgendados || !agendadosAtuais.some(p => msAgendado(p) && msAgendado(p) - Date.now() < 3 * 3600000)) return;
+  liberandoAgendados = true;
+  try { const r = await apiAgendados({ acao: 'liberar' }); if (r.liberados && r.liberados.length) showToast(`📅 ${r.liberados.length} pedido(s) agendado(s) entrou(aram) na fila.`, 6000); }
+  catch (err) { console.error('liberar agendados', err); }
+  liberandoAgendados = false;
+}
+
 function escutarPedidosEmTempoReal() {
   const q = query(
     collection(db, 'lojas', AppState.lojaId, 'pedidos'),
@@ -1029,6 +1107,7 @@ function criarCardPedidoBalcao(p) {
       ${obsCurta ? `<span class="pc2-tag pc2-tag-obs" title="Observação do cliente">📝 ${esc(obsCurta.length > 40 ? obsCurta.slice(0, 38) + '…' : obsCurta)}</span>` : ''}
       ${p.fiscal ? '<span class="pc2-tag" title="Cliente pediu CPF/CNPJ na nota">🧾 CPF na nota</span>' : ''}
       ${p.origem === 'guia' ? '<span class="pc2-tag" title="O cliente achou a loja pelo Guia de Lojas">🗺️ Guia</span>' : ''}
+      ${p.agendadoHora ? `<span class="pc2-tag" title="Pedido agendado pelo cliente">📅 Para ${esc(p.agendadoHora)}</span>` : ''}
     </div>
     <div class="pc2-valor">
       <b>${formatarCentavos(p.totalCentavos)}</b>
@@ -1052,6 +1131,8 @@ function criarCardPedidoBalcao(p) {
         ${lojaEmiteNfce(AppState.lojaDados) && p.status !== 'cancelado' && !(p.fiscal && p.fiscal.statusEmissao === 'autorizada') ? '<button type="button" class="btn-outline-sm" data-nfce>🧾 Emitir NFC-e</button>' : ''}
       </div>` : ''}
       ${p.descontoFidelidadeCentavos ? `<div class="pedido-premio">🎁 Prêmio fidelidade usado: −${formatarCentavos(p.descontoFidelidadeCentavos)} (já descontado do total)</div>` : ''}
+      ${p.descontoCupomCentavos ? `<div class="pedido-premio">🏷️ Cupom ${esc(p.cupom?.codigo || '')}: −${formatarCentavos(p.descontoCupomCentavos)} (já descontado do total)</div>` : ''}
+      ${p.cashbackUsadoCentavos ? `<div class="pedido-premio">💸 Cashback usado: −${formatarCentavos(p.cashbackUsadoCentavos)} (já descontado do total)</div>` : ''}
       ${(p.itens || []).length ? `<div class="pc-itens">
         ${p.itens.map(i => `<div>${esc(i.quantidade)}x ${esc(i.nome)} ${i.detalhes?.length ? `(${esc(i.detalhes.join(', '))})` : ''}</div>`).join('')}
       </div>` : ''}
@@ -1278,6 +1359,9 @@ function imprimirComandaTermica(p) {
       ${p.observacao ? `<strong>OBS: ${esc(p.observacao)}</strong><br/>` : ''}
       ${p.fiscal && p.fiscal.documentoMascarado ? `CPF/CNPJ na nota: ${esc(p.fiscal.documentoMascarado)}<br/>` : ''}
       ${p.descontoFidelidadeCentavos ? `Premio fidelidade: -${formatarCentavos(p.descontoFidelidadeCentavos)}<br/>` : ''}
+      ${p.descontoCupomCentavos ? `Cupom ${esc(p.cupom?.codigo || '')}: -${formatarCentavos(p.descontoCupomCentavos)}<br/>` : ''}
+      ${p.cashbackUsadoCentavos ? `Cashback: -${formatarCentavos(p.cashbackUsadoCentavos)}<br/>` : ''}
+      ${p.numeroAgendado || p.agendadoHora ? `<strong>AGENDADO PARA ${esc(p.agendadoHora || '')}${p.agendadoDia ? ` (${esc(p.agendadoDia.slice(8, 10))}/${esc(p.agendadoDia.slice(5, 7))})` : ''}</strong><br/>` : ''}
       <strong>TOTAL: ${formatarCentavos(p.totalCentavos)}</strong><br/>
       Pagamento: ${esc((p.formaPagamento || '').toUpperCase())}
       ${p.trocoParaCentavos > p.totalCentavos ? `<br/>TROCO P/ ${formatarCentavos(p.trocoParaCentavos)}: ${formatarCentavos(p.trocoParaCentavos - p.totalCentavos)}` : ''}
@@ -1557,6 +1641,10 @@ const menuConfig = () => [
     { icone: '💠', busca: 'pix chave qr pagamento', nome: 'Chave Pix da loja', dica: 'QR Code com o valor no caixa, balcão e motoboy', abrir: () => abrirConfigPixLoja() },
     { icone: '💳', busca: 'pix mercado pago automatico online pagamento cartao', nome: 'Pix automático', dica: 'Receber pelo Mercado Pago', abrir: () => abrirConfigPix() },
     { icone: '🎁', busca: 'fidelidade cartao desconto premio cliente fiel selo', nome: 'Cartão fidelidade', dica: 'A cada X pedidos o cliente ganha desconto', abrir: () => abrirConfigFidelidade() },
+    { icone: '🏷️', busca: 'cupom cupons codigo desconto promocao instagram primeira compra', nome: 'Cupons de desconto', dica: 'Código que o cliente digita no pedido', abrir: () => import('./config-marketing.js').then(m => m.abrirConfigCupons()).catch(() => showToast('Não foi possível abrir agora.')) },
+    { icone: '💸', busca: 'cashback saldo volta dinheiro de volta credito cliente', nome: 'Cashback', dica: 'Parte do pedido volta como saldo para a próxima compra', abrir: () => import('./config-marketing.js').then(m => m.abrirConfigCashback()).catch(() => showToast('Não foi possível abrir agora.')) },
+    { icone: '📅', busca: 'agendar agendado agendamento horario marcar encomenda depois amanha', nome: 'Pedido agendado', dica: 'Cliente escolhe dia e hora, mesmo com a loja fechada', abrir: () => import('./config-marketing.js').then(m => m.abrirConfigAgendamento()).catch(() => showToast('Não foi possível abrir agora.')) },
+    { icone: '📈', busca: 'pixel meta facebook instagram google analytics ga4 anuncio anuncios rastreio campanha', nome: 'Pixel e Analytics', dica: 'Pixel do Meta e Google Analytics no link da loja', abrir: () => import('./config-marketing.js').then(m => m.abrirConfigRastreio()).catch(() => showToast('Não foi possível abrir agora.')) },
     { icone: '🗺️', busca: 'guia lojas regiao aparecer divulgar vitrine', nome: 'Guia de Lojas', dica: 'Aparecer na página com as lojas da região (sem comissão)', abrir: () => import('./config-guia.js').then(m => m.abrirConfigGuia()) }
   ] },
   { titulo: '💰 Caixa', itens: [
