@@ -93,6 +93,24 @@ export default {
       if (url.pathname === '/api/fidelidade/carimbar' && request.method === 'POST') {
         return carimbarPedido(request, env);
       }
+      if (url.pathname === '/api/loja-extra' && request.method === 'GET') {
+        return lojaExtraPublica(request, env, url);
+      }
+      if (url.pathname === '/api/agenda' && request.method === 'GET') {
+        return agendaPublica(request, env, url);
+      }
+      if (url.pathname === '/api/cupom/validar' && request.method === 'POST') {
+        return validarCupomPublico(request, env);
+      }
+      if (url.pathname === '/api/cashback' && request.method === 'GET') {
+        return consultarCashback(request, env, url);
+      }
+      if (url.pathname === '/api/marketing' && request.method === 'POST') {
+        return marketingDono(request, env);
+      }
+      if (url.pathname === '/api/agendados' && request.method === 'POST') {
+        return pedidosAgendados(request, env);
+      }
       if (url.pathname === '/api/motoboy/turno' && request.method === 'POST') {
         return turnoMotoboy(request, env);
       }
@@ -240,6 +258,7 @@ function anotarErroPin(chave) {
 }
 
 async function criarPedidoSeguro(request, env) {
+  let aoFalhar = null;
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Pedidos online temporariamente indisponíveis (configuração pendente na loja).', 503);
 
@@ -285,6 +304,11 @@ async function criarPedidoSeguro(request, env) {
     if (endereco.length < 5 || endereco.length > 250) throw new ErroPedido('Informe o endereço completo.');
     if (!FORMAS_PAGAMENTO.includes(formaPagamento)) throw new ErroPedido('Forma de pagamento inválida.');
     if (!Number.isInteger(trocoParaCentavos) || trocoParaCentavos < 0 || trocoParaCentavos > 100000000) throw new ErroPedido('Valor de troco inválido.');
+    // Cupom: só o CÓDIGO vem do navegador (o desconto é calculado aqui). Cashback: só "quero usar".
+    const codigoCupom = String(corpo.cupom || '').toUpperCase().replace(/\s+/g, '').slice(0, 30);
+    if (codigoCupom && !RE_CUPOM.test(codigoCupom)) throw new ErroPedido('Cupom não encontrado ou encerrado. Confira o código.');
+    const usarCashback = corpo.usarCashback === true;
+    const agendadoTexto = corpo.agendadoPara == null || corpo.agendadoPara === '' ? '' : String(corpo.agendadoPara).slice(0, 20);
 
     const itensPedidos = Array.isArray(corpo.itens) ? corpo.itens : [];
     if (!itensPedidos.length) throw new ErroPedido('Sua sacola está vazia.');
@@ -295,36 +319,46 @@ async function criarPedidoSeguro(request, env) {
     const slugDoc = await fs.ler(`slugs/${slug}`);
     if (!slugDoc || !slugDoc.ativo || !slugDoc.lojaId) throw new ErroPedido('Loja não encontrada ou fechada.', 404);
     const lojaId = String(slugDoc.lojaId);
-    const [loja, cardapio, estado] = await Promise.all([
+    const [loja, cardapio, estado, marketing] = await Promise.all([
       fs.ler(`lojas/${lojaId}`),
       fs.ler(`lojas/${lojaId}/publico/cardapio_completo`),
-      fs.ler(`lojas/${lojaId}/publico/estado`)
+      fs.ler(`lojas/${lojaId}/publico/estado`),
+      fs.ler(`lojas/${lojaId}/segredos/marketing`)
     ]);
     if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
     if (!statusAssinatura(loja).ativa) throw new ErroPedido('Esta loja está temporariamente indisponível para pedidos online.', 403);
-    const situacao = situacaoLoja(loja, estado);
-    if (!situacao.aberta) {
-      throw new ErroPedido(situacao.pausada
-        ? 'A loja pausou os pedidos por alguns minutos. Tente de novo em instantes.'
-        : (situacao.texto === 'Fechado' ? 'A loja está fechada no momento.' : `A loja está fechada agora (${situacao.texto.replace('Fechado · ', '')}).`), 409);
+    const mkt = marketing || {};
+    const cfgAg = cfgAgenda(mkt);
+    // Pedido agendado: o horário precisa estar dentro do funcionamento da loja (a loja pode estar fechada agora)
+    let agenda = null;
+    if (agendadoTexto) {
+      if (!cfgAg.ativo) throw new ErroPedido('Esta loja não está aceitando pedidos agendados agora. Atualize a página.', 409);
+      agenda = validarHorarioAgendado(loja, cfgAg, agendadoTexto);
     }
-    if (tipoEntrega === 'entrega' && modoOperacaoAtual(loja) === 'retirada') {
-      throw new ErroPedido('Neste momento a loja está só com retirada no balcão. Escolha "Retirar na loja".', 409);
+    const situacao = situacaoLoja(loja, estado);
+    if (!agenda && !situacao.aberta) {
+      throw new ErroPedido((situacao.pausada
+        ? 'A loja pausou os pedidos por alguns minutos. Tente de novo em instantes.'
+        : (situacao.texto === 'Fechado' ? 'A loja está fechada no momento.' : `A loja está fechada agora (${situacao.texto.replace('Fechado · ', '')}).`))
+        + (cfgAg.ativo ? ' Você pode agendar o pedido para um horário em que ela estiver aberta.' : ''), 409);
+    }
+    if (tipoEntrega === 'entrega' && modoOperacaoAtual(loja, agenda ? agenda.ms : Date.now()) === 'retirada') {
+      throw new ErroPedido(agenda ? 'Nesse horário a loja está só com retirada no balcão. Escolha "Retirar na loja" ou outro horário.' : 'Neste momento a loja está só com retirada no balcão. Escolha "Retirar na loja".', 409);
     }
     const produtos = (cardapio?.produtos || []).filter(p => !p.excluido);
     const caminho = `lojas/${lojaId}/pedidos/${token}`;
 
     // Mesmo pedido enviado de novo (internet oscilando): devolve o que já foi gravado
     const jaExiste = await fs.ler(caminho);
-    if (jaExiste) return jsonResponse({ id: token, numeroPedido: jaExiste.numeroPedido, totalCentavos: jaExiste.totalCentavos, duplicado: true, aguardandoPix: jaExiste.status === 'aguardando_pagamento' }, 200);
+    if (jaExiste) return jsonResponse({ id: token, numeroPedido: jaExiste.numeroPedido, totalCentavos: jaExiste.totalCentavos, duplicado: true, aguardandoPix: jaExiste.status === 'aguardando_pagamento', agendado: Boolean(jaExiste.agendadoPara) }, 200);
 
     // Anti-trote: verificação invisível do Cloudflare Turnstile
     if (env.TURNSTILE_SECRET && !(await turnstileValido(env, corpo.turnstileToken, ip))) {
       throw new ErroPedido('Não conseguimos confirmar a verificação de segurança. Toque em enviar de novo.', 403);
     }
 
-    // Trava: um pedido de entrega em andamento por WhatsApp
-    if (tipoEntrega === 'entrega') {
+    // Trava: um pedido de entrega em andamento por WhatsApp (agendado não conta: é para outro horário)
+    if (tipoEntrega === 'entrega' && !agenda) {
       const doCliente = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteWhatsapp', whatsapp, 20);
       const limite = Date.now() - 4 * 60 * 60 * 1000;
       const aberto = doCliente.find(p => p.id !== token && p.tipoEntrega === 'entrega' && ['novo', 'preparo', 'entrega'].includes(p.status) && (Date.parse(p.criadoEm) || 0) > limite);
@@ -375,7 +409,7 @@ async function criarPedidoSeguro(request, env) {
     let distanciaKm = null;
     if (tipoEntrega === 'entrega') {
       // No modo "por bairro" o valor vem do bairro escrito pelo cliente
-      const frete = calcularFrete(loja, { ...(destino || {}), bairro: enderecoPartes && enderecoPartes.bairro }, new Date(), subtotalCentavos);
+      const frete = calcularFrete(loja, { ...(destino || {}), bairro: enderecoPartes && enderecoPartes.bairro }, new Date(agenda ? agenda.ms : Date.now()), subtotalCentavos);
       if (frete.configurado) {
         if (frete.semLoja) throw new ErroPedido('A loja ainda não marcou o endereço dela no mapa, então não dá para calcular a entrega. Escolha retirar na loja.', 409);
         if (frete.precisaBairro) throw new ErroPedido('Escreva o bairro para calcularmos a entrega.');
@@ -389,16 +423,13 @@ async function criarPedidoSeguro(request, env) {
     }
     let totalCentavos = subtotalCentavos + freteCentavos;
     // Pix automático (Mercado Pago da própria loja): o pedido só vai para a cozinha depois de pago
-    const pixOnline = formaPagamento === 'pix' && loja.pixOnline === true && Boolean(env.MP_CHAVE);
+    let pixOnline = formaPagamento === 'pix' && loja.pixOnline === true && Boolean(env.MP_CHAVE);
     // Anti-flood: no máximo 2 Pix esperando pagamento ao mesmo tempo por WhatsApp
     if (pixOnline) {
       const recentes = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteWhatsapp', whatsapp, 20);
       const desde = Date.now() - 35 * 60 * 1000;
       const esperando = recentes.filter(p => p.id !== token && p.status === 'aguardando_pagamento' && (Date.parse(p.criadoEm) || 0) > desde);
       if (esperando.length >= 2) throw new ErroPedido('Você já tem 2 Pix esperando pagamento. Pague um deles ou espere 30 minutos para fazer outro pedido.', 429);
-    }
-    if (formaPagamento === 'dinheiro' && trocoParaCentavos && trocoParaCentavos < totalCentavos) {
-      throw new ErroPedido(`O troco precisa ser para um valor maior que o total (${reais(totalCentavos)}).`);
     }
 
     const caminhoCliente = `lojas/${lojaId}/clientes/${whatsapp}`;
@@ -416,6 +447,11 @@ async function criarPedidoSeguro(request, env) {
       throw new ErroPedido(`Na primeira compra acima de ${reais(Number(at.limiteCentavos) || 8000)}, a loja pede o pagamento pelo Pix antes da entrega. Escolha "Pix" e pague pelo QR Code.`, 409);
     }
 
+    // Tudo o que for reservado daqui em diante (prêmio, cupom, cashback, vaga do horário) é desfeito se o pedido não for gravado
+    const desfazer = [];
+    const desfazerTudo = async () => { while (desfazer.length) { const f = desfazer.pop(); try { await f(); } catch (err) { console.error('desfazer reserva', err && err.message); } } };
+    aoFalhar = desfazerTudo;
+
     // Prêmio do cartão fidelidade (desconto). Reserva o prêmio de forma atômica antes de gravar.
     const fid = loja.fidelidade && loja.fidelidade.ativo ? loja.fidelidade : null;
     let descontoFidelidadeCentavos = 0;
@@ -425,11 +461,71 @@ async function criarPedidoSeguro(request, env) {
       if (r.premiosUsados <= Math.floor((r.carimbos || 0) / meta)) {
         descontoFidelidadeCentavos = Math.min(Number(fid.premioCentavos), subtotalCentavos);
         totalCentavos -= descontoFidelidadeCentavos;
+        desfazer.push(() => fs.incrementar(caminhoCliente, { premiosUsados: -1 }));
       } else {
         await fs.incrementar(caminhoCliente, { premiosUsados: -1 });
       }
     }
-    const devolverPremio = async () => { if (descontoFidelidadeCentavos) { try { await fs.incrementar(caminhoCliente, { premiosUsados: -1 }); } catch (_) {} } };
+    const devolverPremio = desfazerTudo;
+
+    // Cupom com código: confere as regras e reserva 1 uso no total e 1 uso do cliente (contadores atômicos)
+    let cupomAplicado = null;
+    let descontoCupomCentavos = 0;
+    if (codigoCupom) {
+      const c = (mkt.cupons || {})[codigoCupom];
+      const erroCupom = conferirCupom(c, hojeLoja, subtotalCentavos);
+      if (erroCupom) { await desfazerTudo(); throw new ErroPedido(erroCupom, 409); }
+      if (c.primeiraCompra && fichaCliente && (Number(fichaCliente.totalPedidos) > 0 || Number(fichaCliente.pedidosFeitos) > 0)) {
+        await desfazerTudo(); throw new ErroPedido('Este cupom é só para a primeira compra na loja.', 409);
+      }
+      const calc = descontoDoCupom(c, { subtotalCentavos, descontoFidelidadeCentavos, freteCentavos, tipoEntrega });
+      if (calc.erro) { await desfazerTudo(); throw new ErroPedido(calc.erro, 409); }
+      const campo = `c_${codigoCupom}`;
+      const caminhoUso = `lojas/${lojaId}/segredos/cuponsUso`;
+      const rTotal = await fs.incrementar(caminhoUso, { [campo]: 1 });
+      desfazer.push(() => fs.incrementar(caminhoUso, { [campo]: -1 }));
+      if (Number(c.limiteUsos) > 0 && rTotal[campo] > Number(c.limiteUsos)) { await desfazerTudo(); throw new ErroPedido('Este cupom já atingiu o limite de usos.', 409); }
+      const porCliente = c.porCliente == null ? 1 : Number(c.porCliente) || 0;
+      const campoCliente = `cuponsUsados.${campo}`;
+      const rCliente = await fs.incrementar(caminhoCliente, { [campoCliente]: 1 });
+      desfazer.push(() => fs.incrementar(caminhoCliente, { [campoCliente]: -1 }));
+      if (porCliente && rCliente[campoCliente] > porCliente) { await desfazerTudo(); throw new ErroPedido(porCliente === 1 ? 'Você já usou este cupom.' : `Você já usou este cupom ${porCliente} vezes (o limite).`, 409); }
+      descontoCupomCentavos = Math.min(calc.desconto, Math.max(0, totalCentavos));
+      totalCentavos -= descontoCupomCentavos;
+      cupomAplicado = { codigo: codigoCupom, tipo: c.tipo };
+    }
+
+    // Cashback: usa o saldo que ainda vale, tirando de forma atômica (se o saldo mudou no meio, desfaz e avisa)
+    let cashbackUsadoCentavos = 0;
+    if (usarCashback && totalCentavos > 0) {
+      const uso = Math.min(saldoCashback(fichaCliente), totalCentavos);
+      if (uso > 0) {
+        const r = await fs.incrementar(caminhoCliente, { cashbackCentavos: -uso });
+        if (r.cashbackCentavos < 0) {
+          await fs.incrementar(caminhoCliente, { cashbackCentavos: uso });
+          await desfazerTudo();
+          throw new ErroPedido('O seu saldo de cashback mudou agora há pouco. Atualize a página e tente de novo.', 409);
+        }
+        desfazer.push(() => fs.incrementar(caminhoCliente, { cashbackCentavos: uso }));
+        cashbackUsadoCentavos = uso;
+        totalCentavos -= uso;
+      }
+    }
+
+    // Vaga no horário agendado (lotação por horário, se a loja definiu)
+    if (agenda) {
+      const cam = caminhoAgenda(lojaId, agenda.dia);
+      const r = await fs.incrementar(cam, { [agenda.chave]: 1 }, { dia: agenda.dia });
+      desfazer.push(() => fs.incrementar(cam, { [agenda.chave]: -1 }));
+      if (cfgAg.maxPorHorario && r[agenda.chave] > cfgAg.maxPorHorario) { await desfazerTudo(); throw new ErroPedido('Esse horário acabou de lotar. Escolha outro horário.', 409); }
+    }
+
+    // Desconto cobriu tudo: não tem Pix para gerar
+    if (totalCentavos <= 0) { totalCentavos = 0; pixOnline = false; }
+    if (formaPagamento === 'dinheiro' && trocoParaCentavos && trocoParaCentavos < totalCentavos) {
+      await desfazerTudo();
+      throw new ErroPedido(`O troco precisa ser para um valor maior que o total (${reais(totalCentavos)}).`);
+    }
 
     // Estoque vivo: reserva ANTES de gravar o pedido, conferindo e baixando numa gravação só.
     // Dois clientes disputando a última unidade: um leva, o outro recebe "esgotado" (antes os dois levavam).
@@ -446,6 +542,7 @@ async function criarPedidoSeguro(request, env) {
       reservou = true;
     }
     const devolverEstoque = async () => { if (reservou) { try { await desfazerReserva(fs, lojaId, loja, itensEstoque); } catch (err) { console.error('desfazer reserva', err && err.message); } } };
+    aoFalhar = async () => { await desfazerTudo(); await devolverEstoque(); reservou = false; };
 
     const pedido = {
       checkoutToken: token,
@@ -466,6 +563,9 @@ async function criarPedidoSeguro(request, env) {
       clientePedidosAntes: Number(fichaCliente && fichaCliente.totalPedidos) || 0,
       clienteRestrito: restrito,
       descontoFidelidadeCentavos,
+      ...(cupomAplicado ? { cupom: cupomAplicado, descontoCupomCentavos } : {}),
+      ...(cashbackUsadoCentavos ? { cashbackUsadoCentavos } : {}),
+      ...(agenda ? { agendadoPara: new Date(agenda.ms), agendadoDia: agenda.dia, agendadoHora: agenda.hora, agendaContada: true } : {}),
       adicionalChuva: Boolean(loja.repasse && loja.repasse.chuvaAtiva),
       itens,
       subtotalCentavos,
@@ -479,7 +579,7 @@ async function criarPedidoSeguro(request, env) {
         freteEstado: 'frete_calculado', repasseMotoboyStatus: 'aguardando_entrega',
         repasseMotoboyCentavos: calcularRepasse(loja.repasse, { freteCentavos, distanciaKm, enderecoPartes, adicionalChuva: Boolean(loja.repasse && loja.repasse.chuvaAtiva) }, loja)
       } : {}),
-      status: pixOnline ? 'aguardando_pagamento' : 'novo',
+      status: pixOnline ? 'aguardando_pagamento' : agenda ? 'agendado' : 'novo',
       origem,
       canal: 'vitrine',
       // CPF/CNPJ na nota (só Pro e se a loja pede): no pedido vai mascarado; o número fica em fiscalPedidos
@@ -490,6 +590,7 @@ async function criarPedidoSeguro(request, env) {
     // O ID do pedido é o próprio token: clicar duas vezes não cria dois pedidos
     const criado = await fs.criarSeNaoExiste(caminho, pedido, ['criadoEm']);
     if (!criado) { await devolverPremio(); await devolverEstoque(); }
+    aoFalhar = null; // gravado: as reservas agora pertencem ao pedido (o cancelamento devolve)
     if (criado && pedido.fiscal) {
       try { await fs.gravarJuntos([{ caminho: `lojas/${lojaId}/fiscalPedidos/${token}`, dados: { documento: docFiscal.numero, tipo: docFiscal.tipo, por: 'cliente', em: new Date() } }]); }
       catch (err) { console.error('fiscal pedido', err && err.message); }
@@ -518,12 +619,446 @@ async function criarPedidoSeguro(request, env) {
       } catch (err) { console.error('crm', err && err.message); }
     }
     const final = criado ? pedido : await fs.ler(caminho);
-    return jsonResponse({ id: token, numeroPedido: final?.numeroPedido, totalCentavos: final?.totalCentavos, duplicado: !criado, aguardandoPix: pixOnline }, criado ? 201 : 200);
+    return jsonResponse({ id: token, numeroPedido: final?.numeroPedido, totalCentavos: final?.totalCentavos, duplicado: !criado, aguardandoPix: criado ? pixOnline : final?.status === 'aguardando_pagamento', agendado: Boolean(final?.agendadoPara) }, criado ? 201 : 200);
   } catch (err) {
+    // Erro inesperado no meio: devolve o que já tinha sido reservado (prêmio, cupom, cashback, vaga, estoque)
+    if (aoFalhar) { try { await aoFalhar(); } catch (_) {} }
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('criarPedidoSeguro', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível registrar o pedido agora. Tente novamente.' }, 500);
   }
+}
+
+// =====================================================================
+// MARKETING: cupom com código, cashback, pedido agendado e pixel/Analytics
+// lojas/{id}/segredos/marketing = { cupons: { CODIGO: {...} }, cashback: {...}, agendamento: {...}, rastreio: {...} }
+// lojas/{id}/segredos/cuponsUso = { c_CODIGO: usos }  · lojas/{id}/segredos/agenda_AAAAMMDD = { hHHMM: pedidos }
+// Só o Worker lê e grava (conta de serviço). O navegador manda só o CÓDIGO do cupom e o pedido de usar
+// o cashback: o valor do desconto é sempre calculado aqui, com os limites reservados de forma atômica.
+// =====================================================================
+const RE_CUPOM = /^[A-Z0-9]{3,20}$/;
+const RE_META_PIXEL = /^\d{10,20}$/;
+const RE_GA4 = /^G-[A-Z0-9]{4,12}$/;
+const RE_DIA = /^\d{4}-\d{2}-\d{2}$/;
+const TIPOS_CUPOM = ['percentual', 'valor', 'frete'];
+const inteiroEntre = (v, min, max, padrao) => { const n = Math.round(Number(v)); return Number.isFinite(n) && v !== '' && v !== null && v !== undefined ? Math.min(max, Math.max(min, n)) : padrao; };
+const msDe = (v) => (v ? (typeof v === 'string' ? Date.parse(v) : v instanceof Date ? v.getTime() : Number(v)) || 0 : 0);
+const dataBr = (dia) => (RE_DIA.test(dia || '') ? `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}` : '');
+
+function cfgAgenda(m) {
+  const a = (m && m.agendamento) || {};
+  return {
+    ativo: a.ativo === true,
+    diasMax: inteiroEntre(a.diasMax, 0, 14, 3),
+    intervaloMin: [15, 30, 60].includes(Number(a.intervaloMin)) ? Number(a.intervaloMin) : 30,
+    antecedenciaMin: inteiroEntre(a.antecedenciaMin, 15, 1440, 60),
+    maxPorHorario: inteiroEntre(a.maxPorHorario, 0, 200, 0),
+    avisarMinAntes: inteiroEntre(a.avisarMinAntes, 10, 180, 40)
+  };
+}
+function cfgCashback(m) {
+  const c = (m && m.cashback) || {};
+  const percentual = inteiroEntre(c.percentual, 0, 30, 0);
+  return { ativo: c.ativo === true && percentual > 0, percentual, validadeDias: inteiroEntre(c.validadeDias, 7, 365, 60) };
+}
+function cfgRastreio(m) {
+  const r = (m && m.rastreio) || {};
+  return { metaPixelId: RE_META_PIXEL.test(r.metaPixelId || '') ? r.metaPixelId : '', ga4Id: RE_GA4.test(r.ga4Id || '') ? r.ga4Id : '' };
+}
+// Cupom guardado pelo dono, limpo campo a campo (nada de texto livre vai para o cliente além do código)
+function limparCupom(c) {
+  const codigo = String((c && c.codigo) || '').toUpperCase().replace(/\s+/g, '');
+  if (!RE_CUPOM.test(codigo)) throw new ErroPedido('Código do cupom: de 3 a 20 letras ou números, sem espaço nem acento.');
+  const tipo = TIPOS_CUPOM.includes(c.tipo) ? c.tipo : null;
+  if (!tipo) throw new ErroPedido('Escolha o tipo do cupom.');
+  let valor = 0;
+  if (tipo === 'percentual') { valor = Math.round(Number(c.valor)); if (!(valor >= 1 && valor <= 100)) throw new ErroPedido('A porcentagem do cupom vai de 1% a 100%.'); }
+  if (tipo === 'valor') { valor = Math.round(Number(c.valor)); if (!(valor >= 100 && valor <= 1000000)) throw new ErroPedido('O valor do cupom vai de R$ 1,00 a R$ 10.000,00.'); }
+  const validoDe = RE_DIA.test(c.validoDe || '') ? c.validoDe : '';
+  const validoAte = RE_DIA.test(c.validoAte || '') ? c.validoAte : '';
+  if (validoDe && validoAte && validoAte < validoDe) throw new ErroPedido('A data final do cupom é antes da data de início.');
+  return {
+    codigo, tipo, valor,
+    minimoCentavos: inteiroEntre(c.minimoCentavos, 0, 10000000, 0),
+    maxDescontoCentavos: tipo === 'percentual' ? inteiroEntre(c.maxDescontoCentavos, 0, 10000000, 0) : 0,
+    validoDe, validoAte,
+    limiteUsos: inteiroEntre(c.limiteUsos, 0, 1000000, 0),
+    porCliente: inteiroEntre(c.porCliente, 0, 100, 1),
+    primeiraCompra: c.primeiraCompra === true,
+    ativo: c.ativo !== false,
+    criadoEm: c.criadoEm || new Date().toISOString()
+  };
+}
+function conferirCupom(c, hoje, subtotalCentavos) {
+  if (!c || c.ativo === false) return 'Cupom não encontrado ou encerrado. Confira o código.';
+  if (c.validoDe && hoje < c.validoDe) return `Este cupom vale a partir de ${dataBr(c.validoDe)}.`;
+  if (c.validoAte && hoje > c.validoAte) return 'Este cupom já venceu.';
+  if (Number(c.minimoCentavos) > 0 && subtotalCentavos < Number(c.minimoCentavos)) return `Este cupom vale para pedidos a partir de ${reais(Number(c.minimoCentavos))} (sem contar a entrega).`;
+  return null;
+}
+function descontoDoCupom(c, { subtotalCentavos, descontoFidelidadeCentavos = 0, freteCentavos = 0, tipoEntrega }) {
+  if (c.tipo === 'frete') {
+    if (tipoEntrega !== 'entrega') return { erro: 'Este cupom é de entrega grátis: vale só para pedidos com entrega.' };
+    if (!(freteCentavos > 0)) return { erro: 'Este cupom é de entrega grátis, mas a sua entrega já está sem taxa.' };
+    return { desconto: freteCentavos };
+  }
+  const base = Math.max(0, subtotalCentavos - descontoFidelidadeCentavos);
+  let d = c.tipo === 'percentual' ? Math.floor(base * Number(c.valor) / 100) : Math.min(Number(c.valor) || 0, base);
+  if (c.tipo === 'percentual' && Number(c.maxDescontoCentavos) > 0) d = Math.min(d, Number(c.maxDescontoCentavos));
+  return { desconto: Math.max(0, d) };
+}
+const textoCupom = (c) => (c.tipo === 'frete' ? 'Entrega grátis' : c.tipo === 'percentual' ? `${c.valor}% de desconto${Number(c.maxDescontoCentavos) > 0 ? ` (até ${reais(Number(c.maxDescontoCentavos))})` : ''}` : `${reais(Number(c.valor))} de desconto`);
+// Saldo de cashback que ainda vale (vencido = zero)
+function saldoCashback(f, agora = Date.now()) {
+  const s = Math.max(0, Math.round(Number(f && f.cashbackCentavos) || 0));
+  if (!s) return 0;
+  const ate = msDe(f.cashbackValidoAte);
+  return ate && ate <= agora ? 0 : s;
+}
+
+// ---- Pedido agendado: horários da loja no fuso dela ----
+function instanteNoFuso(fuso, dia, minutos) {
+  const [y, m, d] = dia.split('-').map(Number);
+  const alvo = Date.UTC(y, m - 1, d, Math.floor(minutos / 60), minutos % 60);
+  let t = alvo;
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  for (let i = 0; i < 3; i++) {
+    const p = fmt.formatToParts(new Date(t));
+    const v = (k) => Number(p.find(x => x.type === k).value);
+    const visto = Date.UTC(v('year'), v('month') - 1, v('day'), v('hour'), v('minute'));
+    if (visto === alvo) break;
+    t += alvo - visto;
+  }
+  return t;
+}
+// Mesma regra de situacaoLoja (faixas do dia e madrugada da faixa de ontem), sem a pausa (que é só do momento)
+function abertoNoMinuto(loja, diaSemana, min) {
+  const h = loja && loja.horarios;
+  if (!h) return true;
+  for (const faixa of h[DIAS[diaSemana]] || []) {
+    const a = paraMin(faixa.abre), f = paraMin(faixa.fecha);
+    if (a === null || f === null) continue;
+    if (f > a ? (min >= a && min < f) : min >= a) return true;
+  }
+  for (const faixa of h[DIAS[(diaSemana + 6) % 7]] || []) {
+    const a = paraMin(faixa.abre), f = paraMin(faixa.fecha);
+    if (a === null || f === null) continue;
+    if (f <= a && min < f) return true;
+  }
+  return false;
+}
+const diaSemanaDe = (dia) => { const [y, m, d] = dia.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+function diasDaAgenda(loja, cfg, agora = Date.now()) {
+  const dias = [];
+  for (let d = 0; d <= cfg.diasMax; d++) {
+    const dia = diaDaLoja(loja, new Date(agora + d * 86400000));
+    if (!dias.includes(dia)) dias.push(dia);
+  }
+  return dias;
+}
+// Horários livres de um dia (sem olhar a lotação)
+function horariosDoDia(loja, cfg, dia, agora = Date.now()) {
+  const fuso = (loja && loja.fusoHorario) || 'America/Sao_Paulo';
+  const ds = diaSemanaDe(dia);
+  const zero = instanteNoFuso(fuso, dia, 0);
+  const lista = [];
+  for (let min = 0; min < 1440; min += cfg.intervaloMin) {
+    const ms = zero + min * 60000;
+    if (ms < agora + cfg.antecedenciaMin * 60000) continue;
+    if (!abertoNoMinuto(loja, ds, min)) continue;
+    lista.push({ hora: paraHora(min), min, ms });
+  }
+  return lista;
+}
+// Confere o horário escolhido pelo cliente ("AAAA-MM-DDTHH:MM", no fuso da loja). Erro amigável se não vale.
+function validarHorarioAgendado(loja, cfg, texto, agora = Date.now()) {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(String(texto || ''));
+  if (!m) throw new ErroPedido('Escolha o dia e o horário do agendamento.');
+  const dia = m[1], min = Number(m[2]) * 60 + Number(m[3]);
+  if (Number(m[2]) > 23 || Number(m[3]) > 59 || min % cfg.intervaloMin !== 0) throw new ErroPedido('Escolha um dos horários da lista.');
+  if (!diasDaAgenda(loja, cfg, agora).includes(dia)) throw new ErroPedido(cfg.diasMax ? `Dá para agendar até ${cfg.diasMax} dia(s) à frente. Escolha outro dia.` : 'Hoje a loja só agenda para o mesmo dia.');
+  const fuso = (loja && loja.fusoHorario) || 'America/Sao_Paulo';
+  const ms = instanteNoFuso(fuso, dia, 0) + min * 60000;
+  if (ms < agora + cfg.antecedenciaMin * 60000) throw new ErroPedido(`Agende com pelo menos ${cfg.antecedenciaMin >= 120 && cfg.antecedenciaMin % 60 === 0 ? `${cfg.antecedenciaMin / 60} horas` : `${cfg.antecedenciaMin} minutos`} de antecedência.`, 409);
+  if (!abertoNoMinuto(loja, diaSemanaDe(dia), min)) throw new ErroPedido('A loja está fechada nesse horário. Escolha outro horário.', 409);
+  return { ms, dia, hora: paraHora(min), chave: `h${paraHora(min).replace(':', '')}` };
+}
+const caminhoAgenda = (lojaId, dia) => `lojas/${lojaId}/segredos/agenda_${dia.replace(/-/g, '')}`;
+const rotuloDia = (loja, dia, agora = Date.now()) => {
+  if (dia === diaDaLoja(loja, new Date(agora))) return 'Hoje';
+  if (dia === diaDaLoja(loja, new Date(agora + 86400000))) return 'Amanhã';
+  return `${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][diaSemanaDe(dia)]} ${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+};
+
+// ---- Público: configurações que a vitrine precisa (sem a lista de cupons) ----
+const cacheExtra = new Map();
+async function lojaExtraPublica(request, env, url) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) return jsonResponse({});
+    const slug = String(url.searchParams.get('slug') || '').toLowerCase();
+    if (!/^[a-z0-9-]{2,40}$/.test(slug)) throw new ErroPedido('Loja inválida.');
+    const c = cacheExtra.get(slug);
+    if (c && Date.now() - c.em < 60000) return jsonResponse(c.dados);
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, slug);
+    const m = (await fs.ler(`lojas/${lojaId}/segredos/marketing`)) || {};
+    const ag = cfgAgenda(m);
+    const cb = cfgCashback(m);
+    const hoje = diaDaLoja(await fs.ler(`lojas/${lojaId}`));
+    const dados = {
+      temCupons: Object.values(m.cupons || {}).some(x => x && x.ativo !== false && !(x.validoAte && hoje > x.validoAte)),
+      cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias } : { ativo: false },
+      agendamento: ag.ativo ? { ativo: true, diasMax: ag.diasMax, intervaloMin: ag.intervaloMin, antecedenciaMin: ag.antecedenciaMin } : { ativo: false },
+      rastreio: cfgRastreio(m)
+    };
+    cacheExtra.set(slug, { em: Date.now(), dados });
+    if (cacheExtra.size > 3000) cacheExtra.clear();
+    return jsonResponse(dados);
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('lojaExtra', err && err.stack || err);
+    return jsonResponse({}, 200);
+  }
+}
+
+// ---- Público: horários livres para agendar ----
+async function agendaPublica(request, env, url) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`agenda:${ip}`, 40)) throw new ErroPedido('Muitas consultas. Aguarde alguns minutos.', 429);
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, url.searchParams.get('slug'));
+    const [loja, m] = await Promise.all([fs.ler(`lojas/${lojaId}`), fs.ler(`lojas/${lojaId}/segredos/marketing`)]);
+    const cfg = cfgAgenda(m);
+    if (!loja || !cfg.ativo) return jsonResponse({ ativo: false, dias: [] });
+    const agora = Date.now();
+    const dias = diasDaAgenda(loja, cfg, agora);
+    const lotacao = cfg.maxPorHorario ? await Promise.all(dias.map(d => fs.ler(caminhoAgenda(lojaId, d)).catch(() => null))) : [];
+    const lista = dias.map((dia, i) => ({
+      dia, rotulo: rotuloDia(loja, dia, agora),
+      horarios: horariosDoDia(loja, cfg, dia, agora)
+        .filter(h => !cfg.maxPorHorario || (Number(lotacao[i] && lotacao[i][`h${h.hora.replace(':', '')}`]) || 0) < cfg.maxPorHorario)
+        .map(h => h.hora)
+    })).filter(d => d.horarios.length);
+    return jsonResponse({ ativo: true, intervaloMin: cfg.intervaloMin, dias: lista });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('agendaPublica', err && err.stack || err);
+    return jsonResponse({ erro: 'Indisponível.' }, 500);
+  }
+}
+
+// ---- Público: confere um cupom antes de enviar (só prévia; o pedido confere de novo e reserva) ----
+async function validarCupomPublico(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    // Poucas tentativas por IP: ninguém fica chutando códigos
+    if (!dentroDoLimite(`cupom:${ip}`, 12)) throw new ErroPedido('Muitas tentativas de cupom. Aguarde alguns minutos.', 429);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const codigo = String(corpo.codigo || '').toUpperCase().replace(/\s+/g, '').slice(0, 30);
+    if (!RE_CUPOM.test(codigo)) throw new ErroPedido('Cupom não encontrado ou encerrado. Confira o código.', 404);
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, corpo.slug);
+    const [loja, m] = await Promise.all([fs.ler(`lojas/${lojaId}`), fs.ler(`lojas/${lojaId}/segredos/marketing`)]);
+    const c = ((m && m.cupons) || {})[codigo];
+    const subtotalCentavos = inteiroEntre(corpo.subtotalCentavos, 0, 100000000, 0);
+    const erro = conferirCupom(c, diaDaLoja(loja), subtotalCentavos);
+    if (erro) throw new ErroPedido(erro, c ? 409 : 404);
+    const campo = `c_${codigo}`;
+    if (Number(c.limiteUsos) > 0) {
+      const uso = await fs.ler(`lojas/${lojaId}/segredos/cuponsUso`);
+      if ((Number(uso && uso[campo]) || 0) >= Number(c.limiteUsos)) throw new ErroPedido('Este cupom já atingiu o limite de usos.', 409);
+    }
+    const whatsapp = String(corpo.whatsapp || '').replace(/\D/g, '');
+    if (whatsapp.length >= 10 && whatsapp.length <= 13) {
+      const f = await fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`);
+      const porCli = c.porCliente == null ? 1 : Number(c.porCliente) || 0;
+      if (porCli && (Number(f && f.cuponsUsados && f.cuponsUsados[campo]) || 0) >= porCli) throw new ErroPedido(porCli === 1 ? 'Você já usou este cupom.' : `Você já usou este cupom ${porCli} vezes (o limite).`, 409);
+      if (c.primeiraCompra && f && (Number(f.totalPedidos) > 0 || Number(f.pedidosFeitos) > 0)) throw new ErroPedido('Este cupom é só para a primeira compra na loja.', 409);
+    } else if (c.primeiraCompra) {
+      // sem WhatsApp ainda: avisa a regra; o envio do pedido confere
+    }
+    const d = descontoDoCupom(c, {
+      subtotalCentavos,
+      descontoFidelidadeCentavos: inteiroEntre(corpo.descontoFidelidadeCentavos, 0, subtotalCentavos, 0),
+      freteCentavos: inteiroEntre(corpo.freteCentavos, 0, 10000000, 0),
+      tipoEntrega: corpo.tipoEntrega === 'retirada' ? 'retirada' : 'entrega'
+    });
+    return jsonResponse({ ok: true, codigo, tipo: c.tipo, texto: textoCupom(c), primeiraCompra: c.primeiraCompra === true, descontoCentavos: d.desconto || 0, regra: { tipo: c.tipo, valor: Number(c.valor) || 0, maxDescontoCentavos: Number(c.maxDescontoCentavos) || 0, minimoCentavos: Number(c.minimoCentavos) || 0 }, ...(d.erro ? { aviso: d.erro } : {}) });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('validarCupom', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível conferir o cupom agora.' }, 500);
+  }
+}
+
+// ---- Público: saldo de cashback (só números, nada de dados do cliente) ----
+async function consultarCashback(request, env, url) {
+  try {
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`cb:${ip}`, 20)) throw new ErroPedido('Muitas consultas. Aguarde alguns minutos.', 429);
+    const whatsapp = String(url.searchParams.get('whats') || '').replace(/\D/g, '');
+    if (whatsapp.length < 10 || whatsapp.length > 13) throw new ErroPedido('WhatsApp inválido.');
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, url.searchParams.get('loja'));
+    const [m, f] = await Promise.all([fs.ler(`lojas/${lojaId}/segredos/marketing`), fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`)]);
+    const cb = cfgCashback(m);
+    const saldo = saldoCashback(f);
+    return jsonResponse({ ativo: cb.ativo, percentual: cb.ativo ? cb.percentual : 0, saldoCentavos: saldo, validoAte: saldo && f.cashbackValidoAte ? String(f.cashbackValidoAte).slice(0, 10) : null });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('consultarCashback', err && err.stack || err);
+    return jsonResponse({ erro: 'Indisponível.' }, 500);
+  }
+}
+
+// ---- Dono: ler e salvar cupons, cashback, agendamento e pixel/Analytics ----
+async function marketingDono(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const ctx = await usuarioDaEquipe(request, env, lojaId, ['dono']);
+    const { fs, uid } = ctx;
+    const caminho = `lojas/${lojaId}/segredos/marketing`;
+    const ler = async () => {
+      const [m, uso] = await Promise.all([fs.ler(caminho), fs.ler(`lojas/${lojaId}/segredos/cuponsUso`)]);
+      const cupons = Object.values((m && m.cupons) || {}).map(c => ({ ...c, usos: Math.max(0, Number(uso && uso[`c_${c.codigo}`]) || 0) }))
+        .sort((a, b) => String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
+      return { cupons, cashback: cfgCashback(m), agendamento: cfgAgenda(m), rastreio: cfgRastreio(m) };
+    };
+    if (corpo.acao === 'ler') return jsonResponse(await ler());
+    semSuporte(ctx); // o suporte remoto vê, mas não muda
+    const limparCache = async () => { cacheExtra.clear(); };
+    const gravarCampo = async (campo, valor) => {
+      await fs.incrementar(caminho, {}, { [campo]: valor, atualizadoEm: new Date(), atualizadoPor: uid });
+      await limparCache();
+    };
+    if (corpo.acao === 'salvar') {
+      const d = corpo.dados && typeof corpo.dados === 'object' ? corpo.dados : {};
+      if (corpo.secao === 'cashback') {
+        const percentual = inteiroEntre(d.percentual, 0, 30, 0);
+        if (d.ativo === true && percentual < 1) throw new ErroPedido('Escolha quanto o cliente ganha de volta (de 1% a 30%).');
+        await gravarCampo('cashback', { ativo: d.ativo === true, percentual, validadeDias: inteiroEntre(d.validadeDias, 7, 365, 60) });
+      } else if (corpo.secao === 'agendamento') {
+        await gravarCampo('agendamento', {
+          ativo: d.ativo === true, diasMax: inteiroEntre(d.diasMax, 0, 14, 3),
+          intervaloMin: [15, 30, 60].includes(Number(d.intervaloMin)) ? Number(d.intervaloMin) : 30,
+          antecedenciaMin: inteiroEntre(d.antecedenciaMin, 15, 1440, 60), maxPorHorario: inteiroEntre(d.maxPorHorario, 0, 200, 0),
+          avisarMinAntes: inteiroEntre(d.avisarMinAntes, 10, 180, 40)
+        });
+      } else if (corpo.secao === 'rastreio') {
+        const metaPixelId = String(d.metaPixelId || '').trim();
+        const ga4Id = String(d.ga4Id || '').trim().toUpperCase();
+        if (metaPixelId && !RE_META_PIXEL.test(metaPixelId)) throw new ErroPedido('O ID do Pixel do Meta tem só números (de 10 a 20). Copie do Gerenciador de Eventos.');
+        if (ga4Id && !RE_GA4.test(ga4Id)) throw new ErroPedido('O ID do Google Analytics começa com G- (ex.: G-ABC123XYZ9). Copie de Administrador → Fluxos de dados.');
+        await gravarCampo('rastreio', { metaPixelId, ga4Id });
+      } else throw new ErroPedido('Seção inválida.');
+      return jsonResponse({ ok: true, ...(await ler()) });
+    }
+    if (corpo.acao === 'salvarCupom' || corpo.acao === 'apagarCupom') {
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const lido = await fs.lerComVersao(caminho);
+        const cupons = { ...((lido && lido.dados.cupons) || {}) };
+        if (corpo.acao === 'salvarCupom') {
+          const novo = limparCupom(corpo.cupom || {});
+          const antigo = cupons[novo.codigo];
+          if (corpo.novo === true && antigo) throw new ErroPedido(`Já existe um cupom ${novo.codigo}. Use outro código ou edite o que já existe.`, 409);
+          if (!antigo && Object.keys(cupons).length >= 100) throw new ErroPedido('Limite de 100 cupons. Apague os que não usa mais.', 409);
+          cupons[novo.codigo] = { ...novo, criadoEm: (antigo && antigo.criadoEm) || novo.criadoEm };
+        } else {
+          const codigo = String(corpo.codigo || '').toUpperCase();
+          if (!RE_CUPOM.test(codigo)) throw new ErroPedido('Cupom inválido.');
+          delete cupons[codigo];
+        }
+        const dados = { cupons, atualizadoEm: new Date(), atualizadoPor: uid };
+        const ok = lido ? await fs.atualizarSeVersao(caminho, dados, lido.versao) : await fs.criarSeNaoExiste(caminho, dados);
+        if (ok) { await limparCache(); return jsonResponse({ ok: true, ...(await ler()) }); }
+      }
+      throw new ErroPedido('Outra pessoa mexeu nos cupons agora. Tente de novo.', 409);
+    }
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('marketingDono', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível salvar agora.' }, 500);
+  }
+}
+
+// ---- Equipe: pedidos agendados entram na fila na hora certa (ou antes, se a loja quiser) e podem ser cancelados ----
+async function pedidosAgendados(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const { fs, uid } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const pedidoId = corpo.pedidoId == null || corpo.pedidoId === '' ? '' : String(corpo.pedidoId);
+    if (pedidoId && !/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const [loja, m, estado] = await Promise.all([fs.ler(`lojas/${lojaId}`), fs.ler(`lojas/${lojaId}/segredos/marketing`), fs.ler(`lojas/${lojaId}/publico/estado`)]);
+    if (corpo.acao === 'cancelar') {
+      if (!pedidoId) throw new ErroPedido('Pedido inválido.');
+      const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+      const lido = await fs.lerComVersao(caminho);
+      if (!lido || lido.dados.status !== 'agendado') throw new ErroPedido('Este pedido não está mais agendado.', 409);
+      const motivo = String(corpo.motivo || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120) || 'Cancelado pela loja';
+      const ok = await fs.atualizarSeVersao(caminho, { status: 'cancelado', motivoCancelamento: motivo, canceladoEm: new Date(), canceladoPor: uid, atualizadoEm: new Date() }, lido.versao);
+      if (!ok) throw new ErroPedido('O pedido mudou agora há pouco. Tente de novo.', 409);
+      await devolverPedidoCancelado(fs, lojaId, loja, pedidoId);
+      return jsonResponse({ ok: true, pago: lido.dados.pagamentoStatus === 'aprovado', totalCentavos: lido.dados.totalCentavos });
+    }
+    if (corpo.acao !== 'liberar') throw new ErroPedido('Ação inválida.');
+    const cfg = cfgAgenda(m);
+    let ids;
+    if (pedidoId) ids = [pedidoId];
+    else {
+      const limite = Date.now() + cfg.avisarMinAntes * 60000;
+      const lista = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'agendado', 100);
+      ids = lista.filter(p => msDe(p.agendadoPara) && msDe(p.agendadoPara) <= limite).map(p => p.id);
+    }
+    const liberados = [];
+    for (const id of ids.slice(0, 30)) {
+      const caminho = `lojas/${lojaId}/pedidos/${id}`;
+      const lido = await fs.lerComVersao(caminho);
+      if (!lido || lido.dados.status !== 'agendado') continue;
+      const p = lido.dados;
+      // Entra na fila como pedido novo de hoje: número do dia, relógio do aceite começando agora
+      const ok = await fs.atualizarSeVersao(caminho, {
+        status: 'novo', criadoEm: new Date(), agendaLiberadaEm: new Date(), agendaLiberadaPor: pedidoId ? uid : 'automatico',
+        agendadoCriadoEm: p.criadoEm || null, numeroAgendado: p.numeroPedido || null,
+        numeroPedido: await proximoNumeroPedido(fs, lojaId, loja),
+        turnoId: estado && estado.caixaAberto && estado.turnoId ? String(estado.turnoId) : null,
+        atualizadoEm: new Date()
+      }, lido.versao);
+      if (ok) liberados.push(id);
+    }
+    return jsonResponse({ ok: true, liberados });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('pedidosAgendados', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível agora.' }, 500);
+  }
+}
+
+// Pedido cancelado: devolve o uso do cupom, o cashback usado e a vaga do horário agendado
+async function devolverMarketing(fs, lojaId, p, wa) {
+  const tarefas = [];
+  const cliente = wa.length >= 10 ? `lojas/${lojaId}/clientes/${wa}` : null;
+  if (p.cupom && RE_CUPOM.test(String(p.cupom.codigo || ''))) {
+    const campo = `c_${p.cupom.codigo}`;
+    tarefas.push(fs.incrementar(`lojas/${lojaId}/segredos/cuponsUso`, { [campo]: -1 }));
+    if (cliente) tarefas.push(fs.incrementar(cliente, { [`cuponsUsados.${campo}`]: -1 }));
+  }
+  if (cliente && Number(p.cashbackUsadoCentavos) > 0) tarefas.push(fs.incrementar(cliente, { cashbackCentavos: Math.round(Number(p.cashbackUsadoCentavos)) }));
+  if (p.agendaContada && RE_DIA.test(p.agendadoDia || '') && /^\d{2}:\d{2}$/.test(p.agendadoHora || '')) {
+    tarefas.push(fs.incrementar(caminhoAgenda(lojaId, p.agendadoDia), { [`h${p.agendadoHora.replace(':', '')}`]: -1 }));
+  }
+  const r = await Promise.allSettled(tarefas);
+  r.filter(x => x.status === 'rejected').forEach(x => console.error('devolver marketing', x.reason && x.reason.message));
 }
 
 // =====================================================================
@@ -653,8 +1188,9 @@ async function sincronizarPagamento(env, fs, lojaId, mpId) {
   if (!pedido || pedido.status !== 'aguardando_pagamento') return { pedidoId, status: pedido && pedido.status };
   const valorOk = Math.round(Number(pag.transaction_amount) * 100) === Math.round(Number(pedido.totalCentavos));
   if (pag.status === 'approved' && valorOk) {
-    await fs.atualizar(caminho, { status: 'novo', pagoEm: new Date(), pagamentoStatus: 'aprovado', pagamentoMpId: String(mpId) });
-    return { pedidoId, status: 'novo', pago: true };
+    const depois = pedido.agendadoPara ? 'agendado' : 'novo';
+    await fs.atualizar(caminho, { status: depois, pagoEm: new Date(), pagamentoStatus: 'aprovado', pagamentoMpId: String(mpId) });
+    return { pedidoId, status: depois, pago: true };
   }
   if (pag.status === 'approved' && !valorOk) {
     const pagoCentavos = Math.round(Number(pag.transaction_amount) * 100) || 0;
@@ -1037,7 +1573,27 @@ async function carimbarPedido(request, env) {
       // Entrega concluída: zera a contagem de ausências (tira a exigência de Pix antecipado)
       { ausenciasSeguidas: 0, whatsapp, nome: String(p.clienteNome || 'Cliente').slice(0, 80), ultimaCompraEm: new Date(),
         ...(p.tipoEntrega === 'entrega' && p.enderecoTexto ? { ultimoEnderecoTexto: String(p.enderecoTexto).slice(0, 250) } : {}) });
-    return jsonResponse({ ok: true, contado: true, carimbo: ganhaCarimbo, fidelidade: fid ? resumoFidelidade(fid, r) : null });
+    // Cashback dos pedidos feitos pelo link: % do que o cliente pagou pelos itens (sem a entrega e sem descontos)
+    let cashbackGanhoCentavos = 0;
+    if (p.canal === 'vitrine') {
+      try {
+        const cb = cfgCashback(await fs.ler(`lojas/${lojaId}/segredos/marketing`));
+        if (cb.ativo) {
+          const base = Math.max(0, (Number(p.subtotalCentavos) || 0) - (Number(p.descontoFidelidadeCentavos) || 0)
+            - (p.cupom && p.cupom.tipo !== 'frete' ? Number(p.descontoCupomCentavos) || 0 : 0) - (Number(p.cashbackUsadoCentavos) || 0));
+          cashbackGanhoCentavos = Math.floor(base * cb.percentual / 100);
+          if (cashbackGanhoCentavos > 0) {
+            const caminhoCli = `lojas/${lojaId}/clientes/${whatsapp}`;
+            const ficha = await fs.ler(caminhoCli);
+            const vencido = Number(ficha && ficha.cashbackCentavos) > 0 && !saldoCashback(ficha);
+            if (vencido) await fs.incrementar(caminhoCli, { cashbackCentavos: -Math.round(Number(ficha.cashbackCentavos)) });
+            await fs.incrementar(caminhoCli, { cashbackCentavos: cashbackGanhoCentavos }, { cashbackValidoAte: new Date(Date.now() + cb.validadeDias * 86400000) });
+            await fs.atualizar(caminho, { cashbackGanhoCentavos });
+          }
+        }
+      } catch (err) { console.error('cashback', err && err.message); }
+    }
+    return jsonResponse({ ok: true, contado: true, carimbo: ganhaCarimbo, fidelidade: fid ? resumoFidelidade(fid, r) : null, ...(cashbackGanhoCentavos ? { cashbackGanhoCentavos } : {}) });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('carimbarPedido', err && err.stack || err);
@@ -1111,7 +1667,7 @@ async function saldoGaveta(fs, lojaId, turnoId) {
   if (!tu) return null;
   let dinheiro = 0;
   for (const p of pedidos) {
-    if (['aguardando_pagamento', 'cancelado', 'ocorrencia'].includes(p.status)) continue;
+    if (['aguardando_pagamento', 'agendado', 'cancelado', 'ocorrencia'].includes(p.status)) continue;
     if (dinheiroAReceber(p)) continue; // pagar na entrega/retirada: o dinheiro ainda não chegou
     for (const x of parcelasPagamento(p)) if (x.forma === 'dinheiro') dinheiro += x.valorCentavos;
     if (p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado') dinheiro -= Number(p.totalCentavos) || 0;
@@ -1964,12 +2520,13 @@ async function devolverPedidoCancelado(fs, lojaId, loja, pedidoId) {
   if (Number(p.descontoFidelidadeCentavos) > 0 && wa.length >= 10) {
     try { await fs.incrementar(`lojas/${lojaId}/clientes/${wa}`, { premiosUsados: -1 }); } catch (err) { console.error('devolver premio', err && err.message); }
   }
+  await devolverMarketing(fs, lojaId, p, wa);
   // Pedido do site: baixou na criação. Pedido do balcão: só se houve a baixa (usa os itens dela)
   let itens = p.canal === 'vitrine' ? (p.itens || []) : null;
   if (!itens) { const venda = await fs.ler(`lojas/${lojaId}/estoqueAjustes/venda_${pedidoId}`); itens = venda ? (venda.itens || []) : []; }
   if (!itens.length) return { devolvido: true, estoque: null };
   // Reposição diária: pedido de outro dia não soma (o estoque do dia já foi reposto cheio)
-  const mesmoDia = diaDaLoja(loja, new Date(p.criadoEm || Date.now())) === diaDaLoja(loja);
+  const mesmoDia = diaDaLoja(loja, new Date(p.agendadoCriadoEm || p.criadoEm || Date.now())) === diaDaLoja(loja);
   const qtd = {};
   itens.forEach(i => { qtd[i.produtoId] = (qtd[i.produtoId] || 0) + (Number(i.quantidade) || 0); });
   const grade = (prod) => {
@@ -3259,7 +3816,7 @@ async function painelClientes(request, env) {
       const wa = String(corpo.whatsapp || '').replace(/\D/g, '');
       if (wa.length < 10 || wa.length > 13) throw new ErroPedido('WhatsApp inválido.');
       const pedidos = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteWhatsapp', wa, 500);
-      const emAndamento = pedidos.filter(x => ['novo', 'preparo', 'entrega', 'aguardando_pagamento'].includes(x.status));
+      const emAndamento = pedidos.filter(x => ['novo', 'preparo', 'entrega', 'aguardando_pagamento', 'agendado'].includes(x.status));
       if (emAndamento.length) throw new ErroPedido('Este cliente tem um pedido em andamento. Conclua antes de apagar os dados.', 409);
       // Pedidos continuam no histórico (valores), mas sem nome, telefone e endereço
       await fs.atualizarVarios(pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, dados: { clienteNome: 'Cliente anonimizado', clienteWhatsapp: '', enderecoTexto: x.tipoEntrega === 'entrega' ? 'Endereço removido (LGPD)' : (x.enderecoTexto || ''), destinoCoords: null, enderecoPartes: null, coordsBaixa: null, motoboyCoords: null, recebedorNome: null, recebedorWhats: null, observacao: null, tentativaAusente: null, chegouLocal: null, imprevisto: null, ajudaCliente: null, ajudaAberta: false, anonimizadoEm: new Date() } })));
