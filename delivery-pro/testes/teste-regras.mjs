@@ -55,7 +55,7 @@ await t('cozinha NÃO mexe nos turnos do caixa', false, () => updateDoc(doc(db('
 await t('balcão muda qualquer campo', true, () => updateDoc(P(db('bal1'), 'p2'), { totalCentavos: 2500, liberadoEm: serverTimestamp() }));
 await t('balcão cria pedido de telefone', true, () => setDoc(P(db('bal1'), 'novo2'), { status: 'preparo', totalCentavos: 1 }));
 await t('balcão abre o caixa', true, () => setDoc(doc(db('bal1'), 'lojas/L1/publico/estado'), { caixaAberto: true }, { merge: true }));
-await t('balcão cria turno', true, () => addDoc(collection(db('bal1'), 'lojas/L1/turnos'), { status: 'aberto' }));
+await t('balcão cria turno', true, () => addDoc(collection(db('bal1'), 'lojas/L1/turnos'), { status: 'aberto', abertoEm: serverTimestamp(), abertoPor: 'bal1', fundoTrocoCentavos: 5000, numeroTurno: 1 }));
 await t('balcão NÃO apaga pedido', false, () => deleteDoc(P(db('bal1'), 'p1')));
 await t('conta antiga sem papel = balcão', true, () => updateDoc(P(db('antigo1'), 'p2'), { liberadoEm: serverTimestamp() }));
 await t('dono apaga pedido', true, () => deleteDoc(P(db('dono1'), 'p1')));

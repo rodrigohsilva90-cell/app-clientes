@@ -41,6 +41,10 @@ service cloud.firestore {
       return logado() && exists(/databases/$(database)/documents/lojas/$(lojaId)/entregadores/$(request.auth.uid));
     }
     function textoAte(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    // Gerente = balcão com "gerente: true" na equipe (vê indicadores e a central do caixa)
+    function ehGerente(lojaId) {
+      return ehEquipe(lojaId) && papelNaLoja(lojaId) == 'balcao' && membro(lojaId).get('gerente', false) == true;
+    }
 
     // Perfil do usuário (papéis para o alternador). Só o próprio lê; alterações pelo Console.
     match /usuarios/{uid} {
@@ -82,11 +86,89 @@ service cloud.firestore {
 
       // Histórico de turnos do caixa (abertura, fechamento e resumo)
       // Turno fechado (selado) é imutável: ninguém altera pelo app, nem o dono. Correção só pelo servidor.
-      // (bastao_CX* guarda o fundo que ficou na gaveta; não tem status, então pode ser atualizado.)
+      // 🔒 Caixa de cada operador (17/12/2026): pelo app ninguém apaga nem muda o que já foi lançado num turno
+      // (sangria, despesa, suprimento, troco, transferência...), nem o fundo, o dono do turno ou o status.
+      // O app só ACRESCENTA um lançamento novo (sangria/despesa/suprimento) assinado por quem lançou.
+      // Turno de um operador do PDV (tem operadorId): só ele, o gerente e o dono lançam ali.
+      // Turno do caixa da loja sem operador (aberto pelo painel): dono e balcão lançam (caixa compartilhado).
+      // Fechar, reabrir, troco do motoboy e transferência entre caixas continuam só pelo servidor (/api).
+      // (bastao_CX*/bastao_painel guarda o fundo que ficou na gaveta: só quem fechou o turno grava, com o valor do fechamento.)
       match /turnos/{turnoId} {
+        function antes() { return resource.data; }
+        function depois() { return request.resource.data; }
+        function mudou() { return depois().diff(antes()).affectedKeys(); }
+        function ehBastao() { return turnoId.matches('bastao_[A-Za-z0-9]{1,12}'); }
+        // Quem pode lançar neste turno aberto
+        function podeLancar() {
+          return ehDono(lojaId) || ehGerente(lojaId)
+            || (ehEquipeTotal(lojaId)
+                && (antes().get('operadorId', null) == null || antes().operadorId == request.auth.uid));
+        }
+        // Só um lançamento novo no fim da lista; os de antes ficam iguais
+        function movsAntes() { return antes().get('movimentos', []); }
+        function movsDepois() { return depois().get('movimentos', []); }
+        function lancamentoOk(m) {
+          return m is map
+            && m.keys().hasAll(['tipo', 'valorCentavos', 'descricao', 'em', 'por'])
+            && m.keys().hasOnly(['tipo', 'valorCentavos', 'descricao', 'em', 'por', 'origem'])
+            && m.tipo in ['sangria', 'despesa', 'suprimento']
+            && m.valorCentavos is int && m.valorCentavos > 0 && m.valorCentavos <= 100000000
+            && textoAte(m.descricao, 80)
+            && m.em is timestamp
+            && m.por == request.auth.uid
+            && (!('origem' in m) || (m.tipo == 'despesa' && m.origem in ['gaveta', 'conta_pix']));
+        }
+        function soAcrescentou() {
+          return movsDepois() is list
+            && movsDepois().size() == movsAntes().size() + 1
+            && (movsAntes().size() == 0 || movsDepois()[0:movsAntes().size()] == movsAntes())
+            && lancamentoOk(movsDepois()[movsAntes().size()]);
+        }
+        // Divergência na passagem de turno: uma vez só, por quem abriu/assumiu o turno (ou dono/gerente)
+        function divergenciaOk() {
+          return !('divergenciaPassagem' in antes())
+            && (antes().get('abertoPor', null) == request.auth.uid || antes().get('operadorId', null) == request.auth.uid
+                || ehDono(lojaId) || ehGerente(lojaId))
+            && depois().divergenciaPassagem.keys().hasOnly(['esperadoCentavos', 'informadoCentavos', 'em'])
+            && depois().divergenciaPassagem.esperadoCentavos is int && depois().divergenciaPassagem.informadoCentavos is int;
+        }
+        // Dinheiro com motoboy passado para o próximo turno (no fechamento): quem pode lançar, assinado por ele
+        function transferenciaMotoboyOk() {
+          return podeLancar()
+            && depois().motoboyTransferidoCentavos is int && depois().motoboyTransferidoCentavos >= 0
+            && depois().motoboyTransferidoPor == request.auth.uid;
+        }
+        function atualizacaoDoTurnoOk() {
+          return antes().get('status', '') == 'aberto'
+            && mudou().hasOnly(['movimentos', 'divergenciaPassagem', 'motoboyTransferidoCentavos', 'motoboyTransferidoPor'])
+            && (!mudou().hasAny(['movimentos']) || (podeLancar() && soAcrescentou()))
+            && (!mudou().hasAny(['divergenciaPassagem']) || divergenciaOk())
+            && (!mudou().hasAny(['motoboyTransferidoCentavos', 'motoboyTransferidoPor']) || transferenciaMotoboyOk());
+        }
+        // Abrir o caixa pelo aparelho (painel ou caixa principal sem internet): o turno nasce em nome de quem abriu
+        function aberturaOk() {
+          return depois().keys().hasOnly(['status', 'abertoEm', 'abertoPor', 'fundoTrocoCentavos', 'numeroTurno', 'terminalId', 'operadorId'])
+            && depois().status == 'aberto'
+            && depois().abertoPor == request.auth.uid
+            && depois().abertoEm == request.time
+            && depois().fundoTrocoCentavos is int && depois().fundoTrocoCentavos >= 0
+            && depois().get('operadorId', request.auth.uid) == request.auth.uid
+            && (!('terminalId' in depois()) || (depois().terminalId is string && depois().terminalId.matches('CX[0-9]{1,2}')));
+        }
+        // Passagem de bastão: só depois que o servidor selou o turno, por quem fechou (ou o dono), com o mesmo fundo
+        function bastaoOk() {
+          let tu = get(/databases/$(database)/documents/lojas/$(lojaId)/turnos/$(depois().turnoId)).data;
+          return depois().keys().hasOnly(['bastao', 'fundoMantidoCentavos', 'turnoId', 'snapshotId', 'emMs'])
+            && depois().turnoId is string && depois().turnoId.matches('[A-Za-z0-9]{6,40}')
+            && tu.get('status', '') == 'fechado'
+            && (tu.get('fechadoPor', null) == request.auth.uid || ehDono(lojaId))
+            && depois().fundoMantidoCentavos == tu.get('fundoMantidoCentavos', -1)
+            && turnoId == 'bastao_' + (tu.get('terminalId', null) == null ? 'painel' : tu.terminalId);
+        }
+
         allow read: if ehEquipeTotal(lojaId);
-        allow create: if ehEquipeTotal(lojaId) && request.resource.data.get('status', '') != 'fechado';
-        allow update: if ehEquipeTotal(lojaId) && resource.data.get('status', '') != 'fechado';
+        allow create: if ehEquipeTotal(lojaId) && (ehBastao() ? bastaoOk() : aberturaOk());
+        allow update: if ehEquipeTotal(lojaId) && (ehBastao() ? bastaoOk() : atualizacaoDoTurnoOk());
         allow delete: if false;
       }
 

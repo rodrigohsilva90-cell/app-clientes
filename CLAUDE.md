@@ -29,3 +29,17 @@ PWA de gestão de clientes (revenda de assinaturas de TV), em português do Bras
   `python3 -c "import hashlib,sys;print(hashlib.scrypt(sys.argv[1].encode(),salt=bytes.fromhex('bc647186326b3fd6ca13840c22f50272'),n=2**15,r=8,p=1,maxmem=2**26,dklen=32).hex()=='f160ba356e07a9da58e58fa07004186b731f1b53251924039e6c5da72e868328')" 'SENHA'`
   (precisa imprimir True). Para trocar a senha, o dono informa a senha atual e a nova.
 - Nunca usar `git push --force`, `git reset --hard` ou reescrever o histórico sem a mesma confirmação.
+
+## Caixa de cada operador (regras do Firestore, Claude Duet, 17/12/2026)
+- O dono deixou o Claude Duet mexer também em caixa, motoboys, garçom, pagamentos e relatórios, desde que cada mudança fique anotada aqui.
+- Problema achado: pelas regras antigas, qualquer balcão logado apagava/mudava a sangria, o fundo, o operador e até fechava direto (sem o servidor) o turno de OUTRO caixa, chamando o Firestore direto.
+- Regras novas (`delivery-pro/firestore.rules`, bloco `match /turnos/{turnoId}`):
+  - pelo app só se ACRESCENTA um lançamento (sangria/despesa/suprimento) no fim da lista, assinado por quem lançou (`por` = quem está logado). Ninguém apaga nem muda lançamento antigo, nem o dono (correção = reabrir pelo servidor).
+  - fundo, status, operador, terminal, número do turno: só o servidor muda. Fechar continua só por `/api/pdv selarFechamento`.
+  - turno com `operadorId` (PDV): lançam só o próprio operador, o gerente (`gerente: true`) e o dono. Turno do caixa da loja sem operador (aberto pelo painel): dono e balcão lançam.
+  - `divergenciaPassagem`: uma vez, por quem abriu/assumiu o turno (ou dono/gerente). `motoboyTransferido*`: quem pode lançar, assinado por ele.
+  - abrir pelo aparelho: turno nasce `aberto`, em nome de quem abriu, sem lançamentos.
+  - `bastao_*`: só depois do turno selado, por quem fechou (ou o dono), com o mesmo `fundoMantidoCentavos` do fechamento.
+- App: `js/turno.js` mostra aviso claro quando o lançamento é recusado por ser turno de outro operador.
+- Testes: `delivery-pro/testes/teste-caixa-operador.mjs` (41 casos, 2 caixas + gerente + dono) e `teste-regras.mjs` (a linha "balcão cria turno" agora usa os campos reais da abertura).
+- Publicar = 2 coisas separadas: as regras no Console do Firebase (projeto delivery-pro-38f75) e o Worker (por causa do `js/turno.js`). Quem publica escolhe a versão e sobe o cache do `sw.js`.

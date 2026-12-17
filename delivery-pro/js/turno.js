@@ -153,7 +153,10 @@ export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null, 
     } catch (err) {
       console.error(err);
       e.target.disabled = false;
-      showToast('Não foi possível lançar agora.');
+      // 🔒 Caixa de cada operador: no turno de outro operador do PDV só ele, o gerente ou o dono lançam
+      showToast(err.code === 'permission-denied'
+        ? 'Este caixa está no turno de outro operador. Só ele, o gerente ou o dono podem lançar aqui.'
+        : 'Não foi possível lançar agora.', err.code === 'permission-denied' ? 7000 : undefined);
     }
   };
 }
@@ -424,7 +427,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
     if (!passar) return false;
     try {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), { motoboyTransferidoCentavos: r.dinheiroPendenteMotoboyCentavos, motoboyTransferidoPor: auth.currentUser?.uid || null });
-    } catch (err) { console.error(err); showToast('Não foi possível registrar. Tente de novo.'); return false; }
+    } catch (err) { console.error(err); showToast(err.code === 'permission-denied' ? 'Este caixa está no turno de outro operador: ele, o gerente ou o dono fecham.' : 'Não foi possível registrar. Tente de novo.', 6000); return false; }
     if (aoLog) aoLog('TRANSFERENCIA_MOTOBOY', { valorCentavos: r.dinheiroPendenteMotoboyCentavos }, dono ? 'Dono' : 'Caixa (acerto com o supervisor depois)');
     r.motoboyTransferidoCentavos = r.dinheiroPendenteMotoboyCentavos;
   }
