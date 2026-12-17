@@ -13,11 +13,13 @@ PWA de gestão de clientes (revenda de assinaturas de TV), em português do Bras
 - Dados de clientes (nome, login, telefone, MAC, senha) não vão para a IA: só códigos e números; textos livres passam por limpeza antes.
 - O dono não é técnico: explicar em português simples, com passo a passo.
 
-## Delivery Pro: publicar uma sessão por vez (pedido do dono, 17/12/2026)
-- Duas sessões trabalham no Delivery Pro (Worker "delivery-pro"). Só UMA publica por vez.
-- Antes de publicar: (1) avisar o dono "vou publicar a vNNN agora" e esperar o "sim"; (2) conferir na Cloudflare qual versão está no ar e se o sha256 do worker.js no ar é o da última versão anotada em `delivery-pro/publish/LEIA-ME.txt`; (3) se estiver diferente, NÃO publicar: buscar no GitHub o ramo da outra sessão, juntar, testar de novo e pedir o "sim" outra vez.
-- O envio só troca o Worker se o sha no ar for o esperado (senão para sem enviar nada).
-- Depois de publicar: anotar no LEIA-ME (versão do Worker, sha, como voltar) e enviar para o GitHub na hora, para a outra sessão partir dali. Número da versão (vNNN) = o próximo depois do que está no ar.
+## Delivery Pro: quem publica e como as sessões trabalham juntas (pedido do dono, 17/12/2026)
+- Duas sessões trabalham no Delivery Pro (Worker "delivery-pro"). **Só a sessão "app pizzaria" publica.** A outra (Claude Duet) NÃO publica.
+- Áreas: "app pizzaria" cuida de caixa, motoboys, garçom/mesas, pagamentos da equipe e relatórios. Claude Duet cuida do site da loja, cardápio, vitrine e Google (SEO).
+- Ramo fixo no GitHub: `delivery-pro-no-ar` = sempre exatamente o que está no site. Todo trabalho novo começa dele.
+- Claude Duet: faz a mudança, testa, salva num ramo próprio (a partir de `delivery-pro-no-ar`) e avisa o dono "pronto para publicar, ramo X". Não escolhe número de versão.
+- "app pizzaria" (quem publica): junta o ramo da outra sessão, testa de novo, pergunta ao dono "Posso publicar como vNNN?", só publica com o "sim", confere o sha no ar, anota no `delivery-pro/publish/LEIA-ME.txt` e atualiza `delivery-pro-no-ar` na hora.
+- Antes de publicar, sempre conferir na Cloudflare se o sha256 do worker.js no ar é o da última versão anotada no LEIA-ME. Se for diferente, NÃO publicar: avisar o dono e descobrir o que mudou.
 
 ## Proteção contra apagar arquivos (pedido do dono)
 - NUNCA apagar, esvaziar, sobrescrever por inteiro ou renomear arquivos (do repositório, dos Workers na Cloudflare ou do Firebase) sem antes perguntar ao dono, nesta conversa, e receber um "sim" claro dele.
