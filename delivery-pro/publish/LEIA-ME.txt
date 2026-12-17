@@ -1055,3 +1055,14 @@ v201 — publicada em 16/12/2026 02:56 UTC como Worker 208 (29dab8e5-21c6-4240-b
   Texto da configuração: "Diária por dia trabalhado".
   Voltar: versão 207 (3912fad2-da70-4b1b-b49e-dce265341ab6, sha 4e23172a…).
   Continuam fora: regras do Firebase (19d76de) e F7.
+
+v202 — versão no ar exata em 17/12/2026: Worker 209 (696611c1-cf1e-4cb9-b7ab-2e437b7f247b, publicado 16/12 22:44 UTC), worker.js sha256 51f45fe792ad156c…
+  Inclui js/pagamento-combinado.js (entrou na lista do build).
+
+v203 — correções do faturamento e dos relatórios achadas na simulação de um dia completo (pedido do dono: "sim" às 3 correções). AINDA NÃO PUBLICADA: espera o "sim" do dono depois das fotos.
+  (1) Vale-troca não conta duas vezes: a parte paga com vale sai do faturamento do caixa (js/turno.js calcularResumo) e de Vendas/Indicadores (js/relatorios.js).
+  (2) Diárias e bônus no lucro do turno: só os acertos deste turno (turnoId), não de todos os caixas abertos; o histórico de acertos do servidor passa a devolver turnoId (worker/index.js).
+  (3) Nº de pedidos do caixa: não conta partes de mesa nem pedido só de consumo, como Vendas/Indicadores.
+  Simulação do dia (40 conferências): 31/40 na 209, 40/40 com este worker.js (sha256 45b60de31447d5dc…).
+  sw.js: delivery-pro-v203. Voltar, se publicar: versão 209 (696611c1-cf1e-4cb9-b7ab-2e437b7f247b, sha 51f45fe7…).
+  Fora: risco do caixa de outro operador nas regras do Firebase (só proposta); regras de pagamento do motoboy (outra tarefa).

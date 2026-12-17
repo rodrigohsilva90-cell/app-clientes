@@ -60,7 +60,8 @@ export function calcular(pedidos, p) {
     const partes = partesDoPagamento(ped);
     const consumo = partes.filter(x => x.forma === 'consumo').reduce((a, x) => a + x.valorCentavos, 0);
     const taxa = Number(ped.taxaServicoCentavos) || 0;
-    const valor = Math.max(0, bruto - taxa - consumo);
+    const vale = partes.filter(x => x.forma === 'vale').reduce((a, x) => a + x.valorCentavos, 0); // já contado na venda original
+    const valor = Math.max(0, bruto - taxa - consumo - vale);
     r.taxaServico += taxa; r.consumo += consumo;
     // Conta 1 pedido: não conta as partes de uma mesa (só o pagamento que fechou a conta) nem o que foi só consumo interno
     const conta = !(ped.mesa && ped.mesa.parte) && !(consumo && !valor);
