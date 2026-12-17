@@ -4,6 +4,7 @@ import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { limitesLoja, temPro, recursoLiberado } from './plano.js';
+import { camposCombinado, ligarCampos, textoCombinado, salvarCombinado, apiEquipe, proximoVencimento, dataComDia } from './pagamento-combinado.js';
 import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FUNCOES = {
@@ -54,6 +55,11 @@ export function abrirEquipe() {
           <label>Nome<input name="nome" maxlength="60" placeholder="Ex: Maria" /></label>
           <label>E-mail da pessoa<input name="email" type="email" placeholder="maria@email.com" autocomplete="off" /></label>
           <label>Senha inicial (mínimo 6)<input name="senha" type="text" placeholder="A pessoa pode trocar depois" autocomplete="off" /></label>
+          <div class="eq-pagamento" data-eq-pagamento hidden>
+            <p class="cfg-secao">💰 Pagamento combinado</p>
+            <p class="cfg-ajuda">Escolha agora como e quando você vai pagar este motoboy. No dia, você recebe um aviso e a forma já vem marcada.</p>
+            ${camposCombinado({}, 'eqpc')}
+          </div>
           <div class="eq-add-botoes">
             <button class="btn-outline-sm" type="button" data-cancelar-add>Cancelar</button>
             <button class="btn-primary" type="submit">Adicionar à equipe</button>
@@ -81,7 +87,9 @@ export function abrirEquipe() {
     $('#eq-form button[type="submit"]').disabled = escolheuGarcom && !salaoLigado();
     if (!avisoSalao.hidden) avisoSalao.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
-  overlay.querySelectorAll('input[name="papel"]').forEach(r => r.addEventListener('change', conferirGarcom));
+  const lerCombinado = ligarCampos($('[data-eq-pagamento]'), 'eqpc');
+  const conferirMotoboy = () => { $('[data-eq-pagamento]').hidden = $('#eq-form').papel.value !== 'entregador'; };
+  overlay.querySelectorAll('input[name="papel"]').forEach(r => r.addEventListener('change', () => { conferirGarcom(); conferirMotoboy(); }));
   $('[data-ligar-salao]').onclick = async () => {
     const { exigirPro } = await import('./assinatura.js');
     if (!exigirPro('O salão com mesas (garçom)')) return;
@@ -92,10 +100,12 @@ export function abrirEquipe() {
   async function carregarLista() {
     const lista = $('#eq-lista');
     try {
-      const [eq, ent] = await Promise.all([
+      const [eq, ent, contas] = await Promise.all([
         getDocs(collection(db, 'lojas', AppState.lojaId, 'equipe')),
-        getDocs(collection(db, 'lojas', AppState.lojaId, 'entregadores'))
+        getDocs(collection(db, 'lojas', AppState.lojaId, 'entregadores')),
+        apiEquipe({ acao: 'equipeLista' }).then(r => r.pessoas || []).catch(() => null)
       ]);
+      const contaDe = (uid) => (contas || []).find(c => c.id === uid) || { id: uid, tipo: 'motoboy' };
       // 🆘 Suporte remoto (acesso temporário): aparece à parte, não conta no limite e some quando o tempo acaba
       const suporteAtivo = eq.docs.map(d => d.data()).find(x => x.suporte === true && Number(x.suporteAteMs) > Date.now());
       const pessoas = [
@@ -127,10 +137,16 @@ export function abrirEquipe() {
               </div>
               ${souEu || p.papel === 'dono' ? '' : `<button class="btn-outline-sm gc-perigo" data-remover="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">Remover</button>`}
             </div>
+            ${p.tipo === 'entregadores' && contas ? (() => { const c = contaDe(p.uid); const v = proximoVencimento(c); return `<div class="eq-pag-linha${c.freq ? '' : ' eq-pag-falta'}">
+              <span>💰 ${c.freq ? `Paga ${esc(textoCombinado(c))}${v ? `<small>Próximo: ${esc(dataComDia(v))}</small>` : ''}` : '<strong>Sem pagamento combinado</strong><small>Combine para receber o aviso no dia.</small>'}</span>
+              <button type="button" class="btn-outline-sm" data-combinar="${esc(p.uid)}" data-nome="${esc(p.nome || '')}">${c.freq ? '💰 Mudar' : '💰 Combinar'}</button></div>`; })() : ''}
             ${p.tipo === 'equipe' && p.papel === 'balcao' ? chaveCfg('', p.gerente, '📈 Gerente', 'Vê os Indicadores da operação, sem saldo e lucro.', `data-gerente="${esc(p.uid)}"`) : ''}
           </div>`;
       }).join('') : '<p class="cfg-dica-box">Ninguém cadastrado ainda. Toque em ➕ Adicionar pessoa.</p>');
 
+      lista.querySelectorAll('[data-combinar]').forEach(btn => {
+        btn.onclick = () => editarCombinado({ ...contaDe(btn.dataset.combinar), nome: btn.dataset.nome, tipo: 'motoboy', chavePix: (ent.docs.find(d => d.id === btn.dataset.combinar)?.data() || {}).chavePix || '' }, carregarLista);
+      });
       lista.querySelectorAll('[data-gerente]').forEach(chk => {
         chk.onchange = async () => {
           chk.disabled = true;
@@ -181,6 +197,12 @@ export function abrirEquipe() {
     btn.textContent = 'Cadastrando...';
     try {
       const r = await chamarApi(dados);
+      let avisoCombinado = '';
+      if (dados.papel === 'entregador' && r.uid) {
+        const v = lerCombinado();
+        try { await salvarCombinado({ id: r.uid, nome: dados.nome, tipo: 'motoboy' }, v); avisoCombinado = `<br/><small>💰 Pagamento combinado: ${esc(textoCombinado(v))}.</small>`; }
+        catch (err) { avisoCombinado = '<br/><small>⚠️ Não deu para salvar o pagamento combinado agora. Toque em “💰 Mudar” no cartão dele.</small>'; }
+      }
       const caminho = dados.papel === 'entregador' ? 'motoboy' : dados.papel === 'garcom' ? 'garcom' : 'painel';
       const link = `${window.location.origin}/${AppState.slug}/${caminho}`;
       const mensagem = `Olá ${dados.nome}! Seu acesso à ${AppState.lojaDados.nome} (${FUNCOES[dados.papel].nome}):\n` +
@@ -189,7 +211,7 @@ export function abrirEquipe() {
       $('#eq-resultado').innerHTML = `
         <div class="eq-ok">
           ✅ <strong>${esc(dados.nome)}</strong> agora faz parte da equipe como <strong>${FUNCOES[dados.papel].nome}</strong>.
-          ${r.contaExistente ? '<br/><small>Esse e-mail já tinha conta: a senha dele não foi alterada.</small>' : ''}
+          ${r.contaExistente ? '<br/><small>Esse e-mail já tinha conta: a senha dele não foi alterada.</small>' : ''}${avisoCombinado}
           <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
             <a class="btn-outline-sm" style="text-decoration:none;" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(mensagem)}">📲 Enviar acesso no WhatsApp</a>
             <button class="btn-outline-sm" type="button" data-copiar>📋 Copiar link</button>
@@ -210,4 +232,36 @@ export function abrirEquipe() {
   };
 
   carregarLista();
+}
+
+// 💰 Janela para combinar (ou mudar) como e quando o motoboy recebe
+export function editarCombinado(pessoa, depois = null) {
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.id = 'eq-combinado-janela';
+  ov.innerHTML = `<form class="card gc-form eq-combinado" role="dialog" aria-modal="true" aria-labelledby="eqc-titulo" novalidate>
+      <div class="tm-topo"><h3 id="eqc-titulo">💰 Pagamento de ${esc(String(pessoa.nome || 'motoboy').split(/\s+/)[0])}</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
+      <p class="cfg-ajuda">No dia combinado você recebe um aviso no painel (e no celular, se ligar os avisos), e a forma já vem marcada na hora de pagar.</p>
+      ${camposCombinado(pessoa, 'edpc')}
+      <button class="btn-primary" type="submit">Salvar combinado</button>
+    </form>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  ov.querySelector('[data-fechar]').onclick = fechar;
+  ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+  const ler = ligarCampos(ov, 'edpc');
+  ov.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true; btn.textContent = 'Salvando…';
+    try {
+      const v = ler();
+      // Chave igual à que o motoboy cadastrou no app: não fixa uma cópia (se ele trocar a chave, vale a nova)
+      if (!pessoa.chavePixCombinada && pessoa.chavePix && v.chavePix === String(pessoa.chavePix).trim()) v.chavePix = '';
+      await salvarCombinado(pessoa, v);
+      showToast(`✅ Combinado: ${textoCombinado(v)}.`);
+      fechar();
+      if (depois) depois(v);
+    } catch (err) { showToast(err.message, 5000); btn.disabled = false; btn.textContent = 'Salvar combinado'; }
+  };
 }

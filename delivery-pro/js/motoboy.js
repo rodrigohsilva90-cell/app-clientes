@@ -1,4 +1,5 @@
 import { auth, db, formatarCentavos, showToast, esc, saudacao, lerRapido } from './config.js';
+import { proximoVencimento, dataComDia, FORMAS, textoCombinado } from './pagamento-combinado.js';
 import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse } from './frete.js';
@@ -2052,11 +2053,18 @@ function desenharPlacar() {
   // 💰 Ganho já acertado que a loja ainda vai pagar: o dinheiro não sumiu, está guardado
   const guardado = Number(e.aPagarCentavos) || 0;
   const FREQ_TXT = { dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' };
+  const comb = { freq: e.freqPagamento, formaPagamento: e.formaPagamento, diaSemana: e.diaSemana, diaMes: e.diaMes, ultimoPagamentoEm: e.ultimoPagamentoEm, cicloDesdeEm: e.cicloDesdeEm };
   const avisoGuardado = guardado > 0 ? `<div class="mb-guardado-box">💰 <strong>Já acertado, falta a loja pagar: ${val(guardado)}</strong>
-      <small>${e.freqPagamento ? `A loja paga ${FREQ_TXT[e.freqPagamento] || ''}.` : 'Combine com a loja o dia do pagamento.'} Essas corridas saíram da lista porque o dinheiro dos clientes já foi devolvido.</small>
+      <small>${e.freqPagamento ? `A loja paga ${textoCombinado(comb)}.` : 'Combine com a loja o dia do pagamento.'} Essas corridas saíram da lista porque o dinheiro dos clientes já foi devolvido.</small>
       ${(e.guardadoLista || []).length ? (e.guardadoLista || []).map(l => `<div class="mb-bag-linha"><span>Acerto de ${quando(l.em)}${l.entregas ? ` · ${l.entregas} entrega${l.entregas > 1 ? 's' : ''}` : ''}</span><strong>${val(l.valorCentavos)}</strong></div>`).join('') : ''}
     </div>` : '';
+  // 📅 Próximo pagamento combinado com a loja (forma e dia)
+  const proxPag = e.freqPagamento && (e.ultimoPagamentoEm || e.cicloDesdeEm) ? proximoVencimento(comb) : null;
+  const hojeMN = new Date(); hojeMN.setHours(0, 0, 0, 0);
+  const avisoProximo = e.freqPagamento ? `<div class="mb-prox-pag">📅 <span><strong>${proxPag ? (proxPag < hojeMN ? `Pagamento previsto: ${dataComDia(proxPag)}` : proxPag.getTime() === hojeMN.getTime() ? 'Hoje é dia de receber' : `Próximo pagamento: ${dataComDia(proxPag)}`) : 'Pagamento combinado'}${e.formaPagamento ? ` · por ${FORMAS[e.formaPagamento].replace(/^\S+\s/, '')}` : ''}</strong>
+      <small>Combinado com a loja: ${textoCombinado(comb)}.${e.formaPagamento === 'pix' && !e.chavePix && !e.chavePixCombinada ? ' Cadastre sua chave Pix no menu para receber.' : ''}</small></span></div>` : '';
   box.innerHTML = `
+    ${avisoProximo}
     ${avisoGuardado}
     ${avisoAntigas}
     ${avisoAcerto}
