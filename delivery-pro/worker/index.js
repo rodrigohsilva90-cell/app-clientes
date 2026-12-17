@@ -26,6 +26,14 @@ export default {
       return servirFoto(env, `${pathParts[1]}/${pathParts[2]}`);
     }
 
+    // 🔎 Buscadores (Google, Bing): regras de rastreio e lista de lojas
+    if (url.pathname === '/robots.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return robotsTxt(env, url);
+    }
+    if (url.pathname === '/sitemap.xml' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return sitemapXml(env, url, ctx);
+    }
+
     // 2. Ícone e manifest (instalação do app) por loja
     if (url.pathname === '/icone.svg') {
       return new Response(iconeSvg('Delivery Pro', '#ea1d2c'), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
@@ -6055,7 +6063,9 @@ async function mesaQrApi(request, env) {
 const cacheLojas = new Map();
 
 async function dadosPublicosLoja(env, slug, ctx) {
-  if (!env.FIREBASE_SERVICE_ACCOUNT || !/^[a-z0-9-]{2,40}$/.test(slug) || SLUGS_RESERVADOS.has(slug)) return null;
+  // undefined = não deu para saber (sem conta, rota do app, erro); null = loja não existe
+  if (!env.FIREBASE_SERVICE_ACCOUNT || SLUGS_RESERVADOS.has(slug)) return undefined;
+  if (!/^[a-z0-9-]{2,40}$/.test(slug)) return null;
   const agora = Date.now();
   const naMemoria = cacheLojas.get(slug);
   if (naMemoria && naMemoria.expira > agora) return naMemoria.dados;
@@ -6085,13 +6095,20 @@ async function dadosPublicosLoja(env, slug, ctx) {
           cor: /^#[0-9a-f]{6}$/i.test(l.corPrimaria || '') ? l.corPrimaria : '#ea1d2c',
           logoUrl: https(l.logoUrl),
           bannerUrl: https(l.bannerUrl),
-          tempoEstimado: l.tempoEstimado ? String(l.tempoEstimado).slice(0, 20) : null
+          tempoEstimado: l.tempoEstimado ? String(l.tempoEstimado).slice(0, 20) : null,
+          // Para os buscadores: loja de teste ou bloqueada não entra; endereço só se a loja já mostra na vitrine
+          ativa: statusAssinatura(l).ativa === true,
+          demo: l.demo === true,
+          categoria: l.guia && GUIA_CATEGORIAS.includes(l.guia.categoria) ? l.guia.categoria : null,
+          endereco: l.mostrarEndereco && l.enderecoTexto ? String(l.enderecoTexto).slice(0, 200) : null,
+          geo: l.mostrarEndereco && coordsValidas(l.localizacao) ? { lat: Number(l.localizacao.lat), lng: Number(l.localizacao.lng) } : null,
+          horarios: horariosPublicos(l.horarios)
         };
       }
     }
   } catch (err) {
     console.error('dadosPublicosLoja', err && err.message);
-    return null;
+    return undefined;
   }
   cacheLojas.set(slug, { dados, expira: agora + 300000 });
   if (cacheLojas.size > 500) cacheLojas.clear();
@@ -6110,7 +6127,7 @@ function escAttr(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function personalizarCasca(html, pub, slug, url) {
+function personalizarCasca(html, pub, slug, url, base = url.origin) {
   const titulo = `${pub.nome} — Peça online`;
   const desc = descricaoLoja(pub);
   const img = pub.bannerUrl || pub.logoUrl;
@@ -6121,12 +6138,253 @@ function personalizarCasca(html, pub, slug, url) {
     .replace(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${escAttr(desc)}" />\n  <meta name="description" content="${escAttr(desc)}" />`)
     .replace(/<link rel="manifest"[^>]*>/, `<link rel="manifest" href="/${slug}/manifest.webmanifest${/^\/[^/]+\/pedido\/[A-Za-z0-9_]{8,100}$/.test(url.pathname) ? `?pedido=${url.pathname.split('/')[3]}` : ''}" id="pwa-manifest" />`)
     .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" href="/${slug}/icone.svg" type="image/svg+xml" id="pwa-icone" />${pub.logoUrl ? `\n  <link rel="apple-touch-icon" href="${escAttr(pub.logoUrl)}" />` : ''}`)
-    .replace('</head>', `${pub.lojaId ? `  <meta name="loja-id" content="${escAttr(pub.lojaId)}" data-slug="${escAttr(slug)}" />\n` : ''}  <meta property="og:url" content="${escAttr(url.origin + '/' + slug)}" />
+    .replace('</head>', `${pub.lojaId ? `  <meta name="loja-id" content="${escAttr(pub.lojaId)}" data-slug="${escAttr(slug)}" />\n` : ''}  <meta property="og:url" content="${escAttr(base + '/' + slug)}" />
+  <link rel="canonical" href="${escAttr(base + '/' + slug)}" />
   <meta property="og:site_name" content="${escAttr(pub.nome)}" />
   <meta name="apple-mobile-web-app-title" content="${escAttr(pub.nome)}" />${img ? `
   <meta property="og:image" content="${escAttr(img)}" />
   <meta name="twitter:card" content="summary_large_image" />` : ''}
 </head>`);
+}
+
+// =====================================================================
+// BUSCADORES (Google, Bing): endereço oficial, robots.txt, sitemap.xml,
+// telas internas fora das buscas, loja inexistente = 404, cardápio já no
+// HTML da loja e dados estruturados (schema.org).
+// =====================================================================
+// Endereço oficial do site. Enquanto o domínio próprio não estiver no ar, vale o endereço em que a página foi aberta.
+// Quando estiver (ex.: https://rhdelivery.com.br), basta criar a variável SITE_URL no Worker com esse endereço:
+// canonical, og:url, robots.txt e sitemap.xml passam a apontar para ele, sem mudar o código.
+function enderecoOficial(env, url) {
+  const v = String((env && env.SITE_URL) || '').trim().replace(/\/+$/, '');
+  return /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(v) ? v.toLowerCase() : url.origin;
+}
+
+function robotsTxt(env, url) {
+  const base = enderecoOficial(env, url);
+  // As telas internas (painel, cozinha, motoboy, pedido...) não são bloqueadas aqui de propósito:
+  // o buscador precisa abrir para ver o aviso "noindex" que elas mandam.
+  const txt = `User-agent: *\nAllow: /\nDisallow: /master\n\nSitemap: ${base}/sitemap.xml\n`;
+  return new Response(txt, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+}
+
+const escXml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+
+// Lojas que entram nas buscas: endereço ativo, loja de verdade (não demo) e assinatura em dia
+async function lojasParaBuscadores(env) {
+  const fs = await firestore(env);
+  const [slugs, lojas] = await Promise.all([fs.listar('slugs'), fs.listar('lojas')]);
+  const porId = new Map(lojas.map(l => [String(l.id), l]));
+  return slugs
+    .filter(s => s && s.ativo === true && s.lojaId && /^[a-z0-9-]{2,40}$/.test(s.id) && !SLUGS_RESERVADOS.has(s.id))
+    .map(s => ({ slug: s.id, loja: porId.get(String(s.lojaId)) }))
+    .filter(x => x.loja && x.loja.demo !== true && statusAssinatura(x.loja).ativa)
+    .map(x => x.slug)
+    .sort();
+}
+
+let sitemapMemoria = { base: null, xml: null, expira: 0 };
+async function sitemapXml(env, url, ctx) {
+  const base = enderecoOficial(env, url);
+  const agora = Date.now();
+  const cab = { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' };
+  if (sitemapMemoria.xml && sitemapMemoria.base === base && sitemapMemoria.expira > agora) return new Response(sitemapMemoria.xml, { headers: cab });
+  const chave = new Request(`https://cache-interno.delivery-pro/sitemap?base=${encodeURIComponent(base)}`);
+  try {
+    const salvo = await caches.default.match(chave);
+    if (salvo) {
+      const xml = await salvo.text();
+      sitemapMemoria = { base, xml, expira: agora + 600000 };
+      return new Response(xml, { headers: cab });
+    }
+  } catch (_) {}
+  if (!env.FIREBASE_SERVICE_ACCOUNT) return new Response('Indisponível', { status: 503, headers: { 'Retry-After': '3600' } });
+  let slugs;
+  try {
+    slugs = await lojasParaBuscadores(env);
+  } catch (err) {
+    console.error('sitemap', err && err.message);
+    return new Response('Indisponível', { status: 503, headers: { 'Retry-After': '3600' } });
+  }
+  const enderecos = [`${base}/`, ...slugs.map(s => `${base}/${s}`)];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${enderecos.map(u => `  <url><loc>${escXml(u)}</loc></url>`).join('\n')}\n</urlset>\n`;
+  sitemapMemoria = { base, xml, expira: agora + 600000 };
+  try {
+    // Guardado 6 horas: loja nova aparece no sitemap em até 6 h (o buscador também não lê na hora)
+    const gravar = caches.default.put(chave, new Response(xml, { headers: { 'Content-Type': 'application/xml', 'Cache-Control': 'public, max-age=21600' } }));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(gravar); else await gravar;
+  } catch (_) {}
+  return new Response(xml, { headers: cab });
+}
+
+// Horário da loja só com faixas válidas (HH:MM), para a página e os dados estruturados
+function horariosPublicos(h) {
+  if (!h || typeof h !== 'object') return null;
+  const ok = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  const out = {};
+  for (const d of ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab']) {
+    const faixas = (Array.isArray(h[d]) ? h[d] : []).filter(f => f && ok(f.abre) && ok(f.fecha)).slice(0, 2).map(f => ({ abre: f.abre, fecha: f.fecha }));
+    if (faixas.length) out[d] = faixas;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// Cardápio resumido para a página (nome, descrição, categoria e menor preço). Guardado 5 minutos.
+const cacheCardapioSeo = new Map();
+async function cardapioPublico(env, lojaId, ctx) {
+  const agora = Date.now();
+  const naMemoria = cacheCardapioSeo.get(lojaId);
+  if (naMemoria && naMemoria.expira > agora) return naMemoria.dados;
+  const chave = new Request(`https://cache-interno.delivery-pro/cardapio-seo/${encodeURIComponent(lojaId)}`);
+  try {
+    const salvo = await caches.default.match(chave);
+    if (salvo) {
+      const dados = await salvo.json();
+      cacheCardapioSeo.set(lojaId, { dados, expira: agora + 300000 });
+      return dados;
+    }
+  } catch (_) {}
+  let dados = null;
+  try {
+    const fs = await firestore(env);
+    const c = await fs.ler(`lojas/${lojaId}/publico/cardapio_completo`);
+    if (c) {
+      const precoMinimo = (p) => {
+        let total = Number(p.precoCentavos) || 0;
+        for (const g of p.grupos || []) {
+          const minimo = Number(g.minimo) || 0;
+          const precos = (g.opcoes || []).filter(o => o && !o.pausada).map(o => Number(o.precoCentavos) || 0).sort((a, b) => a - b);
+          if (!minimo || !precos.length) continue;
+          total += g.regraDePreco === 'SOMA' || !g.regraDePreco ? precos.slice(0, minimo).reduce((a, b) => a + b, 0) : precos[0];
+        }
+        return total;
+      };
+      const categorias = (Array.isArray(c.categorias) ? c.categorias : []).filter(x => x && x.id && x.nome).slice(0, 60)
+        .map(x => ({ id: String(x.id), nome: String(x.nome).slice(0, 60) }));
+      const produtos = (Array.isArray(c.produtos) ? c.produtos : []).filter(p => p && !p.excluido && p.nome).slice(0, 300).map(p => ({
+        n: String(p.nome).slice(0, 80),
+        d: p.descricao ? String(p.descricao).replace(/\s+/g, ' ').trim().slice(0, 160) : '',
+        c: p.categoriaId ? String(p.categoriaId) : '',
+        p: precoMinimo(p),
+        a: Boolean(p.grupos && p.grupos.length) // "a partir de"
+      }));
+      dados = { categorias, produtos };
+    }
+  } catch (err) {
+    console.error('cardapioPublico', err && err.message);
+    return null; // sem cardápio na página desta vez; o app carrega normalmente
+  }
+  cacheCardapioSeo.set(lojaId, { dados, expira: agora + 300000 });
+  if (cacheCardapioSeo.size > 300) cacheCardapioSeo.clear();
+  try {
+    const gravar = caches.default.put(chave, new Response(JSON.stringify(dados), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } }));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(gravar); else await gravar;
+  } catch (_) {}
+  return dados;
+}
+
+const reaisSeo = (c) => `R$ ${(Math.max(0, Number(c) || 0) / 100).toFixed(2).replace('.', ',')}`;
+const DIAS_SEO = { dom: ['Sunday', 'Domingo'], seg: ['Monday', 'Segunda'], ter: ['Tuesday', 'Terça'], qua: ['Wednesday', 'Quarta'], qui: ['Thursday', 'Quinta'], sex: ['Friday', 'Sexta'], sab: ['Saturday', 'Sábado'] };
+// Tipo da loja para o schema.org, pela categoria escolhida no Guia (sem categoria = estabelecimento de comida)
+const TIPO_SEO = {
+  restaurante: ['Restaurant'], lanches: ['FastFoodRestaurant', 'Lanches'], pizzaria: ['Restaurant', 'Pizza'], japonesa: ['Restaurant', 'Japonesa'],
+  marmita: ['Restaurant', 'Marmita'], acai: ['FoodEstablishment', 'Açaí'], doces: ['FoodEstablishment', 'Doces'], padaria: ['Bakery'],
+  mercado: ['GroceryStore'], adega: ['LiquorStore'], farmacia: ['Pharmacy'], pet: ['PetStore'], roupas: ['ClothingStore'], outros: ['LocalBusiness']
+};
+const COM_CARDAPIO = new Set(['Restaurant', 'FastFoodRestaurant', 'FoodEstablishment', 'Bakery']);
+
+// Agrupa os produtos pelas categorias do cardápio (sem categoria = "Outros")
+function secoesSeo(cardapio) {
+  if (!cardapio) return [];
+  const ids = new Set(cardapio.categorias.map(c => c.id));
+  return [...cardapio.categorias.map(c => ({ nome: c.nome, itens: cardapio.produtos.filter(p => p.c === c.id) })),
+    { nome: 'Outros', itens: cardapio.produtos.filter(p => !ids.has(p.c)) }].filter(s => s.itens.length);
+}
+
+function dadosEstruturados(pub, cardapio, slug, base) {
+  const [tipo, cozinha] = TIPO_SEO[pub.categoria] || ['FoodEstablishment'];
+  const endereco = `${base}/${slug}`;
+  const img = pub.bannerUrl || pub.logoUrl;
+  const d = {
+    '@context': 'https://schema.org', '@type': tipo, '@id': `${endereco}#loja`,
+    name: pub.nome, description: descricaoLoja(pub), url: endereco
+  };
+  if (img) d.image = img;
+  if (pub.logoUrl) d.logo = pub.logoUrl;
+  if (cozinha) d.servesCuisine = cozinha;
+  if (pub.endereco) d.address = { '@type': 'PostalAddress', streetAddress: pub.endereco, addressCountry: 'BR' };
+  if (pub.geo) d.geo = { '@type': 'GeoCoordinates', latitude: pub.geo.lat, longitude: pub.geo.lng };
+  if (pub.horarios) {
+    d.openingHoursSpecification = Object.entries(pub.horarios).flatMap(([dia, faixas]) => faixas.map(f => ({
+      '@type': 'OpeningHoursSpecification', dayOfWeek: `https://schema.org/${DIAS_SEO[dia][0]}`, opens: f.abre, closes: f.fecha
+    })));
+  }
+  const secoes = secoesSeo(cardapio);
+  if (COM_CARDAPIO.has(tipo) && secoes.length) {
+    d.hasMenu = {
+      '@type': 'Menu', url: endereco, inLanguage: 'pt-BR',
+      hasMenuSection: secoes.map(s => ({
+        '@type': 'MenuSection', name: s.nome,
+        hasMenuItem: s.itens.map(p => {
+          const item = { '@type': 'MenuItem', name: p.n };
+          if (p.d) item.description = p.d;
+          if (p.p > 0) item.offers = { '@type': 'Offer', price: (p.p / 100).toFixed(2), priceCurrency: 'BRL' };
+          return item;
+        })
+      }))
+    };
+  }
+  d.potentialAction = { '@type': 'OrderAction', target: { '@type': 'EntryPoint', urlTemplate: endereco, actionPlatform: ['https://schema.org/DesktopWebPlatform', 'https://schema.org/MobileWebPlatform'] } };
+  // "<" vira \u003c: nenhum texto do lojista consegue fechar o <script>
+  return JSON.stringify(d).replace(/</g, '\\u003c');
+}
+
+// Conteúdo da loja já no HTML: o Google e o Bing leem sem rodar JavaScript.
+// O app troca este bloco pela vitrine normal assim que carrega (iniciarVitrine reescreve o #app-root).
+function colocarConteudoDaLoja(html, pub, cardapio, slug, base) {
+  const horas = pub.horarios ? Object.entries(pub.horarios).map(([dia, f]) => `${DIAS_SEO[dia][1]} ${f.map(x => `${x.abre}–${x.fecha}`).join(' e ')}`).join(' · ') : '';
+  const secoes = secoesSeo(cardapio);
+  const corpo = `<main id="app-root" class="app-container">
+    <div class="loader-screen seo-carregando"><div class="spinner"></div><p>Carregando cardápio...</p></div>
+    <section class="seo-loja">
+      <h1>${escAttr(pub.nome)}</h1>
+      <p>${escAttr(descricaoLoja(pub))}</p>
+      ${pub.endereco ? `<p>📍 ${escAttr(pub.endereco)}</p>` : ''}
+      ${horas ? `<p>🕒 ${escAttr(horas)}</p>` : ''}
+      ${secoes.map(s => `<h2>${escAttr(s.nome)}</h2>
+      <ul>${s.itens.map(p => `<li><strong>${escAttr(p.n)}</strong>${p.p > 0 ? ` · ${p.a ? 'a partir de ' : ''}${reaisSeo(p.p)}` : ''}${p.d ? `<br /><small>${escAttr(p.d)}</small>` : ''}</li>`).join('')}</ul>`).join('\n      ')}
+    </section>
+  </main>`;
+  const estilo = `  <style>.seo-carregando{height:auto;padding:24px 0}.seo-loja{max-width:760px;margin:0 auto;line-height:1.45}.seo-loja h1{font-size:24px;margin-bottom:6px}.seo-loja h2{font-size:18px;margin:18px 0 6px;text-transform:uppercase}.seo-loja p{color:var(--text-muted);margin:4px 0}.seo-loja ul{list-style:none}.seo-loja li{padding:8px 0;border-bottom:1px solid var(--border)}.seo-loja small{color:var(--text-muted)}</style>\n`;
+  const ld = `  <script type="application/ld+json">${dadosEstruturados(pub, cardapio, slug, base)}</script>\n`;
+  return html
+    .replace(/<main id="app-root"[\s\S]*?<\/main>/, () => corpo)
+    .replace('</head>', () => `${estilo}${ld}</head>`);
+}
+
+// Páginas do app (/{slug}, /{slug}/painel, /master, /...). Monta a casca index.html para cada caso.
+async function paginaDoApp(env, ctx, url, pathParts, casca) {
+  const base = enderecoOficial(env, url);
+  const cab = { 'Content-Type': casca[0], 'Cache-Control': 'no-cache' };
+  const foraDasBuscas = { ...cab, 'X-Robots-Tag': 'noindex' };
+  const slugPagina = (pathParts[0] || '').toLowerCase();
+  // Página inicial: só o endereço oficial (o site de vendas continua montado pelo app)
+  if (!slugPagina) {
+    return new Response(casca[1].replace('</head>', () => `  <link rel="canonical" href="${escAttr(base + '/')}" />\n</head>`), { headers: cab });
+  }
+  const interna = pathParts.length >= 2 || slugPagina === 'master' || slugPagina === 'demo';
+  const pub = await dadosPublicosLoja(env, slugPagina, ctx);
+  // Loja que não existe: o app mostra "Loja não encontrada", mas o buscador recebe 404 (não vira página no Google)
+  if (pub === null) return new Response(casca[1], { status: 404, headers: foraDasBuscas });
+  if (!pub) return new Response(casca[1], { headers: interna ? foraDasBuscas : cab });
+  let html = personalizarCasca(casca[1], pub, slugPagina, url, base);
+  // Painel, cozinha, motoboy, PDV, garçom e acompanhamento de pedido: abrem igual, mas ficam fora das buscas
+  if (interna) return new Response(html, { headers: foraDasBuscas });
+  // Loja de teste ou com a assinatura parada: a vitrine mostra "indisponível", então não entra nas buscas
+  if (pub.ativa === false || pub.demo) return new Response(html, { headers: foraDasBuscas });
+  const cardapio = await cardapioPublico(env, pub.lojaId, ctx);
+  html = colocarConteudoDaLoja(html, pub, cardapio, slugPagina, base);
+  return new Response(html, { headers: cab });
 }
 
 // Ícone quadrado com as iniciais da loja na cor dela
