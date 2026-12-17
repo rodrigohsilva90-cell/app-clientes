@@ -2449,6 +2449,15 @@ async function acertosMotoboy(request, env) {
         else escritas.push({ caminho: `lojas/${lojaId}/equipePagamentos/${idAleatorio('p_')}`, novo: true, dados: { pessoaId: uid, nome, tipo: 'motoboy', valorCentavos: ext.receberCentavos,
           pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor, turnoId: pagoComo === 'dinheiro' ? turnoId : null,
           terminalId: terminalId || null, acertoId, entregas: ext.entregas, noAcerto: true } });
+        // Pago na hora do acerto: anota a data do pagamento (tela "Equipe a pagar" e dia do próximo aviso).
+        // Se ainda há valor guardado de antes, não mexe: aquele valor continua contando desde o último pagamento.
+        if (pagoComo !== 'a_pagar') {
+          const contaEq = await fs.ler(`lojas/${lojaId}/equipeConta/${uid}`);
+          if (!((Number(contaEq && contaEq.aPagarCentavos) || 0) > 0)) {
+            escritas.push({ caminho: `lojas/${lojaId}/equipeConta/${uid}`, mascara: true,
+              dados: { nome, tipo: 'motoboy', ultimoPagamentoEm: agora, ultimoPagamentoCentavos: ext.receberCentavos, atualizadoEm: agora } });
+          }
+        }
       }
       if (escritas.length > 495) throw new ErroPedido('Acerto grande demais para gravar de uma vez. Faça o acerto "só de hoje" primeiro.', 409);
       // Tudo ou nada

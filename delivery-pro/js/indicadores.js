@@ -136,7 +136,7 @@ export function abrirIndicadores(opcoes = {}) {
         ${mixPagamentos(a.pagamentos)}
       </div>
       ${!p.semana && d.maisAntigoMs && Number(d.maisAntigoMs) > p.desde + DIA ? `<p class="in-nota">📅 Contando a partir de <b>${new Date(Number(d.maisAntigoMs)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</b>: é o primeiro caixa fechado pelo fechamento novo. Caixas fechados antes disso não entram nos relatórios, e os ${esc(p.nome)} vão se completando a cada dia.</p>` : ''}
-      ${confiavel ? '' : `<p class="in-nota">ℹ️ Só ${turnos} caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'} até agora. ${p.semana ? `A comparação com os ${esc(p.dia)} anteriores aparece quando houver histórico.` : 'A comparação aparece a partir de 3.'}</p>`}`;
+      ${confiavel ? '' : `<p class="in-nota">ℹ️ Só ${turnos} caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'} até agora. ${p.semana ? `A comparação com ${p.masc ? 'os' : 'as'} ${esc(p.dia)} anteriores aparece quando houver histórico.` : 'A comparação aparece a partir de 3.'}</p>`}`;
 
     // 2. Faixa de atenção: só aparece se houver algo fora do normal
     const MOTIVO = {

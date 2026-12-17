@@ -1068,3 +1068,11 @@ v203 — correções do faturamento e dos relatórios achadas na simulação de 
   Fora: risco do caixa de outro operador nas regras do Firebase (só proposta); regras de pagamento do motoboy (outra tarefa).
 - 17/12/2026 03:00 UTC: cardápio (busca sem acento e nos sabores, ⏸ Acabou por opção com escolha guardada pelo nome, tela do produto com quantidade e observação) = Worker versão 211 (df80ab1c…), cache app v204, worker.js sha 8063238e…. Voltar: 210 (bbe17631…).
 - 17/12/2026 03:13 UTC: vitrine (cardápio mais perto do topo no celular, barra compacta ao rolar, botão ☰ com todas as categorias, busca no celular com ✕) = Worker versão 212 (b055e428…), cache app v205, worker.js sha 44161f67…. Voltar: 211 (df80ab1c…).
+
+v206 (NÃO publicada ainda) — 2 detalhes achados na simulação do dia completo (pedido do dono: "sim, pode corrigir os 2 detalhes"). Feita em cima da v205 no ar (Worker 212, b055e428, sha 44161f67… conferido).
+  1) js/indicadores.js: "comparação com AS quintas anteriores" (antes saía "os quintas"; domingos/sábados continuam "os").
+  2) worker/index.js (acerto do motoboy "pagar agora" em dinheiro/Pix): anota ultimoPagamentoEm/ultimoPagamentoCentavos em equipeConta,
+     só se ele não tem valor guardado de antes (aí aquele valor segue contando desde o último pagamento). Antes a tela "Equipe a pagar"
+     dizia "ainda não recebeu por aqui" e o dia do próximo aviso não andava.
+  Testes: simulação do dia inteiro (gaveta R$ 173,30 = servidor = tela, sem erros), caso com R$ 5,00 guardado (data não muda), faixa amarela 390/1280 OK.
+  sw.js: delivery-pro-v206. worker.js gerado: sha 429c74a4bc47e481…
