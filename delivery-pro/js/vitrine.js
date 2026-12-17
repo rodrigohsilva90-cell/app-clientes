@@ -1,6 +1,6 @@
 import { db, auth, formatarCentavos, showToast, esc, WORKER_API_URL } from './config.js';
 import { AppState } from './router.js';
-import { montarItem, ofertaDoDia } from './cardapio.js';
+import { montarItem, ofertaDoDia, opcaoPausada, semOpcaoParaPedir } from './cardapio.js';
 import { avisoCompraSegura } from './ui.js';
 import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanhar.js';
 import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja } from './frete.js';
@@ -174,14 +174,14 @@ export async function iniciarVitrine() {
     ${mesaQr ? '<div id="vt-mesa"></div>' : ''}
     ${soRetirada ? '<div class="vt-modo-retirada">🛍️ <strong>Hoje só retirada no balcão</strong> — peça pelo celular e retire sem fila.</div>' : ''}
     ${podeSimular ? `
-      <div class="vt-simular">
-        <span>🛵 Quanto fica a entrega?</span>
+      <details class="vt-simular" id="vt-simular"${window.matchMedia('(max-width: 640px)').matches ? '' : ' open'}>
+        <summary><span>🛵 Quanto fica a entrega?</span><b class="vt-simular-abrir">Calcular</b></summary>
         <form id="vt-simular-form" class="vt-simular-form">
           <input id="vt-simular-cep" type="tel" inputmode="numeric" maxlength="9" placeholder="Seu CEP" aria-label="Seu CEP" />
           <button class="btn-outline-sm" type="submit">Calcular</button>
         </form>
         <small id="vt-simular-res" class="hidden"></small>
-      </div>` : ''}
+      </details>` : ''}
 
     ${situacao.aberta ? '' : `
       <div class="vt-fechado-aviso">🔒 <strong>${situacao.pausada ? 'A loja pausou os pedidos por alguns minutos.' : 'A loja está fechada agora.'}</strong>
@@ -204,9 +204,17 @@ export async function iniciarVitrine() {
 
     <div id="vt-repetir"></div>
 
+    <div id="vt-barra-marco" aria-hidden="true"></div>
     <div class="vt-barra" id="vt-barra">
-      <nav class="vt-abas" id="vt-abas"></nav>
-      <input class="vt-busca" id="vt-busca" type="search" placeholder="${textoLoja('🔍 Buscar no cardápio', loja)}" />
+      <div class="vt-barra-linha">
+        <button type="button" class="vt-todas hidden" id="vt-todas" aria-label="Ver todas as categorias" title="Todas as categorias">☰</button>
+        <button type="button" class="vt-lupa-btn" id="vt-lupa-btn" aria-label="Buscar no cardápio">🔍</button>
+        <nav class="vt-abas" id="vt-abas"></nav>
+      </div>
+      <div class="vt-busca-caixa">
+        <input class="vt-busca" id="vt-busca" type="search" enterkeyhint="search" autocomplete="off" placeholder="${textoLoja('🔍 Buscar no cardápio', loja)}" />
+        <button type="button" class="vt-busca-limpar hidden" id="vt-busca-limpar" aria-label="Limpar busca">✕</button>
+      </div>
     </div>
 
     <div id="lista-categorias"></div>
@@ -274,7 +282,7 @@ function precoMinimo(prod) {
   let total = oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0;
   for (const grp of prod.grupos || []) {
     const minimo = grp.minimo || 0;
-    const precos = (grp.opcoes || []).map(o => Number(o.precoCentavos) || 0).sort((a, b) => a - b);
+    const precos = (grp.opcoes || []).filter(o => !opcaoPausada(o)).map(o => Number(o.precoCentavos) || 0).sort((a, b) => a - b);
     if (!minimo || !precos.length) continue;
     total += grp.regraDePreco === 'SOMA' || !grp.regraDePreco
       ? precos.slice(0, minimo).reduce((a, b) => a + b, 0)
@@ -323,7 +331,7 @@ function renderizarProdutos(dados, modoLayout) {
   }
 
   const idsCategorias = new Set(categorias.map(c => c.id));
-  const emOferta = ativos.filter(p => ofertaDoDia(p, AppState.lojaDados) && !esgotadoAgora(p, AppState.lojaDados));
+  const emOferta = ativos.filter(p => ofertaDoDia(p, AppState.lojaDados) && !esgotadoAgora(p, AppState.lojaDados) && !semOpcaoParaPedir(p));
   const secoes = [
     ...(emOferta.length ? [{ id: '_ofertas', nome: '🔥 Ofertas de hoje', itens: emOferta }] : []),
     ...categorias.map(c => ({ id: c.id, nome: c.nome, itens: ativos.filter(p => p.categoriaId === c.id) })),
@@ -331,21 +339,24 @@ function renderizarProdutos(dados, modoLayout) {
   ].filter(s => s.itens.length);
 
   const urlSegura = (u) => (typeof u === 'string' && /^https:\/\//i.test(u) ? esc(u) : '');
+  // Nomes das opções (sabores, adicionais, bordas...) também entram na busca: "calabresa" acha a pizza
+  const opcoesDaBusca = (prod) => [...new Set((prod.grupos || []).filter(g => g.tipo !== 'cor').flatMap(g => (g.opcoes || []).filter(o => !opcaoPausada(o)).map(o => String(o.nome || '').trim()).filter(Boolean)))].slice(0, 60);
 
   // Cartão de um produto (comSub = mostra a etiqueta da subcategoria, ex. na seção de ofertas)
   const cartaoProduto = (prod, comSub) => {
-          const esgotado = esgotadoAgora(prod, AppState.lojaDados);
+          const esgotado = esgotadoAgora(prod, AppState.lojaDados) || semOpcaoParaPedir(prod);
           const temOpcoes = prod.grupos && prod.grupos.length;
           const foto = urlSegura(prod.imagemUrl);
           const oferta = ofertaDoDia(prod, AppState.lojaDados);
           const preco = temOpcoes ? precoMinimo(prod) : (oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0);
           return `
-            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`.toLowerCase())}" ${esgotado ? 'disabled' : ''}>
+            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${esgotado ? 'disabled' : ''}>
               <div class="vt-foto${foto ? '' : ' sem-foto'}">${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : '<span>🍽️</span>'}${esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
               <div class="vt-produto-info">
                 ${oferta && !esgotado ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
                 <strong>${esc(prod.nome)}</strong>${comSub && prod.subcategoriaNome ? `<small class="vt-sub-tag">${esc(prod.subcategoriaNome)}</small>` : ''}
                 ${prod.descricao ? `<p>${esc(prod.descricao)}</p>` : ''}
+                <small class="vt-achou hidden"></small>
                 ${(() => { const t = (prod.grupos || []).find(g => g.tipo === 'tamanho'); return t ? `<span class="vt-tamanhos">${t.opcoes.map(o => `${esc(o.nome)} <b>${formatarCentavos(o.precoCentavos)}</b>`).join(' · ')}</span>` : ''; })()}
                 <span class="vt-preco${oferta && !esgotado ? ' vt2-of' : ''}">${esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>a partir de</small> ' : ''}${formatarCentavos(preco)}${oferta ? ` <s>${formatarCentavos(oferta.deCentavos)}</s>` : ''}`}</span>
               </div>
@@ -373,7 +384,7 @@ function renderizarProdutos(dados, modoLayout) {
       <h2 class="vt-secao-titulo">${esc(s.nome)} <small class="vt2-cont">${s.itens.length}</small></h2>
       ${conteudoDaSecao(s)}
     </section>
-  `).join('') + '<p class="vt-vazio hidden" id="vt-vazio">Nenhum produto encontrado.</p>'
+  `).join('') + '<div class="vt-vazio hidden" id="vt-vazio"><p id="vt-vazio-texto">Nenhum produto encontrado.</p><button type="button" class="btn-outline-sm" id="vt-vazio-limpar">Limpar busca</button> <button type="button" class="btn-outline-sm" id="vt-vazio-cats">☰ Ver categorias</button></div>'
     + (ativos.some(p => p.imagemCredito && /^https:\/\/images\.unsplash\.com\//.test(p.imagemUrl || ''))
       ? '<p class="gc-dica" style="text-align:center; font-size:12px; margin:16px 0;">Fotos de exemplo: <a href="https://unsplash.com/?utm_source=delivery_pro&utm_medium=referral" target="_blank" rel="noopener">Unsplash</a></p>' : '');
 
@@ -382,30 +393,28 @@ function renderizarProdutos(dados, modoLayout) {
     btn.onclick = () => {
       const prod = ativos.find(p => p.id === btn.dataset.prodId);
       if (!prod) return;
-      // Sem opções e com uma foto só: adiciona direto. Com várias fotos (loja de varejo), abre para ver as fotos
-      if ((!prod.grupos || prod.grupos.length === 0) && !(Array.isArray(prod.fotos) && prod.fotos.length > 1)) {
-        adicionarAoCarrinho(montarItem(prod, {}, AppState.lojaDados).item);
-      } else {
-        abrirModalProduto(prod);
-      }
+      // Sempre abre a tela do produto: foto grande, descrição inteira, quantidade e observação do item
+      abrirModalProduto(prod);
     };
   });
 
   // Barra de categorias gruda logo abaixo do topo, qualquer que seja a altura dele
   const topo = document.getElementById('global-topbar');
-  document.getElementById('vt-barra').style.top = `${topo && !topo.classList.contains('hidden') ? topo.offsetHeight : 0}px`;
+  const alturaTopo = () => (topo && !topo.classList.contains('hidden') ? topo.offsetHeight : 0);
+  const barra = document.getElementById('vt-barra');
+  const marco = document.getElementById('vt-barra-marco');
+  barra.style.top = `${alturaTopo()}px`;
 
   // Abas: rolar até a categoria
   const alturaFixa = () => (document.getElementById('global-topbar')?.offsetHeight || 0) + document.getElementById('vt-barra').offsetHeight + 8;
   let travadoAte = 0; // após tocar numa aba, ela fica marcada enquanto a página rola
-  abas.querySelectorAll('[data-alvo]').forEach(aba => {
-    aba.onclick = () => {
-      travadoAte = Date.now() + 1000;
-      abas.querySelectorAll('.vt-aba').forEach(a => a.classList.toggle('ativa', a === aba));
-      const alvo = document.getElementById(aba.dataset.alvo);
-      if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - alturaFixa(), behavior: 'smooth' });
-    };
-  });
+  const irPara = (idAlvo) => {
+    travadoAte = Date.now() + 1000;
+    abas.querySelectorAll('.vt-aba').forEach(a => a.classList.toggle('ativa', a.dataset.alvo === idAlvo));
+    const alvo = document.getElementById(idAlvo);
+    if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - alturaFixa(), behavior: 'smooth' });
+  };
+  abas.querySelectorAll('[data-alvo]').forEach(aba => { aba.onclick = () => irPara(aba.dataset.alvo); });
 
   // Marca a aba da categoria que está na tela
   const marcarAba = () => {
@@ -423,24 +432,104 @@ function renderizarProdutos(dados, modoLayout) {
       if (ativa && abas.scrollWidth > abas.clientWidth) abas.scrollTo({ left: a.offsetLeft - 16, behavior: 'smooth' });
     });
   };
-  window.addEventListener('scroll', () => requestAnimationFrame(marcarAba), { passive: true });
+  // Pílulas: um degradê na ponta mostra que há mais categorias para o lado
+  const marcarPonta = () => barra.classList.toggle('tem-mais', abas.scrollLeft + abas.clientWidth < abas.scrollWidth - 4);
+  abas.addEventListener('scroll', marcarPonta, { passive: true });
+
+  // ☰ Todas as categorias: lista com o nome e quantos produtos tem, para ir direto
+  const btnTodas = document.getElementById('vt-todas');
+  btnTodas.classList.toggle('hidden', secoes.length < 4);
+  const abrirCategorias = () => {
+    const visiveis = secoes.filter(s => !document.getElementById(`sec-${s.id}`)?.classList.contains('hidden'));
+    document.getElementById('vt-cats-folha')?.remove();
+    const fundo = document.createElement('div');
+    fundo.id = 'vt-cats-folha';
+    fundo.className = 'vt-gaveta-fundo vt-cats-fundo';
+    fundo.innerHTML = `
+      <div class="card vt-gaveta vt-cats" role="dialog" aria-label="Categorias">
+        <div class="vt-cats-topo"><strong>Categorias</strong><button type="button" class="vt2-gbt" data-fechar aria-label="Fechar">✕</button></div>
+        ${visiveis.map(s => `<button type="button" class="vt-cats-item" data-ir="sec-${esc(s.id)}"><span>${esc(s.nome)}</span><small>${s.itens.length}</small></button>`).join('')}
+      </div>`;
+    document.body.appendChild(fundo);
+    const fechar = () => fundo.remove();
+    fundo.onclick = (e) => { if (e.target === fundo || e.target.closest('[data-fechar]')) fechar(); };
+    fundo.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { fechar(); irPara(b.dataset.ir); }; });
+  };
+  btnTodas.onclick = abrirCategorias;
+
+  // Celular: quando a barra gruda no topo, busca e categorias viram uma linha só (🔍 abre a busca).
+  // O marco acima da barra ganha a altura que a barra perdeu, para a lista não dar pulo.
+  const celular = window.matchMedia('(max-width: 640px)');
+  const busca = document.getElementById('vt-busca');
+  const btnLimpar = document.getElementById('vt-busca-limpar');
+  const grudada = () => marco.getBoundingClientRect().top < alturaTopo() - 1;
+  const compactar = () => {
+    const quer = celular.matches && grudada() && !busca.value && document.activeElement !== busca;
+    if (quer === barra.classList.contains('compacta')) return;
+    const antes = barra.offsetHeight;
+    barra.classList.toggle('compacta', quer);
+    marco.style.height = quer ? `${Math.max(0, antes - barra.offsetHeight)}px` : '';
+  };
+  document.getElementById('vt-lupa-btn').onclick = () => {
+    barra.classList.remove('compacta'); marco.style.height = '';
+    busca.focus();
+  };
+
+  if (window.__vtRolagem) window.removeEventListener('scroll', window.__vtRolagem);
+  window.__vtRolagem = () => requestAnimationFrame(() => { marcarAba(); compactar(); });
+  window.addEventListener('scroll', window.__vtRolagem, { passive: true });
+  requestAnimationFrame(marcarPonta);
+
+  // Busca no celular: ao tocar, a barra sobe para o topo e os resultados aparecem logo abaixo dela,
+  // acima do teclado. Enter fecha o teclado; ✕ limpa.
+  const subirBarra = () => {
+    if (!celular.matches) return;
+    const alvo = marco.getBoundingClientRect().top + window.scrollY - alturaTopo();
+    if (Math.abs(window.scrollY - alvo) > 2) window.scrollTo({ top: alvo });
+  };
+  busca.addEventListener('focus', () => setTimeout(() => { if (!grudada()) subirBarra(); }, 60));
+  busca.addEventListener('blur', () => setTimeout(compactar, 150));
+  busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); busca.blur(); } });
+  const limparBusca = () => { busca.value = ''; busca.dispatchEvent(new Event('input')); busca.focus(); };
+  btnLimpar.onclick = limparBusca;
+  document.getElementById('vt-vazio-limpar').onclick = limparBusca;
+  document.getElementById('vt-vazio-cats').onclick = () => { busca.value = ''; busca.dispatchEvent(new Event('input')); abrirCategorias(); };
 
   // Busca no cardápio
-  document.getElementById('vt-busca').oninput = (e) => {
-    const termo = e.target.value.trim().toLowerCase();
+  // Sem acento e sem diferença de maiúscula ("pao" acha "Pão"); cada palavra pode estar no nome, na descrição
+  // ou numa opção (sabor, adicional). Quando achou só pela opção, o cartão mostra qual foi.
+  busca.oninput = (e) => {
+    const palavras = semAcento(e.target.value).split(/\s+/).filter(Boolean);
     let algum = false;
     container.querySelectorAll('.vt-secao').forEach(sec => {
       let visiveis = 0;
       sec.querySelectorAll('[data-busca]').forEach(card => {
-        const mostra = !termo || card.dataset.busca.includes(termo);
+        const base = card.dataset.busca;
+        const ops = (card.dataset.buscaOp || '').split('|');
+        const mostra = !palavras.length || palavras.every(w => base.includes(w) || ops.some(o => o.includes(w)));
         card.classList.toggle('hidden', !mostra);
+        const achou = card.querySelector('.vt-achou');
+        if (achou) {
+          const nomes = (card.dataset.opNomes || '').split('|');
+          const pelaOpcao = mostra && palavras.length ? nomes.filter((n, i) => palavras.some(w => !base.includes(w) && ops[i] && ops[i].includes(w))).slice(0, 3) : [];
+          achou.textContent = pelaOpcao.length ? `Tem: ${pelaOpcao.join(', ')}` : '';
+          achou.classList.toggle('hidden', !pelaOpcao.length);
+        }
         if (mostra) visiveis++;
       });
       sec.querySelectorAll('.vt-subgrupo').forEach(g => g.classList.toggle('hidden', !g.querySelector('[data-busca]:not(.hidden)')));
       sec.classList.toggle('hidden', !visiveis);
+      // Categoria sem resultado também some das pílulas
+      const aba = abas.querySelector(`[data-alvo="${sec.id}"]`);
+      if (aba) aba.classList.toggle('hidden', !visiveis);
       if (visiveis) algum = true;
     });
+    btnLimpar.classList.toggle('hidden', !e.target.value);
+    document.getElementById('vt-vazio-texto').textContent = palavras.length ? `Nada encontrado para "${e.target.value.trim()}".` : 'Nenhum produto encontrado.';
     document.getElementById('vt-vazio').classList.toggle('hidden', algum);
+    // Resultados começam logo abaixo da barra (no celular a lista encolhe e eles podiam ficar para cima)
+    if (palavras.length && grudada()) subirBarra();
+    marcarPonta();
   };
 }
 
@@ -477,26 +566,48 @@ function abrirModalProduto(prod) {
       <div class="vt-grupo-opcoes${tamanho || grp.tipo === 'cor' ? ' tamanhos' : ''}">
         <div class="vt2-gr"><span><strong>${esc(grp.titulo)}</strong><small class="vt-grupo-regra">${regra}</small></span><em class="${Number(grp.minimo) > 0 ? 'obrig' : ''}">${Number(grp.minimo) > 0 ? 'Obrigatório' : 'Opcional'}</em></div>
         ${(grp.opcoes || []).map((op, opIdx) => `
-          <label class="vt-opcao">
+          <label class="vt-opcao${opcaoPausada(op) ? ' esgotada vt-opcao-pausada' : ''}">
             <span>
-              <input type="${unico ? 'radio' : 'checkbox'}" name="grp-${idx}" data-grp="${idx}" data-op="${opIdx}" />
-              ${esc(op.nome)}
+              <input type="${unico ? 'radio' : 'checkbox'}" name="grp-${idx}" data-grp="${idx}" data-op="${opIdx}"${opcaoPausada(op) ? ' disabled data-pausada="1"' : ''} />
+              ${esc(op.nome)}${opcaoPausada(op) ? '<small class="vt-opcao-estoque"> · acabou</small>' : ''}
             </span>
             <span class="vt-opcao-preco">${tamanho ? formatarCentavos(op.precoCentavos) : Number(op.precoCentavos) ? `+${formatarCentavos(op.precoCentavos)}` : ''}</span>
           </label>
         `).join('')}
       </div>
     `; }).join('')}
-    <div class="vt-gaveta-rodape"><button class="btn-primary" id="confirmar-item-modal">Adicionar</button></div>
+    <label class="vt-obs-item">
+      <span><strong>Alguma observação?</strong><small id="vt-obs-conta">0/120</small></span>
+      <textarea id="vt-obs-item" rows="2" maxlength="120" placeholder="${lupa ? 'Ex.: embrulhar para presente' : 'Ex.: sem cebola, bem passado'}"></textarea>
+    </label>
+    <div class="vt-gaveta-rodape vt-rodape-qtd">
+      <div class="vt-qtd" role="group" aria-label="Quantidade">
+        <button type="button" id="vt-qtd-menos" aria-label="Diminuir quantidade">−</button>
+        <span id="vt-qtd-num" aria-live="polite">1</span>
+        <button type="button" id="vt-qtd-mais" aria-label="Aumentar quantidade">+</button>
+      </div>
+      <button class="btn-primary" id="confirmar-item-modal">Adicionar</button>
+    </div>
   `;
+  let qtdModal = 1;
   // Preço ao vivo no botão (conta o que já foi escolhido)
   const atualizarBotaoPreco = () => {
     const parcial = montarItem({ ...prod, grupos: (prod.grupos || []).map(g => ({ ...g, minimo: 0 })) }, selecoesAtuais, AppState.lojaDados);
     const b = document.getElementById('confirmar-item-modal');
     const falta = (prod.grupos || []).find((g, i) => Number(g.minimo) > 0 && (selecoesAtuais[i] || []).length < Number(g.minimo));
     if (b && falta) b.textContent = `Escolha: ${falta.titulo}`;
-    else if (b && parcial.item) b.textContent = `Adicionar • ${formatarCentavos(parcial.item.unitarioCentavos)}`;
+    else if (b && parcial.item) b.textContent = `Adicionar ${qtdModal} • ${formatarCentavos(parcial.item.unitarioCentavos * qtdModal)}`;
   };
+  const mudarQtd = (d) => {
+    qtdModal = Math.min(50, Math.max(1, qtdModal + d));
+    document.getElementById('vt-qtd-num').textContent = qtdModal;
+    document.getElementById('vt-qtd-menos').disabled = qtdModal <= 1;
+    atualizarBotaoPreco();
+  };
+  document.getElementById('vt-qtd-menos').onclick = () => mudarQtd(-1);
+  document.getElementById('vt-qtd-mais').onclick = () => mudarQtd(1);
+  document.getElementById('vt-qtd-menos').disabled = true;
+  document.getElementById('vt-obs-item').oninput = (e) => { document.getElementById('vt-obs-conta').textContent = `${e.target.value.length}/120`; };
 
   // Estoque por tamanho/cor: tira da escolha o que acabou (considerando o que já foi escolhido no outro grupo)
   const atualizarDisponiveis = () => {
@@ -513,6 +624,7 @@ function abrirModalProduto(prod) {
     content.querySelectorAll('input[data-grp]').forEach(inp => {
       const gi = Number(inp.dataset.grp);
       if (gi !== iT && gi !== iC) return;
+      if (inp.dataset.pausada) return;
       const n = disp(gi, gs[gi].opcoes[Number(inp.dataset.op)].nome);
       const lab = inp.closest('.vt-opcao');
       inp.disabled = n <= 0;
@@ -574,7 +686,8 @@ function abrirModalProduto(prod) {
       showToast(resultado.erro);
       return;
     }
-    adicionarAoCarrinho(resultado.item);
+    const obs = document.getElementById('vt-obs-item').value.replace(/\s+/g, ' ').trim().slice(0, 120);
+    adicionarAoCarrinho({ ...resultado.item, ...(obs ? { obs } : {}) }, qtdModal);
     modal.classList.add('hidden');
   };
 }
@@ -636,7 +749,7 @@ function abrirLupa(fotos, inicio, nome) {
 // ---- Recompra rápida: "Pedir de novo" o último pedido feito neste aparelho ----
 const CHAVE_ULTIMO = (lojaId) => `ultimo_pedido_${lojaId}`;
 function guardarUltimoPedido(itens) {
-  try { localStorage.setItem(CHAVE_ULTIMO(AppState.lojaId), JSON.stringify({ em: Date.now(), itens: itens.map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, selecoes: i.selecoes || {} })) })); } catch (_) {}
+  try { localStorage.setItem(CHAVE_ULTIMO(AppState.lojaId), JSON.stringify({ em: Date.now(), itens: itens.map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), ...(i.obs ? { obs: i.obs } : {}) })) })); } catch (_) {}
 }
 // Remonta itens (produtoId + escolhas) com o cardápio e os preços de HOJE.
 // Produto apagado/esgotado ou opção que não existe mais fica de fora (conta em "fora").
@@ -650,15 +763,30 @@ function remontarItens(lista, dados) {
     if (!prod) { fora.push(it.nome || 'item'); continue; }
     const selecoes = {};
     let valido = true;
-    Object.entries(it.selecoes || {}).forEach(([gi, idxs]) => {
-      const grupo = (prod.grupos || [])[Number(gi)];
-      const opcoes = (Array.isArray(idxs) ? idxs : []).map(n => grupo && grupo.opcoes && grupo.opcoes[n]);
-      if (!grupo || opcoes.some(o => !o)) valido = false;
-      else selecoes[gi] = opcoes;
-    });
+    if (Array.isArray(it.escolhas) && it.escolhas.length) {
+      // Guardado pelo NOME: acha o grupo e a opção certos mesmo se o dono mudou a ordem ou apagou outra opção
+      const norm = (t) => String(t || '').trim().toLowerCase();
+      const gs = prod.grupos || [];
+      it.escolhas.forEach(e => {
+        const dica = gs[Number(e && e.gi)];
+        const gi = dica && norm(dica.titulo) === norm(e.grupo) ? Number(e.gi) : gs.findIndex(g => norm(g.titulo) === norm(e && e.grupo));
+        const grupo = gs[gi];
+        const opcoes = (Array.isArray(e && e.opcoes) ? e.opcoes : []).map(nome => grupo && (grupo.opcoes || []).find(o => norm(o.nome) === norm(nome)));
+        if (!grupo || !opcoes.length || opcoes.some(o => !o)) valido = false;
+        else selecoes[gi] = opcoes;
+      });
+    } else {
+      Object.entries(it.selecoes || {}).forEach(([gi, idxs]) => {
+        const grupo = (prod.grupos || [])[Number(gi)];
+        const opcoes = (Array.isArray(idxs) ? idxs : []).map(n => grupo && grupo.opcoes && grupo.opcoes[n]);
+        if (!grupo || opcoes.some(o => !o)) valido = false;
+        else selecoes[gi] = opcoes;
+      });
+    }
     const r = valido ? montarItem(prod, selecoes, AppState.lojaDados) : { erro: true };
     if (r.erro) { fora.push(it.nome || prod.nome); continue; }
-    const novo = { ...r.item, quantidade: Math.min(50, Math.max(1, Number(it.quantidade) || 1)) };
+    const obs = typeof it.obs === 'string' ? it.obs.slice(0, 120) : '';
+    const novo = { ...r.item, ...(obs ? { obs } : {}), quantidade: Math.min(50, Math.max(1, Number(it.quantidade) || 1)) };
     if (it.unitarioCentavos != null && Number(it.unitarioCentavos) !== novo.unitarioCentavos) mudou.push(novo.nome);
     itens.push(novo);
   }
@@ -712,16 +840,17 @@ function mostrarPedirDeNovo(dados) {
   };
 }
 
-function adicionarAoCarrinho(item) {
-  // Mesmo produto com as mesmas escolhas: soma a quantidade em vez de criar outra linha
-  const igual = carrinho.find(i => i.produtoId === item.produtoId && JSON.stringify(i.selecoes || {}) === JSON.stringify(item.selecoes || {}) && i.unitarioCentavos === item.unitarioCentavos);
-  if (igual && igual.quantidade < 50) igual.quantidade += 1;
-  else carrinho.push(item);
+function adicionarAoCarrinho(item, qtd = 1) {
+  qtd = Math.min(50, Math.max(1, Number(qtd) || 1));
+  // Mesmo produto com as mesmas escolhas e a mesma observação: soma a quantidade em vez de criar outra linha
+  const igual = carrinho.find(i => i.produtoId === item.produtoId && JSON.stringify(i.selecoes || {}) === JSON.stringify(item.selecoes || {}) && i.unitarioCentavos === item.unitarioCentavos && (i.obs || '') === (item.obs || ''));
+  if (igual) igual.quantidade = Math.min(50, igual.quantidade + qtd);
+  else carrinho.push({ ...item, quantidade: qtd });
   localStorage.setItem(chaveCarrinho(), JSON.stringify(carrinho));
   atualizarBarraCarrinho();
   try { navigator.vibrate && navigator.vibrate(40); } catch (_) {}
-  showToast(`${item.nome} adicionado!`);
-  rastrear('AddToCart', { valorCentavos: item.unitarioCentavos, itens: [{ id: item.produtoId, nome: item.nome, quantidade: 1, unitarioCentavos: item.unitarioCentavos }] });
+  showToast(qtd > 1 ? `${qtd}x ${item.nome} adicionado!` : `${item.nome} adicionado!`);
+  rastrear('AddToCart', { valorCentavos: item.unitarioCentavos * qtd, itens: [{ id: item.produtoId, nome: item.nome, quantidade: qtd, unitarioCentavos: item.unitarioCentavos }] });
 }
 
 function atualizarBarraCarrinho() {
@@ -826,7 +955,7 @@ function ligarSimuladorFrete(loja) {
     else if (f.fora) t = `📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`;
     else if (f.bloqueado) t = `📍 ${onde}: a loja não entrega nessa região ${f.area.sempre ? 'no momento' : `das ${esc(f.area.inicio)} às ${esc(f.area.fim)}`}. Você pode retirar na loja.`;
     else if (!f.precisaLocal && !f.foraBairro && Number.isFinite(Number(f.freteCentavos)) && !(loja.frete && loja.frete.modo === 'bairro')) t = `📍 ${onde}: entrega por volta de <strong>${formatarCentavos(f.freteCentavos)}</strong>${f.distanciaKm != null ? ` (${f.distanciaKm} km)` : ''}. O valor exato sai quando você marcar sua casa no mapa.`;
-    if (t) { resG.classList.remove('hidden'); resG.innerHTML = t; }
+    if (t) { resG.classList.remove('hidden'); resG.innerHTML = t; const box = document.getElementById('vt-simular'); if (box) box.open = true; }
   }
   const campo = document.getElementById('vt-simular-cep');
   const res = document.getElementById('vt-simular-res');
@@ -1024,6 +1153,7 @@ function abrirModalCheckout() {
           <div class="chk-item-nome">
             <strong>${esc(item.nome)}</strong>
             ${(item.detalhes || []).length ? `<small>${esc(item.detalhes.join(' | '))}</small>` : ''}
+            ${item.obs ? `<small class="chk-item-obs">📝 ${esc(item.obs)}</small>` : ''}
             <span class="chk-item-preco">${formatarCentavos(item.unitarioCentavos * item.quantidade)}</span>
           </div>
           <div class="chk-qtd" role="group" aria-label="Quantidade de ${esc(item.nome)}">
@@ -1891,7 +2021,7 @@ function abrirModalCheckout() {
           observacao: document.getElementById('chk-obs').value.trim().slice(0, 200),
           ...(docNota.numero ? { cpfCnpj: docNota.numero } : {}),
           origem: origemDoPedido(),
-          itens: carrinho.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }))
+          itens: carrinho.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), ...(i.obs ? { obs: i.obs } : {}) }))
         })
       });
       const resultado = await resp.json().catch(() => ({}));

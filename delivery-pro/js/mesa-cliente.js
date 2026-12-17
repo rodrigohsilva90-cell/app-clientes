@@ -201,7 +201,7 @@ export function abrirEnvioMesa(sacola) {
       enviar.disabled = true;
       enviar.textContent = 'Enviando...';
       try {
-        info = await api('pedir', { chave: chaveEnvio, nome: n, itens: sacola.itens().map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, obs: i.obs || '', ...(i.variacao ? { variacao: i.variacao } : {}) })) });
+        info = await api('pedir', { chave: chaveEnvio, nome: n, itens: sacola.itens().map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), obs: i.obs || '', ...(i.variacao ? { variacao: i.variacao } : {}) })) });
         chaveEnvio = null;
         sacola.limpar();
         fechar();

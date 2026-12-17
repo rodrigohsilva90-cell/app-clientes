@@ -6,7 +6,7 @@
 // Tudo que grava passa pelo servidor (/api/mesa), que confere o preço no cardápio.
 import { db, auth, showToast, esc, formatarCentavos } from './config.js';
 import { AppState } from './router.js';
-import { montarItem } from './cardapio.js';
+import { montarItem, opcaoPausada } from './cardapio.js';
 import { esgotadoAgora } from './frete.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
 import { collection, query, where, onSnapshot, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -461,7 +461,7 @@ function escolherOpcoes(p) {
     ov.innerHTML = `<div class="card gm-opcoes" style="max-width:440px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center;"><h3>${esc(p.nome)}</h3><button class="btn-outline-sm" data-x>✕</button></div>
       ${(p.grupos || []).map((g, gi) => `<fieldset class="gm-grupo"><legend>${esc(g.titulo)} <small>${(g.minimo || 0) > 0 ? `escolha ${g.minimo === g.maximo ? g.minimo : `de ${g.minimo} a ${g.maximo || 1}`}` : `até ${g.maximo || 1} (opcional)`}</small></legend>
-        ${(g.opcoes || []).map((o, oi) => `<label class="gm-opcao"><input type="${(g.maximo || 1) === 1 ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}" /> ${esc(o.nome)}${Number(o.precoCentavos) ? ` <small>+ ${formatarCentavos(o.precoCentavos)}</small>` : ''}</label>`).join('')}
+        ${(g.opcoes || []).map((o, oi) => `<label class="gm-opcao${opcaoPausada(o) ? ' pausada' : ''}"><input type="${(g.maximo || 1) === 1 ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}"${opcaoPausada(o) ? ' disabled' : ''} /> ${esc(o.nome)}${opcaoPausada(o) ? ' <small>· acabou</small>' : Number(o.precoCentavos) ? ` <small>+ ${formatarCentavos(o.precoCentavos)}</small>` : ''}</label>`).join('')}
       </fieldset>`).join('')}
       <button type="button" class="btn-primary" data-ok>Adicionar</button>
     </div>`;
@@ -486,7 +486,7 @@ function escolherOpcoes(p) {
 async function mandarParaCozinha(botao) {
   if (!carrinho.length || !aberta) return;
   if (!(await garantirGarcom())) return;
-  const itensEnvio = carrinho.map(c => ({ produtoId: c.produtoId, quantidade: c.quantidade, selecoes: c.selecoes || {}, obs: c.obs || '', ...(c.variacao ? { variacao: c.variacao } : {}) }));
+  const itensEnvio = carrinho.map(c => ({ produtoId: c.produtoId, quantidade: c.quantidade, selecoes: c.selecoes || {}, ...(c.escolhas ? { escolhas: c.escolhas } : {}), obs: c.obs || '', ...(c.variacao ? { variacao: c.variacao } : {}) }));
   const editando = editandoQr && editandoQr.mesa === aberta ? editandoQr : null;
   const corpo = editando ? comGarcom({ acao: 'qrConfirmar', mesa: aberta, qrId: editando.id, itens: itensEnvio })
     : comGarcom({ acao: 'lancar', mesa: aberta, chave: chaveNova(), itens: itensEnvio });

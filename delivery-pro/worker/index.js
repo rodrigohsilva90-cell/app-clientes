@@ -367,6 +367,13 @@ async function criarPedidoSeguro(request, env) {
       if (aberto) throw new ErroPedido(`Você já tem um pedido em andamento (#${aberto.numeroPedido || ''}). Aguarde ele chegar antes de fazer outro, ou fale com a loja.`, 409);
     }
 
+    // Escolhas pelo nome e observação de cada item (ex.: "sem cebola")
+    itensPedidos.forEach(i => {
+      if (!i || typeof i !== 'object') return;
+      const pr = produtos.find(p => p.id === i.produtoId);
+      if (pr) i.selecoes = resolverEscolhas(pr, i.selecoes, i.escolhas);
+    });
+
     // ---- Recalcula cada item com o cardápio oficial ----
     const hojeLoja = diaDaLoja(loja);
     const pedidoPorProduto = {};
@@ -398,6 +405,8 @@ async function criarPedidoSeguro(request, env) {
       const quantidade = Number(pedido.quantidade);
       if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 50) throw new ErroPedido(`Quantidade inválida em "${prod.nome}".`);
       const { unitarioCentavos, detalhes } = calcularItemOficial(prod, pedido.selecoes || {}, loja);
+      const obsItem = textoLimpo(pedido.obs, 120);
+      if (obsItem) detalhes.push(`Obs: ${obsItem}`); // aparece no painel, na impressão, no WhatsApp e na cozinha
       return { produtoId: prod.id, nome: nomeNoPedido(prod), quantidade, unitarioCentavos, detalhes, ...(variacao ? { variacao } : {}) };
     });
 
@@ -4436,6 +4445,8 @@ function calcularItemOficial(prod, selecoes, loja) {
     }
     if (!idxs.length) return;
     const escolhidas = idxs.map(n => opcoes[n]);
+    const pausada = escolhidas.find(o => o && o.pausada);
+    if (pausada) throw new ErroPedido(`"${pausada.nome}" acabou por enquanto. Remova "${prod.nome}" da sacola e escolha outra opção em "${grp.titulo}".`, 409);
     const precos = escolhidas.map(o => Number(o.precoCentavos) || 0);
     if (grp.regraDePreco === 'MAIOR_VALOR') total += Math.max(...precos);
     else if (grp.regraDePreco === 'MEDIA') total += Math.round(precos.reduce((a, b) => a + b, 0) / precos.length);
@@ -4443,6 +4454,30 @@ function calcularItemOficial(prod, selecoes, loja) {
     detalhes.push(`${grp.titulo}: ${escolhidas.map(o => o.nome).join(' / ')}`);
   });
   return { unitarioCentavos: total, detalhes };
+}
+
+// Escolhas pelo NOME (grupo + opção), mandadas pelo app novo junto com a posição (selecoes).
+// Se o dono apagou ou mudou a ordem das opções depois que o cliente montou o item, acha a opção certa
+// pelo nome, em vez de pegar a que ficou naquela posição. Sem escolhas (app antigo, PDV, garçom) vale a posição, como antes.
+function resolverEscolhas(prod, selecoes, escolhas) {
+  if (!Array.isArray(escolhas) || !escolhas.length) return selecoes || {};
+  const norm = (t) => String(t ?? '').trim().toLowerCase();
+  const grupos = prod.grupos || [];
+  const sel = selecoes && typeof selecoes === 'object' ? selecoes : {};
+  const out = {};
+  for (const e of escolhas.slice(0, 20)) {
+    if (!e || typeof e !== 'object') continue;
+    const dica = Number.isInteger(e.gi) ? e.gi : -1;
+    const gi = grupos[dica] && norm(grupos[dica].titulo) === norm(e.grupo) ? dica : grupos.findIndex(g => norm(g.titulo) === norm(e.grupo));
+    if (gi < 0) throw new ErroPedido(`A loja mudou as opções de "${prod.nome}". Remova da sacola e adicione de novo.`, 409);
+    const opcoes = grupos[gi].opcoes || [];
+    const antes = Array.isArray(sel[dica]) ? sel[dica] : [];
+    const nomes = (Array.isArray(e.opcoes) ? e.opcoes : []).slice(0, 20);
+    const idxs = nomes.map((n, k) => (opcoes[antes[k]] && norm(opcoes[antes[k]].nome) === norm(n) ? antes[k] : opcoes.findIndex(o => norm(o.nome) === norm(n))));
+    if (idxs.some(i => i < 0)) throw new ErroPedido(`Uma opção de "${prod.nome}" não existe mais. Remova da sacola e adicione de novo.`, 409);
+    out[gi] = idxs;
+  }
+  return out;
 }
 
 // ---- Frete: MESMA conta de js/frete.js (se mudar lá, mude aqui) ----
@@ -5458,7 +5493,7 @@ async function montarItensMesa(fs, base, loja, brutos, autor, agora) {
     if (!prod) throw new ErroPedido('Um item não está mais no cardápio. Atualize a tela.');
     const q = Number(b.quantidade);
     if (!Number.isInteger(q) || q < 1 || q > 99) throw new ErroPedido('Quantidade inválida.');
-    const selecoes = limparSelMesa(b.selecoes);
+    const selecoes = limparSelMesa(resolverEscolhas(prod, b.selecoes, b.escolhas));
     const { unitarioCentavos, detalhes } = calcularItemOficial(prod, selecoes, loja);
     return { id: `i${idCurto()}`, produtoId: prod.id, nome: nomeNoPedido(prod).slice(0, 80), quantidade: q, unitarioCentavos, detalhes,
       obs: textoLimpo(b.obs, 120) || null, selecoes, cozinha: prod.vaiParaKds !== false, em: agora, ...autor,

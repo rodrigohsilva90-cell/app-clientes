@@ -1066,3 +1066,5 @@ v203 — correções do faturamento e dos relatórios achadas na simulação de 
   Simulação do dia (40 conferências): 31/40 na 209, 40/40 com este worker.js (sha256 45b60de31447d5dc…).
   sw.js: delivery-pro-v203. Voltar, se publicar: versão 209 (696611c1-cf1e-4cb9-b7ab-2e437b7f247b, sha 51f45fe7…).
   Fora: risco do caixa de outro operador nas regras do Firebase (só proposta); regras de pagamento do motoboy (outra tarefa).
+- 17/12/2026 03:00 UTC: cardápio (busca sem acento e nos sabores, ⏸ Acabou por opção com escolha guardada pelo nome, tela do produto com quantidade e observação) = Worker versão 211 (df80ab1c…), cache app v204, worker.js sha 8063238e…. Voltar: 210 (bbe17631…).
+- 17/12/2026 03:13 UTC: vitrine (cardápio mais perto do topo no celular, barra compacta ao rolar, botão ☰ com todas as categorias, busca no celular com ✕) = Worker versão 212 (b055e428…), cache app v205, worker.js sha 44161f67…. Voltar: 211 (df80ab1c…).
