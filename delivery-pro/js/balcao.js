@@ -1329,9 +1329,11 @@ function renderizarChegadasMotoboy() {
     b.onclick = async () => {
       const caiu = b.dataset.pixResp === 'caiu';
       if (!caiu && !confirm('Confirmar que o Pix NÃO apareceu no banco da loja?\nO motoboy vai ver isso e não entrega até o cliente resolver.')) return;
+      // "O Pix caiu" conferido na mão libera a entrega: dono direto, funcionário com o PIN (fica registrado)
+      if (caiu && !(await pedirPinDono('confirmar que o Pix caiu no banco', { tipo: 'pix', pedidoId: b.dataset.pixId }))) return;
       box.querySelectorAll(`[data-pix-id="${b.dataset.pixId}"]`).forEach(x => { x.disabled = true; });
       try {
-        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', b.dataset.pixId), { pixConferido: caiu ? 'caiu' : 'nao', pixConferidoEm: serverTimestamp(), pixConferidoPor: (auth.currentUser && auth.currentUser.uid) || null });
+        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', b.dataset.pixId), { pixConferido: caiu ? 'caiu' : 'nao', pixConferidoEm: serverTimestamp(), pixConferidoPor: (auth.currentUser && auth.currentUser.uid) || null, ...(caiu ? comAutorizacao() : {}) });
         showToast(caiu ? '✅ O motoboy já viu: pode entregar.' : '❌ O motoboy foi avisado que o Pix não caiu.', 4000);
       } catch (err) { console.error(err); showToast('Não foi possível responder. Tente de novo.'); box.querySelectorAll(`[data-pix-id="${b.dataset.pixId}"]`).forEach(x => { x.disabled = false; }); }
     };
@@ -1816,11 +1818,11 @@ async function converterParaRetirada(p) {
   const frete = Number(p.freteCentavos) || 0;
   const pagoPix = p.pagamentoStatus === 'aprovado';
   if (!confirm(`Converter o pedido #${p.numeroPedido || ''} para RETIRADA no balcão?\n\nA taxa de entrega (${formatarCentavos(frete)}) sai do total.${pagoPix && frete ? ' Como já foi pago no Pix, devolva a taxa ao cliente pelo Pix.' : ''}`)) return;
-  if (frete && !(await pedirPinDono('tirar a taxa de entrega do pedido'))) return;
+  if (frete && !(await pedirPinDono('tirar a taxa de entrega do pedido', { tipo: 'frete', pedidoId: p.id, valorCentavos: frete }))) return;
   try {
     await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
       tipoEntrega: 'retirada', freteCentavos: 0, totalCentavos: Math.max(0, (Number(p.totalCentavos) || 0) - frete),
-      convertidoRetirada: true, freteDevolverCentavos: pagoPix ? frete : 0, atualizadoEm: serverTimestamp()
+      convertidoRetirada: true, freteDevolverCentavos: pagoPix ? frete : 0, atualizadoEm: serverTimestamp(), ...(frete ? comAutorizacao() : {})
     });
     const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
     if (numero.length >= 10) {
@@ -1915,13 +1917,17 @@ function cancelarEmRota(p) {
   overlay.querySelectorAll('[data-manter]').forEach(b => {
     b.onclick = async () => {
       const manter = b.dataset.manter === '1' && Boolean(p.motoboyId);
-      if (!(await pedirPinDono('cancelar um pedido em rota'))) return;
+      const turno = await turnoDoEstorno(p);
+      if (!turno) return;
+      if (!(await pedirPinDono('cancelar um pedido em rota', { tipo: 'cancelar', pedidoId: p.id, valorCentavos: Number(p.totalCentavos) || 0 }))) return;
       try {
         await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
           status: 'cancelado', canceladoEmRota: true, canceladoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
-          manterRepasse: manter, ...(manter ? { repasseMotoboyCentavos: valor } : {})
+          motivoCancelamento: 'Cancelado em rota', canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: papel !== 'dono',
+          manterRepasse: manter, ...(manter ? { repasseMotoboyCentavos: valor } : {}), ...comAutorizacao(), ...turno
         });
         avisarCliente(p.id);
+        devolverEstoque(p.id); // em rota: o estoque não volta sozinho, mas o cupom e o cashback do cliente voltam
         overlay.remove();
         showToast(`${manter ? 'Cancelado. A corrida entra no extrato do motoboy.' : 'Pedido cancelado.'} Se o produto voltou inteiro para a loja, devolva ao estoque em 📦 Estoque.`, 7000);
       } catch (err) { console.error(err); showToast('Não foi possível cancelar.'); }
@@ -1941,7 +1947,11 @@ async function apiPin(corpo) {
   return d;
 }
 
-function pedirPinDono(acao) {
+// aut = { tipo, pedidoId, valorCentavos }: o servidor guarda uma autorização presa a AQUELE pedido e o id fica em
+// ultimaAutorizacao (as regras do Firebase pedem esse id para cancelar, tirar a taxa e confirmar Pix na mão)
+let ultimaAutorizacao = null;
+function pedirPinDono(acao, aut = null) {
+  ultimaAutorizacao = null;
   if (papel === 'dono') return Promise.resolve(true);
   return new Promise((resolver) => {
     const overlay = document.createElement('div');
@@ -1964,7 +1974,7 @@ function pedirPinDono(acao) {
       e.preventDefault();
       const btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
-      try { await apiPin({ acao: 'verificar', pin: f.pin.value.trim(), motivo: acao }); fim(true); }
+      try { const d = await apiPin({ acao: 'verificar', pin: f.pin.value.trim(), motivo: acao, ...(aut && typeof aut === 'object' ? aut : {}) }); ultimaAutorizacao = d.autorizacaoId || null; fim(true); }
       catch (err) { overlay.querySelector('#pin-erro').textContent = err.message; f.pin.value = ''; f.pin.focus(); btn.disabled = false; }
     };
   });
@@ -2041,16 +2051,33 @@ async function abrirConfigPin() {
   };
 }
 
+// Pedido de um caixa já fechado (selado): o fechamento antigo não muda e o valor sai do caixa aberto agora.
+// Devolve {} (caixa do pedido ainda aberto), { estornoNoTurnoId } ou null (não dá: sem caixa aberto / sem internet).
+async function turnoDoEstorno(p) {
+  if (!p.turnoId) return {};
+  try {
+    const t = await getDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', p.turnoId));
+    if (!(t.exists() && t.data().status === 'fechado')) return {};
+  } catch (_) { showToast('Sem internet: o cancelamento precisa conferir o caixa do pedido.'); return null; }
+  if (!estadoCaixa || !estadoCaixa.caixaAberto || !estadoCaixa.turnoId) { showToast('Este pedido é de um caixa já fechado: abra o caixa para cancelar (o valor sai do caixa aberto agora).', 7000); return null; }
+  // o dinheiro já tinha entrado no caixa fechado: volta para o cliente pelo caixa aberto agora (conta como estorno)
+  return { estornoNoTurnoId: estadoCaixa.turnoId, estornado: true };
+}
+const comAutorizacao = () => (papel !== 'dono' && ultimaAutorizacao ? { autorizacaoId: ultimaAutorizacao } : {});
+
 // Cancelar pedido já aceito (em preparo): dono direto; funcionário com PIN. Guarda o motivo e quem cancelou.
 async function cancelarAceito(p) {
   const motivo = prompt(`Cancelar o pedido #${p.numeroPedido || ''}? Escreva o motivo:`);
   if (motivo === null) return;
   if (motivo.trim().length < 3) { showToast('Escreva o motivo do cancelamento.'); return; }
-  if (!(await pedirPinDono('cancelar um pedido aceito'))) return;
+  const turno = await turnoDoEstorno(p);
+  if (!turno) return;
+  if (!(await pedirPinDono('cancelar um pedido aceito', { tipo: 'cancelar', pedidoId: p.id, valorCentavos: Number(p.totalCentavos) || 0 }))) return;
   try {
     await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
       status: 'cancelado', canceladoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
-      motivoCancelamento: motivo.trim().slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: papel !== 'dono'
+      motivoCancelamento: motivo.trim().slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: papel !== 'dono',
+      ...comAutorizacao(), ...turno
     });
     avisarCliente(p.id);
     devolverEstoque(p.id);

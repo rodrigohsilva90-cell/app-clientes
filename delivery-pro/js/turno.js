@@ -234,7 +234,8 @@ function calcularResumo(pedidos, estado) {
     if (p.status === 'cancelado') {
       r.cancelados++;
       // Estorno de venda paga em dinheiro: o dinheiro entrou e voltou para o cliente
-      if (p.estornado && !p.motoboyId) {
+      // (estorno feito em outro caixa, porque este já estava fechado, conta no caixa que estornou)
+      if (p.estornado && !p.motoboyId && !p.estornoNoTurnoId) {
         r.estornosCentavos += Number(p.totalCentavos) || 0;
         for (const parte of partesDoPagamento(p)) if (parte.forma === 'dinheiro') r.estornosDinheiroCentavos += parte.valorCentavos;
       }
@@ -293,6 +294,16 @@ function calcularResumo(pedidos, estado) {
   r.totalCentavos -= r.consumoInternoCentavos || 0; // consumo interno/cortesia não é faturamento
   r.totalCentavos -= r.taxaServicoCentavos || 0; // 10% do garçom é da equipe, não da loja
   r.totalCentavos -= r.valeTrocaCentavos || 0; // vale-troca usado já foi contado na venda original
+  // Estorno feito AQUI de venda de um caixa já fechado (selado): o fechamento antigo não muda; o valor sai deste caixa
+  r.estornosOutroCaixaCentavos = 0; r.estornosOutroCaixaDinheiroCentavos = 0;
+  for (const p of Array.isArray(estado.estornosDeFora) ? estado.estornosDeFora : []) {
+    if (p.status !== 'cancelado' || !p.estornado || p.motoboyId) continue;
+    r.estornosOutroCaixaCentavos += Number(p.totalCentavos) || 0;
+    for (const parte of partesDoPagamento(p)) if (parte.forma === 'dinheiro') r.estornosOutroCaixaDinheiroCentavos += parte.valorCentavos;
+  }
+  r.totalCentavos -= r.estornosOutroCaixaCentavos;
+  r.estornosCentavos += r.estornosOutroCaixaCentavos;
+  r.estornosDinheiroCentavos += r.estornosOutroCaixaDinheiroCentavos;
   r.ticketMedioCentavos = r.quantidade ? Math.round(r.totalCentavos / r.quantidade) : 0;
   r.fundoTrocoCentavos = Number(estado.fundoTrocoCentavos) || 0;
   const movs = Array.isArray(estado.movimentos) ? estado.movimentos : [];
@@ -310,7 +321,8 @@ function calcularResumo(pedidos, estado) {
   const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + valor(m), 0);
   // Pagar em dinheiro na entrega/retirada e ainda não concluído: o dinheiro ainda não chegou na gaveta
   r.dinheiroAReceberCentavos = pedidos.filter(p => dinheiroAReceber(p) && !dinheiroComMotoboy(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
-  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - r.dinheiroAReceberCentavos;
+  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - r.dinheiroAReceberCentavos
+    - r.estornosOutroCaixaDinheiroCentavos;
   r.dinheiroPendenteMotoboyCentavos = pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   r.motoboyEntradaCentavos = soma('entrada_motoboy') + soma('troco_motoboy_volta');
   // Troco enviado ao motoboy e ainda na rua: sai da gaveta "em trânsito" (não é furo de caixa) e volta no acerto dele
@@ -395,8 +407,11 @@ export async function fecharCaixa(estado, opcoes = {}) {
   }
   let pedidos;
   try {
-    const snap = await getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('turnoId', '==', estado.turnoId)));
+    const [snap, snapFora] = await Promise.all([
+      getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('turnoId', '==', estado.turnoId))),
+      getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('estornoNoTurnoId', '==', estado.turnoId)))]);
     pedidos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    estado = { ...estado, estornosDeFora: snapFora.docs.map(d => ({ id: d.id, ...d.data() })) };
     const t = await getDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId));
     if (t.exists()) {
       const d = t.data();
