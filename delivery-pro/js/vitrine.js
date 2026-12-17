@@ -174,14 +174,14 @@ export async function iniciarVitrine() {
     ${mesaQr ? '<div id="vt-mesa"></div>' : ''}
     ${soRetirada ? '<div class="vt-modo-retirada">🛍️ <strong>Hoje só retirada no balcão</strong> — peça pelo celular e retire sem fila.</div>' : ''}
     ${podeSimular ? `
-      <div class="vt-simular">
-        <span>🛵 Quanto fica a entrega?</span>
+      <details class="vt-simular" id="vt-simular"${window.matchMedia('(max-width: 640px)').matches ? '' : ' open'}>
+        <summary><span>🛵 Quanto fica a entrega?</span><b class="vt-simular-abrir">Calcular</b></summary>
         <form id="vt-simular-form" class="vt-simular-form">
           <input id="vt-simular-cep" type="tel" inputmode="numeric" maxlength="9" placeholder="Seu CEP" aria-label="Seu CEP" />
           <button class="btn-outline-sm" type="submit">Calcular</button>
         </form>
         <small id="vt-simular-res" class="hidden"></small>
-      </div>` : ''}
+      </details>` : ''}
 
     ${situacao.aberta ? '' : `
       <div class="vt-fechado-aviso">🔒 <strong>${situacao.pausada ? 'A loja pausou os pedidos por alguns minutos.' : 'A loja está fechada agora.'}</strong>
@@ -204,9 +204,17 @@ export async function iniciarVitrine() {
 
     <div id="vt-repetir"></div>
 
+    <div id="vt-barra-marco" aria-hidden="true"></div>
     <div class="vt-barra" id="vt-barra">
-      <nav class="vt-abas" id="vt-abas"></nav>
-      <input class="vt-busca" id="vt-busca" type="search" placeholder="${textoLoja('🔍 Buscar no cardápio', loja)}" />
+      <div class="vt-barra-linha">
+        <button type="button" class="vt-todas hidden" id="vt-todas" aria-label="Ver todas as categorias" title="Todas as categorias">☰</button>
+        <button type="button" class="vt-lupa-btn" id="vt-lupa-btn" aria-label="Buscar no cardápio">🔍</button>
+        <nav class="vt-abas" id="vt-abas"></nav>
+      </div>
+      <div class="vt-busca-caixa">
+        <input class="vt-busca" id="vt-busca" type="search" enterkeyhint="search" autocomplete="off" placeholder="${textoLoja('🔍 Buscar no cardápio', loja)}" />
+        <button type="button" class="vt-busca-limpar hidden" id="vt-busca-limpar" aria-label="Limpar busca">✕</button>
+      </div>
     </div>
 
     <div id="lista-categorias"></div>
@@ -376,7 +384,7 @@ function renderizarProdutos(dados, modoLayout) {
       <h2 class="vt-secao-titulo">${esc(s.nome)} <small class="vt2-cont">${s.itens.length}</small></h2>
       ${conteudoDaSecao(s)}
     </section>
-  `).join('') + '<p class="vt-vazio hidden" id="vt-vazio">Nenhum produto encontrado.</p>'
+  `).join('') + '<div class="vt-vazio hidden" id="vt-vazio"><p id="vt-vazio-texto">Nenhum produto encontrado.</p><button type="button" class="btn-outline-sm" id="vt-vazio-limpar">Limpar busca</button> <button type="button" class="btn-outline-sm" id="vt-vazio-cats">☰ Ver categorias</button></div>'
     + (ativos.some(p => p.imagemCredito && /^https:\/\/images\.unsplash\.com\//.test(p.imagemUrl || ''))
       ? '<p class="gc-dica" style="text-align:center; font-size:12px; margin:16px 0;">Fotos de exemplo: <a href="https://unsplash.com/?utm_source=delivery_pro&utm_medium=referral" target="_blank" rel="noopener">Unsplash</a></p>' : '');
 
@@ -392,19 +400,21 @@ function renderizarProdutos(dados, modoLayout) {
 
   // Barra de categorias gruda logo abaixo do topo, qualquer que seja a altura dele
   const topo = document.getElementById('global-topbar');
-  document.getElementById('vt-barra').style.top = `${topo && !topo.classList.contains('hidden') ? topo.offsetHeight : 0}px`;
+  const alturaTopo = () => (topo && !topo.classList.contains('hidden') ? topo.offsetHeight : 0);
+  const barra = document.getElementById('vt-barra');
+  const marco = document.getElementById('vt-barra-marco');
+  barra.style.top = `${alturaTopo()}px`;
 
   // Abas: rolar até a categoria
   const alturaFixa = () => (document.getElementById('global-topbar')?.offsetHeight || 0) + document.getElementById('vt-barra').offsetHeight + 8;
   let travadoAte = 0; // após tocar numa aba, ela fica marcada enquanto a página rola
-  abas.querySelectorAll('[data-alvo]').forEach(aba => {
-    aba.onclick = () => {
-      travadoAte = Date.now() + 1000;
-      abas.querySelectorAll('.vt-aba').forEach(a => a.classList.toggle('ativa', a === aba));
-      const alvo = document.getElementById(aba.dataset.alvo);
-      if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - alturaFixa(), behavior: 'smooth' });
-    };
-  });
+  const irPara = (idAlvo) => {
+    travadoAte = Date.now() + 1000;
+    abas.querySelectorAll('.vt-aba').forEach(a => a.classList.toggle('ativa', a.dataset.alvo === idAlvo));
+    const alvo = document.getElementById(idAlvo);
+    if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - alturaFixa(), behavior: 'smooth' });
+  };
+  abas.querySelectorAll('[data-alvo]').forEach(aba => { aba.onclick = () => irPara(aba.dataset.alvo); });
 
   // Marca a aba da categoria que está na tela
   const marcarAba = () => {
@@ -422,12 +432,73 @@ function renderizarProdutos(dados, modoLayout) {
       if (ativa && abas.scrollWidth > abas.clientWidth) abas.scrollTo({ left: a.offsetLeft - 16, behavior: 'smooth' });
     });
   };
-  window.addEventListener('scroll', () => requestAnimationFrame(marcarAba), { passive: true });
+  // Pílulas: um degradê na ponta mostra que há mais categorias para o lado
+  const marcarPonta = () => barra.classList.toggle('tem-mais', abas.scrollLeft + abas.clientWidth < abas.scrollWidth - 4);
+  abas.addEventListener('scroll', marcarPonta, { passive: true });
+
+  // ☰ Todas as categorias: lista com o nome e quantos produtos tem, para ir direto
+  const btnTodas = document.getElementById('vt-todas');
+  btnTodas.classList.toggle('hidden', secoes.length < 4);
+  const abrirCategorias = () => {
+    const visiveis = secoes.filter(s => !document.getElementById(`sec-${s.id}`)?.classList.contains('hidden'));
+    document.getElementById('vt-cats-folha')?.remove();
+    const fundo = document.createElement('div');
+    fundo.id = 'vt-cats-folha';
+    fundo.className = 'vt-gaveta-fundo vt-cats-fundo';
+    fundo.innerHTML = `
+      <div class="card vt-gaveta vt-cats" role="dialog" aria-label="Categorias">
+        <div class="vt-cats-topo"><strong>Categorias</strong><button type="button" class="vt2-gbt" data-fechar aria-label="Fechar">✕</button></div>
+        ${visiveis.map(s => `<button type="button" class="vt-cats-item" data-ir="sec-${esc(s.id)}"><span>${esc(s.nome)}</span><small>${s.itens.length}</small></button>`).join('')}
+      </div>`;
+    document.body.appendChild(fundo);
+    const fechar = () => fundo.remove();
+    fundo.onclick = (e) => { if (e.target === fundo || e.target.closest('[data-fechar]')) fechar(); };
+    fundo.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { fechar(); irPara(b.dataset.ir); }; });
+  };
+  btnTodas.onclick = abrirCategorias;
+
+  // Celular: quando a barra gruda no topo, busca e categorias viram uma linha só (🔍 abre a busca).
+  // O marco acima da barra ganha a altura que a barra perdeu, para a lista não dar pulo.
+  const celular = window.matchMedia('(max-width: 640px)');
+  const busca = document.getElementById('vt-busca');
+  const btnLimpar = document.getElementById('vt-busca-limpar');
+  const grudada = () => marco.getBoundingClientRect().top < alturaTopo() - 1;
+  const compactar = () => {
+    const quer = celular.matches && grudada() && !busca.value && document.activeElement !== busca;
+    if (quer === barra.classList.contains('compacta')) return;
+    const antes = barra.offsetHeight;
+    barra.classList.toggle('compacta', quer);
+    marco.style.height = quer ? `${Math.max(0, antes - barra.offsetHeight)}px` : '';
+  };
+  document.getElementById('vt-lupa-btn').onclick = () => {
+    barra.classList.remove('compacta'); marco.style.height = '';
+    busca.focus();
+  };
+
+  if (window.__vtRolagem) window.removeEventListener('scroll', window.__vtRolagem);
+  window.__vtRolagem = () => requestAnimationFrame(() => { marcarAba(); compactar(); });
+  window.addEventListener('scroll', window.__vtRolagem, { passive: true });
+  requestAnimationFrame(marcarPonta);
+
+  // Busca no celular: ao tocar, a barra sobe para o topo e os resultados aparecem logo abaixo dela,
+  // acima do teclado. Enter fecha o teclado; ✕ limpa.
+  const subirBarra = () => {
+    if (!celular.matches) return;
+    const alvo = marco.getBoundingClientRect().top + window.scrollY - alturaTopo();
+    if (Math.abs(window.scrollY - alvo) > 2) window.scrollTo({ top: alvo });
+  };
+  busca.addEventListener('focus', () => setTimeout(() => { if (!grudada()) subirBarra(); }, 60));
+  busca.addEventListener('blur', () => setTimeout(compactar, 150));
+  busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); busca.blur(); } });
+  const limparBusca = () => { busca.value = ''; busca.dispatchEvent(new Event('input')); busca.focus(); };
+  btnLimpar.onclick = limparBusca;
+  document.getElementById('vt-vazio-limpar').onclick = limparBusca;
+  document.getElementById('vt-vazio-cats').onclick = () => { busca.value = ''; busca.dispatchEvent(new Event('input')); abrirCategorias(); };
 
   // Busca no cardápio
   // Sem acento e sem diferença de maiúscula ("pao" acha "Pão"); cada palavra pode estar no nome, na descrição
   // ou numa opção (sabor, adicional). Quando achou só pela opção, o cartão mostra qual foi.
-  document.getElementById('vt-busca').oninput = (e) => {
+  busca.oninput = (e) => {
     const palavras = semAcento(e.target.value).split(/\s+/).filter(Boolean);
     let algum = false;
     container.querySelectorAll('.vt-secao').forEach(sec => {
@@ -448,9 +519,17 @@ function renderizarProdutos(dados, modoLayout) {
       });
       sec.querySelectorAll('.vt-subgrupo').forEach(g => g.classList.toggle('hidden', !g.querySelector('[data-busca]:not(.hidden)')));
       sec.classList.toggle('hidden', !visiveis);
+      // Categoria sem resultado também some das pílulas
+      const aba = abas.querySelector(`[data-alvo="${sec.id}"]`);
+      if (aba) aba.classList.toggle('hidden', !visiveis);
       if (visiveis) algum = true;
     });
+    btnLimpar.classList.toggle('hidden', !e.target.value);
+    document.getElementById('vt-vazio-texto').textContent = palavras.length ? `Nada encontrado para "${e.target.value.trim()}".` : 'Nenhum produto encontrado.';
     document.getElementById('vt-vazio').classList.toggle('hidden', algum);
+    // Resultados começam logo abaixo da barra (no celular a lista encolhe e eles podiam ficar para cima)
+    if (palavras.length && grudada()) subirBarra();
+    marcarPonta();
   };
 }
 
@@ -876,7 +955,7 @@ function ligarSimuladorFrete(loja) {
     else if (f.fora) t = `📍 ${onde}: fica a ${f.distanciaKm} km, <strong>fora da área de entrega</strong>. Você pode pedir e retirar na loja.`;
     else if (f.bloqueado) t = `📍 ${onde}: a loja não entrega nessa região ${f.area.sempre ? 'no momento' : `das ${esc(f.area.inicio)} às ${esc(f.area.fim)}`}. Você pode retirar na loja.`;
     else if (!f.precisaLocal && !f.foraBairro && Number.isFinite(Number(f.freteCentavos)) && !(loja.frete && loja.frete.modo === 'bairro')) t = `📍 ${onde}: entrega por volta de <strong>${formatarCentavos(f.freteCentavos)}</strong>${f.distanciaKm != null ? ` (${f.distanciaKm} km)` : ''}. O valor exato sai quando você marcar sua casa no mapa.`;
-    if (t) { resG.classList.remove('hidden'); resG.innerHTML = t; }
+    if (t) { resG.classList.remove('hidden'); resG.innerHTML = t; const box = document.getElementById('vt-simular'); if (box) box.open = true; }
   }
   const campo = document.getElementById('vt-simular-cep');
   const res = document.getElementById('vt-simular-res');
