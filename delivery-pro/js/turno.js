@@ -239,7 +239,9 @@ function calcularResumo(pedidos, estado) {
     }
     if (p.status === 'ocorrencia') { r.ocorrencias++; continue; }
     if (['novo', 'preparo', 'entrega'].includes(p.status)) r.emAberto++;
-    r.quantidade++;
+    // Conta 1 venda: parte de mesa (pagamento parcial) e consumo interno não contam (igual a Relatórios → Vendas)
+    const partesQtd = partesDoPagamento(p);
+    if (!(p.mesa && p.mesa.parte) && !(partesQtd.length && partesQtd.every(x => x.forma === 'consumo'))) r.quantidade++;
     r.totalCentavos += Number(p.totalCentavos) || 0;
     // 🍽 10% do garçom (mesas): entra na gaveta/maquininha e fica lá; é da equipe (fica à parte do faturamento) e vai para 💰 Equipe: a pagar
     if (Number(p.taxaServicoCentavos) > 0) r.taxaServicoCentavos = (r.taxaServicoCentavos || 0) + Number(p.taxaServicoCentavos);
@@ -257,6 +259,8 @@ function calcularResumo(pedidos, estado) {
       const forma = NOMES_PAGAMENTO[parte.forma] || parte.forma || 'Outro';
       r.porPagamento[forma] = (r.porPagamento[forma] || 0) + parte.valorCentavos;
       if (parte.forma === 'consumo') { r.consumoInternoCentavos = (r.consumoInternoCentavos || 0) + parte.valorCentavos; continue; }
+      // Vale-troca: o dinheiro já entrou na venda original; aqui não é venda nova nem entra em gaveta/maquininha
+      if (parte.forma === 'vale') { r.valeTrocaCentavos = (r.valeTrocaCentavos || 0) + parte.valorCentavos; continue; }
       const cartao = FORMAS_CARTAO.has(parte.forma);
       if (online && parte.forma === 'pix') r.canais.online.pix += parte.valorCentavos;
       else if (online && cartao) r.canais.online.cartao += parte.valorCentavos;
@@ -285,6 +289,7 @@ function calcularResumo(pedidos, estado) {
   r.topProdutos = [...produtos.values()].sort((a, b) => b.qtd - a.qtd).slice(0, 15);
   r.totalCentavos -= r.consumoInternoCentavos || 0; // consumo interno/cortesia não é faturamento
   r.totalCentavos -= r.taxaServicoCentavos || 0; // 10% do garçom é da equipe, não da loja
+  r.totalCentavos -= r.valeTrocaCentavos || 0; // vale-troca usado já foi contado na venda original
   r.ticketMedioCentavos = r.quantidade ? Math.round(r.totalCentavos / r.quantidade) : 0;
   r.fundoTrocoCentavos = Number(estado.fundoTrocoCentavos) || 0;
   const movs = Array.isArray(estado.movimentos) ? estado.movimentos : [];
@@ -454,7 +459,10 @@ export async function fecharCaixa(estado, opcoes = {}) {
       const d = await resp.json().catch(() => ({}));
       if (!resp.ok) semDiarias = true;
       for (const a of (resp.ok && d.acertos) || []) {
-        if (a.confirmadoEm && new Date(a.confirmadoEm).getTime() >= desde) diariasBonusCentavos += (Number(a.diariaCentavos) || 0) + (Number(a.bonusCentavos) || 0);
+        // Cada diária/bônus entra só no caixa onde o acerto foi lançado (com 2 caixas abertos, não desconta 2 vezes).
+        // Acerto antigo, sem turno gravado: segue a regra de antes (confirmado depois da abertura).
+        const doTurno = a.turnoId ? a.turnoId === estado.turnoId : (a.confirmadoEm && new Date(a.confirmadoEm).getTime() >= desde);
+        if (a.confirmadoEm && doTurno) diariasBonusCentavos += (Number(a.diariaCentavos) || 0) + (Number(a.bonusCentavos) || 0);
       }
     } catch (_) { semDiarias = true; }
     // Taxa estimada (% configurável, padrão 0%) sobre o que passa por maquininha ou pagamento online
