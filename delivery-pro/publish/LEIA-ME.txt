@@ -1076,3 +1076,11 @@ v206 (NÃO publicada ainda) — 2 detalhes achados na simulação do dia complet
      dizia "ainda não recebeu por aqui" e o dia do próximo aviso não andava.
   Testes: simulação do dia inteiro (gaveta R$ 173,30 = servidor = tela, sem erros), caso com R$ 5,00 guardado (data não muda), faixa amarela 390/1280 OK.
   sw.js: delivery-pro-v206. worker.js gerado: sha 429c74a4bc47e481…
+
+v207 — a v206 acima, refeita em cima do que estava no ar. Enquanto eu ia publicar, a outra sessão publicou o SEO das lojas
+  (Worker 213, 3a12d54a…, também chamado v206, ramo claude/delivery-pro-seo-212, worker.js sha ae111f5e…). A conferência do envio barrou
+  (nada foi enviado); juntei o SEO + as 2 correções, testei de novo (dia simulado, página da loja com ld+json, robots, sitemap) e publiquei.
+- 17/12/2026 ~03:40 UTC: v207 = Worker versão 214 (895f317f-6808-46de-bec9-586e9eeae422), cache app v207, worker.js sha b91e42b7771633a3…
+  Diferença para o que estava no ar: só sw.js (nome do cache), js/indicadores.js (as/os) e o acerto do motoboy (data do pagamento).
+  Conferido: sha no ar = sha do repositório, 8 bindings, 2 tarefas agendadas, health 200, /pizzacome 200, sw.js e indicadores.js iguais ao repositório.
+  Voltar: versão 213 (3a12d54a-d178-42e6-9697-b53863a7c7c0).
