@@ -1059,7 +1059,7 @@ v201 — publicada em 16/12/2026 02:56 UTC como Worker 208 (29dab8e5-21c6-4240-b
 v202 — versão no ar exata em 17/12/2026: Worker 209 (696611c1-cf1e-4cb9-b7ab-2e437b7f247b, publicado 16/12 22:44 UTC), worker.js sha256 51f45fe792ad156c…
   Inclui js/pagamento-combinado.js (entrou na lista do build).
 
-v203 — correções do faturamento e dos relatórios achadas na simulação de um dia completo (pedido do dono: "sim" às 3 correções). AINDA NÃO PUBLICADA: espera o "sim" do dono depois das fotos.
+v203 — correções do faturamento e dos relatórios achadas na simulação de um dia completo (pedido do dono: "sim" às 3 correções). Publicada a pedido do dono ("pode publicar", sem fotos) em 17/12/2026 02:39 UTC como Worker 210 (bbe17631-601b-4c62-8361-6caa809c1621), conferida: sha no ar = worker.js deste ramo (45b60de3…), 8 chaves, compat 2026-11-01, crons 17 7 * * * e 7 12 * * * mantidos.
   (1) Vale-troca não conta duas vezes: a parte paga com vale sai do faturamento do caixa (js/turno.js calcularResumo) e de Vendas/Indicadores (js/relatorios.js).
   (2) Diárias e bônus no lucro do turno: só os acertos deste turno (turnoId), não de todos os caixas abertos; o histórico de acertos do servidor passa a devolver turnoId (worker/index.js).
   (3) Nº de pedidos do caixa: não conta partes de mesa nem pedido só de consumo, como Vendas/Indicadores.
