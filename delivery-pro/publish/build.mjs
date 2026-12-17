@@ -15,18 +15,17 @@ worker = worker.replace(
         icons: [{ src: '/icone.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
       }), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'public, max-age=300' } });
     }
+    // Página inicial: mesma casca, com endereço oficial (canonical) para os buscadores
+    if (url.pathname === '/') return paginaDoApp(env, ctx, url, pathParts, APP_FILES['/index.html']);
     const arquivo = APP_FILES[url.pathname === '/' ? '/index.html' : url.pathname];
     if (arquivo) {
       return new Response(arquivo[1], { headers: { 'Content-Type': arquivo[0], 'Cache-Control': 'no-cache' } });
     }
     // Rotas do app (/{slug}, /{slug}/painel, /master...) abrem a casca index.html
     if (!/\\.[a-z0-9]+$/i.test(url.pathname)) {
-      const casca = APP_FILES['/index.html'];
-      // Página de loja: nome, descrição, foto e ícone da loja no cabeçalho (prévia do WhatsApp e app instalado)
-      const slugPagina = (pathParts[0] || '').toLowerCase();
-      const pub = slugPagina ? await dadosPublicosLoja(env, slugPagina, ctx) : null;
-      const html = pub ? personalizarCasca(casca[1], pub, slugPagina, url) : casca[1];
-      return new Response(html, { headers: { 'Content-Type': casca[0], 'Cache-Control': 'no-cache' } });
+      // Página de loja: nome, descrição, foto e ícone no cabeçalho (prévia do WhatsApp e app instalado),
+      // cardápio já no HTML e dados para Google/Bing; telas internas ficam fora das buscas; loja inexistente = 404
+      return paginaDoApp(env, ctx, url, pathParts, APP_FILES['/index.html']);
     }
     return new Response('Não encontrado', { status: 404 });`);
 if (!worker.includes('APP_FILES')) throw new Error('replace falhou');
