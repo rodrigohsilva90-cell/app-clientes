@@ -131,7 +131,7 @@ export async function abrirGestaoCardapio() {
   const precoNaLista = (p) => {
     const base = Number(p.precoCentavos) || 0;
     const obrig = (p.grupos || []).filter(g => Number(g.minimo) > 0 && (g.opcoes || []).length);
-    const extra = obrig.reduce((a, g) => a + Math.min(...g.opcoes.map(o => Number(o.precoCentavos) || 0)), 0);
+    const extra = obrig.reduce((a, g) => { const ok = g.opcoes.filter(o => !o.pausada); return a + Math.min(...(ok.length ? ok : g.opcoes).map(o => Number(o.precoCentavos) || 0)); }, 0);
     if (!base && !extra) return (p.grupos || []).length ? 'preço nas opções' : '<em>sem preço</em>';
     return `${obrig.length ? 'a partir de ' : ''}${formatarCentavos(base + extra)}`;
   };
@@ -191,6 +191,7 @@ export async function abrirGestaoCardapio() {
                 <span class="gc-item-nome">${esc(p.nome || '(sem nome)')}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
                 <small class="gc-item-preco">${precoNaLista(p)}</small>
                 ${esg ? '<small class="gc2-esg">⛔ Esgotado</small>' : ''}
+                ${(() => { const ps = (p.grupos || []).flatMap(g => (g.opcoes || []).filter(o => o.pausada).map(o => o.nome)); return ps.length ? `<small class="gc2-pausadas">⏸ Acabou: ${esc(ps.slice(0, 3).join(', '))}${ps.length > 3 ? ` +${ps.length - 3}` : ''}</small>` : ''; })()}
               </span>
               <span class="gc-acoes gc2-mover">
                 <button type="button" title="Subir" aria-label="Subir" data-acao="prod-subir" data-id="${esc(p.id)}">↑</button>
@@ -406,9 +407,10 @@ export async function abrirGestaoCardapio() {
         ${tamanhos ? `
           <p class="gc-dica">O cliente toca no produto, vê os tamanhos com o preço de cada um e escolhe um.</p>
           ${tamanhos.opcoes.map((o, oi) => `
-            <div class="gc-opcao">
+            <div class="gc-opcao gc-opcao-pausa${o.pausada ? ' pausada' : ''}">
               <input data-g="${gT}" data-o="${oi}" data-ocampo="nome" data-antes="${esc(o.nome || '')}" value="${esc(o.nome || '')}" placeholder="${varejo ? 'Ex.: P, M, G ou 38' : 'Ex.: Inteiro'}" />
               <input data-g="${gT}" data-o="${oi}" data-ocampo="preco" inputmode="decimal" value="${centavosParaTexto(o.precoCentavos)}" placeholder="0,00" />
+              <button class="btn-outline-sm gc-pausar${o.pausada ? ' on' : ''}" data-acao="pausar-opcao" data-g="${gT}" data-o="${oi}" title="${o.pausada ? 'Acabou: toque para voltar a vender' : 'Toque quando este tamanho acabar'}" aria-pressed="${o.pausada ? 'true' : 'false'}">${o.pausada ? '▶ Voltar' : '⏸ Acabou'}</button>
               <button class="btn-outline-sm" data-acao="rem-opcao" data-g="${gT}" data-o="${oi}" title="Remover tamanho">✕</button>
             </div>`).join('')}
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -524,9 +526,10 @@ export async function abrirGestaoCardapio() {
               </select>
               <div class="gc-opcoes">
                 ${(g.opcoes || []).map((o, oi) => `
-                  <div class="gc-opcao">
+                  <div class="gc-opcao gc-opcao-pausa${o.pausada ? ' pausada' : ''}">
                     <input data-g="${gi}" data-o="${oi}" data-ocampo="nome" value="${esc(o.nome || '')}" placeholder="Nome da opção" />
                     <input data-g="${gi}" data-o="${oi}" data-ocampo="preco" inputmode="decimal" value="${centavosParaTexto(o.precoCentavos)}" placeholder="0,00" />
+                    <button class="btn-outline-sm gc-pausar${o.pausada ? ' on' : ''}" data-acao="pausar-opcao" data-g="${gi}" data-o="${oi}" title="${o.pausada ? 'Acabou: toque para voltar a vender' : 'Toque quando esta opção acabar'}" aria-pressed="${o.pausada ? 'true' : 'false'}">${o.pausada ? '▶ Voltar' : '⏸ Acabou'}</button>
                     <button class="btn-outline-sm" data-acao="rem-opcao" data-g="${gi}" data-o="${oi}" title="Remover opção">✕</button>
                   </div>
                 `).join('')}
@@ -730,6 +733,20 @@ export async function abrirGestaoCardapio() {
       p.grupos[gi].opcoes.push({ nome: '', precoCentavos: 0 });
     } else if (acao === 'rem-opcao') {
       p.grupos[gi].opcoes.splice(Number(alvo.dataset.o), 1);
+    } else if (acao === 'pausar-opcao') {
+      // ⏸ Acabou: o sabor/borda/adicional some da escolha do cliente sem apagar nada; ▶ Voltar devolve
+      const o = (p.grupos[gi].opcoes || [])[Number(alvo.dataset.o)];
+      if (!o) return;
+      const pausar = !o.pausada;
+      const nome = String(o.nome || '').trim();
+      const chave = semAcento(nome);
+      const iguais = [];
+      if (chave) rascunho.produtos.forEach(x => (x.grupos || []).forEach(g => { if (g.tipo === 'cor') return; (g.opcoes || []).forEach(y => { if (y !== o && semAcento(String(y.nome || '').trim()) === chave && Boolean(y.pausada) !== pausar) iguais.push({ x, y }); }); }));
+      const produtosIguais = [...new Set(iguais.map(i => i.x))];
+      const todos = produtosIguais.length && confirm(`"${nome}" também aparece em ${produtosIguais.length} ${produtosIguais.length === 1 ? 'outro produto' : 'outros produtos'} (${produtosIguais.slice(0, 3).map(x => x.nome).join(', ')}${produtosIguais.length > 3 ? '…' : ''}).\n\n${pausar ? 'Marcar que acabou' : 'Voltar a vender'} em todos?`);
+      [{ y: o }, ...(todos ? iguais : [])].forEach(({ y }) => { if (pausar) y.pausada = true; else delete y.pausada; });
+      const grupoObrig = (p.grupos || []).find(g => Number(g.minimo) > 0 && (g.opcoes || []).filter(y => !y.pausada).length < Number(g.minimo));
+      showToast(`${pausar ? `"${nome}" marcado como acabou` : `"${nome}" voltou`}${todos ? ` em ${produtosIguais.length + 1} produtos` : ''}. Toque em 💾 Salvar para os clientes verem.${grupoObrig ? ` Atenção: "${grupoObrig.titulo}" ficou sem opção, então "${p.nome}" aparece esgotado.` : ''}`, 7000);
     } else if (acao === 'duplicar') {
       const c = copia(p);
       c.id = novoId('p');
@@ -873,7 +890,7 @@ export async function abrirGestaoCardapio() {
         maximo: Number(g.maximo) || 1,
         regraDePreco: g.regraDePreco || 'SOMA',
         ...(g.tipo === 'tamanho' || g.tipo === 'cor' ? { tipo: g.tipo } : {}),
-        opcoes: g.opcoes.map(o => ({ nome: o.nome.trim(), precoCentavos: o.precoCentavos || 0 }))
+        opcoes: g.opcoes.map(o => ({ nome: o.nome.trim(), precoCentavos: o.precoCentavos || 0, ...(o.pausada && g.tipo !== 'cor' ? { pausada: true } : {}) }))
       }));
     }
     return out;

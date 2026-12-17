@@ -7,7 +7,7 @@
 import { db, auth, formatarCentavos, showToast, esc, FIREBASE_CONFIG } from './config.js';
 import { signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { AppState } from './router.js';
-import { montarItem } from './cardapio.js';
+import { montarItem, opcaoPausada } from './cardapio.js';
 import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
 import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem } from './turno.js';
@@ -835,7 +835,7 @@ function abrirOpcoes(prod, qtd) {
     <p class="gc-dica">Use ← → para andar, Enter para marcar e F4 para adicionar.</p>
     ${grupos.map((g, gi) => `
       <div class="pdv-grupo"><strong>${esc(g.titulo)}</strong> <small>${g.minimo ? `escolha ${g.minimo === (g.maximo || 1) ? g.minimo : `${g.minimo} a ${g.maximo || 1}`}` : `até ${g.maximo || 1}`}</small>
-        <div class="pdv-opcoes">${(g.opcoes || []).map((o, oi) => `<button type="button" class="pdv-opcao" data-g="${gi}" data-o="${oi}">${esc(o.nome)}${Number(o.precoCentavos) ? ` <small>+${reais(o.precoCentavos)}</small>` : ''}</button>`).join('')}</div>
+        <div class="pdv-opcoes">${(g.opcoes || []).map((o, oi) => `<button type="button" class="pdv-opcao${opcaoPausada(o) ? ' pausada' : ''}" data-g="${gi}" data-o="${oi}"${opcaoPausada(o) ? ' disabled title="Acabou por enquanto"' : ''}>${esc(o.nome)}${opcaoPausada(o) ? ' <small>· acabou</small>' : Number(o.precoCentavos) ? ` <small>+${reais(o.precoCentavos)}</small>` : ''}</button>`).join('')}</div>
       </div>`).join('')}
     <p class="pdv-aviso" data-aviso-var></p>
     <button type="button" class="btn-primary" data-ok>Adicionar (F4)</button>`);
@@ -860,7 +860,7 @@ function abrirOpcoes(prod, qtd) {
     colocarNoRecibo(prod, r.item, qtd, v);
   };
   m.el.querySelector('[data-ok]').onclick = ok;
-  const botoes = [...m.el.querySelectorAll('.pdv-opcao')];
+  const botoes = [...m.el.querySelectorAll('.pdv-opcao:not([disabled])')];
   if (botoes[0]) botoes[0].focus();
   m.teclas = (e) => {
     const i = botoes.indexOf(document.activeElement);
@@ -920,7 +920,7 @@ async function porNaContaDaMesa() {
   if (venda.descontoCentavos || venda.acrescimoCentavos) return showToast('Desconto ou acréscimo não vai para a conta da mesa. Tire o ajuste (F6) e dê o desconto quando fechar a conta da mesa.', 7000);
   const mesa = await escolherMesa('🍽 Pôr na conta de qual mesa?', 'Não cobra agora: os itens entram na conta da mesa e vão para a cozinha. O cliente paga tudo no fim.');
   if (!mesa) return;
-  const itens = venda.itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, obs: i.obs || '', ...(i.variacao ? { variacao: i.variacao } : {}) }));
+  const itens = venda.itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), obs: i.obs || '', ...(i.variacao ? { variacao: i.variacao } : {}) }));
   const total0 = total();
   try {
     const r = await apiMesa({ acao: 'lancar', origem: 'caixa', mesa, chave: `cx${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`, itens });
@@ -1017,7 +1017,7 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
   recibo.pendente = Boolean(salvo);
   // 💵 Pago agora e levar na mesa: a cozinha recebe como "levar na mesa NN · já pago" (não entra na conta da mesa)
   if (levarMesa) {
-    apiMesa({ acao: 'levarMesa', mesa: levarMesa, pedidoId: ref.id, numeroPedido: recibo.numeroPedido, itens: itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, obs: i.obs || '' })) })
+    apiMesa({ acao: 'levarMesa', mesa: levarMesa, pedidoId: ref.id, numeroPedido: recibo.numeroPedido, itens: itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), obs: i.obs || '' })) })
       .then(r => showToast(r.ticketId ? `🍽 Mandado para a cozinha: levar na mesa ${levarMesa} (já pago).` : `🍽 Avise o garçom: levar na mesa ${levarMesa}.`, 5000))
       .catch(err => showToast(`⚠️ Venda feita, mas a cozinha não foi avisada (${err.message}). Avise: levar na mesa ${levarMesa}.`, 9000));
   }

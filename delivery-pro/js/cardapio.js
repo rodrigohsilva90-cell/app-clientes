@@ -22,11 +22,19 @@ export function nomeNoPedido(prod) {
   return sub && !nome.toLowerCase().includes(sub.toLowerCase()) ? `${nome} (${sub})` : nome;
 }
 
+// Opção pausada pelo dono (ex.: sabor que acabou hoje): aparece riscada e não pode ser escolhida
+export const opcaoPausada = (o) => Boolean(o && o.pausada);
+// Grupo obrigatório sem opções suficientes à venda (ex.: todos os sabores pausados): o produto não dá para pedir agora
+export function semOpcaoParaPedir(prod) {
+  return (prod && prod.grupos || []).some(g => (Number(g.minimo) || 0) > (g.opcoes || []).filter(o => !opcaoPausada(o)).length);
+}
+
 export function montarItem(prod, selecoes, loja) {
   const oferta = ofertaDoDia(prod, loja);
   let totalCentavos = oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0;
   const detalhes = [];
   const indices = {}; // { indiceDoGrupo: [indicesDasOpcoes] } -> enviado ao servidor para recalcular o preço
+  const escolhas = []; // as mesmas escolhas pelo NOME: se o dono mudar a ordem ou apagar opções, o servidor acha a certa
   const grupos = prod.grupos || [];
 
   for (let i = 0; i < grupos.length; i++) {
@@ -35,6 +43,8 @@ export function montarItem(prod, selecoes, loja) {
     if (escolhidos.length < (grp.minimo || 0)) {
       return { erro: `Selecione pelo menos ${grp.minimo} em "${grp.titulo}".` };
     }
+    const pausada = escolhidos.find(opcaoPausada);
+    if (pausada) return { erro: `"${pausada.nome}" acabou por enquanto. Escolha outra opção em "${grp.titulo}".` };
     if (escolhidos.length > 0) {
       const precos = escolhidos.map(e => Number(e.precoCentavos) || 0);
       if (grp.regraDePreco === 'MAIOR_VALOR') {
@@ -46,10 +56,11 @@ export function montarItem(prod, selecoes, loja) {
       }
       detalhes.push(`${grp.titulo}: ${escolhidos.map(e => e.nome).join(' / ')}`);
       indices[i] = escolhidos.map(e => (grp.opcoes || []).indexOf(e));
+      escolhas.push({ gi: i, grupo: grp.titulo, opcoes: escolhidos.map(e => e.nome) });
     }
   }
 
   return {
-    item: { produtoId: prod.id, nome: nomeNoPedido(prod), quantidade: 1, unitarioCentavos: totalCentavos, detalhes: oferta ? ['Oferta do dia', ...detalhes] : detalhes, selecoes: indices }
+    item: { produtoId: prod.id, nome: nomeNoPedido(prod), quantidade: 1, unitarioCentavos: totalCentavos, detalhes: oferta ? ['Oferta do dia', ...detalhes] : detalhes, selecoes: indices, ...(escolhas.length ? { escolhas } : {}) }
   };
 }
