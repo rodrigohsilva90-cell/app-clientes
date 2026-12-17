@@ -1092,3 +1092,6 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Canonical/robots/sitemap já usam SITE_URL (feito pela outra sessão, enderecoOficial()).
   Falta na Cloudflare quando a zona ficar ativa: DNS AAAA @ e * (100::, com proxy), rotas rhdelivery.com.br/* e *.rhdelivery.com.br/* → delivery-pro,
   variável SITE_URL=https://rhdelivery.com.br (plain_text, mantida pelo keep_bindings). Firebase: domínio autorizado para o login com Google.
+- 17/12/2026 ~22:20 UTC: v208 publicada (a pedido do dono "Publicar v208") = Worker versão 215 (de6a9b6b-82ea-45bb-8d26-b20aced98964), worker.js sha a3c164d84da03ee1…
+  (cache do app continua v207: só o servidor mudou). Conferido: sha no ar = repositório, 8 bindings, 2 tarefas agendadas, health/pizzacome/lojas/robots 200.
+  Sem SITE_URL ainda: nada muda até ligar o domínio. Voltar: versão 214 (895f317f-6808-46de-bec9-586e9eeae422).
