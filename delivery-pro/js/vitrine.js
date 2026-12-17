@@ -1,6 +1,6 @@
 import { db, auth, formatarCentavos, showToast, esc, WORKER_API_URL } from './config.js';
 import { AppState } from './router.js';
-import { montarItem, ofertaDoDia } from './cardapio.js';
+import { montarItem, ofertaDoDia, opcaoPausada, semOpcaoParaPedir } from './cardapio.js';
 import { avisoCompraSegura } from './ui.js';
 import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanhar.js';
 import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja } from './frete.js';
@@ -274,7 +274,7 @@ function precoMinimo(prod) {
   let total = oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0;
   for (const grp of prod.grupos || []) {
     const minimo = grp.minimo || 0;
-    const precos = (grp.opcoes || []).map(o => Number(o.precoCentavos) || 0).sort((a, b) => a - b);
+    const precos = (grp.opcoes || []).filter(o => !opcaoPausada(o)).map(o => Number(o.precoCentavos) || 0).sort((a, b) => a - b);
     if (!minimo || !precos.length) continue;
     total += grp.regraDePreco === 'SOMA' || !grp.regraDePreco
       ? precos.slice(0, minimo).reduce((a, b) => a + b, 0)
@@ -323,7 +323,7 @@ function renderizarProdutos(dados, modoLayout) {
   }
 
   const idsCategorias = new Set(categorias.map(c => c.id));
-  const emOferta = ativos.filter(p => ofertaDoDia(p, AppState.lojaDados) && !esgotadoAgora(p, AppState.lojaDados));
+  const emOferta = ativos.filter(p => ofertaDoDia(p, AppState.lojaDados) && !esgotadoAgora(p, AppState.lojaDados) && !semOpcaoParaPedir(p));
   const secoes = [
     ...(emOferta.length ? [{ id: '_ofertas', nome: '🔥 Ofertas de hoje', itens: emOferta }] : []),
     ...categorias.map(c => ({ id: c.id, nome: c.nome, itens: ativos.filter(p => p.categoriaId === c.id) })),
@@ -331,21 +331,24 @@ function renderizarProdutos(dados, modoLayout) {
   ].filter(s => s.itens.length);
 
   const urlSegura = (u) => (typeof u === 'string' && /^https:\/\//i.test(u) ? esc(u) : '');
+  // Nomes das opções (sabores, adicionais, bordas...) também entram na busca: "calabresa" acha a pizza
+  const opcoesDaBusca = (prod) => [...new Set((prod.grupos || []).filter(g => g.tipo !== 'cor').flatMap(g => (g.opcoes || []).filter(o => !opcaoPausada(o)).map(o => String(o.nome || '').trim()).filter(Boolean)))].slice(0, 60);
 
   // Cartão de um produto (comSub = mostra a etiqueta da subcategoria, ex. na seção de ofertas)
   const cartaoProduto = (prod, comSub) => {
-          const esgotado = esgotadoAgora(prod, AppState.lojaDados);
+          const esgotado = esgotadoAgora(prod, AppState.lojaDados) || semOpcaoParaPedir(prod);
           const temOpcoes = prod.grupos && prod.grupos.length;
           const foto = urlSegura(prod.imagemUrl);
           const oferta = ofertaDoDia(prod, AppState.lojaDados);
           const preco = temOpcoes ? precoMinimo(prod) : (oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0);
           return `
-            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`.toLowerCase())}" ${esgotado ? 'disabled' : ''}>
+            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${esgotado ? 'disabled' : ''}>
               <div class="vt-foto${foto ? '' : ' sem-foto'}">${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : '<span>🍽️</span>'}${esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
               <div class="vt-produto-info">
                 ${oferta && !esgotado ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
                 <strong>${esc(prod.nome)}</strong>${comSub && prod.subcategoriaNome ? `<small class="vt-sub-tag">${esc(prod.subcategoriaNome)}</small>` : ''}
                 ${prod.descricao ? `<p>${esc(prod.descricao)}</p>` : ''}
+                <small class="vt-achou hidden"></small>
                 ${(() => { const t = (prod.grupos || []).find(g => g.tipo === 'tamanho'); return t ? `<span class="vt-tamanhos">${t.opcoes.map(o => `${esc(o.nome)} <b>${formatarCentavos(o.precoCentavos)}</b>`).join(' · ')}</span>` : ''; })()}
                 <span class="vt-preco${oferta && !esgotado ? ' vt2-of' : ''}">${esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>a partir de</small> ' : ''}${formatarCentavos(preco)}${oferta ? ` <s>${formatarCentavos(oferta.deCentavos)}</s>` : ''}`}</span>
               </div>
@@ -382,12 +385,8 @@ function renderizarProdutos(dados, modoLayout) {
     btn.onclick = () => {
       const prod = ativos.find(p => p.id === btn.dataset.prodId);
       if (!prod) return;
-      // Sem opções e com uma foto só: adiciona direto. Com várias fotos (loja de varejo), abre para ver as fotos
-      if ((!prod.grupos || prod.grupos.length === 0) && !(Array.isArray(prod.fotos) && prod.fotos.length > 1)) {
-        adicionarAoCarrinho(montarItem(prod, {}, AppState.lojaDados).item);
-      } else {
-        abrirModalProduto(prod);
-      }
+      // Sempre abre a tela do produto: foto grande, descrição inteira, quantidade e observação do item
+      abrirModalProduto(prod);
     };
   });
 
@@ -426,14 +425,25 @@ function renderizarProdutos(dados, modoLayout) {
   window.addEventListener('scroll', () => requestAnimationFrame(marcarAba), { passive: true });
 
   // Busca no cardápio
+  // Sem acento e sem diferença de maiúscula ("pao" acha "Pão"); cada palavra pode estar no nome, na descrição
+  // ou numa opção (sabor, adicional). Quando achou só pela opção, o cartão mostra qual foi.
   document.getElementById('vt-busca').oninput = (e) => {
-    const termo = e.target.value.trim().toLowerCase();
+    const palavras = semAcento(e.target.value).split(/\s+/).filter(Boolean);
     let algum = false;
     container.querySelectorAll('.vt-secao').forEach(sec => {
       let visiveis = 0;
       sec.querySelectorAll('[data-busca]').forEach(card => {
-        const mostra = !termo || card.dataset.busca.includes(termo);
+        const base = card.dataset.busca;
+        const ops = (card.dataset.buscaOp || '').split('|');
+        const mostra = !palavras.length || palavras.every(w => base.includes(w) || ops.some(o => o.includes(w)));
         card.classList.toggle('hidden', !mostra);
+        const achou = card.querySelector('.vt-achou');
+        if (achou) {
+          const nomes = (card.dataset.opNomes || '').split('|');
+          const pelaOpcao = mostra && palavras.length ? nomes.filter((n, i) => palavras.some(w => !base.includes(w) && ops[i] && ops[i].includes(w))).slice(0, 3) : [];
+          achou.textContent = pelaOpcao.length ? `Tem: ${pelaOpcao.join(', ')}` : '';
+          achou.classList.toggle('hidden', !pelaOpcao.length);
+        }
         if (mostra) visiveis++;
       });
       sec.querySelectorAll('.vt-subgrupo').forEach(g => g.classList.toggle('hidden', !g.querySelector('[data-busca]:not(.hidden)')));
@@ -477,26 +487,48 @@ function abrirModalProduto(prod) {
       <div class="vt-grupo-opcoes${tamanho || grp.tipo === 'cor' ? ' tamanhos' : ''}">
         <div class="vt2-gr"><span><strong>${esc(grp.titulo)}</strong><small class="vt-grupo-regra">${regra}</small></span><em class="${Number(grp.minimo) > 0 ? 'obrig' : ''}">${Number(grp.minimo) > 0 ? 'Obrigatório' : 'Opcional'}</em></div>
         ${(grp.opcoes || []).map((op, opIdx) => `
-          <label class="vt-opcao">
+          <label class="vt-opcao${opcaoPausada(op) ? ' esgotada vt-opcao-pausada' : ''}">
             <span>
-              <input type="${unico ? 'radio' : 'checkbox'}" name="grp-${idx}" data-grp="${idx}" data-op="${opIdx}" />
-              ${esc(op.nome)}
+              <input type="${unico ? 'radio' : 'checkbox'}" name="grp-${idx}" data-grp="${idx}" data-op="${opIdx}"${opcaoPausada(op) ? ' disabled data-pausada="1"' : ''} />
+              ${esc(op.nome)}${opcaoPausada(op) ? '<small class="vt-opcao-estoque"> · acabou</small>' : ''}
             </span>
             <span class="vt-opcao-preco">${tamanho ? formatarCentavos(op.precoCentavos) : Number(op.precoCentavos) ? `+${formatarCentavos(op.precoCentavos)}` : ''}</span>
           </label>
         `).join('')}
       </div>
     `; }).join('')}
-    <div class="vt-gaveta-rodape"><button class="btn-primary" id="confirmar-item-modal">Adicionar</button></div>
+    <label class="vt-obs-item">
+      <span><strong>Alguma observação?</strong><small id="vt-obs-conta">0/120</small></span>
+      <textarea id="vt-obs-item" rows="2" maxlength="120" placeholder="${lupa ? 'Ex.: embrulhar para presente' : 'Ex.: sem cebola, bem passado'}"></textarea>
+    </label>
+    <div class="vt-gaveta-rodape vt-rodape-qtd">
+      <div class="vt-qtd" role="group" aria-label="Quantidade">
+        <button type="button" id="vt-qtd-menos" aria-label="Diminuir quantidade">−</button>
+        <span id="vt-qtd-num" aria-live="polite">1</span>
+        <button type="button" id="vt-qtd-mais" aria-label="Aumentar quantidade">+</button>
+      </div>
+      <button class="btn-primary" id="confirmar-item-modal">Adicionar</button>
+    </div>
   `;
+  let qtdModal = 1;
   // Preço ao vivo no botão (conta o que já foi escolhido)
   const atualizarBotaoPreco = () => {
     const parcial = montarItem({ ...prod, grupos: (prod.grupos || []).map(g => ({ ...g, minimo: 0 })) }, selecoesAtuais, AppState.lojaDados);
     const b = document.getElementById('confirmar-item-modal');
     const falta = (prod.grupos || []).find((g, i) => Number(g.minimo) > 0 && (selecoesAtuais[i] || []).length < Number(g.minimo));
     if (b && falta) b.textContent = `Escolha: ${falta.titulo}`;
-    else if (b && parcial.item) b.textContent = `Adicionar • ${formatarCentavos(parcial.item.unitarioCentavos)}`;
+    else if (b && parcial.item) b.textContent = `Adicionar ${qtdModal} • ${formatarCentavos(parcial.item.unitarioCentavos * qtdModal)}`;
   };
+  const mudarQtd = (d) => {
+    qtdModal = Math.min(50, Math.max(1, qtdModal + d));
+    document.getElementById('vt-qtd-num').textContent = qtdModal;
+    document.getElementById('vt-qtd-menos').disabled = qtdModal <= 1;
+    atualizarBotaoPreco();
+  };
+  document.getElementById('vt-qtd-menos').onclick = () => mudarQtd(-1);
+  document.getElementById('vt-qtd-mais').onclick = () => mudarQtd(1);
+  document.getElementById('vt-qtd-menos').disabled = true;
+  document.getElementById('vt-obs-item').oninput = (e) => { document.getElementById('vt-obs-conta').textContent = `${e.target.value.length}/120`; };
 
   // Estoque por tamanho/cor: tira da escolha o que acabou (considerando o que já foi escolhido no outro grupo)
   const atualizarDisponiveis = () => {
@@ -513,6 +545,7 @@ function abrirModalProduto(prod) {
     content.querySelectorAll('input[data-grp]').forEach(inp => {
       const gi = Number(inp.dataset.grp);
       if (gi !== iT && gi !== iC) return;
+      if (inp.dataset.pausada) return;
       const n = disp(gi, gs[gi].opcoes[Number(inp.dataset.op)].nome);
       const lab = inp.closest('.vt-opcao');
       inp.disabled = n <= 0;
@@ -574,7 +607,8 @@ function abrirModalProduto(prod) {
       showToast(resultado.erro);
       return;
     }
-    adicionarAoCarrinho(resultado.item);
+    const obs = document.getElementById('vt-obs-item').value.replace(/\s+/g, ' ').trim().slice(0, 120);
+    adicionarAoCarrinho({ ...resultado.item, ...(obs ? { obs } : {}) }, qtdModal);
     modal.classList.add('hidden');
   };
 }
@@ -636,7 +670,7 @@ function abrirLupa(fotos, inicio, nome) {
 // ---- Recompra rápida: "Pedir de novo" o último pedido feito neste aparelho ----
 const CHAVE_ULTIMO = (lojaId) => `ultimo_pedido_${lojaId}`;
 function guardarUltimoPedido(itens) {
-  try { localStorage.setItem(CHAVE_ULTIMO(AppState.lojaId), JSON.stringify({ em: Date.now(), itens: itens.map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, selecoes: i.selecoes || {} })) })); } catch (_) {}
+  try { localStorage.setItem(CHAVE_ULTIMO(AppState.lojaId), JSON.stringify({ em: Date.now(), itens: itens.map(i => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), ...(i.obs ? { obs: i.obs } : {}) })) })); } catch (_) {}
 }
 // Remonta itens (produtoId + escolhas) com o cardápio e os preços de HOJE.
 // Produto apagado/esgotado ou opção que não existe mais fica de fora (conta em "fora").
@@ -650,15 +684,30 @@ function remontarItens(lista, dados) {
     if (!prod) { fora.push(it.nome || 'item'); continue; }
     const selecoes = {};
     let valido = true;
-    Object.entries(it.selecoes || {}).forEach(([gi, idxs]) => {
-      const grupo = (prod.grupos || [])[Number(gi)];
-      const opcoes = (Array.isArray(idxs) ? idxs : []).map(n => grupo && grupo.opcoes && grupo.opcoes[n]);
-      if (!grupo || opcoes.some(o => !o)) valido = false;
-      else selecoes[gi] = opcoes;
-    });
+    if (Array.isArray(it.escolhas) && it.escolhas.length) {
+      // Guardado pelo NOME: acha o grupo e a opção certos mesmo se o dono mudou a ordem ou apagou outra opção
+      const norm = (t) => String(t || '').trim().toLowerCase();
+      const gs = prod.grupos || [];
+      it.escolhas.forEach(e => {
+        const dica = gs[Number(e && e.gi)];
+        const gi = dica && norm(dica.titulo) === norm(e.grupo) ? Number(e.gi) : gs.findIndex(g => norm(g.titulo) === norm(e && e.grupo));
+        const grupo = gs[gi];
+        const opcoes = (Array.isArray(e && e.opcoes) ? e.opcoes : []).map(nome => grupo && (grupo.opcoes || []).find(o => norm(o.nome) === norm(nome)));
+        if (!grupo || !opcoes.length || opcoes.some(o => !o)) valido = false;
+        else selecoes[gi] = opcoes;
+      });
+    } else {
+      Object.entries(it.selecoes || {}).forEach(([gi, idxs]) => {
+        const grupo = (prod.grupos || [])[Number(gi)];
+        const opcoes = (Array.isArray(idxs) ? idxs : []).map(n => grupo && grupo.opcoes && grupo.opcoes[n]);
+        if (!grupo || opcoes.some(o => !o)) valido = false;
+        else selecoes[gi] = opcoes;
+      });
+    }
     const r = valido ? montarItem(prod, selecoes, AppState.lojaDados) : { erro: true };
     if (r.erro) { fora.push(it.nome || prod.nome); continue; }
-    const novo = { ...r.item, quantidade: Math.min(50, Math.max(1, Number(it.quantidade) || 1)) };
+    const obs = typeof it.obs === 'string' ? it.obs.slice(0, 120) : '';
+    const novo = { ...r.item, ...(obs ? { obs } : {}), quantidade: Math.min(50, Math.max(1, Number(it.quantidade) || 1)) };
     if (it.unitarioCentavos != null && Number(it.unitarioCentavos) !== novo.unitarioCentavos) mudou.push(novo.nome);
     itens.push(novo);
   }
@@ -712,16 +761,17 @@ function mostrarPedirDeNovo(dados) {
   };
 }
 
-function adicionarAoCarrinho(item) {
-  // Mesmo produto com as mesmas escolhas: soma a quantidade em vez de criar outra linha
-  const igual = carrinho.find(i => i.produtoId === item.produtoId && JSON.stringify(i.selecoes || {}) === JSON.stringify(item.selecoes || {}) && i.unitarioCentavos === item.unitarioCentavos);
-  if (igual && igual.quantidade < 50) igual.quantidade += 1;
-  else carrinho.push(item);
+function adicionarAoCarrinho(item, qtd = 1) {
+  qtd = Math.min(50, Math.max(1, Number(qtd) || 1));
+  // Mesmo produto com as mesmas escolhas e a mesma observação: soma a quantidade em vez de criar outra linha
+  const igual = carrinho.find(i => i.produtoId === item.produtoId && JSON.stringify(i.selecoes || {}) === JSON.stringify(item.selecoes || {}) && i.unitarioCentavos === item.unitarioCentavos && (i.obs || '') === (item.obs || ''));
+  if (igual) igual.quantidade = Math.min(50, igual.quantidade + qtd);
+  else carrinho.push({ ...item, quantidade: qtd });
   localStorage.setItem(chaveCarrinho(), JSON.stringify(carrinho));
   atualizarBarraCarrinho();
   try { navigator.vibrate && navigator.vibrate(40); } catch (_) {}
-  showToast(`${item.nome} adicionado!`);
-  rastrear('AddToCart', { valorCentavos: item.unitarioCentavos, itens: [{ id: item.produtoId, nome: item.nome, quantidade: 1, unitarioCentavos: item.unitarioCentavos }] });
+  showToast(qtd > 1 ? `${qtd}x ${item.nome} adicionado!` : `${item.nome} adicionado!`);
+  rastrear('AddToCart', { valorCentavos: item.unitarioCentavos * qtd, itens: [{ id: item.produtoId, nome: item.nome, quantidade: qtd, unitarioCentavos: item.unitarioCentavos }] });
 }
 
 function atualizarBarraCarrinho() {
@@ -1024,6 +1074,7 @@ function abrirModalCheckout() {
           <div class="chk-item-nome">
             <strong>${esc(item.nome)}</strong>
             ${(item.detalhes || []).length ? `<small>${esc(item.detalhes.join(' | '))}</small>` : ''}
+            ${item.obs ? `<small class="chk-item-obs">📝 ${esc(item.obs)}</small>` : ''}
             <span class="chk-item-preco">${formatarCentavos(item.unitarioCentavos * item.quantidade)}</span>
           </div>
           <div class="chk-qtd" role="group" aria-label="Quantidade de ${esc(item.nome)}">
@@ -1891,7 +1942,7 @@ function abrirModalCheckout() {
           observacao: document.getElementById('chk-obs').value.trim().slice(0, 200),
           ...(docNota.numero ? { cpfCnpj: docNota.numero } : {}),
           origem: origemDoPedido(),
-          itens: carrinho.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }))
+          itens: carrinho.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), ...(i.obs ? { obs: i.obs } : {}) }))
         })
       });
       const resultado = await resp.json().catch(() => ({}));

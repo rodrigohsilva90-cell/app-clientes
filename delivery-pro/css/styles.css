@@ -4379,3 +4379,25 @@ html.mb-noite .mb-aviso-topo.pausa .btn-outline-sm { background: #fff; color: #1
 html.mb-noite .mb-prox-pag { background: #0b1f3a; border-color: #60a5fa; color: #e2e8f0; }
 @media (prefers-color-scheme: dark) { .dp-pagar-equipe { background: #2a1d05; color: #fde68a; } .dp-pe-lista small, .dp-pagar-equipe .tm-link { color: #fcd34d; } }
 .eq-combinado button[type="submit"] { width: 100%; margin-top: 14px; }
+
+/* ---- Cardápio: busca nas opções, opção que acabou, quantidade e observação do item ---- */
+.vt-achou { display: block; font-size: 12px; font-weight: 600; color: var(--primary, #16a34a); margin-top: 2px; }
+.vt-opcao-pausada .vt-opcao-estoque { color: var(--text-muted); font-weight: 600; }
+.vt-obs-item { display: block; margin-top: 14px; }
+.vt-obs-item > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.vt-obs-item small { color: var(--text-muted); font-size: 12px; }
+.vt-obs-item textarea { width: 100%; resize: vertical; min-height: 54px; font: inherit; font-size: 15px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); box-sizing: border-box; }
+.vt-rodape-qtd { display: flex; gap: 10px; align-items: center; }
+.vt-rodape-qtd .btn-primary { flex: 1; width: auto; }
+.vt-qtd { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 14px; min-height: 52px; background: var(--surface); flex: none; }
+.vt-qtd button { width: 44px; height: 52px; border: 0; background: none; color: var(--text); font-size: 24px; font-weight: 700; cursor: pointer; }
+.vt-qtd button:disabled { opacity: .3; cursor: default; }
+.vt-qtd span { min-width: 26px; text-align: center; font-weight: 700; font-size: 17px; }
+.chk-item-obs { display: block; font-style: italic; }
+.gc-opcao.gc-opcao-pausa { grid-template-columns: 1fr 90px auto auto; }
+.gc-opcao.pausada input[data-ocampo="nome"] { text-decoration: line-through; opacity: .6; }
+.gc-pausar { white-space: nowrap; }
+.gc-pausar.on { border-color: #f59e0b; color: #b45309; background: rgba(245,158,11,.12); font-weight: 700; }
+.gc2-pausadas { display: block; color: #b45309; font-weight: 700; font-size: 11.5px; }
+.pdv-opcao.pausada, .pdv-opcao:disabled { opacity: .45; text-decoration: line-through; cursor: not-allowed; }
+.gm-opcao.pausada { opacity: .45; text-decoration: line-through; }
