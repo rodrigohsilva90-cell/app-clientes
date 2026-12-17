@@ -10,6 +10,11 @@ export default {
     const url = new URL(request.url);
     const pathParts = url.pathname.split('/').filter(Boolean);
 
+    // 0. Domínio próprio (SITE_URL, ex.: https://rhdelivery.com.br): www.dominio → dominio;
+    //    pizzacome.dominio → dominio/pizzacome (atalho com o nome da loja na frente). O endereço antigo continua funcionando.
+    const redir = redirecionarDominio(env, url, request.method);
+    if (redir) return redir;
+
     // 1. CORS Preflight para chamadas da API
     if (request.method === 'OPTIONS') {
       return new Response(null, {
@@ -6158,6 +6163,23 @@ function personalizarCasca(html, pub, slug, url, base = url.origin) {
 function enderecoOficial(env, url) {
   const v = String((env && env.SITE_URL) || '').trim().replace(/\/+$/, '');
   return /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(v) ? v.toLowerCase() : url.origin;
+}
+
+// Atalhos do domínio próprio (só GET/HEAD; o resto segue normal)
+function redirecionarDominio(env, url, metodo) {
+  if (metodo !== 'GET' && metodo !== 'HEAD') return null;
+  const oficial = enderecoOficial(env, url);
+  if (oficial === url.origin) return null;
+  let base;
+  try { base = new URL(oficial).hostname; } catch (_) { return null; }
+  const host = url.hostname.toLowerCase();
+  if (!host.endsWith('.' + base)) return null;
+  const sub = host.slice(0, -(base.length + 1));
+  if (sub === 'www') return Response.redirect(`${oficial}${url.pathname}${url.search}`, 301);
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(sub)) return null;
+  const p = url.pathname;
+  const caminho = p === '/' ? `/${sub}` : (p === `/${sub}` || p.startsWith(`/${sub}/`)) ? p : `/${sub}${p}`;
+  return Response.redirect(`${oficial}${caminho}${url.search}`, 302);
 }
 
 function robotsTxt(env, url) {

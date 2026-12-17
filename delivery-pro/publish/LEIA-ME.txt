@@ -1084,3 +1084,11 @@ v207 — a v206 acima, refeita em cima do que estava no ar. Enquanto eu ia publi
   Diferença para o que estava no ar: só sw.js (nome do cache), js/indicadores.js (as/os) e o acerto do motoboy (data do pagamento).
   Conferido: sha no ar = sha do repositório, 8 bindings, 2 tarefas agendadas, health 200, /pizzacome 200, sw.js e indicadores.js iguais ao repositório.
   Voltar: versão 213 (3a12d54a-d178-42e6-9697-b53863a7c7c0).
+
+v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" escolhido pelo dono:
+  endereço da loja = https://rhdelivery.com.br/<slug>; https://<slug>.rhdelivery.com.br → 302 para rhdelivery.com.br/<slug> (mantém o resto do caminho e ?...);
+  www.rhdelivery.com.br → 301 para rhdelivery.com.br. Endereço antigo (workers.dev) continua funcionando.
+  worker/index.js: redirecionarDominio() no começo do fetch; só age quando a variável SITE_URL do Worker existe (sem ela, nada muda).
+  Canonical/robots/sitemap já usam SITE_URL (feito pela outra sessão, enderecoOficial()).
+  Falta na Cloudflare quando a zona ficar ativa: DNS AAAA @ e * (100::, com proxy), rotas rhdelivery.com.br/* e *.rhdelivery.com.br/* → delivery-pro,
+  variável SITE_URL=https://rhdelivery.com.br (plain_text, mantida pelo keep_bindings). Firebase: domínio autorizado para o login com Google.
