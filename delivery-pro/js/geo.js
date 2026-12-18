@@ -295,6 +295,61 @@ export async function carregarDistanciasRuas(pontos) {
   try { return await tarefa; } finally { emAndamento.delete(coords); }
 }
 
+// ⏱ PREVISÃO DE CHEGADA (tempo pelas ruas de onde o motoboy está até cada parada, na ordem da rota).
+// Uma chamada só (/route com todas as paradas, sem o desenho) no mesmo servidor gratuito da rota.
+// Guarda 60 s (pontos arredondados ~100 m); depois de uma falha espera 2 min (o servidor pede uso leve).
+// Os tempos do servidor são de carro; para a moto é uma estimativa (por isso a tela mostra uma faixa).
+export const PARADA_SEG = 180;       // tempo médio entregando em cada parada antes (hipótese: 3 min)
+const VELOCIDADE_RETA = 20 / 3.6;    // sem servidor: 20 km/h ...
+const FATOR_RUAS = 1.4;              // ... sobre a linha reta x 1,4 (as ruas dão 1,4 a 1,7 vez a reta em Resende)
+const temposGuardados = new Map();   // chave -> { trechos, em }
+let temposFalhouEm = 0;
+const chaveTempo = (p) => `${Number(p.lng).toFixed(3)},${Number(p.lat).toFixed(3)}`;
+// Segundos de cada trecho (ponto 0 -> 1, 1 -> 2...) pelas ruas, ou null.
+export async function buscarTemposParadas(pontos) {
+  const ps = (pontos || []).filter(pontoOk);
+  if (ps.length < 2 || ps.length !== (pontos || []).length || ps.length > 25) return null;
+  const chave = ps.map(chaveTempo).join(';');
+  const g = temposGuardados.get(chave);
+  if (g && Date.now() - g.em < 60000) return g.trechos;
+  if (Date.now() - temposFalhouEm < 2 * 60000) return null;
+  const coords = ps.map(chavePonto).join(';');
+  for (const base of SERVIDORES_ROTA) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+    try {
+      const r = await fetch(`${base}/${coords}?overview=false&alternatives=false&steps=false`, ctl ? { signal: ctl.signal } : undefined);
+      if (!r.ok) continue;
+      const d = await r.json();
+      const legs = d && d.code === 'Ok' && d.routes && d.routes[0] && d.routes[0].legs;
+      if (!Array.isArray(legs) || legs.length !== ps.length - 1 || !legs.every(l => Number.isFinite(l.duration) && l.duration >= 0)) continue;
+      const trechos = legs.map(l => l.duration);
+      if (temposGuardados.size > 30) temposGuardados.delete(temposGuardados.keys().next().value);
+      temposGuardados.set(chave, { trechos, em: Date.now() });
+      return trechos;
+    } catch (_) { /* tenta o próximo servidor */ } finally { if (timer) clearTimeout(timer); }
+  }
+  temposFalhouEm = Date.now();
+  return null;
+}
+// Sem servidor: estimativa pela linha reta (mesmos trechos).
+export function temposEmLinhaReta(pontos) {
+  const ps = (pontos || []).filter(pontoOk);
+  return ps.slice(1).map((b, i) => (calcularDistanciaMetros(ps[i].lat, ps[i].lng, b.lat, b.lng) * FATOR_RUAS) / VELOCIDADE_RETA);
+}
+// Tempo acumulado até cada parada: soma os trechos e o tempo entregando nas paradas que vêm antes.
+export function previsaoDasParadas(trechosSeg, paradaSeg = PARADA_SEG) {
+  let t = 0;
+  return (trechosSeg || []).map((s, i) => { t += (Number(s) || 0) + (i > 0 ? paradaSeg : 0); return Math.round(t); });
+}
+// Faixa para mostrar (o tempo do servidor é o mais cedo; até +30% e +2 min pelo trânsito, semáforos e portão).
+export function faixaPrevisao(seg) {
+  const s = Math.max(0, Number(seg) || 0);
+  const min = Math.max(1, Math.round(s / 60));
+  const max = Math.max(min + 2, Math.round((s * 1.3 + 120) / 60));
+  return { min, max, folgaSeg: (max - min) * 60 };
+}
+
 // Devolve [{lat,lng}...] ou null.
 export async function buscarRota(a, b) {
   const rota = await rotaDoTrecho(a, b);

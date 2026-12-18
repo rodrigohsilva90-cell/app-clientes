@@ -4184,6 +4184,16 @@ function igualSeguro(a, b) {
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
+// ⏱ Hora prevista (ISO) a partir do "faltam X s" do motoboy e da hora em que a posição chegou; null sem previsão.
+function previsaoEmDoPedido(c, gpsAtualizadoEm, agoraMs) {
+  if (!c || c.chegou || c.naLoja) return null;
+  const envio = Date.parse(gpsAtualizadoEm || '');
+  const falta = Number(c.faltaSeg);
+  if (!Number.isFinite(envio) || c.faltaSeg === undefined || c.faltaSeg === null || !Number.isFinite(falta) || falta < 0 || falta > 4 * 3600) return null;
+  const idadeMs = agoraMs - envio;
+  if (idadeMs < -60000 || idadeMs > 15 * 60000) return null;
+  return new Date(envio + falta * 1000).toISOString();
+}
 async function acompanharPedido(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -4204,10 +4214,17 @@ async function acompanharPedido(request, env) {
     if (!dono) for (const k of CAMPOS_PESSOAIS) delete saida[k];
     // o chat só precisa saber que há um entregador
     if (saida.motoboyId) saida.motoboyId = 'sim';
-    // sem a chave: a posição do motoboy perto da casa mostraria o endereço; fica só "está chegando" e quantas paradas faltam
+    // ⏱ Previsão de chegada: o app do motoboy manda "faltam X s" contados do envio da posição (gpsAtualizadoEm).
+    // Aqui vira a hora prevista (previsaoEm), pelo relógio do servidor. Posição com mais de 15 min: sem previsão.
+    if (saida.motoboyCoords) {
+      const previsaoEm = previsaoEmDoPedido(saida.motoboyCoords, p.gpsAtualizadoEm, Date.now());
+      const { faltaSeg, ...resto } = saida.motoboyCoords;
+      saida.motoboyCoords = { ...resto, ...(previsaoEm ? { previsaoEm } : {}) };
+    }
+    // sem a chave: a posição do motoboy perto da casa mostraria o endereço; fica só "está chegando", quantas paradas faltam e a hora prevista
     if (saida.motoboyCoords && !dono) {
       const c = saida.motoboyCoords;
-      saida.motoboyCoords = { ...(c.naLoja ? { naLoja: true } : {}), ...(c.chegou ? { chegou: true } : {}), ...(Number(c.antes) >= 1 ? { antes: Number(c.antes) } : {}) };
+      saida.motoboyCoords = { ...(c.naLoja ? { naLoja: true } : {}), ...(c.chegou ? { chegou: true } : {}), ...(Number(c.antes) >= 1 ? { antes: Number(c.antes) } : {}), ...(c.previsaoEm ? { previsaoEm: c.previsaoEm } : {}) };
     }
     return jsonResponse({ pedido: saida, completo: dono });
   } catch (err) {

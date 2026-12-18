@@ -573,6 +573,8 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .mb-recebedor { font-size: 14px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 6px 8px; margin: 6px 0; }
 .mb-bairro { font-size: 17px; font-weight: 800; letter-spacing: .5px; margin: 8px 0 0; }
 .acomp-parada { display: flex; gap: 8px; flex-direction: column; border: 1px solid #bfdbfe; background: #eff6ff; }
+.acomp-previsao { display: flex; gap: 4px; flex-direction: column; border: 1px solid #c7d2fe; background: #eef2ff; font-size: 16px; }
+.acomp-previsao span { font-size: 14px; color: var(--text-muted); }
 .acomp-parada span { font-size: 14px; color: var(--text-muted); }
 .conc-ocorrencia { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .conc-ocorrencia-botoes { display: flex; gap: 6px; }
@@ -3025,7 +3027,8 @@ button.cl2-lgpd { min-height: 44px; border: 1.5px solid var(--border); backgroun
 .ac2-tot-g { font-size: 18px; color: var(--text); border-top: 1px dashed var(--border); margin-top: 4px; padding-top: 8px; }
 .ac2-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ac2-chip { background: var(--bg); border-radius: 99px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; max-width: 100%; overflow-wrap: anywhere; }
-.ac2 .acomp-chegando, .ac2 .acomp-parada, .ac2 .acomp-tentativa { border: none; border-radius: 16px; }
+.ac2 .acomp-chegando, .ac2 .acomp-parada, .ac2 .acomp-tentativa, .ac2 .acomp-previsao { border: none; border-radius: 16px; }
+:root[data-theme="dark"] .acomp-previsao { background: rgba(99,102,241,.18); color: #c7d2fe; }
 .ac2 .acomp-chegando { background: #dcfce7; }
 .ac2 .acomp-retirada { border: 2px solid var(--primary); border-radius: 20px; }
 .ac2 .card:has(> .ac2-aj) { padding: 0; background: none; box-shadow: none; }

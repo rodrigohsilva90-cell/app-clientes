@@ -5,7 +5,7 @@
 // (o aparelho que fez o pedido guarda; o link que a loja manda leva em #k=...).
 import { db, formatarCentavos, esc, showToast } from './config.js';
 import { AppState } from './router.js';
-import { criarMapaRastreamento, criarMarcadorMoto, criarLinhaRota } from './geo.js';
+import { criarMapaRastreamento, criarMarcadorMoto, criarLinhaRota, faixaPrevisao } from './geo.js';
 import { cartaoNotificacao } from './push-cliente.js';
 import { avisoCompraSegura } from './ui.js';
 import { criarChatEntrega } from './chat-entrega.js';
@@ -88,6 +88,7 @@ export function iniciarAcompanhamento(pedidoId) {
     <div class="card hidden acomp-chegando" id="acomp-chegando">🏁 <strong>O entregador está chegando ao seu endereço!</strong><span>Fique de olho no portão ou no interfone.</span></div>
     <div class="card hidden acomp-retirada" id="acomp-retirada"></div>
     <div class="card hidden acomp-tentativa" id="acomp-tentativa"></div>
+    <div class="card hidden acomp-previsao" id="acomp-previsao" aria-live="polite"></div>
     <div class="card hidden acomp-parada" id="acomp-parada"></div>
     <div class="card hidden" id="acomp-mapa-card">
       <div class="ac2-bt"><span class="ac2-n ac2-ve" aria-hidden="true">🛵</span><span><b>Entregador a caminho</b></span></div>
@@ -152,6 +153,9 @@ export function iniciarAcompanhamento(pedidoId) {
       }
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.pedido) throw new Error(d.erro || 'falha');
+      // ⏱ diferença entre o relógio do servidor e o do celular (para o "daqui a X min" da previsão)
+      const horaServidor = Date.parse(r.headers.get('date') || '');
+      if (Number.isFinite(horaServidor)) desvioRelogio = horaServidor - Date.now();
       falhas = 0;
       encontrado = true;
       const texto = JSON.stringify(d.pedido);
@@ -560,7 +564,38 @@ function desenharIdadePosicao() {
   el.textContent = s < 60 ? `Posição atualizada há ${s} s` : `Posição atualizada há ${Math.round(s / 60)} min (o sinal do entregador pode estar fraco)`;
 }
 
+// ⏱ PREVISÃO DE CHEGADA: o app do motoboy calcula pelas ruas, na ordem das entregas; o servidor manda a hora (previsaoEm).
+// Mostra uma faixa (o tempo das ruas é o mais cedo; trânsito, semáforo e portão somam). Some quando ele está chegando.
+let desvioRelogio = 0;   // hora do servidor menos a hora deste celular
+let previsaoAtual = null;
+let relogioPrevisao = null;
+function renderPrevisao(p) {
+  const c = p.motoboyCoords || {};
+  const em = c.previsaoEm && c.previsaoEm.toMillis ? c.previsaoEm.toMillis() : NaN;
+  const perto = c.chegou || (p.destinoCoords && Number.isFinite(c.lat) && distanciaMetros(c, p.destinoCoords) <= 50);
+  previsaoAtual = p.status === 'entrega' && !perto && Number.isFinite(em) ? { em, antes: Number(c.antes) || 0 } : null;
+  if (previsaoAtual && !relogioPrevisao) relogioPrevisao = setInterval(desenharPrevisao, 30000);
+  desenharPrevisao();
+}
+function textoPrevisao(previsao, agoraServidor, fuso = 'America/Sao_Paulo') {
+  if (!previsao) return '';
+  const falta = (previsao.em - agoraServidor) / 1000;
+  if (falta <= 60) return '⏱️ <strong>Deve chegar nos próximos minutos.</strong><span>Fique de olho no portão e no telefone.</span>';
+  const f = faixaPrevisao(falta);
+  const hora = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: fuso });
+  const ini = hora(agoraServidor + f.min * 60000), fim = hora(agoraServidor + f.max * 60000);
+  const antes = previsao.antes >= 1 ? `, já contando ${previsao.antes === 1 ? 'a entrega' : `as ${previsao.antes} entregas`} antes da sua` : '';
+  return `⏱️ <strong>Previsão de chegada: ${ini === fim ? `por volta de ${ini}` : `entre ${ini} e ${fim}`}</strong><span>Daqui a uns ${f.min} a ${f.max} min${antes}. É uma estimativa pelas ruas e pode mudar com o trânsito.</span>`;
+}
+function desenharPrevisao() {
+  const el = document.getElementById('acomp-previsao');
+  if (!el) { clearInterval(relogioPrevisao); relogioPrevisao = null; return; }
+  el.classList.toggle('hidden', !previsaoAtual);
+  if (previsaoAtual) el.innerHTML = textoPrevisao(previsaoAtual, Date.now() + desvioRelogio, (AppState.lojaDados && AppState.lojaDados.fusoHorario) || 'America/Sao_Paulo');
+}
+
 function renderMapa(p) {
+  renderPrevisao(p);
   const card = document.getElementById('acomp-mapa-card');
   if (!card) return;
   const coords = p.motoboyCoords;

@@ -10,6 +10,13 @@ import { collection, query, where, onSnapshot, getDocs } from 'https://www.gstat
 const CORES = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#4b5563', '#65a30d', '#c2410c'];
 const RESERVA_VALIDA_MS = 90 * 60 * 1000;
 const ms = (t) => (t && t.toMillis ? t.toMillis() : (t ? Date.parse(t) || 0 : 0));
+// ⏱ Hora prevista de chegada que o app do motoboy calcula (faltaSeg contado do envio da posição); '' sem previsão
+const horaPrevista = (p) => {
+  const c = p && p.motoboyCoords;
+  const envio = ms(p && p.gpsAtualizadoEm);
+  if (!c || c.chegou || c.naLoja || !Number.isFinite(Number(c.faltaSeg)) || !envio || Date.now() - envio > 15 * 60000) return '';
+  return new Date(envio + Number(c.faltaSeg) * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+};
 const km = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m)} m`);
 const haQuanto = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `há ${Math.max(1, s)} s` : `há ${Math.round(s / 60)} min`; };
 
@@ -127,7 +134,7 @@ export async function abrirMapaFrota({ concluidosHoje = () => [] } = {}) {
         c.paradas.forEach(x => x.remove());
         c.paradas = lista.filter(p => coordsValidas(p.destinoCoords)).map((p, i) => L.circleMarker([p.destinoCoords.lat, p.destinoCoords.lng], { radius: 9, color: cor, fillColor: '#fff', fillOpacity: 1, weight: 3 })
           .addTo(mapa).bindTooltip(`${i + 1}`, { permanent: true, direction: 'center', className: 'frota-num' })
-          .bindPopup(`<strong>#${esc(p.numeroPedido || '')}</strong> · ${esc(String(p.clienteNome || '').split(/\s+/)[0])}<br/>${esc(p.enderecoPartes && p.enderecoPartes.bairro ? p.enderecoPartes.bairro : p.enderecoTexto || '')}`));
+          .bindPopup(`<strong>#${esc(p.numeroPedido || '')}</strong> · ${esc(String(p.clienteNome || '').split(/\s+/)[0])}<br/>${esc(p.enderecoPartes && p.enderecoPartes.bairro ? p.enderecoPartes.bairro : p.enderecoTexto || '')}${horaPrevista(p) ? `<br/>⏱️ previsão ${horaPrevista(p)}` : ''}`));
         // Depois do próximo cliente: tracejado entre as outras paradas da bag, também pelas ruas
         // (busca o caminho só quando as paradas mudam; enquanto isso, ou sem internet, fica em linha reta)
         const paradas = comDestino.map(p => p.destinoCoords);
@@ -166,7 +173,7 @@ export async function abrirMapaFrota({ concluidosHoje = () => [] } = {}) {
       if (lista.length && lista.every(p => p.motoboyCoords && p.motoboyCoords.naLoja)) {
         status = `🏪 Na loja montando a rota: <strong>${lista.length}</strong> na bag (ainda não saiu; os clientes não foram avisados)`;
       } else if (lista.length) {
-        status = `🛵 ${lista.length} na bag · próxima: <strong>#${esc(prox.numeroPedido || '')}</strong> ${esc(prox.enderecoPartes && prox.enderecoPartes.bairro ? prox.enderecoPartes.bairro : '')}${dist != null ? ` · faltam ${km(dist)}` : ''}`;
+        status = `🛵 ${lista.length} na bag · próxima: <strong>#${esc(prox.numeroPedido || '')}</strong> ${esc(prox.enderecoPartes && prox.enderecoPartes.bairro ? prox.enderecoPartes.bairro : '')}${dist != null ? ` · faltam ${km(dist)}` : ''}${horaPrevista(prox) ? ` · chega ~${horaPrevista(prox)}` : ''}`;
         status += !pos ? '<small class="frota-velho">📡 Esperando o GPS do celular dele</small>'
           : pos.foraDoApp ? `<small class="frota-velho">📱 Saiu do Delivery Pro ${haQuanto(pos.em)} (Google Maps/Waze?): posição parada até ele voltar ao app</small>`
           : `<small class="${sinalVelho ? 'frota-velho' : ''}">📡 GPS ${haQuanto(pos.em)}${sinalVelho ? ' (sem sinal ou app fechado?)' : ''}</small>`;
