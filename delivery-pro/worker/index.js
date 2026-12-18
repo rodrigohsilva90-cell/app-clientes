@@ -974,7 +974,7 @@ async function validarCupomPublico(request, env) {
 // DESLIGADA até existirem as duas coisas: um provedor configurado no Worker (variáveis abaixo) E a loja ligar
 // "Pedir código do WhatsApp" no cashback. Nenhum serviço foi contratado; o código está pronto para 2 opções:
 //  - CODIGO_PROVEDOR=whatsapp: API oficial do WhatsApp (Meta Cloud API). Precisa de WHATSAPP_TOKEN, WHATSAPP_PHONE_ID e
-//    WHATSAPP_TEMPLATE (modelo de "autenticação" aprovado na Meta, com 1 parâmetro = o código; idioma pt_BR).
+//    WHATSAPP_TEMPLATE_CODIGO (modelo de "autenticação" aprovado na Meta, com 1 parâmetro = o código; idioma pt_BR).
 //  - CODIGO_PROVEDOR=twilio: Twilio Verify (SMS ou WhatsApp). Precisa de TWILIO_SID, TWILIO_TOKEN, TWILIO_VERIFY_SID
 //    e, opcional, TWILIO_CANAL=sms|whatsapp (padrão sms).
 // Sempre também CODIGO_SEGREDO (texto aleatório longo) para assinar a confirmação guardada no aparelho do cliente.
@@ -983,7 +983,7 @@ const CONFIRMACAO_VALIDA_DIAS = 30;    // depois de confirmado, o aparelho não 
 function provedorCodigo(env) {
   if (!env || !env.CODIGO_SEGREDO || String(env.CODIGO_SEGREDO).length < 24) return null;
   const p = String(env.CODIGO_PROVEDOR || '').toLowerCase();
-  if (p === 'whatsapp' && env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE) return 'whatsapp';
+  if (p === 'whatsapp' && env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE_CODIGO) return 'whatsapp';
   if (p === 'twilio' && env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_VERIFY_SID) return 'twilio';
   return null;
 }
@@ -1004,7 +1004,7 @@ async function enviarCodigoProvedor(env, whatsapp, codigo) {
   if (prov === 'whatsapp') {
     const r = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(env.WHATSAPP_PHONE_ID)}/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.WHATSAPP_TOKEN}` },
-      body: JSON.stringify({ messaging_product: 'whatsapp', to: numeroE164(whatsapp).slice(1), type: 'template', template: { name: env.WHATSAPP_TEMPLATE, language: { code: 'pt_BR' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: numeroE164(whatsapp).slice(1), type: 'template', template: { name: env.WHATSAPP_TEMPLATE_CODIGO, language: { code: 'pt_BR' },
         components: [{ type: 'body', parameters: [{ type: 'text', text: codigo }] }, { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: codigo }] }] } })
     });
     if (!r.ok) throw new Error(`whatsapp ${r.status}`);
@@ -3059,6 +3059,8 @@ async function pinDono(request, env) {
     }
     // verificar: no máximo 8 tentativas a cada 10 minutos por pessoa (evita "chutar" o PIN)
     if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
+    // PIN em branco não conta como tentativa errada (M5)
+    if (!pin) throw new ErroPedido('Digite o PIN do supervisor.', 400);
     const sec = await fs.ler(caminho);
     if (!sec) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
     const ok = /^\d{4,6}$/.test(pin) && (await hashPin(sec.sal, pin)) === sec.hash;
@@ -4222,8 +4224,15 @@ async function chaveEndereco(partes) {
   const rua = String(partes.rua || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/^(rua|r|avenida|av|travessa|tv|alameda|al|estrada|est|rodovia|rod|praca|pca)\b\.?\s*/, '').replace(/[^a-z0-9]/g, '');
   const num = String(partes.numero || '').replace(/\D/g, '').replace(/^0+/, '');
-  if (rua.length < 3 || !num) return null;
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${rua}|${num}`)));
+  if (!rua || !num) return null;
+  // Rua de nome curto ("Rua A", "Rua 3") se repete em vários bairros: junta o CEP (ou o bairro) para não confundir
+  let base = `${rua}|${num}`;
+  if (rua.length < 3) {
+    const cep = String(partes.cep || '').replace(/\D/g, '');
+    const bairro = String(partes.bairro || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (cep.length === 8) base += `|${cep}`; else if (bairro.length >= 3) base += `|${bairro}`; else return null;
+  }
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base)));
   return [...h.slice(0, 16)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 

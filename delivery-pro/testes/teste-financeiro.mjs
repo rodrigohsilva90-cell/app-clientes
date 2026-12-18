@@ -42,6 +42,10 @@ const preparar = async () => {
     await a('autCancRota01', 'cancelar', 'rota1', 4000);
     await a('autPix0000001', 'pix', 'pix1', 3000);
     await a('autFrete00001', 'frete', 'ent1', 700);
+    await a('autPreco00001', 'preco', 'venda9', 1000);
+    await s('lojas/L1/pedidos/pixCanc1', { status: 'cancelado', totalCentavos: 3000, formaPagamento: 'pix', pagamentoStatus: 'aprovado', turnoId: 'tAberto' });
+    await s('lojas/L1/contas_pagar/c1', { descricao: 'Queijo', valorCentavos: 15000, vencimento: '2026-12-20', status: 'aberta', criadoPor: 'dono1' });
+    await s('lojas/L1/contas_pagar/cCanc', { descricao: 'Errada', valorCentavos: 100, vencimento: '2026-12-20', status: 'cancelada', criadoPor: 'dono1' });
   });
 };
 const db = (uid) => env.authenticatedContext(uid).firestore();
@@ -122,6 +126,32 @@ await t('caixa NÃO assina o Pix em nome de outro', false, () => updateDoc(P(db(
 await t('caixa NÃO cria autorização', false, () => setDoc(doc(db('bal1'), 'lojas/L1/autorizacoes/falsa123456'), { tipo: 'desconto', por: 'bal1', pedidoId: 'x', valorCentavos: 99999, expiraEm: daqui(60) }));
 await t('dono NÃO cria autorização', false, () => setDoc(doc(db('dono1'), 'lojas/L1/autorizacoes/falsa123456'), { tipo: 'desconto', por: 'dono1', expiraEm: daqui(60) }));
 await t('caixa NÃO lê autorizações', false, () => import('firebase/firestore').then(f => f.getDoc(doc(db('bal1'), 'lojas/L1/autorizacoes/autDesc000001'))));
+
+// PREÇO ABAIXO DO CARDÁPIO (A3): a venda só leva autorização do tipo certo, deste pedido
+await t('caixa grava venda com autorização de preço do PIN', true, () => setDoc(P(db('bal1'), 'venda9'), venda({ autorizacaoPrecoId: 'autPreco00001' })));
+await t('caixa NÃO usa autorização de desconto como de preço', false, () => setDoc(P(db('bal1'), 'venda9'), venda({ autorizacaoPrecoId: 'autDesc000001' })));
+await t('caixa NÃO inventa autorização de preço', false, () => setDoc(P(db('bal1'), 'venda9'), venda({ autorizacaoPrecoId: 'naoExiste123' })));
+await t('caixa NÃO troca a autorização de preço depois', false, () => updateDoc(P(db('bal1'), 'conc1'), { autorizacaoPrecoId: 'autPreco00001' }));
+// DEVOLUÇÃO DO PIX (B5) e chave do acompanhamento (B2): só o servidor
+await t('caixa NÃO marca Pix devolvido', false, () => updateDoc(P(db('bal1'), 'pixCanc1'), { devolucaoPix: { valorCentavos: 3000 } }));
+await t('dono NÃO marca Pix devolvido direto (só pelo servidor)', false, () => updateDoc(P(db('dono1'), 'pixCanc1'), { devolucaoPix: { valorCentavos: 3000 } }));
+await t('venda NÃO nasce com Pix devolvido', false, () => setDoc(P(db('bal1'), 'venda9'), venda({ devolucaoPix: { valorCentavos: 1 } })));
+await t('caixa NÃO troca a chave do acompanhamento', false, () => updateDoc(P(db('bal1'), 'prep1'), { chaveAcomp: 'x' }));
+// CONTAS A PAGAR: só o dono, ninguém apaga
+const C = (d, id) => doc(d, 'lojas/L1/contas_pagar/' + id);
+const conta = (extra = {}) => ({ descricao: 'Aluguel', categoria: 'Aluguel', fornecedor: null, valorCentavos: 200000, vencimento: '2027-01-05', status: 'aberta', criadoPor: 'dono1', ...extra });
+await t('dono lança conta', true, () => setDoc(C(db('dono1'), 'n1'), conta()));
+await t('caixa NÃO lança conta', false, () => setDoc(C(db('bal1'), 'n1'), conta({ criadoPor: 'bal1' })));
+await t('caixa NÃO lê contas', false, () => import('firebase/firestore').then(f => f.getDoc(C(db('bal1'), 'c1'))));
+await t('dono NÃO lança conta já paga', false, () => setDoc(C(db('dono1'), 'n1'), conta({ status: 'paga', pagaEm: '2026-12-18', pagaValorCentavos: 200000 })));
+await t('dono NÃO lança conta de R$ 0', false, () => setDoc(C(db('dono1'), 'n1'), conta({ valorCentavos: 0 })));
+await t('dono NÃO lança com vencimento fora do formato', false, () => setDoc(C(db('dono1'), 'n1'), conta({ vencimento: '20/12/2026' })));
+await t('dono paga a conta', true, () => updateDoc(C(db('dono1'), 'c1'), { status: 'paga', pagaEm: '2026-12-18', pagaValorCentavos: 15000, formaPagamento: 'Pix', atualizadoEm: serverTimestamp() }));
+await t('dono NÃO paga sem data', false, () => updateDoc(C(db('dono1'), 'c1'), { status: 'paga', pagaValorCentavos: 15000 }));
+await t('dono cancela a conta', true, () => updateDoc(C(db('dono1'), 'c1'), { status: 'cancelada', canceladaEm: '2026-12-18' }));
+await t('conta cancelada NÃO volta', false, () => updateDoc(C(db('dono1'), 'cCanc'), { status: 'aberta' }));
+await t('dono NÃO apaga conta', false, () => import('firebase/firestore').then(f => f.deleteDoc(C(db('dono1'), 'c1'))));
+await t('dono NÃO troca quem lançou', false, () => updateDoc(C(db('dono1'), 'c1'), { criadoPor: 'bal1' }));
 
 console.log(res.join('\n'));
 console.log(`\n${res.filter(r => r.startsWith('✅')).length} de ${res.length} ok`);
