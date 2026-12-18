@@ -15,6 +15,12 @@ export default {
     const redir = redirecionarDominio(env, url, request.method);
     if (redir) return redir;
 
+    // 🔐 Login com Google pelo próprio endereço do site: a janela do Google abre em /__/auth/... daqui
+    //    (os celulares bloqueiam a conversa entre o site e uma janela de outro endereço). Só repassa para o Firebase.
+    if (pathParts[0] === '__' && (pathParts[1] === 'auth' || pathParts[1] === 'firebase')) {
+      return repassarLoginFirebase(request, url);
+    }
+
     // 1. CORS Preflight para chamadas da API
     if (request.method === 'OPTIONS') {
       return new Response(null, {
@@ -6762,6 +6768,22 @@ function enderecoOficial(env, url) {
 }
 
 // Atalhos do domínio próprio (só GET/HEAD; o resto segue normal)
+// Repassa as páginas de login do Firebase (/__/auth/handler, /__/auth/iframe, /__/firebase/init.json), sem guardar nada
+const ORIGEM_LOGIN_FIREBASE = 'https://delivery-pro-38f75.firebaseapp.com';
+async function repassarLoginFirebase(request, url) {
+  if (!['GET', 'HEAD', 'POST'].includes(request.method)) return new Response('Método não permitido', { status: 405 });
+  const cab = new Headers();
+  for (const k of ['accept', 'accept-language', 'content-type', 'user-agent']) { const v = request.headers.get(k); if (v) cab.set(k, v); }
+  const r = await fetch(ORIGEM_LOGIN_FIREBASE + url.pathname + url.search, {
+    method: request.method, headers: cab, redirect: 'manual',
+    body: request.method === 'POST' ? await request.arrayBuffer() : undefined
+  });
+  const h = new Headers(r.headers);
+  h.delete('set-cookie');
+  const loc = h.get('location');
+  if (loc && loc.startsWith(ORIGEM_LOGIN_FIREBASE)) h.set('location', url.origin + loc.slice(ORIGEM_LOGIN_FIREBASE.length));
+  return new Response(r.body, { status: r.status, headers: h });
+}
 function redirecionarDominio(env, url, metodo) {
   if (metodo !== 'GET' && metodo !== 'HEAD') return null;
   const oficial = enderecoOficial(env, url);

@@ -5,7 +5,9 @@ import { getFirestore, initializeFirestore, persistentLocalCache, persistentMult
 // Projeto Firebase delivery-pro-38f75 (Firestore em southamerica-east1)
 export const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCTvLJxBS8qXw5krZpXh5TL-VsV5tDgRws",
-  authDomain: "delivery-pro-38f75.firebaseapp.com",
+  // No endereço próprio, a janela do Google abre pelo próprio site (o Worker repassa /__/auth para o Firebase):
+  // assim o login com Google funciona também no celular. Nos outros endereços continua o do Firebase.
+  authDomain: /(^|\.)rhdelivery\.com\.br$/.test(location.hostname) ? 'rhdelivery.com.br' : "delivery-pro-38f75.firebaseapp.com",
   projectId: "delivery-pro-38f75",
   storageBucket: "delivery-pro-38f75.firebasestorage.app",
   messagingSenderId: "185334892887",
