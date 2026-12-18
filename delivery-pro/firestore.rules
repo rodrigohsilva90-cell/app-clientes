@@ -41,6 +41,10 @@ service cloud.firestore {
       return logado() && exists(/databases/$(database)/documents/lojas/$(lojaId)/entregadores/$(request.auth.uid));
     }
     function textoAte(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    // Gerente = balcão com "gerente: true" na equipe (vê indicadores e a central do caixa)
+    function ehGerente(lojaId) {
+      return ehEquipe(lojaId) && papelNaLoja(lojaId) == 'balcao' && membro(lojaId).get('gerente', false) == true;
+    }
 
     // Perfil do usuário (papéis para o alternador). Só o próprio lê; alterações pelo Console.
     match /usuarios/{uid} {
@@ -82,16 +86,101 @@ service cloud.firestore {
 
       // Histórico de turnos do caixa (abertura, fechamento e resumo)
       // Turno fechado (selado) é imutável: ninguém altera pelo app, nem o dono. Correção só pelo servidor.
-      // (bastao_CX* guarda o fundo que ficou na gaveta; não tem status, então pode ser atualizado.)
+      // 🔒 Caixa de cada operador (17/12/2026): pelo app ninguém apaga nem muda o que já foi lançado num turno
+      // (sangria, despesa, suprimento, troco, transferência...), nem o fundo, o dono do turno ou o status.
+      // O app só ACRESCENTA um lançamento novo (sangria/despesa/suprimento) assinado por quem lançou.
+      // Turno de um operador do PDV (tem operadorId): só ele, o gerente e o dono lançam ali.
+      // Turno do caixa da loja sem operador (aberto pelo painel): dono e balcão lançam (caixa compartilhado).
+      // Fechar, reabrir, troco do motoboy e transferência entre caixas continuam só pelo servidor (/api).
+      // (bastao_CX*/bastao_painel guarda o fundo que ficou na gaveta: só quem fechou o turno grava, com o valor do fechamento.)
       match /turnos/{turnoId} {
+        function antes() { return resource.data; }
+        function depois() { return request.resource.data; }
+        function mudou() { return depois().diff(antes()).affectedKeys(); }
+        function ehBastao() { return turnoId.matches('bastao_[A-Za-z0-9]{1,12}'); }
+        // Quem pode lançar neste turno aberto
+        function podeLancar() {
+          return ehDono(lojaId) || ehGerente(lojaId)
+            || (ehEquipeTotal(lojaId)
+                && (antes().get('operadorId', null) == null || antes().operadorId == request.auth.uid));
+        }
+        // Só um lançamento novo no fim da lista; os de antes ficam iguais
+        function movsAntes() { return antes().get('movimentos', []); }
+        function movsDepois() { return depois().get('movimentos', []); }
+        function lancamentoOk(m) {
+          return m is map
+            && m.keys().hasAll(['tipo', 'valorCentavos', 'descricao', 'em', 'por'])
+            && m.keys().hasOnly(['tipo', 'valorCentavos', 'descricao', 'em', 'por', 'origem'])
+            && m.tipo in ['sangria', 'despesa', 'suprimento']
+            && m.valorCentavos is int && m.valorCentavos > 0 && m.valorCentavos <= 100000000
+            && textoAte(m.descricao, 80)
+            && m.em is timestamp
+            && m.por == request.auth.uid
+            && (!('origem' in m) || (m.tipo == 'despesa' && m.origem in ['gaveta', 'conta_pix']));
+        }
+        function soAcrescentou() {
+          return movsDepois() is list
+            && movsDepois().size() == movsAntes().size() + 1
+            && (movsAntes().size() == 0 || movsDepois()[0:movsAntes().size()] == movsAntes())
+            && lancamentoOk(movsDepois()[movsAntes().size()]);
+        }
+        // Divergência na passagem de turno: uma vez só, por quem abriu/assumiu o turno (ou dono/gerente)
+        function divergenciaOk() {
+          return !('divergenciaPassagem' in antes())
+            && (antes().get('abertoPor', null) == request.auth.uid || antes().get('operadorId', null) == request.auth.uid
+                || ehDono(lojaId) || ehGerente(lojaId))
+            && depois().divergenciaPassagem.keys().hasOnly(['esperadoCentavos', 'informadoCentavos', 'em'])
+            && depois().divergenciaPassagem.esperadoCentavos is int && depois().divergenciaPassagem.informadoCentavos is int;
+        }
+        // Dinheiro com motoboy passado para o próximo turno (no fechamento): quem pode lançar, assinado por ele
+        function transferenciaMotoboyOk() {
+          return podeLancar()
+            && depois().motoboyTransferidoCentavos is int && depois().motoboyTransferidoCentavos >= 0
+            && depois().motoboyTransferidoPor == request.auth.uid;
+        }
+        function atualizacaoDoTurnoOk() {
+          return antes().get('status', '') == 'aberto'
+            && mudou().hasOnly(['movimentos', 'divergenciaPassagem', 'motoboyTransferidoCentavos', 'motoboyTransferidoPor'])
+            && (!mudou().hasAny(['movimentos']) || (podeLancar() && soAcrescentou()))
+            && (!mudou().hasAny(['divergenciaPassagem']) || divergenciaOk())
+            && (!mudou().hasAny(['motoboyTransferidoCentavos', 'motoboyTransferidoPor']) || transferenciaMotoboyOk());
+        }
+        // Abrir o caixa pelo aparelho (painel ou caixa principal sem internet): o turno nasce em nome de quem abriu
+        function aberturaOk() {
+          return depois().keys().hasOnly(['status', 'abertoEm', 'abertoPor', 'fundoTrocoCentavos', 'numeroTurno', 'terminalId', 'operadorId'])
+            && depois().status == 'aberto'
+            && depois().abertoPor == request.auth.uid
+            && depois().abertoEm == request.time
+            && depois().fundoTrocoCentavos is int && depois().fundoTrocoCentavos >= 0
+            && depois().get('operadorId', request.auth.uid) == request.auth.uid
+            && (!('terminalId' in depois()) || (depois().terminalId is string && depois().terminalId.matches('CX[0-9]{1,2}')));
+        }
+        // Passagem de bastão: só depois que o servidor selou o turno, por quem fechou (ou o dono), com o mesmo fundo
+        function bastaoOk() {
+          let tu = get(/databases/$(database)/documents/lojas/$(lojaId)/turnos/$(depois().turnoId)).data;
+          return depois().keys().hasOnly(['bastao', 'fundoMantidoCentavos', 'turnoId', 'snapshotId', 'emMs'])
+            && depois().turnoId is string && depois().turnoId.matches('[A-Za-z0-9]{6,40}')
+            && tu.get('status', '') == 'fechado'
+            && (tu.get('fechadoPor', null) == request.auth.uid || ehDono(lojaId))
+            && depois().fundoMantidoCentavos == tu.get('fundoMantidoCentavos', -1)
+            && turnoId == 'bastao_' + (tu.get('terminalId', null) == null ? 'painel' : tu.terminalId);
+        }
+
         allow read: if ehEquipeTotal(lojaId);
-        allow create: if ehEquipeTotal(lojaId) && request.resource.data.get('status', '') != 'fechado';
-        allow update: if ehEquipeTotal(lojaId) && resource.data.get('status', '') != 'fechado';
+        allow create: if ehEquipeTotal(lojaId) && (ehBastao() ? bastaoOk() : aberturaOk());
+        allow update: if ehEquipeTotal(lojaId) && (ehBastao() ? bastaoOk() : atualizacaoDoTurnoOk());
         allow delete: if false;
       }
 
       // Chaves Pix e afins: nunca acessíveis pelo navegador (só pelo Worker)
       match /segredos/{docId} {
+        allow read, write: if false;
+      }
+
+      // 🔐 Autorizações do PIN do supervisor (auditoria 17/12/2026): o servidor cria uma quando o PIN confere
+      // (tipo, quem pediu, pedido, valor, validade). As regras de pedidos exigem uma para cancelar venda aceita,
+      // dar desconto, consumo interno, tirar a taxa de entrega e confirmar Pix na mão. Ninguém grava pelo app.
+      match /autorizacoes/{autId} {
         allow read, write: if false;
       }
 
@@ -109,6 +198,31 @@ service cloud.firestore {
       match /acertos_motoboy/{id} { allow read, write: if false; }
       match /turnosMotoboy/{id} { allow read, write: if false; }
       match /estoqueAjustes/{id} { allow read, write: if false; }
+
+      // 🧾 Contas a pagar (fornecedor, aluguel, luz...): só o dono vê e lança. Ninguém apaga: errou, marca "cancelada".
+      match /contas_pagar/{contaId} {
+        function contaOk(c) {
+          return c.keys().hasOnly(['descricao', 'fornecedor', 'categoria', 'valorCentavos', 'vencimento', 'status', 'pagaEm', 'pagaValorCentavos',
+                                   'formaPagamento', 'obs', 'criadoPor', 'criadoEm', 'atualizadoEm', 'canceladaEm'])
+            && textoAte(c.descricao, 120)
+            && (!('fornecedor' in c) || c.fornecedor == null || (c.fornecedor is string && c.fornecedor.size() <= 80))
+            && (!('categoria' in c) || c.categoria == null || (c.categoria is string && c.categoria.size() <= 40))
+            && (!('obs' in c) || c.obs == null || (c.obs is string && c.obs.size() <= 200))
+            && c.valorCentavos is int && c.valorCentavos > 0 && c.valorCentavos <= 100000000000
+            && c.vencimento is string && c.vencimento.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && c.status in ['aberta', 'paga', 'cancelada']
+            && (c.status != 'paga' || (c.get('pagaEm', '') is string && c.get('pagaEm', '').matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+                                       && c.get('pagaValorCentavos', 0) is int && c.get('pagaValorCentavos', 0) > 0));
+        }
+        allow read: if ehDono(lojaId);
+        allow create: if ehDono(lojaId) && contaOk(request.resource.data) && request.resource.data.status == 'aberta'
+          && request.resource.data.criadoPor == request.auth.uid;
+        allow update: if ehDono(lojaId) && contaOk(request.resource.data)
+          && request.resource.data.criadoPor == resource.data.criadoPor
+          // conta cancelada não volta; conta paga só pode ser corrigida (data/valor) ou voltar para aberta
+          && resource.data.status != 'cancelada';
+        allow delete: if false;
+      }
 
       // Equipe e entregadores: só o servidor grava (/api/equipe confere papel, nome e e-mail e não deixa a loja sem dono).
       // Pelo app ninguém cria, muda ou apaga direto — nem uma conta de dono invadida consegue se dar acesso escondido.
@@ -157,12 +271,147 @@ service cloud.firestore {
       }
 
       match /pedidos/{pedidoId} {
-        // Acompanhamento: qualquer um com o link (ID longo e aleatório) abre UM pedido; listar continua proibido
-        allow get: if true;
+        // 🔒 Acompanhamento (auditoria B2, 17/12/2026): quem só tem o link NÃO lê mais o pedido direto (tinha telefone e
+        // endereço). A página do cliente pergunta ao servidor (/api/acompanhar), que esconde os dados pessoais
+        // de quem não tem a chave do cliente. Listar continua proibido.
 
         // Pedidos de clientes são criados SOMENTE pelo Worker (checkout seguro, preço recalculado).
         // Pelo app, só dono e balcão criam pedidos (balcão/telefone). A cozinha não.
-        allow create: if ehEquipeTotal(lojaId);
+        // 🔒 Dinheiro do pedido (auditoria 17/12/2026, regras aprovadas pelo dono):
+        // - pelo app ninguém muda valor, itens, desconto, frete, forma ou status de pagamento, ganho do motoboy, turno
+        //   (só "adotar" pedido sem turno) nem quem cancelou. Correções passam pelo servidor (/api/pdv), com PIN e registro.
+        // - cancelar venda já aceita (preparo, rua, concluída, ocorrência): dono, ou balcão com autorização do PIN
+        //   do supervisor para AQUELE pedido; "cancelado por" é sempre quem está logado.
+        // - venda de caixa já fechado (selado) fica travada; cancelar depois só com PIN e o valor sai do caixa aberto
+        //   agora (estornoNoTurnoId), sem mudar o fechamento antigo.
+        // - venda do caixa com desconto ou consumo interno: dono, ou balcão com autorização do PIN (valor até o autorizado).
+        // - "o Pix caiu" (conferido na mão): dono, ou balcão com autorização do PIN.
+        // - ninguém apaga venda concluída, cancelada ou com ocorrência (nem o dono).
+        function pAntes() { return resource.data; }
+        function pDepois() { return request.resource.data; }
+        function pMudou() { return pDepois().diff(pAntes()).affectedKeys(); }
+        function pFinais() { return ['concluido', 'cancelado', 'ocorrencia']; }
+        function camposDinheiro() {
+          return ['itens', 'subtotalCentavos', 'descontoCentavos', 'acrescimoCentavos', 'freteCentavos', 'totalCentavos',
+                  'formaPagamento', 'formaPagamentoAntes', 'pagamentos', 'pagamentoStatus', 'trocoParaCentavos', 'repasseMotoboyCentavos',
+                  'manterRepasse', 'valeTroca', 'valeTrocaAbatidoCentavos', 'consumoInternoCentavos', 'cashbackUsadoCentavos',
+                  'descontoCupomCentavos', 'descontoFidelidadeCentavos', 'cupom', 'plataforma', 'tipoEntrega', 'freteDevolverCentavos',
+                  'convertidoRetirada', 'turnoId', 'canal', 'origem', 'operadorId', 'criadoEm', 'numeroPedido', 'codigoRecibo',
+                  'status', 'canceladoPor', 'canceladoComPin', 'estornado', 'canceladoEmRota', 'canceladoEm', 'motivoCancelamento',
+                  'estornoNoTurnoId', 'autorizacaoId', 'autorizacaoDescontoId', 'autorizacaoConsumoId', 'autorizacaoPrecoId', 'recebidoNoCaixaPor',
+                  'recebidoNoTerminal', 'acertoId', 'trocasPagamento', 'pixConferido', 'pixConferidoPor',
+                  // B5: devolução de Pix só o servidor grava (ação devolucaoPix, dono)
+                  'devolucaoPix', 'chaveAcomp'];
+        }
+        // Autorização do PIN (criada pelo servidor) válida para quem está logado, para este tipo e, se dado, este pedido/valor
+        function autorizado(campo, tipo, valor) {
+          return pDepois().get(campo, '') is string && pDepois().get(campo, '').size() > 5
+            && exists(/databases/$(database)/documents/lojas/$(lojaId)/autorizacoes/$(pDepois().get(campo, 'x')))
+            && autorizacaoOk(get(/databases/$(database)/documents/lojas/$(lojaId)/autorizacoes/$(pDepois().get(campo, 'x'))).data, tipo, valor);
+        }
+        function autorizacaoOk(a, tipo, valor) {
+          return a.por == request.auth.uid && a.tipo == tipo && a.expiraEm > request.time
+            // sempre presa a UM pedido: uma autorização não serve para outra venda
+            && a.get('pedidoId', null) == pedidoId
+            && (valor == null || a.get('valorCentavos', 0) >= valor);
+        }
+        function turnoAberto(id) {
+          return id is string && exists(/databases/$(database)/documents/lojas/$(lojaId)/turnos/$(id))
+            && get(/databases/$(database)/documents/lojas/$(lojaId)/turnos/$(id)).data.get('status', '') == 'aberto';
+        }
+        function turnoDoPedidoFechado() {
+          return pAntes().get('turnoId', null) != null
+            && exists(/databases/$(database)/documents/lojas/$(lojaId)/turnos/$(pAntes().turnoId))
+            && get(/databases/$(database)/documents/lojas/$(lojaId)/turnos/$(pAntes().turnoId)).data.get('status', '') == 'fechado';
+        }
+        // Pedido sem turno entra no turno aberto (nunca troca de turno)
+        function adocaoOk() {
+          return !pMudou().hasAny(['turnoId'])
+            || (pAntes().get('turnoId', null) == null && turnoAberto(pDepois().turnoId));
+        }
+        // Movimento do dia a dia: status andando para a frente, sem mexer em dinheiro
+        function movimentoOk() {
+          let base = camposDinheiro().removeAll(['status', 'turnoId', 'canceladoEm', 'motivoCancelamento', 'canceladoPor', 'pixConferido', 'pixConferidoPor', 'autorizacaoId']);
+          return !pMudou().hasAny(base)
+            && adocaoOk()
+            && (!pMudou().hasAny(['status'])
+                || (!(pAntes().status in pFinais()) && pAntes().status != 'aguardando_pagamento'
+                    && pDepois().status in ['novo', 'preparo', 'entrega', 'concluido', 'cancelado']
+                    // cancelar sem PIN: só pedido ainda não aceito (recusa ou sem aceite no prazo)
+                    && (pDepois().status != 'cancelado' || pAntes().status == 'novo')))
+            && (!pMudou().hasAny(['canceladoEm', 'motivoCancelamento', 'canceladoPor'])
+                || (pDepois().status == 'cancelado' && pMudou().hasAny(['status'])))
+            && (!pMudou().hasAny(['canceladoPor']) || pDepois().canceladoPor == request.auth.uid)
+            && (!pMudou().hasAny(['pixConferido', 'pixConferidoPor']) || pixConferidoOk());
+        }
+        function pixConferidoOk() {
+          return pDepois().get('pixConferidoPor', null) == request.auth.uid
+            && (pDepois().get('pixConferido', '') == 'nao'
+                || (pDepois().get('pixConferido', '') == 'caiu' && (ehDono(lojaId) || autorizado('autorizacaoId', 'pix', null))));
+        }
+        // Cancelar venda já aceita (preparo, rua, concluída, ocorrência)
+        function cancelamentoOk() {
+          return !(pAntes().status in ['novo', 'aguardando_pagamento', 'cancelado'])
+            && pDepois().status == 'cancelado'
+            && pMudou().hasOnly(['status', 'canceladoEm', 'atualizadoEm', 'motivoCancelamento', 'canceladoPor', 'canceladoComPin',
+                                 'estornado', 'canceladoEmRota', 'manterRepasse', 'repasseMotoboyCentavos', 'autorizacaoId', 'estornoNoTurnoId'])
+            && pDepois().get('canceladoPor', null) == request.auth.uid
+            && textoAte(pDepois().get('motivoCancelamento', ''), 200)
+            && (ehDono(lojaId) || autorizado('autorizacaoId', 'cancelar', null))
+            && (!pMudou().hasAny(['repasseMotoboyCentavos'])
+                || (pDepois().repasseMotoboyCentavos is int && pDepois().repasseMotoboyCentavos >= 0
+                    && pDepois().get('manterRepasse', false) == true && pAntes().get('motoboyId', null) != null))
+            // caixa do pedido já fechado: o valor sai do caixa aberto agora
+            && (turnoDoPedidoFechado()
+                  ? turnoAberto(pDepois().get('estornoNoTurnoId', null))
+                  : !pMudou().hasAny(['estornoNoTurnoId']));
+        }
+        // Cobrar no caixa e concluir (retirada do site/telefone ainda não paga)
+        function cobrancaOk() {
+          return !(pAntes().status in pFinais()) && pAntes().status != 'aguardando_pagamento'
+            // já pago online/no app: só conclui, sem mexer no pagamento
+            && (pAntes().get('pagamentoStatus', '') != 'aprovado' || !pMudou().hasAny(['pagamentos', 'formaPagamento']))
+            && pDepois().status == 'concluido'
+            && pMudou().hasOnly(['status', 'entregueEm', 'atualizadoEm', 'pagamentos', 'formaPagamento', 'recebidoNoCaixaPor', 'recebidoNoTerminal', 'turnoId'])
+            && pDepois().get('recebidoNoCaixaPor', request.auth.uid) == request.auth.uid
+            && pDepois().get('formaPagamento', '') in ['dinheiro', 'pix', 'cartao', 'credito', 'debito', 'vale', 'misto', 'consumo', 'app', 'cartao_entrega']
+            && (!pMudou().hasAny(['pagamentos', 'formaPagamento']) || pDepois().formaPagamento in ['dinheiro', 'pix', 'cartao', 'credito', 'debito', 'vale', 'misto', 'consumo'])
+            // o dinheiro entra no caixa aberto que cobrou (nunca num caixa já fechado)
+            && (pMudou().hasAny(['turnoId']) ? turnoAberto(pDepois().turnoId) : !turnoDoPedidoFechado());
+        }
+        // Converter entrega em retirada: tira só a taxa (com PIN se houver taxa)
+        function conversaoRetiradaOk() {
+          return !(pAntes().status in pFinais()) && !turnoDoPedidoFechado()
+            && pMudou().hasOnly(['tipoEntrega', 'freteCentavos', 'totalCentavos', 'convertidoRetirada', 'freteDevolverCentavos', 'atualizadoEm', 'autorizacaoId'])
+            && pDepois().tipoEntrega == 'retirada' && pDepois().freteCentavos == 0 && pDepois().convertidoRetirada == true
+            && (pAntes().get('totalCentavos', 0) - pAntes().get('freteCentavos', 0) > 0
+                  ? pDepois().totalCentavos == pAntes().get('totalCentavos', 0) - pAntes().get('freteCentavos', 0)
+                  : pDepois().totalCentavos == 0)
+            && pDepois().get('freteDevolverCentavos', 0) is int
+            && pDepois().get('freteDevolverCentavos', 0) >= 0 && pDepois().get('freteDevolverCentavos', 0) <= pAntes().get('freteCentavos', 0)
+            && (pAntes().get('freteCentavos', 0) == 0 || ehDono(lojaId) || autorizado('autorizacaoId', 'frete', null));
+        }
+        // Venda criada pelo app (caixa/telefone): sem cancelamento pronto, pagamento "aprovado" só de app de entrega,
+        // desconto e consumo interno só com o PIN (ou pelo dono)
+        function criacaoOk() {
+          let d = request.resource.data;
+          return d.get('status', '') in ['novo', 'preparo', 'entrega', 'concluido']
+            && !d.keys().hasAny(['canceladoPor', 'canceladoEm', 'estornado', 'estornoNoTurnoId', 'acertoId', 'trocasPagamento', 'devolucaoPix'])
+            && d.get('descontoCentavos', 0) is int && d.get('descontoCentavos', 0) >= 0
+            && (d.get('descontoCentavos', 0) == 0 || ehDono(lojaId) || autorizado('autorizacaoDescontoId', 'desconto', d.get('descontoCentavos', 0)))
+            && d.get('consumoInternoCentavos', 0) is int && d.get('consumoInternoCentavos', 0) >= 0
+            && (d.get('consumoInternoCentavos', 0) == 0 || ehDono(lojaId) || autorizado('autorizacaoConsumoId', 'consumo', d.get('consumoInternoCentavos', 0)))
+            // A3: preço abaixo do cardápio. As regras não leem o cardápio item por item; o app pede o PIN e grava o id,
+            // que aqui tem de ser uma autorização "preco" válida deste pedido. O servidor confere o resto no fechamento.
+            && (!('autorizacaoPrecoId' in d) || autorizado('autorizacaoPrecoId', 'preco', null))
+            && (d.get('pagamentoStatus', null) == null || (d.pagamentoStatus == 'aprovado' && 'plataforma' in d))
+            // a venda é de quem está logado; o dono pode subir uma venda guardada de outro operador
+            && (d.get('operadorId', request.auth.uid) == request.auth.uid || ehDono(lojaId));
+        }
+
+        // Pedidos de clientes são criados SOMENTE pelo Worker (checkout seguro, preço recalculado).
+        // Pelo app, só dono e balcão criam pedidos (balcão/telefone). A cozinha não.
+        allow create: if ehEquipeTotal(lojaId) && criacaoOk();
 
         // Equipe vê e movimenta tudo (o garçom não: ele só vê as mesas); entregador vê pedidos prontos e em rota
         allow read: if (ehEquipe(lojaId) && papelNaLoja(lojaId) != 'garcom')
@@ -170,7 +419,8 @@ service cloud.firestore {
           // o entregador também lê os pedidos que foram dele (para saber se uma baixa guardada sem sinal ainda vale)
           || (ehEntregador(lojaId) && resource.data.get('motoboyId', null) == request.auth.uid);
 
-        allow update: if ehEquipeTotal(lojaId)
+        allow update: if (ehEquipeTotal(lojaId)
+              && (movimentoOk() || cancelamentoOk() || cobrancaOk() || conversaoRetiradaOk()))
           // Cozinha: só "Aceitar e começar" (novo → preparo) e "✅ Pronto". Não mexe em valor, cliente, endereço...
           || (ehCozinha(lojaId)
               && request.resource.data.diff(resource.data).affectedKeys()
@@ -208,7 +458,7 @@ service cloud.firestore {
               && (request.resource.data.get('pixConferirEm', null) == resource.data.get('pixConferirEm', null)
                   || request.resource.data.pixConferirEm == request.time));
 
-        allow delete: if ehDono(lojaId);
+        allow delete: if ehDono(lojaId) && !(resource.data.status in ['concluido', 'cancelado', 'ocorrencia']);
 
         // Chat da entrega (entregador ↔ cliente), sem trocar telefone.
         // Ler: quem tem o link do pedido (o mesmo critério do acompanhamento: ID longo e aleatório).

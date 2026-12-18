@@ -2397,6 +2397,7 @@ textarea.ap-campo { resize: vertical; }
 /* PIN em 4 quadradinhos */
 .cfg-pin { display: flex; gap: 10px; justify-content: center; margin: 4px 0 2px; }
 .cfg-rolagem .cfg-pin input:not([type=hidden]) { width: 54px; height: 62px; flex: none; text-align: center; font-size: 28px; font-weight: 800; padding: 0; border-radius: 12px; border: 2px solid var(--border); }
+.cfg-rolagem .cfg-pin { gap: 6px; } .cfg-rolagem .cfg-pin input:not([type=hidden]) { width: min(50px, 12vw); } /* M5: PIN de até 6 números */
 .cfg-rolagem .cfg-pin input:not([type=hidden]):focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
 .cfg-pin-ok { text-align: center; font-size: 13px; font-weight: 700; min-height: 18px; margin-top: 6px; }
 .cfg-pin-ok.bom { color: #15803d; }
@@ -4445,3 +4446,8 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 @media (min-width: 641px) {
   .vt-busca-caixa .vt-busca { width: 260px; }
 }
+
+/* 🧾 Contas e fluxo (auditoria 17/12/2026) */
+.rl-tabela { border-collapse: collapse; }
+.rl-tabela th, .rl-tabela td { padding: 6px 8px; border-bottom: 1px solid #e5e7eb; text-align: right; white-space: nowrap; }
+.rl-tabela th:first-child, .rl-tabela td:first-child { text-align: left; }

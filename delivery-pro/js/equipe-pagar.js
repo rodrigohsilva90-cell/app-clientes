@@ -154,7 +154,7 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
         ${p.formaPagamento === 'dinheiro' && !(gaveta && temCaixa) ? '<p class="mb-alerta-pino">O combinado é dinheiro, mas o caixa está fechado. Abra o caixa ou pague por Pix.</p>' : ''}
         <label class="ac-opcao"><input type="radio" name="como" value="dinheiro" ${como === 'dinheiro' ? 'checked' : ''} ${gaveta && temCaixa ? '' : 'disabled'} /> <span>💵 Dinheiro da gaveta${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}<br/><small>Sai do caixa aberto hoje e aparece no fechamento dele.</small></span></label>
         <label class="ac-opcao"><input type="radio" name="como" value="pix" ${como === 'pix' ? 'checked' : ''} /> <span>📲 Pix da conta da loja<br/><small>Não mexe na gaveta.${chavePix ? `</small><small class="ep-chave">Chave dele: <strong>${esc(chavePix)}</strong> <button type="button" class="tm-link" data-copiar-chave>copiar</button>` : ''}</small></span></label>
-        ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+        ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
         <p class="gc-dica" data-erro style="color:var(--danger); min-height:18px;"></p>
         <button class="btn-primary" type="button" data-ok>✅ Confirmar pagamento</button>
       </div>`;

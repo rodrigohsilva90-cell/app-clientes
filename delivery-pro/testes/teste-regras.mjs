@@ -15,10 +15,11 @@ const preparar = async () => {
     await setDoc(doc(db, 'lojas/L1/equipe/bal1'), { papel: 'balcao' });
     await setDoc(doc(db, 'lojas/L1/equipe/coz1'), { papel: 'cozinha' });
     await setDoc(doc(db, 'lojas/L1/equipe/antigo1'), { nome: 'sem papel' });
+    await setDoc(doc(db, 'lojas/L1/equipe/gar1'), { papel: 'garcom' });
     await setDoc(doc(db, 'lojas/L1/entregadores/m1'), { nome: 'Zé' });
     await setDoc(doc(db, 'lojas/L1/pedidos/p1'), { status: 'novo', totalCentavos: 5000 });
     await setDoc(doc(db, 'lojas/L1/pedidos/p2'), { status: 'preparo', totalCentavos: 3000 });
-    await setDoc(doc(db, 'lojas/L1/pedidos/p3'), { status: 'preparo', totalCentavos: 2000, motoboyId: null });
+    await setDoc(doc(db, 'lojas/L1/pedidos/p3'), { status: 'preparo', totalCentavos: 2000, motoboyId: null, pronto: true });
     await setDoc(doc(db, 'lojas/L1/publico/estado'), { caixaAberto: false });
     await setDoc(doc(db, 'lojas/L1/pedidos/p4'), { status: 'entrega', totalCentavos: 2000, motoboyId: 'm1', motoboyCoords: { naLoja: true } });
     await setDoc(doc(db, 'lojas/L1/pedidos/p5'), { status: 'cancelado', totalCentavos: 2000, motoboyId: 'm1', canceladoEmRota: true });
@@ -52,10 +53,11 @@ await t('cozinha NÃO apaga pedido', false, () => deleteDoc(P(db('coz1'), 'p1'))
 await t('cozinha NÃO mexe no caixa (estado)', false, () => setDoc(doc(db('coz1'), 'lojas/L1/publico/estado'), { caixaAberto: true }));
 await t('cozinha NÃO mexe nos turnos do caixa', false, () => updateDoc(doc(db('coz1'), 'lojas/L1/turnos/t1'), { status: 'fechado' }));
 // BALCÃO / CONTA ANTIGA SEM PAPEL / DONO
-await t('balcão muda qualquer campo', true, () => updateDoc(P(db('bal1'), 'p2'), { totalCentavos: 2500, liberadoEm: serverTimestamp() }));
+await t('balcão muda campo comum (libera o pedido)', true, () => updateDoc(P(db('bal1'), 'p2'), { liberadoEm: serverTimestamp() }));
+await t('balcão NÃO muda o valor (auditoria: dinheiro travado)', false, () => updateDoc(P(db('bal1'), 'p2'), { totalCentavos: 2500, liberadoEm: serverTimestamp() }));
 await t('balcão cria pedido de telefone', true, () => setDoc(P(db('bal1'), 'novo2'), { status: 'preparo', totalCentavos: 1 }));
 await t('balcão abre o caixa', true, () => setDoc(doc(db('bal1'), 'lojas/L1/publico/estado'), { caixaAberto: true }, { merge: true }));
-await t('balcão cria turno', true, () => addDoc(collection(db('bal1'), 'lojas/L1/turnos'), { status: 'aberto' }));
+await t('balcão cria turno', true, () => addDoc(collection(db('bal1'), 'lojas/L1/turnos'), { status: 'aberto', abertoEm: serverTimestamp(), abertoPor: 'bal1', fundoTrocoCentavos: 5000, numeroTurno: 1 }));
 await t('balcão NÃO apaga pedido', false, () => deleteDoc(P(db('bal1'), 'p1')));
 await t('conta antiga sem papel = balcão', true, () => updateDoc(P(db('antigo1'), 'p2'), { liberadoEm: serverTimestamp() }));
 await t('dono apaga pedido', true, () => deleteDoc(P(db('dono1'), 'p1')));
@@ -75,11 +77,14 @@ await t('motoboy NÃO grava hora inventada do Pix', false, () => updateDoc(P(db(
 await t('motoboy NÃO responde o Pix sozinho', false, () => updateDoc(P(db('m1'), 'p4'), { pixConferido: 'caiu', pixConferidoEm: serverTimestamp() }));
 await t('motoboy NÃO marca devolvido na loja', false, () => updateDoc(P(db('m1'), 'p7'), { devolvidoLojaEm: serverTimestamp() }));
 await t('motoboy lista as próprias ocorrências', true, () => getDocs(query(collection(db('m1'), 'lojas/L1/pedidos'), where('motoboyId', '==', 'm1'), where('status', '==', 'ocorrencia'))));
-await t('balcão responde o Pix e marca devolvido', true, () => updateDoc(P(db('bal1'), 'p7'), { pixConferido: 'caiu', pixConferidoEm: serverTimestamp(), devolvidoLojaEm: serverTimestamp() }));
+await t('balcão responde "o Pix não caiu" e marca devolvido', true, () => updateDoc(P(db('bal1'), 'p7'), { pixConferido: 'nao', pixConferidoEm: serverTimestamp(), pixConferidoPor: 'bal1', devolvidoLojaEm: serverTimestamp() }));
+await t('balcão NÃO diz "o Pix caiu" sem o PIN (auditoria)', false, () => updateDoc(P(db('bal1'), 'p7'), { pixConferido: 'caiu', pixConferidoEm: serverTimestamp(), pixConferidoPor: 'bal1' }));
 await t('motoboy lê o pedido dele que foi cancelado', true, () => getDoc(P(db('m1'), 'p5')));
 await t('motoboy conclui depois de uma ocorrência', true, () => updateDoc(P(db('m1'), 'p7'), { status: 'concluido', entregueEm: serverTimestamp() }));
 // CLIENTE SEM LOGIN
-await t('cliente abre o próprio pedido pelo link', true, () => getDoc(P(db(null), 'p1')));
+// 🔒 auditoria B2: o link abre pelo servidor (/api/acompanhar), não lendo o banco direto (tinha telefone e endereço)
+await t('quem só tem o link NÃO lê o pedido direto', false, () => getDoc(P(db(null), 'p1')));
+await t('garçom NÃO lê pedido de delivery', false, () => getDoc(P(db('gar1'), 'p1')));
 await t('cliente NÃO lista pedidos', false, () => getDocs(collection(db(null), 'lojas/L1/pedidos')));
 await t('cliente NÃO altera pedido', false, () => updateDoc(P(db(null), 'p1'), { status: 'concluido' }));
 // BLOCO 3: botões em sequência do Delivery no caixa (balcão)

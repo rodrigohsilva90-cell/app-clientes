@@ -1236,7 +1236,7 @@ function linkAvisoWhats(p) {
   const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
   if (numero.length < 10) return null;
   const primeiroNome = String(p.clienteNome || '').trim().split(/\s+/)[0] || '';
-  const link = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}`;
+  const link = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}${p.chaveAcomp ? `#k=${p.chaveAcomp}` : ''}`;
   const texto = `Olá${primeiroNome ? `, ${primeiroNome}` : ''}! Seu pedido #${p.numeroPedido || ''} da ${AppState.lojaDados.nome} saiu para entrega 🛵\nAcompanhe a moto ao vivo: ${link}`;
   return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
 }
@@ -1245,7 +1245,7 @@ function linkChegadaWhats(p) {
   const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
   if (numero.length < 10) return null;
   const primeiro = String(p.clienteNome || '').trim().split(/\s+/)[0] || '';
-  const url = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}`;
+  const url = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}${p.chaveAcomp ? `#k=${p.chaveAcomp}` : ''}`;
   const texto = `Olá${primeiro ? ` ${primeiro}` : ''}, seu pedido da ${AppState.lojaDados.nome} acabou de chegar! Acompanhe ou fale com o entregador pelo link: ${url}`;
   return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
 }
@@ -1329,9 +1329,11 @@ function renderizarChegadasMotoboy() {
     b.onclick = async () => {
       const caiu = b.dataset.pixResp === 'caiu';
       if (!caiu && !confirm('Confirmar que o Pix NÃO apareceu no banco da loja?\nO motoboy vai ver isso e não entrega até o cliente resolver.')) return;
+      // "O Pix caiu" conferido na mão libera a entrega: dono direto, funcionário com o PIN (fica registrado)
+      if (caiu && !(await pedirPinDono('confirmar que o Pix caiu no banco', { tipo: 'pix', pedidoId: b.dataset.pixId }))) return;
       box.querySelectorAll(`[data-pix-id="${b.dataset.pixId}"]`).forEach(x => { x.disabled = true; });
       try {
-        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', b.dataset.pixId), { pixConferido: caiu ? 'caiu' : 'nao', pixConferidoEm: serverTimestamp(), pixConferidoPor: (auth.currentUser && auth.currentUser.uid) || null });
+        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', b.dataset.pixId), { pixConferido: caiu ? 'caiu' : 'nao', pixConferidoEm: serverTimestamp(), pixConferidoPor: (auth.currentUser && auth.currentUser.uid) || null, ...(caiu ? comAutorizacao() : {}) });
         showToast(caiu ? '✅ O motoboy já viu: pode entregar.' : '❌ O motoboy foi avisado que o Pix não caiu.', 4000);
       } catch (err) { console.error(err); showToast('Não foi possível responder. Tente de novo.'); box.querySelectorAll(`[data-pix-id="${b.dataset.pixId}"]`).forEach(x => { x.disabled = false; }); }
     };
@@ -1816,11 +1818,11 @@ async function converterParaRetirada(p) {
   const frete = Number(p.freteCentavos) || 0;
   const pagoPix = p.pagamentoStatus === 'aprovado';
   if (!confirm(`Converter o pedido #${p.numeroPedido || ''} para RETIRADA no balcão?\n\nA taxa de entrega (${formatarCentavos(frete)}) sai do total.${pagoPix && frete ? ' Como já foi pago no Pix, devolva a taxa ao cliente pelo Pix.' : ''}`)) return;
-  if (frete && !(await pedirPinDono('tirar a taxa de entrega do pedido'))) return;
+  if (frete && !(await pedirPinDono('tirar a taxa de entrega do pedido', { tipo: 'frete', pedidoId: p.id, valorCentavos: frete }))) return;
   try {
     await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
       tipoEntrega: 'retirada', freteCentavos: 0, totalCentavos: Math.max(0, (Number(p.totalCentavos) || 0) - frete),
-      convertidoRetirada: true, freteDevolverCentavos: pagoPix ? frete : 0, atualizadoEm: serverTimestamp()
+      convertidoRetirada: true, freteDevolverCentavos: pagoPix ? frete : 0, atualizadoEm: serverTimestamp(), ...(frete ? comAutorizacao() : {})
     });
     const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
     if (numero.length >= 10) {
@@ -1915,13 +1917,17 @@ function cancelarEmRota(p) {
   overlay.querySelectorAll('[data-manter]').forEach(b => {
     b.onclick = async () => {
       const manter = b.dataset.manter === '1' && Boolean(p.motoboyId);
-      if (!(await pedirPinDono('cancelar um pedido em rota'))) return;
+      const turno = await turnoDoEstorno(p);
+      if (!turno) return;
+      if (!(await pedirPinDono('cancelar um pedido em rota', { tipo: 'cancelar', pedidoId: p.id, valorCentavos: Number(p.totalCentavos) || 0 }))) return;
       try {
         await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
           status: 'cancelado', canceladoEmRota: true, canceladoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
-          manterRepasse: manter, ...(manter ? { repasseMotoboyCentavos: valor } : {})
+          motivoCancelamento: 'Cancelado em rota', canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: papel !== 'dono',
+          manterRepasse: manter, ...(manter ? { repasseMotoboyCentavos: valor } : {}), ...comAutorizacao(), ...turno
         });
         avisarCliente(p.id);
+        devolverEstoque(p.id); // em rota: o estoque não volta sozinho, mas o cupom e o cashback do cliente voltam
         overlay.remove();
         showToast(`${manter ? 'Cancelado. A corrida entra no extrato do motoboy.' : 'Pedido cancelado.'} Se o produto voltou inteiro para a loja, devolva ao estoque em 📦 Estoque.`, 7000);
       } catch (err) { console.error(err); showToast('Não foi possível cancelar.'); }
@@ -1941,7 +1947,11 @@ async function apiPin(corpo) {
   return d;
 }
 
-function pedirPinDono(acao) {
+// aut = { tipo, pedidoId, valorCentavos }: o servidor guarda uma autorização presa a AQUELE pedido e o id fica em
+// ultimaAutorizacao (as regras do Firebase pedem esse id para cancelar, tirar a taxa e confirmar Pix na mão)
+let ultimaAutorizacao = null;
+function pedirPinDono(acao, aut = null) {
+  ultimaAutorizacao = null;
   if (papel === 'dono') return Promise.resolve(true);
   return new Promise((resolver) => {
     const overlay = document.createElement('div');
@@ -1950,7 +1960,7 @@ function pedirPinDono(acao) {
       <form class="card" style="max-width:340px; width:100%; margin:0; text-align:center;" novalidate>
         <h3>🔐 PIN do dono</h3>
         <p class="gc-dica" style="margin:6px 0 10px;">Para ${esc(acao)}, peça ao dono digitar o PIN.</p>
-        <input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" />
+        <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" />
         <p class="gc-dica" id="pin-erro" style="color:var(--danger); min-height:18px;"></p>
         <button class="btn-primary" type="submit">Confirmar</button>
         <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar</button>
@@ -1964,7 +1974,7 @@ function pedirPinDono(acao) {
       e.preventDefault();
       const btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
-      try { await apiPin({ acao: 'verificar', pin: f.pin.value.trim(), motivo: acao }); fim(true); }
+      try { const d = await apiPin({ acao: 'verificar', pin: f.pin.value.trim(), motivo: acao, ...(aut && typeof aut === 'object' ? aut : {}) }); ultimaAutorizacao = d.autorizacaoId || null; fim(true); }
       catch (err) { overlay.querySelector('#pin-erro').textContent = err.message; f.pin.value = ''; f.pin.focus(); btn.disabled = false; }
     };
   });
@@ -1973,7 +1983,7 @@ function pedirPinDono(acao) {
 // PIN em 4 quadradinhos: cada um aceita 1 número e pula para o próximo; apagar volta; colar 4 números preenche tudo.
 // O valor junto fica num campo escondido com o nome dado (o resto do código lê f.pin.value como antes).
 const PINS_FACEIS = ['0000', '1111', '1234', '4321', '2222', '9999'];
-const caixasPin = (nome) => `<div class="cfg-pin" data-pin-de="${nome}">${[0, 1, 2, 3].map(n =>
+const caixasPin = (nome) => `<div class="cfg-pin" data-pin-de="${nome}">${[0, 1, 2, 3, 4, 5].map(n =>
   `<input type="password" inputmode="numeric" autocomplete="off" data-sem-olho aria-label="${nome === 'pin' ? 'Novo PIN' : 'Repita o PIN'}, número ${n + 1}" />`).join('')}<input type="hidden" name="${nome}" /></div>`;
 function ligarCaixasPin(form, mudou) {
   const grupos = [...form.querySelectorAll('.cfg-pin')];
@@ -2006,7 +2016,7 @@ async function abrirConfigPin() {
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" style="max-width:420px;" novalidate>
-      ${cabecalhoCfg('🔐', 'PIN do dono', temPin ? '✅ Sua loja já tem PIN. Digite um novo para trocar.' : 'Crie um PIN de 4 números.')}
+      ${cabecalhoCfg('🔐', 'PIN do dono', temPin ? '✅ Sua loja já tem PIN. Digite um novo para trocar.' : 'Crie um PIN de 4 a 6 números.')}
       <div class="cfg-rolagem">
         <p class="cfg-dica-box">O funcionário do balcão vai precisar dele para <strong>cancelar um pedido já aceito</strong> ou <strong>tirar a taxa de entrega</strong>. Você, logado como dono, não precisa digitar.</p>
         <span class="cfg-rot" style="text-align:center">Novo PIN</span>
@@ -2014,7 +2024,7 @@ async function abrirConfigPin() {
         <span class="cfg-rot" style="text-align:center">Repita o PIN</span>
         ${caixasPin('pin2')}
         <p class="cfg-pin-ok" data-pin-ok></p>
-        <p class="cfg-ajuda" style="text-align:center">Não use datas fáceis como 1234 ou o ano de nascimento.</p>
+        <p class="cfg-ajuda" style="text-align:center">Use de 4 a 6 números (para usar 4, deixe as duas últimas casas vazias). Com 6 fica bem mais difícil de adivinhar. Não use datas fáceis como 1234 ou o ano de nascimento.</p>
       </div>
       ${barraCfg('💾 Salvar PIN')}
     </form>`;
@@ -2024,8 +2034,8 @@ async function abrirConfigPin() {
   ligarCaixasPin(f, () => {
     const p1 = f.pin.value, p2 = f.pin2.value, ok = f.querySelector('[data-pin-ok]');
     ok.className = 'cfg-pin-ok';
-    if (p1.length === 4 && PINS_FACEIS.includes(p1)) { ok.textContent = '⚠️ Esse PIN é fácil demais.'; ok.classList.add('ruim'); }
-    else if (p1.length === 4 && p2.length === 4) { const igual = p1 === p2; ok.textContent = igual ? '✅ Os dois PINs são iguais.' : '❌ Os dois PINs estão diferentes.'; ok.classList.add(igual ? 'bom' : 'ruim'); }
+    if (p1.length >= 4 && PINS_FACEIS.includes(p1)) { ok.textContent = '⚠️ Esse PIN é fácil demais.'; ok.classList.add('ruim'); }
+    else if (p1.length >= 4 && p2.length >= p1.length) { const igual = p1 === p2; ok.textContent = igual ? '✅ Os dois PINs são iguais.' : '❌ Os dois PINs estão diferentes.'; ok.classList.add(igual ? 'bom' : 'ruim'); }
     else ok.textContent = '';
     cfg.atualizar();
   });
@@ -2033,7 +2043,7 @@ async function abrirConfigPin() {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const pin = f.pin.value.trim();
-    if (!/^\d{4}$/.test(pin)) return showToast('O PIN precisa ter 4 números.');
+    if (!/^\d{4,6}$/.test(pin)) return showToast('O PIN precisa ter de 4 a 6 números.');
     if (pin !== f.pin2.value.trim()) return showToast('Os dois PINs estão diferentes.');
     if (PINS_FACEIS.includes(pin)) return showToast('Esse PIN é fácil demais. Escolha outro.');
     try { await apiPin({ acao: 'definir', pin }); showToast('🔐 PIN salvo!'); cfg.fechar(true); }
@@ -2041,16 +2051,33 @@ async function abrirConfigPin() {
   };
 }
 
+// Pedido de um caixa já fechado (selado): o fechamento antigo não muda e o valor sai do caixa aberto agora.
+// Devolve {} (caixa do pedido ainda aberto), { estornoNoTurnoId } ou null (não dá: sem caixa aberto / sem internet).
+async function turnoDoEstorno(p) {
+  if (!p.turnoId) return {};
+  try {
+    const t = await getDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', p.turnoId));
+    if (!(t.exists() && t.data().status === 'fechado')) return {};
+  } catch (_) { showToast('Sem internet: o cancelamento precisa conferir o caixa do pedido.'); return null; }
+  if (!estadoCaixa || !estadoCaixa.caixaAberto || !estadoCaixa.turnoId) { showToast('Este pedido é de um caixa já fechado: abra o caixa para cancelar (o valor sai do caixa aberto agora).', 7000); return null; }
+  // o dinheiro já tinha entrado no caixa fechado: volta para o cliente pelo caixa aberto agora (conta como estorno)
+  return { estornoNoTurnoId: estadoCaixa.turnoId, estornado: true };
+}
+const comAutorizacao = () => (papel !== 'dono' && ultimaAutorizacao ? { autorizacaoId: ultimaAutorizacao } : {});
+
 // Cancelar pedido já aceito (em preparo): dono direto; funcionário com PIN. Guarda o motivo e quem cancelou.
 async function cancelarAceito(p) {
   const motivo = prompt(`Cancelar o pedido #${p.numeroPedido || ''}? Escreva o motivo:`);
   if (motivo === null) return;
   if (motivo.trim().length < 3) { showToast('Escreva o motivo do cancelamento.'); return; }
-  if (!(await pedirPinDono('cancelar um pedido aceito'))) return;
+  const turno = await turnoDoEstorno(p);
+  if (!turno) return;
+  if (!(await pedirPinDono('cancelar um pedido aceito', { tipo: 'cancelar', pedidoId: p.id, valorCentavos: Number(p.totalCentavos) || 0 }))) return;
   try {
     await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
       status: 'cancelado', canceladoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
-      motivoCancelamento: motivo.trim().slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: papel !== 'dono'
+      motivoCancelamento: motivo.trim().slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: papel !== 'dono',
+      ...comAutorizacao(), ...turno
     });
     avisarCliente(p.id);
     devolverEstoque(p.id);

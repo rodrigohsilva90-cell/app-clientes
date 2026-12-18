@@ -153,7 +153,10 @@ export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null, 
     } catch (err) {
       console.error(err);
       e.target.disabled = false;
-      showToast('Não foi possível lançar agora.');
+      // 🔒 Caixa de cada operador: no turno de outro operador do PDV só ele, o gerente ou o dono lançam
+      showToast(err.code === 'permission-denied'
+        ? 'Este caixa está no turno de outro operador. Só ele, o gerente ou o dono podem lançar aqui.'
+        : 'Não foi possível lançar agora.', err.code === 'permission-denied' ? 7000 : undefined);
     }
   };
 }
@@ -231,7 +234,8 @@ function calcularResumo(pedidos, estado) {
     if (p.status === 'cancelado') {
       r.cancelados++;
       // Estorno de venda paga em dinheiro: o dinheiro entrou e voltou para o cliente
-      if (p.estornado && !p.motoboyId) {
+      // (estorno feito em outro caixa, porque este já estava fechado, conta no caixa que estornou)
+      if (p.estornado && !p.motoboyId && !p.estornoNoTurnoId) {
         r.estornosCentavos += Number(p.totalCentavos) || 0;
         for (const parte of partesDoPagamento(p)) if (parte.forma === 'dinheiro') r.estornosDinheiroCentavos += parte.valorCentavos;
       }
@@ -290,6 +294,16 @@ function calcularResumo(pedidos, estado) {
   r.totalCentavos -= r.consumoInternoCentavos || 0; // consumo interno/cortesia não é faturamento
   r.totalCentavos -= r.taxaServicoCentavos || 0; // 10% do garçom é da equipe, não da loja
   r.totalCentavos -= r.valeTrocaCentavos || 0; // vale-troca usado já foi contado na venda original
+  // Estorno feito AQUI de venda de um caixa já fechado (selado): o fechamento antigo não muda; o valor sai deste caixa
+  r.estornosOutroCaixaCentavos = 0; r.estornosOutroCaixaDinheiroCentavos = 0;
+  for (const p of Array.isArray(estado.estornosDeFora) ? estado.estornosDeFora : []) {
+    if (p.status !== 'cancelado' || !p.estornado || p.motoboyId) continue;
+    r.estornosOutroCaixaCentavos += Number(p.totalCentavos) || 0;
+    for (const parte of partesDoPagamento(p)) if (parte.forma === 'dinheiro') r.estornosOutroCaixaDinheiroCentavos += parte.valorCentavos;
+  }
+  r.totalCentavos -= r.estornosOutroCaixaCentavos;
+  r.estornosCentavos += r.estornosOutroCaixaCentavos;
+  r.estornosDinheiroCentavos += r.estornosOutroCaixaDinheiroCentavos;
   r.ticketMedioCentavos = r.quantidade ? Math.round(r.totalCentavos / r.quantidade) : 0;
   r.fundoTrocoCentavos = Number(estado.fundoTrocoCentavos) || 0;
   const movs = Array.isArray(estado.movimentos) ? estado.movimentos : [];
@@ -307,7 +321,8 @@ function calcularResumo(pedidos, estado) {
   const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + valor(m), 0);
   // Pagar em dinheiro na entrega/retirada e ainda não concluído: o dinheiro ainda não chegou na gaveta
   r.dinheiroAReceberCentavos = pedidos.filter(p => dinheiroAReceber(p) && !dinheiroComMotoboy(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
-  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - r.dinheiroAReceberCentavos;
+  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - r.dinheiroAReceberCentavos
+    - r.estornosOutroCaixaDinheiroCentavos;
   r.dinheiroPendenteMotoboyCentavos = pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   r.motoboyEntradaCentavos = soma('entrada_motoboy') + soma('troco_motoboy_volta');
   // Troco enviado ao motoboy e ainda na rua: sai da gaveta "em trânsito" (não é furo de caixa) e volta no acerto dele
@@ -392,8 +407,11 @@ export async function fecharCaixa(estado, opcoes = {}) {
   }
   let pedidos;
   try {
-    const snap = await getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('turnoId', '==', estado.turnoId)));
+    const [snap, snapFora] = await Promise.all([
+      getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('turnoId', '==', estado.turnoId))),
+      getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('estornoNoTurnoId', '==', estado.turnoId)))]);
     pedidos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    estado = { ...estado, estornosDeFora: snapFora.docs.map(d => ({ id: d.id, ...d.data() })) };
     const t = await getDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId));
     if (t.exists()) {
       const d = t.data();
@@ -424,7 +442,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
     if (!passar) return false;
     try {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), { motoboyTransferidoCentavos: r.dinheiroPendenteMotoboyCentavos, motoboyTransferidoPor: auth.currentUser?.uid || null });
-    } catch (err) { console.error(err); showToast('Não foi possível registrar. Tente de novo.'); return false; }
+    } catch (err) { console.error(err); showToast(err.code === 'permission-denied' ? 'Este caixa está no turno de outro operador: ele, o gerente ou o dono fecham.' : 'Não foi possível registrar. Tente de novo.', 6000); return false; }
     if (aoLog) aoLog('TRANSFERENCIA_MOTOBOY', { valorCentavos: r.dinheiroPendenteMotoboyCentavos }, dono ? 'Dono' : 'Caixa (acerto com o supervisor depois)');
     r.motoboyTransferidoCentavos = r.dinheiroPendenteMotoboyCentavos;
   }
@@ -471,7 +489,8 @@ export async function fecharCaixa(estado, opcoes = {}) {
     const taxas = Math.round(baseTaxa * taxaPct / 100);
     const saldo = r.totalCentavos - r.corridasMotoboyCentavos - diariasBonusCentavos - r.despesasCentavos - taxas;
     // Estornos já ficam fora do faturamento (pedido cancelado), por isso não são descontados de novo
-    return { corridas: r.corridasMotoboyCentavos, diariasBonus: diariasBonusCentavos, despesas: r.despesasCentavos, estornos: 0, taxas, taxaPct, saldo, semDiarias };
+    // B3 (auditoria): mostra quanto foi estornado no turno, só para informar (o saldo já não conta essas vendas)
+    return { corridas: r.corridasMotoboyCentavos, diariasBonus: diariasBonusCentavos, despesas: r.despesasCentavos, estornos: 0, estornosInfo: r.estornosCentavos || 0, taxas, taxaPct, saldo, semDiarias };
   };
 
   // Passo 3: revisão, checklist e selagem

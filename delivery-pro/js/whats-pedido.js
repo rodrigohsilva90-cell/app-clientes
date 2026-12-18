@@ -38,7 +38,7 @@ export function textoResumoPedido(p, loja = AppState.lojaDados || {}, slug = App
     const preco = Number(i.unitarioCentavos) ? ` ${formatarCentavos(i.unitarioCentavos)}` : '';
     return `👉 ${i.quantidade}x ${i.nome}${det}${preco}`;
   });
-  const link = `${window.location.origin}/${slug}/pedido/${encodeURIComponent(p.id)}`;
+  const link = `${window.location.origin}/${slug}/pedido/${encodeURIComponent(p.id)}${p.chaveAcomp ? `#k=${p.chaveAcomp}` : ''}`;
   const linhas = [
     `*NÚMERO DO PEDIDO*: ${p.numeroPedido || p.id.slice(0, 6)}`,
     `Loja: ${loja.nome || ''}`,
