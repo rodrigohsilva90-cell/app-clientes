@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getDoc, getDocFromCache } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getDoc, getDocFromCache, Timestamp, GeoPoint } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 // Projeto Firebase delivery-pro-38f75 (Firestore em southamerica-east1)
 export const FIREBASE_CONFIG = {
@@ -31,6 +31,29 @@ export const db = criarBanco();
 
 // Painel e motoboy abrem na hora com a cópia guardada no aparelho; a versão nova chega por trás
 // (aoAtualizar recebe os dados novos). Na primeira vez (sem cópia), espera o servidor normalmente.
+// ⚡ Vitrine rápida: o servidor manda a loja e o cardápio num pacote só (a página já começa a buscar no início).
+// Devolve o pacote ou null (aí a tela busca no Firebase como antes). Espera no máximo 4 s.
+export function pacoteVitrine(slug) {
+  const p = typeof window !== 'undefined' && window.__dpVitrine;
+  if (!p || p.slug !== slug || !p.p) return Promise.resolve(null);
+  window.__dpVitrine = null; // usa uma vez só
+  return Promise.race([p.p, new Promise(r => setTimeout(() => r(null), 4000))])
+    .then(d => (d && d.v === 1 && d.slug === slug && d.loja ? d : null)).catch(() => null);
+}
+// Volta as datas e localizações do pacote para o mesmo formato que o Firebase entrega
+export function deDadosDoPacote(v) {
+  if (Array.isArray(v)) return v.map(deDadosDoPacote);
+  if (v && typeof v === 'object') {
+    const ks = Object.keys(v);
+    if (ks.length === 1 && ks[0] === '__ts') return Timestamp.fromDate(new Date(v.__ts));
+    if (ks.length === 1 && ks[0] === '__geo' && Array.isArray(v.__geo)) return new GeoPoint(v.__geo[0], v.__geo[1]);
+    const out = {};
+    for (const k of ks) out[k] = deDadosDoPacote(v[k]);
+    return out;
+  }
+  return v;
+}
+
 export async function lerRapido(ref, aoAtualizar) {
   try {
     const local = await getDocFromCache(ref);

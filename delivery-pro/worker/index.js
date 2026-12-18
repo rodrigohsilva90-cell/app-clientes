@@ -117,6 +117,9 @@ export default {
       if (url.pathname === '/api/loja-extra' && request.method === 'GET') {
         return lojaExtraPublica(request, env, url);
       }
+      if (url.pathname === '/api/vitrine' && request.method === 'GET') {
+        return vitrineRapida(env, url, ctx);
+      }
       if (url.pathname === '/api/agenda' && request.method === 'GET') {
         return agendaPublica(request, env, url);
       }
@@ -882,15 +885,7 @@ async function lojaExtraPublica(request, env, url) {
     const fs = await firestore(env);
     const lojaId = await lojaPeloSlug(fs, slug);
     const m = (await fs.ler(`lojas/${lojaId}/segredos/marketing`)) || {};
-    const ag = cfgAgenda(m);
-    const cb = cfgCashback(m);
-    const hoje = diaDaLoja(await fs.ler(`lojas/${lojaId}`));
-    const dados = {
-      temCupons: Object.values(m.cupons || {}).some(x => x && x.ativo !== false && !(x.validoAte && hoje > x.validoAte)),
-      cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias } : { ativo: false },
-      agendamento: ag.ativo ? { ativo: true, diasMax: ag.diasMax, intervaloMin: ag.intervaloMin, antecedenciaMin: ag.antecedenciaMin } : { ativo: false },
-      rastreio: cfgRastreio(m)
-    };
+    const dados = extraDaLoja(await fs.ler(`lojas/${lojaId}`), m);
     cacheExtra.set(slug, { em: Date.now(), dados });
     if (cacheExtra.size > 3000) cacheExtra.clear();
     return jsonResponse(dados);
@@ -899,6 +894,95 @@ async function lojaExtraPublica(request, env, url) {
     console.error('lojaExtra', err && err.stack || err);
     return jsonResponse({}, 200);
   }
+}
+
+// Cupom, cashback, agendamento e rastreio que a vitrine pode mostrar (só o resumo, nunca os segredos)
+function extraDaLoja(loja, m) {
+  const ag = cfgAgenda(m);
+  const cb = cfgCashback(m);
+  const hoje = diaDaLoja(loja);
+  return {
+    temCupons: Object.values(m.cupons || {}).some(x => x && x.ativo !== false && !(x.validoAte && hoje > x.validoAte)),
+    cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias } : { ativo: false },
+    agendamento: ag.ativo ? { ativo: true, diasMax: ag.diasMax, intervaloMin: ag.intervaloMin, antecedenciaMin: ag.antecedenciaMin } : { ativo: false },
+    rastreio: cfgRastreio(m)
+  };
+}
+
+// ⚡ Vitrine rápida: a loja, o cardápio, o aberto/fechado e o resumo do marketing num pacote só, lido aqui no servidor
+// (perto do cliente) em vez de o celular abrir a conexão com o Firebase e buscar um documento atrás do outro.
+// São os mesmos documentos que qualquer pessoa já pode ler (regras: lojas get, publico read). Guarda 15 s:
+// o preço e o aberto/fechado são conferidos de novo pelo servidor quando o pedido chega.
+const cachePacote = new Map();
+const PACOTE_MS = 15000;
+function deValorTipado(x) {
+  if ('timestampValue' in x) return { __ts: x.timestampValue };
+  if ('geoPointValue' in x) return { __geo: [Number(x.geoPointValue.latitude) || 0, Number(x.geoPointValue.longitude) || 0] };
+  if ('arrayValue' in x) return (x.arrayValue.values || []).map(deValorTipado);
+  if ('mapValue' in x) return deCamposTipados(x.mapValue.fields || {});
+  if ('stringValue' in x || 'integerValue' in x || 'doubleValue' in x || 'booleanValue' in x || 'nullValue' in x) return deValor(x);
+  throw new Error('tipo de campo que a vitrine rápida não conhece'); // o celular busca do jeito antigo
+}
+function deCamposTipados(campos) {
+  const out = {};
+  for (const [k, v] of Object.entries(campos)) out[k] = deValorTipado(v);
+  return out;
+}
+async function pacoteVitrine(env, slug, ctx) {
+  const pub = await dadosPublicosLoja(env, slug, ctx);
+  if (!pub || !pub.lojaId) return null;
+  const agora = Date.now();
+  const mem = cachePacote.get(slug);
+  if (mem && agora - mem.em < PACOTE_MS) return mem.dados;
+  const chave = new Request(`https://cache-interno.delivery-pro/vitrine/${slug}`);
+  try {
+    const salvo = await caches.default.match(chave);
+    if (salvo) {
+      const dados = await salvo.json();
+      if (dados && agora - dados.em < PACOTE_MS) { cachePacote.set(slug, { em: dados.em, dados }); return dados; }
+    }
+  } catch (_) {}
+  const fs = await firestore(env);
+  const id = pub.lojaId;
+  const [l, c, e, m] = await Promise.all([
+    fs.lerCru(`lojas/${id}`),
+    fs.lerCru(`lojas/${id}/publico/cardapio_completo`),
+    fs.lerCru(`lojas/${id}/publico/estado`).catch(() => null),
+    fs.ler(`lojas/${id}/segredos/marketing`).catch(() => null)
+  ]);
+  if (!l) return null;
+  const dados = {
+    v: 1, em: agora, slug, lojaId: id,
+    loja: deCamposTipados(l),
+    cardapio: c ? deCamposTipados(c) : null,
+    estado: e ? deCamposTipados(e) : null,
+    extra: extraDaLoja(deCampos(l), m || {})
+  };
+  cachePacote.set(slug, { em: agora, dados });
+  if (cachePacote.size > 500) cachePacote.clear();
+  try {
+    const gravar = caches.default.put(chave, new Response(JSON.stringify(dados), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=15' } }));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(gravar); else await gravar;
+  } catch (_) {}
+  return dados;
+}
+async function vitrineRapida(env, url, ctx) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) return jsonResponse({}, 404);
+    const slug = String(url.searchParams.get('slug') || '').toLowerCase();
+    if (!/^[a-z0-9-]{2,40}$/.test(slug)) return jsonResponse({}, 404);
+    const dados = await pacoteVitrine(env, slug, ctx);
+    return dados ? jsonResponse(dados) : jsonResponse({}, 404);
+  } catch (err) {
+    console.error('vitrineRapida', err && err.message);
+    return jsonResponse({}, 404); // o celular busca do jeito antigo
+  }
+}
+// O celular começa a buscar o pacote já no começo da página, junto com o código do app (não depois dele)
+function comPacoteAdiantado(html, slug) {
+  if (!/^[a-z0-9-]{2,40}$/.test(slug)) return html;
+  const s = JSON.stringify(slug);
+  return html.replace('<head>', () => `<head>\n  <script>try{window.__dpVitrine={slug:${s},p:fetch('/api/vitrine?slug='+${s}).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}</script>`);
 }
 
 // ---- Público: horários livres para agendar ----
@@ -5452,6 +5536,13 @@ async function firestore(env) {
   const cabecalhos = async () => ({ Authorization: `Bearer ${await tokenGoogle(conta)}`, 'Content-Type': 'application/json' });
 
   return {
+    // Os campos como o Firebase manda (com os tipos), para a vitrine rápida
+    async lerCru(caminho) {
+      const resp = await fetch(`${url}/${caminho}`, { headers: await cabecalhos() });
+      if (resp.status === 404) return null;
+      if (!resp.ok) throw new Error(`Firestore GET ${caminho}: ${resp.status}`);
+      return (await resp.json()).fields || {};
+    },
     async ler(caminho, opcoes = {}) {
       const resp = await fetch(`${url}/${caminho}`, { headers: await cabecalhos() });
       if (resp.status === 404) return null;
@@ -7021,6 +7112,7 @@ async function paginaDoApp(env, ctx, url, pathParts, casca) {
   let html = personalizarCasca(casca[1], pub, slugPagina, url, base);
   // Painel, cozinha, motoboy, PDV, garçom e acompanhamento de pedido: abrem igual, mas ficam fora das buscas
   if (interna) return new Response(html, { headers: foraDasBuscas });
+  html = comPacoteAdiantado(html, slugPagina);
   // Loja de teste ou com a assinatura parada: a vitrine mostra "indisponível", então não entra nas buscas
   if (pub.ativa === false || pub.demo) return new Response(html, { headers: foraDasBuscas });
   const cardapio = await cardapioPublico(env, pub.lojaId, ctx);
