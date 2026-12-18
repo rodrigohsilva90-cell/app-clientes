@@ -14,9 +14,10 @@ const NOME_ACAO = {
   DEVOLUCAO_TROCA: 'Devolução / troca', SAIDA_TELA_CHEIA: 'Saiu da tela cheia', FECHAMENTO_TURNO: 'Fechou o caixa', ESTORNO: 'Estorno',
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
   TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor',
-  TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy', REABERTURA_TURNO: '↺ Reabriu um fechamento (v2)', PAGAMENTO_EQUIPE: '💰 Pagou a equipe'
+  TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy', REABERTURA_TURNO: '↺ Reabriu um fechamento (v2)', PAGAMENTO_EQUIPE: '💰 Pagou a equipe',
+  PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente'
 };
-const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO']);
+const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO', 'PRECO_ABAIXO']);
 
 async function apiPdv(corpo) {
   const u = auth.currentUser;
@@ -317,6 +318,70 @@ export function auditoria(box) {
   };
   box.querySelector('[data-buscar]').onclick = buscar;
   box.querySelector('[data-csv]').onclick = () => baixarCsv(`auditoria-${box.querySelector('[data-de]').value}-a-${box.querySelector('[data-ate]').value}.csv`, linhasLogsCsv(ultimos));
+  buscar();
+}
+
+// ===================== ⚠️ Exceções: tudo o que saiu da regra num período (M1) + Pix a devolver (B5) =====================
+export function excecoes(box) {
+  const hoje = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  box.innerHTML = `
+    <div class="gc-linha">
+      <div><label>De</label><input type="date" data-de value="${iso(new Date(hoje.getTime() - 6 * 86400000))}" /></div>
+      <div><label>Até</label><input type="date" data-ate value="${iso(hoje)}" /></div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;"><button type="button" class="btn-primary" data-buscar>🔎 Buscar</button></div>
+    <p class="gc-dica">Cancelamentos, descontos, consumo interno, troca de forma de pagamento, Pix conferido na mão, venda abaixo do cardápio, caixa que não bateu e PIN errado. Até 62 dias por vez.</p>
+    <div data-lista></div>`;
+  const quando = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  const pin = (x) => x ? ' · ✔ PIN' : '';
+  const quem = (x) => x ? ` · ${esc(String(x).split(/\s+/)[0])}` : '';
+  const SECOES = [
+    ['turnosSemSelo', '🔓 Turno fechado sem selo (fora do relatório Dinheiro)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · aberto ${quando(x.emMs)}`],
+    ['pixADevolver', '💸 Pix a devolver ao cliente', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorPagoCentavos)} pago por Pix e cancelado${quem(x.operador)} · ${quando(x.emMs)}`],
+    ['cancelamentos', '❌ Cancelamentos e estornos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${x.estornado ? ' · estorno' : ''}${x.emRota ? ' · em rota' : ''}${quem(x.por)}${pin(x.comPin)} · ${esc(x.motivo || 'sem motivo')} · ${quando(x.canceladoEmMs || x.emMs)}`],
+    ['descontos', '🏷 Descontos', (x) => `Pedido ${esc(x.pedido)} · −${reais(x.descontoCentavos)} de ${reais(x.totalCentavos + x.descontoCentavos)}${quem(x.operador)}${pin(x.comPin)} · ${quando(x.emMs)}`],
+    ['consumo', '🍕 Consumo interno', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.consumoCentavos)}${quem(x.operador)}${pin(x.comPin)} · ${quando(x.emMs)}`],
+    ['trocasPagamento', '🔁 Troca de forma de pagamento', (x) => `Pedido ${esc(x.pedido)} · ${esc(x.de || '?')} → ${esc(x.para || '?')}${quem(x.por)} · ${esc(x.motivo || '')}`],
+    ['pixManual', '✅ Pix conferido na mão', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${quem(x.por)} · ${quando(x.emMs)}`],
+    ['precoAbaixo', '📉 Venda abaixo do cardápio', (x) => `Pedido ${esc(x.pedido)} · ${esc(x.item)} por ${reais(x.cobradoCentavos)} (cardápio ${reais(x.cardapioCentavos)})${quem(x.operador)} · ${x.comPin ? '✔ PIN' : '⚠️ sem PIN'}`],
+    ['fechamentosDivergentes', '🧾 Caixa que não bateu', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · diferença ${reais(x.diferencaCentavos)}${x.divergenteServidor ? ' · ⚠️ conta do servidor diferente' : ''} · ${quando(x.emMs)}`],
+    ['pinErrado', '🔐 PIN do supervisor errado', (x) => `${quem(x.operador).slice(3) || '?'} · ${esc(x.motivo || '')} · ${quando(x.emMs)}`],
+    ['pixDevolvidos', '↩ Pix já devolvidos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.devolvido.valorCentavos)} devolvido${quem(x.devolvido.por)}${x.devolvido.obs ? ` · ${esc(x.devolvido.obs)}` : ''}`]
+  ];
+  const buscar = async () => {
+    const de = new Date(box.querySelector('[data-de]').value + 'T00:00:00');
+    const ate = new Date(box.querySelector('[data-ate]').value + 'T23:59:59');
+    if (isNaN(de) || isNaN(ate) || de > ate) return showToast('Período inválido.');
+    if (ate - de > 62 * 86400000) return showToast('Escolha no máximo 62 dias.');
+    const lista = box.querySelector('[data-lista]');
+    lista.innerHTML = '<p class="gc-dica">Carregando...</p>';
+    try {
+      const d = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ate.getTime() + 999 });
+      const partes = SECOES.filter(([k]) => (d[k] || []).length).map(([k, titulo, fmt]) => `
+        <h4 style="margin:14px 0 6px;">${titulo} (${d[k].length})</h4>
+        ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'pixADevolver' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'precoAbaixo' && !x.comPin) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'pixADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Marcar devolvido</button>` : ''}</div>`).join('')}`);
+      lista.innerHTML = (d.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : '') + (partes.join('') || '<p class="gc-dica">Nenhuma exceção neste período. 👍</p>');
+      lista.querySelectorAll('[data-selar]').forEach(b => b.onclick = async () => {
+        if (!confirm('Selar este turno com a conta do servidor, sem contagem da gaveta? As vendas dele passam a contar no relatório Dinheiro.')) return;
+        b.disabled = true;
+        try { const r = await apiPdv({ acao: 'selarSemContagem', turnoId: b.dataset.selar }); showToast(`Turno selado: ${reais(r.faturamentoCentavos)} de vendas.`); buscar(); }
+        catch (err) { b.disabled = false; showToast(err.message); }
+      });
+      lista.querySelectorAll('[data-devolver]').forEach(b => b.onclick = async () => {
+        const sugerido = (Number(b.dataset.valor) / 100).toFixed(2).replace('.', ',');
+        const v = prompt('Quanto você devolveu ao cliente (R$)? Faça a devolução no app do banco antes de marcar.', sugerido);
+        if (v == null) return;
+        const centavos = Math.round(Number(String(v).replace(/\./g, '').replace(',', '.')) * 100);
+        if (!(centavos > 0)) return showToast('Valor inválido.');
+        const obs = prompt('Observação (opcional, ex.: comprovante, data):', '') || '';
+        b.disabled = true;
+        try { await apiPdv({ acao: 'devolucaoPix', pedidoId: b.dataset.devolver, valorCentavos: centavos, obs }); showToast('Devolução anotada.'); buscar(); }
+        catch (err) { b.disabled = false; showToast(err.message); }
+      });
+    } catch (err) { lista.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+  };
+  box.querySelector('[data-buscar]').onclick = buscar;
   buscar();
 }
 

@@ -2051,7 +2051,7 @@ function abrirModalCheckout() {
       localStorage.removeItem(chaveCarrinho());
       checkoutToken = novoCheckoutToken();
       cpfNotaDigitado = '';
-      salvarPedidoLocal(AppState.lojaId, { id: resultado.id, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });
+      salvarPedidoLocal(AppState.lojaId, { id: resultado.id, chave: resultado.chave || null, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });
       showToast(resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : resultado.agendado ? '📅 Pedido agendado! A loja começa a preparar perto da hora.' : 'Pedido enviado com sucesso!', 5000);
       // Vai direto para a tela de acompanhamento (o link fica salvo no aparelho).
       // Com Pixel/Analytics aceito, espera um instante para o evento de compra sair.

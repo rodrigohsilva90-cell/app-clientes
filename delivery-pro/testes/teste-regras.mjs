@@ -15,6 +15,7 @@ const preparar = async () => {
     await setDoc(doc(db, 'lojas/L1/equipe/bal1'), { papel: 'balcao' });
     await setDoc(doc(db, 'lojas/L1/equipe/coz1'), { papel: 'cozinha' });
     await setDoc(doc(db, 'lojas/L1/equipe/antigo1'), { nome: 'sem papel' });
+    await setDoc(doc(db, 'lojas/L1/equipe/gar1'), { papel: 'garcom' });
     await setDoc(doc(db, 'lojas/L1/entregadores/m1'), { nome: 'Zé' });
     await setDoc(doc(db, 'lojas/L1/pedidos/p1'), { status: 'novo', totalCentavos: 5000 });
     await setDoc(doc(db, 'lojas/L1/pedidos/p2'), { status: 'preparo', totalCentavos: 3000 });
@@ -81,7 +82,9 @@ await t('balcão NÃO diz "o Pix caiu" sem o PIN (auditoria)', false, () => upda
 await t('motoboy lê o pedido dele que foi cancelado', true, () => getDoc(P(db('m1'), 'p5')));
 await t('motoboy conclui depois de uma ocorrência', true, () => updateDoc(P(db('m1'), 'p7'), { status: 'concluido', entregueEm: serverTimestamp() }));
 // CLIENTE SEM LOGIN
-await t('cliente abre o próprio pedido pelo link', true, () => getDoc(P(db(null), 'p1')));
+// 🔒 auditoria B2: o link abre pelo servidor (/api/acompanhar), não lendo o banco direto (tinha telefone e endereço)
+await t('quem só tem o link NÃO lê o pedido direto', false, () => getDoc(P(db(null), 'p1')));
+await t('garçom NÃO lê pedido de delivery', false, () => getDoc(P(db('gar1'), 'p1')));
 await t('cliente NÃO lista pedidos', false, () => getDocs(collection(db(null), 'lojas/L1/pedidos')));
 await t('cliente NÃO altera pedido', false, () => updateDoc(P(db(null), 'p1'), { status: 'concluido' }));
 // BLOCO 3: botões em sequência do Delivery no caixa (balcão)

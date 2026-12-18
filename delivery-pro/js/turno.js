@@ -489,7 +489,8 @@ export async function fecharCaixa(estado, opcoes = {}) {
     const taxas = Math.round(baseTaxa * taxaPct / 100);
     const saldo = r.totalCentavos - r.corridasMotoboyCentavos - diariasBonusCentavos - r.despesasCentavos - taxas;
     // Estornos já ficam fora do faturamento (pedido cancelado), por isso não são descontados de novo
-    return { corridas: r.corridasMotoboyCentavos, diariasBonus: diariasBonusCentavos, despesas: r.despesasCentavos, estornos: 0, taxas, taxaPct, saldo, semDiarias };
+    // B3 (auditoria): mostra quanto foi estornado no turno, só para informar (o saldo já não conta essas vendas)
+    return { corridas: r.corridasMotoboyCentavos, diariasBonus: diariasBonusCentavos, despesas: r.despesasCentavos, estornos: 0, estornosInfo: r.estornosCentavos || 0, taxas, taxaPct, saldo, semDiarias };
   };
 
   // Passo 3: revisão, checklist e selagem

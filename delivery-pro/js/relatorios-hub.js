@@ -26,6 +26,8 @@ export function abrirRelatoriosHub(abaInicial = 'dinheiro', opcoes = {}) {
     ['caixas', '🔒 Caixas', true, false],
     ['equipe', '👥 Equipe', dono, true],
     ['auditoria', '📜 Auditoria', dono, true],
+    ['excecoes', '⚠️ Exceções', dono, true],
+    ['contas', '🧾 Contas e fluxo', dono, false],
     ['mais', '➕ Mais', (opcoes.mais || []).length > 0, false]
   ].filter(a => a[2]);
   if (!ABAS.some(a => a[0] === abaInicial)) abaInicial = 'dinheiro';
@@ -46,7 +48,7 @@ export function abrirRelatoriosHub(abaInicial = 'dinheiro', opcoes = {}) {
   document.addEventListener('keydown', teclas, true);
   ov.querySelector('[data-fechar]').onclick = fechar;
 
-  const NOME_PRO = { dinheiro: 'O relatório do dinheiro', vendas: 'O relatório de vendas', equipe: 'O relatório da equipe', auditoria: 'A auditoria' };
+  const NOME_PRO = { dinheiro: 'O relatório do dinheiro', vendas: 'O relatório de vendas', equipe: 'O relatório da equipe', auditoria: 'A auditoria', excecoes: 'O relatório de exceções' };
   async function abrir(aba) {
     const def = ABAS.find(a => a[0] === aba);
     if (def && def[3] && !exigirPro(NOME_PRO[aba])) return;
@@ -60,6 +62,8 @@ export function abrirRelatoriosHub(abaInicial = 'dinheiro', opcoes = {}) {
       if (aba === 'vendas') return (await import('./relatorios.js')).montarRelatorioVendas(corpo);
       if (aba === 'caixas') return (await import('./pdv-admin.js')).fechamentoGeral(corpo);
       if (aba === 'auditoria') return (await import('./pdv-admin.js')).auditoria(corpo);
+      if (aba === 'contas') return (await import('./contas-pagar.js')).montarContasEFluxo(corpo);
+      if (aba === 'excecoes') return (await import('./pdv-admin.js')).excecoes(corpo);
       if (aba === 'equipe') return abaEquipe(corpo, fechar);
       if (aba === 'mais') return abaMais(corpo, opcoes.mais || [], fechar);
     } catch (err) { console.error(err); corpo.innerHTML = '<p class="gc-dica">Não foi possível abrir agora. Confira a internet.</p>'; }

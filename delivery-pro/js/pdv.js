@@ -658,6 +658,40 @@ function ajustarAtacado(linha) {
   } else { linha.unitarioCentavos = base; delete linha.atacado; }
 }
 
+// A3 (auditoria): menor preço que o cardápio permite para o produto (normal, atacado ou oferta), igual à conta do servidor
+function precoMinimoCardapio(produtoId) {
+  const prod = produtos.find(p => p.id === produtoId);
+  if (!prod) return null;
+  const v = [Number(prod.precoCentavos) || 0];
+  if (Number(prod.precoAtacadoCentavos) > 0) v.push(Number(prod.precoAtacadoCentavos));
+  if (prod.oferta && Number.isInteger(Number(prod.oferta.precoCentavos))) v.push(Number(prod.oferta.precoCentavos));
+  return Math.min(...v);
+}
+// Quanto a venda fica abaixo do cardápio (só acontece com cardápio mudado com a venda aberta ou cardápio velho sem internet)
+function abaixoDoCardapio() {
+  let falta = 0; const nomes = [];
+  for (const i of venda.itens) {
+    const min = precoMinimoCardapio(i.produtoId);
+    if (min == null || i.cortesia) continue;
+    const u = Number(i.unitarioCentavos) || 0;
+    if (u < min) { falta += (min - u) * (Number(i.quantidade) || 0); nomes.push(i.nome); }
+  }
+  return { falta, nomes };
+}
+// Sem PIN do supervisor, não vende abaixo do cardápio (o dono não precisa). Devolve false se cancelou.
+async function liberarPrecoAbaixo() {
+  const { falta, nomes } = abaixoDoCardapio();
+  if (!falta || ehDono()) { delete venda.autorizacaoPrecoId; return true; }
+  if (venda.autorizacaoPrecoId && Number(venda.precoAutorizadoCentavos) >= falta) return true;
+  delete venda.autorizacaoPrecoId;
+  const por = await pedirSupervisor(`vender abaixo do preço do cardápio (${nomes.slice(0, 3).join(', ')}: ${reais(falta)} a menos)`, { tipo: 'preco', pedidoId: idDaVenda(), valorCentavos: falta });
+  if (!por) return false;
+  venda.autorizacaoPrecoId = ultimaAutorizacao;
+  venda.precoAutorizadoCentavos = falta;
+  registrarLog('PRECO_ABAIXO', { faltaCentavos: falta, itens: nomes.slice(0, 10) }, por);
+  return true;
+}
+
 // Tirar/diminuir item: com PIN do supervisor se o caixa exigir; sempre fica na auditoria
 async function tirarItem(idx, qtd) {
   const i = venda.itens[idx];
@@ -901,6 +935,7 @@ async function finalizar() {
   }
   const outro = turnoDeOutro();
   if (outro) return showToast(`Este caixa está com o turno de ${outro} aberto. Só essa pessoa vende aqui, ou feche o turno dela primeiro.`, 6000);
+  if (!(await liberarPrecoAbaixo())) return;
   if (venda.modo === 'telefone') return lancarTelefone();
   const iniciais = valeAbatido() ? [{ forma: 'vale', valorCentavos: valeAbatido(), codigo: venda.vale.codigo }] : [];
   const salao = salaoDaLoja(AppState.lojaDados);
@@ -987,6 +1022,7 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
     // Autorizações do PIN (o Firebase recusa desconto/consumo interno do funcionário sem elas)
     ...(venda.descontoCentavos > 0 && venda.autorizacaoDescontoId && !ehDono() ? { autorizacaoDescontoId: venda.autorizacaoDescontoId } : {}),
     ...(consumo && autorizacaoConsumoId && !ehDono() ? { autorizacaoConsumoId } : {}),
+    ...(venda.autorizacaoPrecoId && !ehDono() ? { autorizacaoPrecoId: venda.autorizacaoPrecoId } : {}),
     acrescimoCentavos: venda.acrescimoCentavos,
     freteCentavos: frete(),
     totalCentavos: total(),
@@ -1882,7 +1918,7 @@ function pedirSupervisor(acao, aut = null) {
       <form class="pdv-pin" novalidate>
         <h3>🔐 PIN do supervisor</h3>
         <p class="gc-dica">Para ${esc(acao)}, peça ao supervisor digitar o PIN.</p>
-        <input data-pin type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" />
+        <input data-pin type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" />
         <p class="pdv-erro" data-erro></p>
         <button class="btn-primary" type="submit">Confirmar</button>
         <button class="pdv-link" type="button" data-senha-dono>Esqueceu o PIN? O dono confirma com e-mail e senha</button>
@@ -1969,7 +2005,7 @@ async function abrirTransferencia() {
       <label>Para qual caixa?<select name="destino">${lista.map(t => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.nome)}${t.turnoAtivoId ? '' : ' (fechado)'}</option>`).join('')}</select></label>
       <label>Valor (R$)<input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
       <label>Motivo<input name="motivo" maxlength="80" placeholder="Ex.: troco em moedas" /></label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Transferir</button>
     </form>`);
@@ -2117,7 +2153,7 @@ async function pendenciasFechamento(turnoId, r) {
         ${destinos.length ? `
           <p class="gc-dica">Troca de turno: passe as pendências para um caixa que está aberto. ${emAndamento ? '' : 'Não precisa de PIN: o supervisor faz o acerto com o motoboy depois. '}Fica registrado na auditoria.</p>
           <label>Passar para<select name="destino">${destinos.map(d => `<option value="${esc(d.id)}">${esc(d.id)} · ${esc(d.nome)}${d.operadorNome ? ` (${esc(String(d.operadorNome).split(/\s+/)[0])})` : ''}</option>`).join('')}</select></label>
-          ${ehDono() || !emAndamento ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+          ${ehDono() || !emAndamento ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
           <p class="pdv-erro" data-erro></p>
           <button class="btn-primary" type="submit">🔁 Passar pendências e fechar</button>`
         : emAndamento ? '<p class="mb-alerta-pino">Termine (ou cancele) os pedidos em andamento, ou abra outro caixa para receber as pendências.</p>'
@@ -2273,7 +2309,7 @@ function abrirDevolucao(p, devolvidos) {
       <div class="pdv-dev-itens">${itens.map((x, k) => `<div class="pdv-item"><div class="pdv-item-qtd"><button type="button" data-dmenos="${k}">−</button><strong data-dq="${k}">0</strong><button type="button" data-dmais="${k}">+</button></div><div class="pdv-item-nome">${esc(x.i.nome)}<small>até ${x.resta} un · ${reais(x.i.unitarioCentavos)} cada</small></div></div>`).join('')}</div>
       <label>Motivo<input name="motivo" maxlength="200" placeholder="Ex.: tamanho errado, defeito" /></label>
       <label class="gc-check"><input type="checkbox" name="reintegrar" ${varejo ? 'checked' : ''} /> Reintegrar itens ao estoque?</label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Confirmar devolução</button>
     </form>`);
@@ -2344,7 +2380,7 @@ function abrirCadastroRapido(codigo = '') {
       <label>Preço de venda (R$)<input name="preco" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
       <label>Código de barras<input name="codigo" inputmode="numeric" maxlength="20" autocomplete="off" value="${esc(codigo)}" /></label>
       <label>Estoque agora (vazio = sem controle)<input name="estoque" inputmode="numeric" autocomplete="off" /></label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <label class="gc-check"><input type="checkbox" name="adicionar" checked /> Colocar 1 na venda atual</label>
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Cadastrar</button>
@@ -2387,7 +2423,7 @@ function abrirEntradaEstoque() {
       <div class="pdv-opcoes" data-achados></div>
       <div data-escolhido></div>
       <label>Quantidade que chegou<input name="qtd" inputmode="numeric" autocomplete="off" placeholder="Ex.: 12" /></label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Dar entrada</button>
     </form>`);

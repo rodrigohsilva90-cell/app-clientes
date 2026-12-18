@@ -113,7 +113,7 @@ export function pedirPinServidor(motivo, ehDono = false) {
       <form class="card fc-modal" style="max-width:340px; text-align:center;" novalidate>
         <h3>🔐 PIN do supervisor</h3>
         <p class="gc-dica" style="margin:6px 0 10px;">Para ${esc(motivo)}, peça ao dono ou supervisor digitar o PIN.</p>
-        <input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" />
+        <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" />
         <button class="fc-btn fc-btn-verde" type="submit">Confirmar</button>
         <button class="fc-btn fc-btn-cl" type="button" data-fechar>Cancelar</button>
       </form>`;
@@ -146,7 +146,7 @@ export function corrigirPagamento({ pedidos = [], ehDono = false, api }) {
           <label>Pedido<select name="pedido">${elegiveis.slice(0, 200).map(p => `<option value="${esc(p.id)}">#${esc(p.numeroPedido || p.id.slice(0, 6))} · ${reais(p.totalCentavos)} · ${esc(NOME_FORMA[p.formaPagamento])}${p.clienteNome ? ' · ' + esc(String(p.clienteNome).split(/\s+/)[0]) : ''}</option>`).join('')}</select></label>
           <label>Forma correta<select name="forma"><option value="dinheiro">💵 Dinheiro</option><option value="cartao">💳 Cartão (maquininha)</option><option value="pix">💠 Pix</option></select></label>
           <label>Motivo<input name="motivo" maxlength="200" placeholder="Ex.: cliente pagou no Pix, lançado errado" /></label>
-          ${ehDono ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" /></label>'}
+          ${ehDono ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••" /></label>'}
           <p class="pdv-erro" data-erro></p>
           <button class="fc-btn fc-btn-verde" type="submit">Salvar correção</button>`
         : '<p class="gc-dica">Nenhum pedido deste turno pode ser corrigido aqui (pagos online, divididos ou já acertados com o motoboy ficam de fora).</p>'}
@@ -524,6 +524,7 @@ export function telaRevisao(dados) {
       $('[data-kpi-saldo]').innerHTML = `<small>SALDO LÍQUIDO</small><strong class="${lucro.saldo >= 0 ? 'fc-txt-verde' : 'fc-txt-vermelho'}">${reais(lucro.saldo)}</strong>`;
       $('[data-apuracao]').innerHTML = `
         <div class="fc-linha"><span>Faturamento bruto</span><b>${reais(r.totalCentavos)}</b></div>
+        ${lucro.estornosInfo ? `<div class="fc-linha"><span>(Estornos do turno: ${reais(lucro.estornosInfo)}, já fora do faturamento acima)</span><b></b></div>` : ''}
         <div class="fc-linha"><span>− Corridas dos motoboys</span><b>${reais(lucro.corridas)}</b></div>
         <div class="fc-linha"><span>− Diárias e bônus acertados</span><b>${reais(lucro.diariasBonus)}</b></div>
         <div class="fc-linha"><span>− Despesas do turno (gaveta + conta/Pix)</span><b>${reais(lucro.despesas)}</b></div>

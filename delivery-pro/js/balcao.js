@@ -1236,7 +1236,7 @@ function linkAvisoWhats(p) {
   const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
   if (numero.length < 10) return null;
   const primeiroNome = String(p.clienteNome || '').trim().split(/\s+/)[0] || '';
-  const link = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}`;
+  const link = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}${p.chaveAcomp ? `#k=${p.chaveAcomp}` : ''}`;
   const texto = `Olá${primeiroNome ? `, ${primeiroNome}` : ''}! Seu pedido #${p.numeroPedido || ''} da ${AppState.lojaDados.nome} saiu para entrega 🛵\nAcompanhe a moto ao vivo: ${link}`;
   return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
 }
@@ -1245,7 +1245,7 @@ function linkChegadaWhats(p) {
   const numero = String(p.clienteWhatsapp || '').replace(/\D/g, '');
   if (numero.length < 10) return null;
   const primeiro = String(p.clienteNome || '').trim().split(/\s+/)[0] || '';
-  const url = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}`;
+  const url = `${window.location.origin}/${AppState.slug}/pedido/${encodeURIComponent(p.id)}${p.chaveAcomp ? `#k=${p.chaveAcomp}` : ''}`;
   const texto = `Olá${primeiro ? ` ${primeiro}` : ''}, seu pedido da ${AppState.lojaDados.nome} acabou de chegar! Acompanhe ou fale com o entregador pelo link: ${url}`;
   return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
 }
@@ -1960,7 +1960,7 @@ function pedirPinDono(acao, aut = null) {
       <form class="card" style="max-width:340px; width:100%; margin:0; text-align:center;" novalidate>
         <h3>🔐 PIN do dono</h3>
         <p class="gc-dica" style="margin:6px 0 10px;">Para ${esc(acao)}, peça ao dono digitar o PIN.</p>
-        <input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" />
+        <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" />
         <p class="gc-dica" id="pin-erro" style="color:var(--danger); min-height:18px;"></p>
         <button class="btn-primary" type="submit">Confirmar</button>
         <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar</button>
@@ -1983,7 +1983,7 @@ function pedirPinDono(acao, aut = null) {
 // PIN em 4 quadradinhos: cada um aceita 1 número e pula para o próximo; apagar volta; colar 4 números preenche tudo.
 // O valor junto fica num campo escondido com o nome dado (o resto do código lê f.pin.value como antes).
 const PINS_FACEIS = ['0000', '1111', '1234', '4321', '2222', '9999'];
-const caixasPin = (nome) => `<div class="cfg-pin" data-pin-de="${nome}">${[0, 1, 2, 3].map(n =>
+const caixasPin = (nome) => `<div class="cfg-pin" data-pin-de="${nome}">${[0, 1, 2, 3, 4, 5].map(n =>
   `<input type="password" inputmode="numeric" autocomplete="off" data-sem-olho aria-label="${nome === 'pin' ? 'Novo PIN' : 'Repita o PIN'}, número ${n + 1}" />`).join('')}<input type="hidden" name="${nome}" /></div>`;
 function ligarCaixasPin(form, mudou) {
   const grupos = [...form.querySelectorAll('.cfg-pin')];
@@ -2016,7 +2016,7 @@ async function abrirConfigPin() {
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" style="max-width:420px;" novalidate>
-      ${cabecalhoCfg('🔐', 'PIN do dono', temPin ? '✅ Sua loja já tem PIN. Digite um novo para trocar.' : 'Crie um PIN de 4 números.')}
+      ${cabecalhoCfg('🔐', 'PIN do dono', temPin ? '✅ Sua loja já tem PIN. Digite um novo para trocar.' : 'Crie um PIN de 4 a 6 números.')}
       <div class="cfg-rolagem">
         <p class="cfg-dica-box">O funcionário do balcão vai precisar dele para <strong>cancelar um pedido já aceito</strong> ou <strong>tirar a taxa de entrega</strong>. Você, logado como dono, não precisa digitar.</p>
         <span class="cfg-rot" style="text-align:center">Novo PIN</span>
@@ -2024,7 +2024,7 @@ async function abrirConfigPin() {
         <span class="cfg-rot" style="text-align:center">Repita o PIN</span>
         ${caixasPin('pin2')}
         <p class="cfg-pin-ok" data-pin-ok></p>
-        <p class="cfg-ajuda" style="text-align:center">Não use datas fáceis como 1234 ou o ano de nascimento.</p>
+        <p class="cfg-ajuda" style="text-align:center">Use de 4 a 6 números (para usar 4, deixe as duas últimas casas vazias). Com 6 fica bem mais difícil de adivinhar. Não use datas fáceis como 1234 ou o ano de nascimento.</p>
       </div>
       ${barraCfg('💾 Salvar PIN')}
     </form>`;
@@ -2034,8 +2034,8 @@ async function abrirConfigPin() {
   ligarCaixasPin(f, () => {
     const p1 = f.pin.value, p2 = f.pin2.value, ok = f.querySelector('[data-pin-ok]');
     ok.className = 'cfg-pin-ok';
-    if (p1.length === 4 && PINS_FACEIS.includes(p1)) { ok.textContent = '⚠️ Esse PIN é fácil demais.'; ok.classList.add('ruim'); }
-    else if (p1.length === 4 && p2.length === 4) { const igual = p1 === p2; ok.textContent = igual ? '✅ Os dois PINs são iguais.' : '❌ Os dois PINs estão diferentes.'; ok.classList.add(igual ? 'bom' : 'ruim'); }
+    if (p1.length >= 4 && PINS_FACEIS.includes(p1)) { ok.textContent = '⚠️ Esse PIN é fácil demais.'; ok.classList.add('ruim'); }
+    else if (p1.length >= 4 && p2.length >= p1.length) { const igual = p1 === p2; ok.textContent = igual ? '✅ Os dois PINs são iguais.' : '❌ Os dois PINs estão diferentes.'; ok.classList.add(igual ? 'bom' : 'ruim'); }
     else ok.textContent = '';
     cfg.atualizar();
   });
@@ -2043,7 +2043,7 @@ async function abrirConfigPin() {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const pin = f.pin.value.trim();
-    if (!/^\d{4}$/.test(pin)) return showToast('O PIN precisa ter 4 números.');
+    if (!/^\d{4,6}$/.test(pin)) return showToast('O PIN precisa ter de 4 a 6 números.');
     if (pin !== f.pin2.value.trim()) return showToast('Os dois PINs estão diferentes.');
     if (PINS_FACEIS.includes(pin)) return showToast('Esse PIN é fácil demais. Escolha outro.');
     try { await apiPin({ acao: 'definir', pin }); showToast('🔐 PIN salvo!'); cfg.fechar(true); }

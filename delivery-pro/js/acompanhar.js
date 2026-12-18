@@ -1,10 +1,12 @@
 // Página de acompanhamento do pedido pelo cliente: /{slug}/pedido/{id}
 // O ID do pedido é longo e aleatório, funciona como "senha" do link.
+// 🔒 (auditoria B2, 17/12/2026) O pedido não é lido direto do banco: a página pergunta ao servidor (/api/acompanhar)
+// a cada poucos segundos. Telefone, endereço, pino e posição do motoboy só vêm para quem tem a chave do cliente
+// (o aparelho que fez o pedido guarda; o link que a loja manda leva em #k=...).
 import { db, formatarCentavos, esc, showToast } from './config.js';
 import { AppState } from './router.js';
 import { criarMapaRastreamento, criarMarcadorMoto, criarLinhaRota } from './geo.js';
 import { cartaoNotificacao } from './push-cliente.js';
-import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { avisoCompraSegura } from './ui.js';
 import { criarChatEntrega } from './chat-entrega.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
@@ -110,39 +112,88 @@ export function iniciarAcompanhamento(pedidoId) {
     return;
   }
 
-  pararEscuta = onSnapshot(
-    doc(db, 'lojas', AppState.lojaId, 'pedidos', pedidoId),
-    (snap) => {
-      if (!snap.exists()) {
-        document.getElementById('acomp-status').innerHTML = '<h3>Pedido não encontrado.</h3>';
+  const chave = chaveDoPedido(pedidoId);
+  let ativo = true;
+  let timer = null;
+  let falhas = 0;
+  let encontrado = false;
+  const aoMudar = (p) => {
+    // Já está com o motoboy, mas ele ainda não saiu da loja: para o cliente continua "pronto", sem mapa
+    if (p.status === 'entrega' && p.motoboyCoords && p.motoboyCoords.naLoja) p = { ...p, status: 'preparo', comEntregador: true, motoboyCoords: null };
+    renderStatus(p);
+    renderItens(p);
+    renderPixLoja(p);
+    renderMapa(p);
+    renderAvaliacao(p);
+    renderRetirada(p);
+    renderAjuda(p);
+    renderChat(p);
+    if (p.status === 'concluido') { renderFidelidade(p); confirmarPinoPeloGps(p); }
+    const boxPush = document.getElementById('acomp-push');
+    if (FINAIS.includes(p.status)) boxPush?.classList.add('hidden');
+    else if (boxPush && !boxPush.dataset.feito) { boxPush.dataset.feito = '1'; cartaoNotificacao(boxPush, p.id); }
+    if (FINAIS.includes(p.status)) {
+      if (p.status === 'concluido' && !p.avaliado) marcarParaAvaliar(AppState.lojaId, p.id);
+      else removerPedidoLocal(AppState.lojaId, p.id);
+      if (pararEscuta) { pararEscuta(); pararEscuta = null; } // encerra as consultas após a entrega
+    }
+  };
+  let ultimo = '';
+  const consultar = async () => {
+    if (!ativo) return;
+    let proxima = 8000;
+    try {
+      if (document.visibilityState === 'hidden' && encontrado) { proxima = 15000; return; }
+      const r = await fetch('/api/acompanhar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: AppState.slug, pedidoId, chave }) });
+      if (r.status === 404) {
+        if (!encontrado) document.getElementById('acomp-status').innerHTML = '<h3>Pedido não encontrado.</h3>';
+        proxima = 30000;
         return;
       }
-      let p = { id: snap.id, ...snap.data() };
-      // Já está com o motoboy, mas ele ainda não saiu da loja: para o cliente continua "pronto", sem mapa
-      if (p.status === 'entrega' && p.motoboyCoords && p.motoboyCoords.naLoja) p = { ...p, status: 'preparo', comEntregador: true, motoboyCoords: null };
-      renderStatus(p);
-      renderItens(p);
-      renderPixLoja(p);
-      renderMapa(p);
-      renderAvaliacao(p);
-      renderRetirada(p);
-      renderAjuda(p);
-      renderChat(p);
-      if (p.status === 'concluido') { renderFidelidade(p); confirmarPinoPeloGps(p); }
-      const boxPush = document.getElementById('acomp-push');
-      if (FINAIS.includes(p.status)) boxPush?.classList.add('hidden');
-      else if (boxPush && !boxPush.dataset.feito) { boxPush.dataset.feito = '1'; cartaoNotificacao(boxPush, p.id); }
-      if (FINAIS.includes(p.status)) {
-        if (p.status === 'concluido' && !p.avaliado) marcarParaAvaliar(AppState.lojaId, p.id);
-        else removerPedidoLocal(AppState.lojaId, p.id);
-        if (pararEscuta) { pararEscuta(); pararEscuta = null; } // encerra o tempo real após a entrega
-      }
-    },
-    (err) => {
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.pedido) throw new Error(d.erro || 'falha');
+      falhas = 0;
+      encontrado = true;
+      const texto = JSON.stringify(d.pedido);
+      const p = { id: pedidoId, ...reviver(d.pedido) };
+      if (p.status === 'entrega' || p.status === 'aguardando_pagamento') proxima = 4000;
+      if (texto !== ultimo) { ultimo = texto; aoMudar(p); }
+    } catch (err) {
       console.error(err);
-      document.getElementById('acomp-status').innerHTML = '<h3>Não foi possível carregar o pedido.</h3><p style="color:var(--text-muted);">Verifique sua internet e recarregue a página.</p>';
+      falhas++;
+      proxima = Math.min(30000, 5000 * falhas);
+      if (!encontrado && falhas >= 2) document.getElementById('acomp-status').innerHTML = '<h3>Não foi possível carregar o pedido.</h3><p style="color:var(--text-muted);">Verifique sua internet. A página tenta de novo sozinha.</p>';
+    } finally {
+      if (ativo) timer = setTimeout(consultar, proxima);
     }
-  );
+  };
+  pararEscuta = () => { ativo = false; clearTimeout(timer); document.removeEventListener('visibilitychange', voltou); };
+  // voltou para a página: confere na hora
+  const voltou = () => { if (ativo && document.visibilityState === 'visible') { clearTimeout(timer); consultar(); } };
+  document.addEventListener('visibilitychange', voltou);
+  consultar();
+}
+
+// Chave do cliente: vem no link da loja (#k=...) ou ficou guardada no aparelho que fez o pedido
+function chaveDoPedido(pedidoId) {
+  try {
+    const m = /(?:^|[#&])k=([a-f0-9]{16,64})/i.exec(window.location.hash || '');
+    if (m) return m[1];
+    const p = pedidosRecentes(AppState.lojaId).find(x => x.id === pedidoId);
+    return (p && p.chave) || null;
+  } catch (_) { return null; }
+}
+
+// O servidor manda datas como texto; a tela usa .toMillis()/.toDate() como no Firestore
+const RE_DATA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+function reviver(v) {
+  if (typeof v === 'string' && RE_DATA.test(v)) {
+    const ms = Date.parse(v);
+    return { toMillis: () => ms, toDate: () => new Date(ms), valueOf: () => ms, toString: () => v, toJSON: () => v };
+  }
+  if (Array.isArray(v)) return v.map(reviver);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, reviver(x)]));
+  return v;
 }
 
 // Chat com o entregador: aparece quando o pedido sai para entrega; fecha quando é entregue

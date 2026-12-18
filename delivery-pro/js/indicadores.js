@@ -280,10 +280,12 @@ export async function abrirFechamentoSelado(id) {
         const NOMES = { faturamento: 'Faturamento', dinheiroEsperado: 'Dinheiro esperado', dinheiro: 'Dinheiro', cartao: 'Cartão maquininha', pix: 'Pix balcão', online: 'Online' };
         const avisos = Array.isArray(cs.avisos) ? cs.avisos : [];
         return `<section class="fc-card"><h4>${cs.divergente ? '⚠️ ' : '✓ '}Conferência do servidor</h4>
-        ${cs.divergente ? (cs.diferencas || []).map(x => linha(`${esc(NOMES[x.campo] || x.campo)}: app ${reais(x.appCentavos)}`, `servidor ${reais(x.servidorCentavos)}`, 'fc-consumo')).join('') : '<p class="gc-dica">A conta refeita com os pedidos gravados bateu com a do fechamento.</p>'}
+        ${cs.divergente ? (cs.diferencas || []).map(x => x.campo === 'precoAbaixoSemPin'
+          ? linha(`Vendas abaixo do cardápio sem PIN do supervisor`, `${Number(x.servidor) || 0} (${(x.pedidos || []).map(esc).join(', ')})`, 'fc-consumo')
+          : linha(`${esc(NOMES[x.campo] || x.campo)}: app ${reais(x.appCentavos)}`, `servidor ${reais(x.servidorCentavos)}`, 'fc-consumo')).join('') : '<p class="gc-dica">A conta refeita com os pedidos gravados bateu com a do fechamento.</p>'}
         ${cs.descontosCentavos ? linha('Descontos dados no turno', reais(cs.descontosCentavos)) : ''}
         ${cs.estornosDeOutroCaixaCentavos ? linha('Estornos de vendas de caixas já fechados', reais(cs.estornosDeOutroCaixaCentavos)) : ''}
-        ${avisos.map(a => a.tipo === 'preco' ? linha(`Pedido ${esc(a.pedido)}: ${esc(a.item)} abaixo do cardápio`, `${reais(a.cobradoCentavos)} (cardápio ${reais(a.cardapioCentavos)})`, 'fc-consumo')
+        ${avisos.map(a => a.tipo === 'preco' ? linha(`Pedido ${esc(a.pedido)}: ${esc(a.item)} abaixo do cardápio${a.autorizado ? ' (com PIN)' : a.autorizado === false ? ' (sem PIN)' : ''}`, `${reais(a.cobradoCentavos)} (cardápio ${reais(a.cardapioCentavos)})`, 'fc-consumo')
           : linha(`Pedido ${esc(a.pedido)}: itens somam ${reais(a.itensCentavos)}`, `subtotal ${reais(a.subtotalCentavos)}`, 'fc-consumo')).join('')}</section>`;
       })() : ''}
       ${f ? `<section class="fc-card"><h4>Apuração (dono)</h4>
