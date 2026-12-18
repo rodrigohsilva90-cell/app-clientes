@@ -29,3 +29,12 @@ PWA de gestão de clientes (revenda de assinaturas de TV), em português do Bras
   `python3 -c "import hashlib,sys;print(hashlib.scrypt(sys.argv[1].encode(),salt=bytes.fromhex('bc647186326b3fd6ca13840c22f50272'),n=2**15,r=8,p=1,maxmem=2**26,dklen=32).hex()=='f160ba356e07a9da58e58fa07004186b731f1b53251924039e6c5da72e868328')" 'SENHA'`
   (precisa imprimir True). Para trocar a senha, o dono informa a senha atual e a nova.
 - Nunca usar `git push --force`, `git reset --hard` ou reescrever o histórico sem a mesma confirmação.
+
+## Mudanças do Claude Duet no Delivery Pro
+- 18/12/2026, ramo `claude/mapa-motoboy-216` (a partir de `delivery-pro-no-ar`, Worker 216), mapa do motoboy, NÃO publicado:
+  1. Pedido por telefone do caixa ganha pino APROXIMADO: `/api/frete/calcular` devolve `destino {lat,lng}` quando achou o endereço no mapa; `pdv-frete.js` guarda em `venda.destinoAprox` (apaga ao mudar o endereço ou usar faixa/bairro) e o pedido grava `destinoCoords` + `pinoAproximado: true` só com frete "pelo mapa". Motoboy vê aviso "Pino aproximado", cerca de 300 m nesses pedidos; balcão mostra "📍 Pino aproximado".
+  2. Motoboy sem pino: acabou o pino falso fixo (-23.325, -46.721); o mapa abre na moto ou na loja, sem marcador de destino.
+  3. Ordem das paradas e desvio do pedido extra pelas RUAS: `geo.js` `carregarDistanciasRuas` (uma chamada /table no mesmo servidor gratuito da rota, guarda cada par 20 min, não insiste 2 min após falha) e `reguaDistancia` (todas as distâncias pelas ruas ou todas em linha reta, nunca mistura). Bag ainda na loja e ordem não arrumada à mão: reordena quando as distâncias chegam. Na rua, a ordem não muda sozinha (igual antes).
+  5. Link do Google Maps de uma parada com `travelmode=two-wheeler` (modo moto).
+  - `sw.js` CACHE_NAME subiu para `delivery-pro-v208`. Se outro ramo também usar v208, quem publica escolhe o número final. `publish/worker.js` NÃO foi regerado (quem publica roda `node publish/build.mjs .`).
+  - Regras do Firestore: nada muda (o pedido do caixa já pode ter `destinoCoords` ao ser criado, também no ramo `claude/financeiro-completo-215`).

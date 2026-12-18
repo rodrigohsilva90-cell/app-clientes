@@ -231,6 +231,70 @@ async function rotaDoTrecho(a, b, passos = false) {
 }
 const pontosDaRota = (rota) => rota.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
 
+// 🛣 DISTÂNCIA PELAS RUAS entre vários pontos (para escolher a ordem das paradas e o desvio de um pedido extra).
+// Uma chamada só (/table do mesmo servidor gratuito da rota) traz todos os pares; cada par fica guardado 20 min.
+// Sem internet ou servidor fora: quem chama segue pela linha reta, como antes.
+const paresRuas = new Map(); // "a>b" -> { m, em }
+const VALIDADE_PAR = 20 * 60000;
+const pontoOk = (p) => Boolean(p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+const chavePar = (a, b) => `${chavePonto(a)}>${chavePonto(b)}`;
+export function distanciaRuasGuardada(a, b) {
+  if (!pontoOk(a) || !pontoOk(b)) return null;
+  if (chavePonto(a) === chavePonto(b)) return 0;
+  const g = paresRuas.get(chavePar(a, b));
+  return g && Date.now() - g.em < VALIDADE_PAR ? g.m : null;
+}
+// Mede uma lista de pontos: se TODOS os pares já vieram pelas ruas, mede pelas ruas; se faltar algum, mede
+// tudo em linha reta (nunca mistura as duas réguas numa mesma comparação). Devolve { dist(a,b), ruas }.
+export function reguaDistancia(pontos) {
+  const ps = pontos.filter(pontoOk);
+  const ruas = ps.length > 1 && ps.every(a => ps.every(b => distanciaRuasGuardada(a, b) !== null));
+  return {
+    ruas,
+    dist: (a, b) => {
+      if (ruas) { const m = distanciaRuasGuardada(a, b); if (m !== null) return m; }
+      return calcularDistanciaMetros(a.lat, a.lng, b.lat, b.lng);
+    }
+  };
+}
+const emAndamento = new Map();
+const falhouEm = new Map(); // não insiste no servidor por 2 min depois de uma falha (ele pede uso leve)
+// Busca (uma vez) as distâncias pelas ruas entre os pontos. Devolve true se agora estão todas guardadas.
+export async function carregarDistanciasRuas(pontos) {
+  const unicos = [];
+  pontos.filter(pontoOk).forEach(p => { if (!unicos.some(u => chavePonto(u) === chavePonto(p))) unicos.push({ lat: Number(p.lat), lng: Number(p.lng) }); });
+  if (unicos.length < 2 || unicos.length > 25) return false; // até 25 pontos numa chamada (limite dos servidores)
+  if (reguaDistancia(unicos).ruas) return true;
+  const coords = unicos.map(chavePonto).join(';');
+  if (emAndamento.has(coords)) return emAndamento.get(coords);
+  if (Date.now() - (falhouEm.get(coords) || 0) < 2 * 60000) return false;
+  const tarefa = (async () => {
+    for (const base of SERVIDORES_ROTA) {
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+      try {
+        const r = await fetch(`${base.replace('/route/v1/', '/table/v1/')}/${coords}?annotations=distance`, ctl ? { signal: ctl.signal } : undefined);
+        if (!r.ok) continue;
+        const d = await r.json();
+        const m = d && d.code === 'Ok' && Array.isArray(d.distances) ? d.distances : null;
+        if (!m || m.length !== unicos.length) continue;
+        const em = Date.now();
+        if (paresRuas.size > 2000) paresRuas.clear();
+        m.forEach((linha, i) => (linha || []).forEach((v, j) => {
+          if (i !== j && Number.isFinite(v) && v >= 0) paresRuas.set(chavePar(unicos[i], unicos[j]), { m: v, em });
+        }));
+        if (reguaDistancia(unicos).ruas) return true;
+        break; // respondeu, mas faltou algum par (ponto sem rua por perto): fica na linha reta
+      } catch (_) { /* tenta o próximo servidor */ } finally { if (timer) clearTimeout(timer); }
+    }
+    if (falhouEm.size > 50) falhouEm.clear();
+    falhouEm.set(coords, Date.now());
+    return false;
+  })();
+  emAndamento.set(coords, tarefa);
+  try { return await tarefa; } finally { emAndamento.delete(coords); }
+}
+
 // Devolve [{lat,lng}...] ou null.
 export async function buscarRota(a, b) {
   const rota = await rotaDoTrecho(a, b);
