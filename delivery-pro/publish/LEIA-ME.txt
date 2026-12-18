@@ -1095,3 +1095,10 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
 - 17/12/2026 ~22:20 UTC: v208 publicada (a pedido do dono "Publicar v208") = Worker versão 215 (de6a9b6b-82ea-45bb-8d26-b20aced98964), worker.js sha a3c164d84da03ee1…
   (cache do app continua v207: só o servidor mudou). Conferido: sha no ar = repositório, 8 bindings, 2 tarefas agendadas, health/pizzacome/lojas/robots 200.
   Sem SITE_URL ainda: nada muda até ligar o domínio. Voltar: versão 214 (895f317f-6808-46de-bec9-586e9eeae422).
+- 18/12/2026 ~09:30 UTC: domínio próprio LIGADO (zona rhdelivery.com.br ativa desde 18/12 00:07 UTC).
+  DNS: AAAA @ e * -> 100:: (proxied). Rotas: rhdelivery.com.br/* e *.rhdelivery.com.br/* -> delivery-pro.
+  Variável SITE_URL=https://rhdelivery.com.br (texto) adicionada pelas configurações = Worker versão 216 (39181205-3b8a-472b-832b-3a67acf4a55c),
+  mesmo código da v208 (sha a3c164d8… conferido), 9 bindings, crons iguais. O endereço antigo workers.dev continua funcionando.
+  Conferido: loja/x.rhdelivery.com.br -> 302 /loja; www -> 301; canonical, sitemap e robots com rhdelivery.com.br; cardápio carrega nos dois endereços.
+  Voltar só o domínio: tirar SITE_URL (ou voltar para a versão 215). Próximo deploy: keep_bindings mantém SITE_URL (plain_text).
+  Falta (dono): Firebase > Authentication > Configurações > Domínios autorizados: adicionar rhdelivery.com.br (login com Google).
