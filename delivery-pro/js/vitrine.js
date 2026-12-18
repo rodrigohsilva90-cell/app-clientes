@@ -26,6 +26,33 @@ function buscarExtra(slug) {
   const pedido = fetch(`/api/loja-extra?slug=${encodeURIComponent(slug)}`).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
   return Promise.race([pedido, new Promise(res => setTimeout(() => res({}), 2500))]);
 }
+// 🔐 Confirmação do WhatsApp por código (só quando a loja ligou e o serviço de mensagens está configurado)
+const chaveVerif = (w) => `dp_verif_${AppState.slug}_${w}`;
+function verificacaoSalva(w) {
+  try { const v = JSON.parse(localStorage.getItem(chaveVerif(w)) || 'null'); return v && v.ate > Date.now() ? v.token : null; } catch (_) { return null; }
+}
+async function confirmarWhats(w) {
+  const post = async (corpo) => {
+    const r = await fetch('/api/codigo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: AppState.slug, whats: w, ...corpo }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erro || 'Não foi possível agora.');
+    return d;
+  };
+  try {
+    const env = await post({ acao: 'enviar' });
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      const codigo = prompt(`Enviamos um código para o número terminado em ${w.slice(-4)}. Digite aqui (vale ${env.minutos || 10} minutos):`, '');
+      if (codigo == null) return false;
+      try {
+        const d = await post({ acao: 'conferir', codigo });
+        try { localStorage.setItem(chaveVerif(w), JSON.stringify({ token: d.token, ate: d.validoAteMs })); } catch (_) {}
+        showToast('WhatsApp confirmado.');
+        return true;
+      } catch (err) { showToast(err.message, 5000); if (!/errado/i.test(err.message)) return false; }
+    }
+  } catch (err) { showToast(err.message, 6000); }
+  return false;
+}
 const chaveCarrinho = () => (mesaQr ? `carrinho_${AppState.lojaId}_mesa` : `carrinho_${AppState.lojaId}`);
 let produtoSelecionado = null;
 let selecoesAtuais = {};
@@ -1816,8 +1843,15 @@ function abrirModalCheckout() {
     const seq = ++seqCb;
     if (!digitos) { saldoCb = 0; if (box) box.innerHTML = `💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong> para usar no próximo pedido. Digite seu WhatsApp para ver o seu saldo.</span>`; atualizarTotais(); return; }
     let r = null;
-    try { const resp = await fetch(`/api/cashback?loja=${encodeURIComponent(AppState.slug)}&whats=${digitos}`); r = resp.ok ? await resp.json() : null; } catch (_) { r = null; }
+    try { const v = verificacaoSalva(digitos); const resp = await fetch(`/api/cashback?loja=${encodeURIComponent(AppState.slug)}&whats=${digitos}${v ? `&v=${encodeURIComponent(v)}` : ''}`); r = resp.ok ? await resp.json() : null; } catch (_) { r = null; }
     if (seq !== seqCb || !box) return;
+    if (r && r.precisaCodigo) {
+      saldoCb = 0;
+      box.innerHTML = `💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong>. <button type="button" class="btn-outline-sm" id="chk-cb-codigo">Ver meu saldo</button> <small>(enviamos um código para o seu WhatsApp)</small></span>`;
+      document.getElementById('chk-cb-codigo').onclick = async () => { if (await confirmarWhats(digitos)) consultarCb(digitos); };
+      atualizarTotais();
+      return;
+    }
     saldoCb = r && r.ativo ? Math.max(0, Math.round(Number(r.saldoCentavos) || 0)) : 0;
     validadeCb = r && r.validoAte ? r.validoAte : null;
     if (saldoCb > 0) {
@@ -2015,6 +2049,7 @@ function abrirModalCheckout() {
           usarPremio: usarPremio && descontoPremio > 0,
           ...(cupomAtual && descontoCupom > 0 ? { cupom: cupomAtual.codigo } : {}),
           ...(descontoCb > 0 ? { usarCashback: true } : {}),
+          ...(verificacaoSalva(whatsapp) ? { verificacao: verificacaoSalva(whatsapp) } : {}),
           ...(agendadoPara() ? { agendadoPara: agendadoPara() } : {}),
           formaPagamento: pagamento,
           trocoParaCentavos,
@@ -2026,6 +2061,12 @@ function abrirModalCheckout() {
       });
       const resultado = await resp.json().catch(() => ({}));
       renovarTurnstile();
+      if (resp.status === 428) {
+        btn.disabled = false;
+        btn.textContent = textoBotao();
+        if (await confirmarWhats(whatsapp)) showToast('Pronto. Toque em enviar o pedido de novo.', 6000);
+        return;
+      }
       if (!resp.ok) {
         showToast(resultado.erro || 'Erro ao enviar pedido. Tente novamente.', 8000);
         if (/Pix antes da entrega/.test(resultado.erro || '')) { selPag.value = 'pix'; selPag.onchange(); }

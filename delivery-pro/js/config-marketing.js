@@ -115,7 +115,6 @@ export async function abrirConfigCupons() {
             <label>Vezes por cliente (0 = sem limite)<input name="porCliente" type="number" min="0" max="100" inputmode="numeric" value="${c.porCliente == null ? 1 : Number(c.porCliente)}" /></label>
           </div>
           ${chaveCfg('primeira', c.primeiraCompra === true, 'Só para a primeira compra', 'Cliente que já pediu na loja (mesmo WhatsApp) não consegue usar.')}
-          ${chaveCfg('conferirEndereco', c.conferirEndereco !== false, 'Saldo só no endereço já atendido', 'Na entrega, o cashback só pode ser usado num endereço onde aquele WhatsApp já recebeu pedido. Evita que outra pessoa gaste o saldo só sabendo o número. Na retirada vale normal.')}
         <p class="cfg-dica-box" data-previa></p>
           <p class="cfg-ajuda">Cada cliente é reconhecido pelo WhatsApp. Quem trocar de número consegue usar de novo: para cupons grandes, use "usos no total".</p>
         </div>
@@ -159,6 +158,7 @@ export async function abrirConfigCashback() {
   const dados = await carregar(overlay);
   if (!dados) return;
   const c = dados.cashback || {};
+  const codigoDisponivel = dados.codigoDisponivel === true;
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('💸', 'Cashback', 'Parte do pedido volta como saldo para a próxima compra')}
@@ -169,6 +169,7 @@ export async function abrirConfigCashback() {
           <label>Saldo vale por (dias)<input name="validade" type="number" min="7" max="365" inputmode="numeric" value="${Number(c.validadeDias) || 60}" /></label>
         </div>
         ${chaveCfg('conferirEndereco', c.conferirEndereco !== false, 'Saldo só no endereço já atendido', 'Na entrega, o cashback só pode ser usado num endereço onde aquele WhatsApp já recebeu pedido. Evita que outra pessoa gaste o saldo só sabendo o número. Na retirada vale normal.')}
+        ${chaveCfg('codigoWhats', c.codigoWhats === true, 'Pedir código do WhatsApp', codigoDisponivel ? 'Para ver e usar o saldo (e o cupom de 1ª compra), o cliente digita um código que chega no WhatsApp ou SMS. Cada código enviado tem custo no serviço de mensagens.' : 'Ainda não funciona: falta contratar e configurar o serviço de mensagens no servidor. Pode deixar ligado; começa a valer quando ele for configurado.')}
         <p class="cfg-dica-box" data-previa></p>
         <p class="cfg-ajuda">O saldo entra quando o pedido é concluído e é calculado sobre o que o cliente pagou pelos itens (sem a entrega e sem outros descontos). Pedido cancelado devolve o saldo usado. Cada compra nova renova a validade.</p>
       </div>
@@ -186,7 +187,7 @@ export async function abrirConfigCashback() {
     const btn = f.querySelector('button[type="submit"]');
     btn.disabled = true; btn.textContent = 'Salvando...';
     try {
-      await api({ acao: 'salvar', secao: 'cashback', dados: { ativo: f.ativo.checked, percentual: Number(f.percentual.value), validadeDias: Number(f.validade.value), conferirEndereco: f.conferirEndereco.checked } });
+      await api({ acao: 'salvar', secao: 'cashback', dados: { ativo: f.ativo.checked, percentual: Number(f.percentual.value), validadeDias: Number(f.validade.value), conferirEndereco: f.conferirEndereco.checked, codigoWhats: f.codigoWhats.checked } });
       showToast(f.ativo.checked ? '💸 Cashback ligado!' : 'Cashback desligado.');
       cfg.fechar(true);
     } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = '💾 Salvar'; }

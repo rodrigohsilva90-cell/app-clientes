@@ -117,6 +117,9 @@ export default {
       if (url.pathname === '/api/cupom/validar' && request.method === 'POST') {
         return validarCupomPublico(request, env);
       }
+      if (url.pathname === '/api/codigo' && request.method === 'POST') {
+        return codigoWhatsApi(request, env);
+      }
       if (url.pathname === '/api/cashback' && request.method === 'GET') {
         return consultarCashback(request, env, url);
       }
@@ -497,6 +500,13 @@ async function criarPedidoSeguro(request, env) {
 
     // Endereço normalizado (sem guardar o endereço em si): serve para a 1ª compra do cupom e para o cashback (M2/M3)
     const chaveEnd = tipoEntrega === 'entrega' ? await chaveEndereco(enderecoPartes) : null;
+    // M2/M3: com o código ligado (provedor no Worker + opção da loja), cupom de 1ª compra e cashback pedem o WhatsApp confirmado
+    if (codigoLigado(env, mkt)) {
+      const cupomPrimeira = codigoCupom && (mkt.cupons || {})[codigoCupom] && (mkt.cupons || {})[codigoCupom].primeiraCompra;
+      if (((usarCashback && saldoCashback(fichaCliente) > 0) || cupomPrimeira) && !(await tokenCodigoOk(env, lojaId, whatsapp, corpo.verificacao))) {
+        await desfazerTudo(); throw new ErroPedido('Confirme seu WhatsApp com o código para usar o cupom ou o cashback.', 428);
+      }
+    }
 
     // Cupom com código: confere as regras e reserva 1 uso no total e 1 uso do cliente (contadores atômicos)
     let cupomAplicado = null;
@@ -723,7 +733,7 @@ function cfgCashback(m) {
   const percentual = inteiroEntre(c.percentual, 0, 30, 0);
   // conferirEndereco (auditoria M2, ligado por padrão): na entrega, o saldo só vale num endereço onde esse WhatsApp
   // já recebeu um pedido concluído. Impede que outra pessoa gaste o saldo só sabendo o número.
-  return { ativo: c.ativo === true && percentual > 0, percentual, validadeDias: inteiroEntre(c.validadeDias, 7, 365, 60), conferirEndereco: c.conferirEndereco !== false };
+  return { ativo: c.ativo === true && percentual > 0, percentual, validadeDias: inteiroEntre(c.validadeDias, 7, 365, 60), conferirEndereco: c.conferirEndereco !== false, codigoWhats: c.codigoWhats === true };
 }
 function cfgRastreio(m) {
   const r = (m && m.rastreio) || {};
@@ -960,6 +970,115 @@ async function validarCupomPublico(request, env) {
 }
 
 // ---- Público: saldo de cashback (só números, nada de dados do cliente) ----
+// ===================== Confirmação do WhatsApp por código (auditoria M2/M3) =====================
+// DESLIGADA até existirem as duas coisas: um provedor configurado no Worker (variáveis abaixo) E a loja ligar
+// "Pedir código do WhatsApp" no cashback. Nenhum serviço foi contratado; o código está pronto para 2 opções:
+//  - CODIGO_PROVEDOR=whatsapp: API oficial do WhatsApp (Meta Cloud API). Precisa de WHATSAPP_TOKEN, WHATSAPP_PHONE_ID e
+//    WHATSAPP_TEMPLATE (modelo de "autenticação" aprovado na Meta, com 1 parâmetro = o código; idioma pt_BR).
+//  - CODIGO_PROVEDOR=twilio: Twilio Verify (SMS ou WhatsApp). Precisa de TWILIO_SID, TWILIO_TOKEN, TWILIO_VERIFY_SID
+//    e, opcional, TWILIO_CANAL=sms|whatsapp (padrão sms).
+// Sempre também CODIGO_SEGREDO (texto aleatório longo) para assinar a confirmação guardada no aparelho do cliente.
+const CODIGO_VALIDO_MIN = 10;          // o código vale 10 minutos
+const CONFIRMACAO_VALIDA_DIAS = 30;    // depois de confirmado, o aparelho não pede de novo por 30 dias
+function provedorCodigo(env) {
+  if (!env || !env.CODIGO_SEGREDO || String(env.CODIGO_SEGREDO).length < 24) return null;
+  const p = String(env.CODIGO_PROVEDOR || '').toLowerCase();
+  if (p === 'whatsapp' && env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE) return 'whatsapp';
+  if (p === 'twilio' && env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_VERIFY_SID) return 'twilio';
+  return null;
+}
+function codigoLigado(env, mkt) { return Boolean(provedorCodigo(env) && cfgCashback(mkt).codigoWhats); }
+const numeroE164 = (w) => `+${w.length <= 11 ? '55' + w : w}`;
+async function hmacHex(segredo, texto) {
+  const chave = await crypto.subtle.importKey('raw', new TextEncoder().encode(segredo), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', chave, new TextEncoder().encode(texto)))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function tokenCodigo(env, lojaId, whatsapp, expMs) { return `${expMs}.${(await hmacHex(env.CODIGO_SEGREDO, `${lojaId}|${whatsapp}|${expMs}`)).slice(0, 40)}`; }
+async function tokenCodigoOk(env, lojaId, whatsapp, token) {
+  const m = String(token || '').match(/^(\d{13})\.([0-9a-f]{40})$/);
+  if (!m || Number(m[1]) < Date.now() || Number(m[1]) > Date.now() + (CONFIRMACAO_VALIDA_DIAS + 1) * 86400000) return false;
+  return igualSeguro(await tokenCodigo(env, lojaId, whatsapp, Number(m[1])), token);
+}
+async function enviarCodigoProvedor(env, whatsapp, codigo) {
+  const prov = provedorCodigo(env);
+  if (prov === 'whatsapp') {
+    const r = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(env.WHATSAPP_PHONE_ID)}/messages`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.WHATSAPP_TOKEN}` },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: numeroE164(whatsapp).slice(1), type: 'template', template: { name: env.WHATSAPP_TEMPLATE, language: { code: 'pt_BR' },
+        components: [{ type: 'body', parameters: [{ type: 'text', text: codigo }] }, { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: codigo }] }] } })
+    });
+    if (!r.ok) throw new Error(`whatsapp ${r.status}`);
+    return;
+  }
+  if (prov === 'twilio') {
+    const corpo = new URLSearchParams({ To: numeroE164(whatsapp), Channel: env.TWILIO_CANAL === 'whatsapp' ? 'whatsapp' : 'sms', Locale: 'pt-BR' });
+    const r = await fetch(`https://verify.twilio.com/v2/Services/${encodeURIComponent(env.TWILIO_VERIFY_SID)}/Verifications`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Basic ${btoa(`${env.TWILIO_SID}:${env.TWILIO_TOKEN}`)}` }, body: corpo
+    });
+    if (!r.ok) throw new Error(`twilio ${r.status}`);
+    return;
+  }
+  throw new Error('sem provedor');
+}
+async function conferirCodigoTwilio(env, whatsapp, codigo) {
+  const r = await fetch(`https://verify.twilio.com/v2/Services/${encodeURIComponent(env.TWILIO_VERIFY_SID)}/VerificationCheck`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Basic ${btoa(`${env.TWILIO_SID}:${env.TWILIO_TOKEN}`)}` },
+    body: new URLSearchParams({ To: numeroE164(whatsapp), Code: codigo })
+  });
+  if (!r.ok) return false;
+  const d = await r.json().catch(() => ({}));
+  return d.status === 'approved';
+}
+// POST /api/codigo { acao: 'enviar' | 'conferir', slug, whats, codigo }
+async function codigoWhatsApi(request, env) {
+  try {
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    const whatsapp = String(corpo.whats || '').replace(/\D/g, '');
+    if (whatsapp.length < 10 || whatsapp.length > 13) throw new ErroPedido('WhatsApp inválido.');
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, corpo.slug);
+    const mkt = await fs.ler(`lojas/${lojaId}/segredos/marketing`);
+    if (!codigoLigado(env, mkt)) throw new ErroPedido('Esta loja não usa código de confirmação.', 404);
+    const caminho = `lojas/${lojaId}/verificacoes/${await chaveWhats(whatsapp)}`;
+    const v = (await fs.ler(caminho)) || {};
+    const agora = Date.now();
+    if (corpo.acao === 'enviar') {
+      if (!dentroDoLimite(`cod:${ip}`, 6)) throw new ErroPedido('Muitos pedidos de código. Aguarde alguns minutos.', 429);
+      // No máximo 3 envios por número a cada hora (cada envio custa para a loja)
+      const janela = Number(v.janelaMs) > agora - 3600000 ? Number(v.janelaMs) : agora;
+      const envios = janela === Number(v.janelaMs) ? (Number(v.envios) || 0) : 0;
+      if (envios >= 3) throw new ErroPedido('Já enviamos 3 códigos para este número na última hora. Tente mais tarde.', 429);
+      const codigo = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
+      const sal = crypto.randomUUID();
+      await enviarCodigoProvedor(env, whatsapp, codigo);
+      const dados = { janelaMs: janela, envios: envios + 1, tentativas: 0, expiraMs: agora + CODIGO_VALIDO_MIN * 60000, expiraEm: new Date(agora + 86400000) };
+      if (provedorCodigo(env) === 'whatsapp') Object.assign(dados, { sal, hash: await hmacHex(env.CODIGO_SEGREDO, `${sal}|${codigo}`) });
+      await fs.gravarJuntos([{ caminho, dados }]);
+      return jsonResponse({ ok: true, minutos: CODIGO_VALIDO_MIN });
+    }
+    if (corpo.acao === 'conferir') {
+      const codigo = String(corpo.codigo || '').replace(/\D/g, '');
+      if (!/^\d{4,8}$/.test(codigo)) throw new ErroPedido('Digite o código que chegou no seu celular.');
+      if (!(Number(v.expiraMs) > agora)) throw new ErroPedido('O código venceu. Peça um novo.', 410);
+      if ((Number(v.tentativas) || 0) >= 5) throw new ErroPedido('Muitas tentativas erradas. Peça um novo código.', 429);
+      const ok = provedorCodigo(env) === 'twilio'
+        ? await conferirCodigoTwilio(env, whatsapp, codigo)
+        : Boolean(v.hash && v.sal && igualSeguro(await hmacHex(env.CODIGO_SEGREDO, `${v.sal}|${codigo}`), v.hash));
+      if (!ok) { await fs.incrementar(caminho, { tentativas: 1 }); throw new ErroPedido('Código errado.', 403); }
+      await fs.gravarJuntos([{ caminho, dados: { ...v, tentativas: 0, expiraMs: 0, hash: null, sal: null, confirmadoEm: new Date() } }]);
+      const exp = agora + CONFIRMACAO_VALIDA_DIAS * 86400000;
+      return jsonResponse({ ok: true, token: await tokenCodigo(env, lojaId, whatsapp, exp), validoAteMs: exp });
+    }
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('codigoWhatsApi', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível enviar o código agora.' }, 502);
+  }
+}
+
 async function consultarCashback(request, env, url) {
   try {
     const ip = request.headers.get('CF-Connecting-IP') || 'local';
@@ -970,6 +1089,10 @@ async function consultarCashback(request, env, url) {
     const lojaId = await lojaPeloSlug(fs, url.searchParams.get('loja'));
     const [m, f] = await Promise.all([fs.ler(`lojas/${lojaId}/segredos/marketing`), fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`)]);
     const cb = cfgCashback(m);
+    // Código ligado: o saldo só aparece para quem confirmou o número neste aparelho
+    if (cb.ativo && codigoLigado(env, m) && !(await tokenCodigoOk(env, lojaId, whatsapp, url.searchParams.get('v')))) {
+      return jsonResponse({ ativo: true, percentual: cb.percentual, precisaCodigo: true });
+    }
     const saldo = saldoCashback(f);
     return jsonResponse({ ativo: cb.ativo, percentual: cb.ativo ? cb.percentual : 0, saldoCentavos: saldo, validoAte: saldo && f.cashbackValidoAte ? String(f.cashbackValidoAte).slice(0, 10) : null });
   } catch (err) {
@@ -993,7 +1116,7 @@ async function marketingDono(request, env) {
       const [m, uso] = await Promise.all([fs.ler(caminho), fs.ler(`lojas/${lojaId}/segredos/cuponsUso`)]);
       const cupons = Object.values((m && m.cupons) || {}).map(c => ({ ...c, usos: Math.max(0, Number(uso && uso[`c_${c.codigo}`]) || 0) }))
         .sort((a, b) => String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
-      return { cupons, cashback: cfgCashback(m), agendamento: cfgAgenda(m), rastreio: cfgRastreio(m) };
+      return { cupons, cashback: cfgCashback(m), agendamento: cfgAgenda(m), rastreio: cfgRastreio(m), codigoDisponivel: Boolean(provedorCodigo(env)) };
     };
     if (corpo.acao === 'ler') return jsonResponse(await ler());
     semSuporte(ctx); // o suporte remoto vê, mas não muda
@@ -1007,7 +1130,7 @@ async function marketingDono(request, env) {
       if (corpo.secao === 'cashback') {
         const percentual = inteiroEntre(d.percentual, 0, 30, 0);
         if (d.ativo === true && percentual < 1) throw new ErroPedido('Escolha quanto o cliente ganha de volta (de 1% a 30%).');
-        await gravarCampo('cashback', { ativo: d.ativo === true, percentual, validadeDias: inteiroEntre(d.validadeDias, 7, 365, 60), conferirEndereco: d.conferirEndereco !== false });
+        await gravarCampo('cashback', { ativo: d.ativo === true, percentual, validadeDias: inteiroEntre(d.validadeDias, 7, 365, 60), conferirEndereco: d.conferirEndereco !== false, codigoWhats: d.codigoWhats === true });
       } else if (corpo.secao === 'agendamento') {
         await gravarCampo('agendamento', {
           ativo: d.ativo === true, diasMax: inteiroEntre(d.diasMax, 0, 14, 3),
