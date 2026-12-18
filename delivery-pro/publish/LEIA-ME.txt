@@ -1102,3 +1102,12 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido: loja/x.rhdelivery.com.br -> 302 /loja; www -> 301; canonical, sitemap e robots com rhdelivery.com.br; cardápio carrega nos dois endereços.
   Voltar só o domínio: tirar SITE_URL (ou voltar para a versão 215). Próximo deploy: keep_bindings mantém SITE_URL (plain_text).
   Falta (dono): Firebase > Authentication > Configurações > Domínios autorizados: adicionar rhdelivery.com.br (login com Google).
+- 18/12/2026 ~10:30 UTC: v209 publicada (a pedido do dono "Publicar v209") = auditoria do financeiro do Claude Duet (ramos caixa-por-operador-215,
+  financeiro-auditoria-215 e financeiro-completo-215, juntos no commit 5819519) + cache do app v209.
+  Worker versão 217 (84afd356-1fd6-4f48-ac08-99bb3ad8489b, implantação e16ad0a2-dcef-449c-890f-44144f08fd3a), worker.js sha f930bb43420bce6a…
+  Regras do Firestore publicadas juntas (firebase deploy only "firestore"; o "firestore:rules" disse ok mas não trocou) e conferidas no ar
+  (autorizacoes, contas_pagar, turnos só acrescentam, pedidos com camposDinheiro travados).
+  Testes antes: regras 56/56, financeiro 79/79, caixa-operador 41/41, mesas 24/24, suporte 15/15, estrelas 12/12; dia simulado sem problemas.
+  Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/pizzacome/lojas 200 nos dois endereços, sw.js v209, contas-pagar.js servido,
+  /api/acompanhar responde, cardápio carrega no celular (emulado iPhone e Android).
+  Voltar: Worker versão 216 (39181205-3b8a-472b-832b-3a67acf4a55c) E as regras do commit bb27d97 (as duas coisas juntas).
