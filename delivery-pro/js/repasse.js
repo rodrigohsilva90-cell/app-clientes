@@ -356,7 +356,7 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
       </div>
       <div class="ac-gaveta" data-gaveta></div>
       ${caixaAberto ? '' : '<p class="mb-alerta-pino">🔒 O caixa está fechado: o dinheiro que ele devolve só entra na gaveta com o caixa aberto.</p>'}
-      ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <p class="gc-dica" data-erro style="color:var(--danger); min-height:18px;"></p>
       ${caixaAberto || !document.getElementById('btn-caixa') ? '' : '<button class="btn-primary" type="button" data-abrir-caixa>🔓 Abrir o caixa</button>'}
       <button class="${caixaAberto || !document.getElementById('btn-caixa') ? 'btn-primary' : 'btn-outline-sm ac-mesmo-assim'}" type="button" data-ok>${caixaAberto || !document.getElementById('btn-caixa') ? 'Confirmar acerto' : 'Acertar mesmo assim (sem mexer na gaveta)'}</button>

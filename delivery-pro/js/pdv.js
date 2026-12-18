@@ -19,7 +19,7 @@ import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
 import { lojaPedeCpf, lojaEmiteNfce, lerDocumento, ligarMascaraDocumento, mascaraDigitando, blocoFiscal, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
-import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDocs, serverTimestamp, Timestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, getDoc, getDocs, serverTimestamp, Timestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FORMAS = [
   { id: 'dinheiro', nome: 'Dinheiro', tecla: '1', icone: '💵' },
@@ -479,10 +479,12 @@ function renderTurno() {
 }
 function renderRede() {
   if (!raiz) return;
-  const n = lerFila().length;
+  const fila = lerFila();
+  const recusadas = fila.filter(e => e.recusada).length;
+  const n = fila.length - recusadas;
   const el = $('[data-rede]');
   const on = navigator.onLine;
-  el.textContent = on ? (n ? `● Enviando (${n})` : '● Online') : `● Sem internet (fila: ${n})`;
+  el.textContent = (on ? (n ? `● Enviando (${n})` : '● Online') : `● Sem internet (fila: ${n})`) + (recusadas ? ` · ⚠️ ${recusadas} recusada${recusadas === 1 ? '' : 's'}` : '');
   el.classList.toggle('off', !on || n > 0);
 }
 function renderQtdDelivery() {
@@ -540,7 +542,7 @@ async function fecharTurno() {
   await fecharCaixa({ ...estado }, {
     dono: ehDono(),
     secundario: Boolean(terminal && !terminal.principal),
-    filaPendente: lerFila().length,
+    filaPendente: lerFila().filter(e => !e.recusada).length,
     pedirPin: pedirSupervisor,
     operadorNome: ctx && ctx.nome ? ctx.nome : null,
     aoPendencias: (r) => pendenciasFechamento(turnoId, r),
@@ -656,6 +658,40 @@ function ajustarAtacado(linha) {
   } else { linha.unitarioCentavos = base; delete linha.atacado; }
 }
 
+// A3 (auditoria): menor preço que o cardápio permite para o produto (normal, atacado ou oferta), igual à conta do servidor
+function precoMinimoCardapio(produtoId) {
+  const prod = produtos.find(p => p.id === produtoId);
+  if (!prod) return null;
+  const v = [Number(prod.precoCentavos) || 0];
+  if (Number(prod.precoAtacadoCentavos) > 0) v.push(Number(prod.precoAtacadoCentavos));
+  if (prod.oferta && Number.isInteger(Number(prod.oferta.precoCentavos))) v.push(Number(prod.oferta.precoCentavos));
+  return Math.min(...v);
+}
+// Quanto a venda fica abaixo do cardápio (só acontece com cardápio mudado com a venda aberta ou cardápio velho sem internet)
+function abaixoDoCardapio() {
+  let falta = 0; const nomes = [];
+  for (const i of venda.itens) {
+    const min = precoMinimoCardapio(i.produtoId);
+    if (min == null || i.cortesia) continue;
+    const u = Number(i.unitarioCentavos) || 0;
+    if (u < min) { falta += (min - u) * (Number(i.quantidade) || 0); nomes.push(i.nome); }
+  }
+  return { falta, nomes };
+}
+// Sem PIN do supervisor, não vende abaixo do cardápio (o dono não precisa). Devolve false se cancelou.
+async function liberarPrecoAbaixo() {
+  const { falta, nomes } = abaixoDoCardapio();
+  if (!falta || ehDono()) { delete venda.autorizacaoPrecoId; return true; }
+  if (venda.autorizacaoPrecoId && Number(venda.precoAutorizadoCentavos) >= falta) return true;
+  delete venda.autorizacaoPrecoId;
+  const por = await pedirSupervisor(`vender abaixo do preço do cardápio (${nomes.slice(0, 3).join(', ')}: ${reais(falta)} a menos)`, { tipo: 'preco', pedidoId: idDaVenda(), valorCentavos: falta });
+  if (!por) return false;
+  venda.autorizacaoPrecoId = ultimaAutorizacao;
+  venda.precoAutorizadoCentavos = falta;
+  registrarLog('PRECO_ABAIXO', { faltaCentavos: falta, itens: nomes.slice(0, 10) }, por);
+  return true;
+}
+
 // Tirar/diminuir item: com PIN do supervisor se o caixa exigir; sempre fica na auditoria
 async function tirarItem(idx, qtd) {
   const i = venda.itens[idx];
@@ -724,6 +760,11 @@ function renderTotais() {
   $('[data-finalizar]').innerHTML = `${venda.modo === 'balcao' ? 'FINALIZAR VENDA' : 'LANÇAR PEDIDO'} <small class="pdv2-tecla">F4</small>`;
 }
 
+// ID da venda separado antes de gravar: a autorização do PIN (desconto, consumo) fica presa a esta venda
+function idDaVenda() {
+  if (!venda.pedidoIdReservado) venda.pedidoIdReservado = doc(collection(db, 'lojas', AppState.lojaId, 'pedidos')).id;
+  return venda.pedidoIdReservado;
+}
 // Desconto: "5,00" ou "10%". Funcionário precisa do PIN do dono.
 async function editarDesconto() {
   if (!venda.itens.length) return showToast('Adicione itens primeiro.');
@@ -734,7 +775,11 @@ async function editarDesconto() {
   else v = paraCentavos(t);
   if (v === null || v > subtotal()) return showToast('Desconto inválido.');
   let por = ehDono() ? 'dono' : null;
-  if (v > 0 && !ehDono()) { por = await pedirSupervisor(`dar desconto de ${reais(v)}`); if (!por) return; }
+  if (v > 0 && !ehDono()) {
+    por = await pedirSupervisor(`dar desconto de ${reais(v)}`, { tipo: 'desconto', pedidoId: idDaVenda(), valorCentavos: v });
+    if (!por) return;
+    venda.autorizacaoDescontoId = ultimaAutorizacao;
+  }
   venda.descontoCentavos = v;
   if (v > 0) registrarLog('DESCONTO', { valorCentavos: v, subtotalCentavos: subtotal(), itens: venda.itens.length }, por);
   renderTotais(); salvarRascunho(); focarBusca();
@@ -890,13 +935,14 @@ async function finalizar() {
   }
   const outro = turnoDeOutro();
   if (outro) return showToast(`Este caixa está com o turno de ${outro} aberto. Só essa pessoa vende aqui, ou feche o turno dela primeiro.`, 6000);
+  if (!(await liberarPrecoAbaixo())) return;
   if (venda.modo === 'telefone') return lancarTelefone();
   const iniciais = valeAbatido() ? [{ forma: 'vale', valorCentavos: valeAbatido(), codigo: venda.vale.codigo }] : [];
   const salao = salaoDaLoja(AppState.lojaDados);
-  const pag = await pedirPagamento(total(), iniciais, { mesa: salao.ativo && venda.modo === 'balcao' && !iniciais.length });
+  const pag = await pedirPagamento(total(), iniciais, { mesa: salao.ativo && venda.modo === 'balcao' && !iniciais.length, pedidoId: idDaVenda() });
   if (!pag) return;
   if (pag.porMesa) return porNaContaDaMesa();
-  await registrar({ status: 'concluido', pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, docNota: pag.docNota, levarMesa: pag.levarMesa || null });
+  await registrar({ status: 'concluido', pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, autorizacaoConsumoId: pag.autorizacaoConsumoId, docNota: pag.docNota, levarMesa: pag.levarMesa || null });
 }
 
 // 🍽 Cliente pediu no caixa e vai comer na mesa: os itens entram na conta da mesa (não cobra agora).
@@ -950,8 +996,8 @@ async function lancarTelefone() {
 }
 
 // Grava a venda (pela fila: funciona igual com ou sem internet)
-async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null, docNota = null, levarMesa = null }) {
-  const ref = doc(collection(db, 'lojas', AppState.lojaId, 'pedidos'));
+async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null, autorizacaoConsumoId = null, docNota = null, levarMesa = null }) {
+  const ref = doc(db, 'lojas', AppState.lojaId, 'pedidos', idDaVenda());
   const telefone = venda.modo === 'telefone';
   const entrega = telefone && venda.tipo === 'entrega';
   const agora = Date.now();
@@ -973,6 +1019,10 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
     itens,
     subtotalCentavos: subtotal(),
     descontoCentavos: venda.descontoCentavos,
+    // Autorizações do PIN (o Firebase recusa desconto/consumo interno do funcionário sem elas)
+    ...(venda.descontoCentavos > 0 && venda.autorizacaoDescontoId && !ehDono() ? { autorizacaoDescontoId: venda.autorizacaoDescontoId } : {}),
+    ...(consumo && autorizacaoConsumoId && !ehDono() ? { autorizacaoConsumoId } : {}),
+    ...(venda.autorizacaoPrecoId && !ehDono() ? { autorizacaoPrecoId: venda.autorizacaoPrecoId } : {}),
     acrescimoCentavos: venda.acrescimoCentavos,
     freteCentavos: frete(),
     totalCentavos: total(),
@@ -1035,6 +1085,8 @@ function processarFila() {
     const salvar = (e) => gravarFila(lerFila().map(x => (x.id === e.id ? e : x)));
     for (const e of lerFila().slice()) {
       if (!navigator.onLine) break;
+      // recusada pelo Firebase: fica guardada no aparelho, sem travar as outras (com o dono logado, tenta de novo)
+      if (e.recusada && !ehDono()) continue;
       try {
         if (!e.numero) { e.numero = await numeroDoPedido(); salvar(e); }
         if (e.vale && !e.valeUsado) {
@@ -1074,6 +1126,15 @@ function processarFila() {
         gravarFila(lerFila().filter(x => x.id !== e.id));
       } catch (err) {
         console.error('pdv fila', err);
+        // Recusa das regras (ex.: desconto/consumo com autorização do PIN vencida): não adianta repetir.
+        // A venda fica guardada neste aparelho e as próximas continuam subindo.
+        if (!e.gravado && String(err && err.code || '').includes('permission-denied')) {
+          e.recusada = 'O Firebase recusou a venda (desconto ou consumo interno sem PIN válido, ou venda guardada de outro operador).';
+          salvar(e);
+          showToast(`⚠️ Venda ${e.dados.codigoRecibo || ''} recusada: ${e.recusada} Ela ficou guardada neste aparelho; chame o dono.`, 10000);
+          registrarLog('VENDA_RECUSADA', { pedidoId: e.id, codigoRecibo: e.dados.codigoRecibo || null, totalCentavos: Number(e.dados.totalCentavos) || 0 });
+          continue;
+        }
         break; // tenta de novo quando a internet voltar
       }
     }
@@ -1101,7 +1162,7 @@ function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
     const linhas = [...iniciais];
     const gaveta = !terminal || terminal.possuiGavetaDinheiro;
     let forma = gaveta ? 'dinheiro' : 'pix';
-    let autorizadoConsumo = null;
+    let autorizadoConsumo = null, autorizacaoConsumoId = null;
     const pago = () => linhas.reduce((a, l) => a + l.valorCentavos, 0);
     const falta = () => Math.max(0, valorTotal - pago());
     // Troco × gaveta: o saldo da gaveta é buscado ao abrir (sem internet, segue sem conferir)
@@ -1155,7 +1216,9 @@ function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
     const escolher = async (f, focarCampo = false) => {
       if (f === 'dinheiro' && !gaveta) { showToast('Este caixa não tem gaveta de dinheiro: use Pix ou cartão.'); return; }
       if (f === 'consumo' && !autorizadoConsumo) {
-        autorizadoConsumo = await pedirSupervisor('lançar consumo interno / cortesia');
+        if (!opc.pedidoId && !ehDono()) { showToast('Aqui o consumo interno não pode ser lançado: faça uma venda no caixa.', 6000); return; }
+        autorizadoConsumo = await pedirSupervisor('lançar consumo interno / cortesia', { tipo: 'consumo', pedidoId: opc.pedidoId, valorCentavos: valorTotal });
+        autorizacaoConsumoId = ultimaAutorizacao;
         if (!autorizadoConsumo || !el.isConnected) return;
       }
       forma = f; inp.value = (falta() / 100).toFixed(2).replace('.', ','); render();
@@ -1199,7 +1262,8 @@ function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
       }
       m.fechar(true);
       const levar = el.querySelector('[data-levar]');
-      resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null, docNota,
+      resolver({ linhas, autorizadoConsumo: linhas.some(l => l.forma === 'consumo') ? autorizadoConsumo : null,
+        autorizacaoConsumoId: linhas.some(l => l.forma === 'consumo') ? autorizacaoConsumoId : null, docNota,
         ...(levar && levar.checked ? { levarMesa: el.querySelector('[data-levar-mesa]').value } : {}) });
     };
     const porMesa = el.querySelector('[data-por-mesa]');
@@ -1564,7 +1628,8 @@ async function cobrarRetirada(p, modalDelivery) {
     await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
       status: 'concluido', entregueEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
       ...(pagamentos ? { pagamentos, formaPagamento: formas.length === 1 ? formas[0] : 'misto', recebidoNoCaixaPor: auth.currentUser ? auth.currentUser.uid : null } : {}),
-      ...(!p.turnoId && estado.turnoId ? { turnoId: estado.turnoId } : {}),
+      // o dinheiro entra no caixa aberto que cobrou (as regras recusam cobrar num caixa já fechado)
+      ...(estado.turnoId && p.turnoId !== estado.turnoId ? { turnoId: estado.turnoId } : {}),
       ...(terminal ? { recebidoNoTerminal: terminal.id } : {})
     });
     registrarLog('VENDA', { pedidoId: p.id, numeroPedido: p.numeroPedido || null, totalCentavos: Number(p.totalCentavos) || 0, tipo: 'cobranca_retirada', formas });
@@ -1578,15 +1643,27 @@ async function cobrarRetirada(p, modalDelivery) {
 // Estorno: PIN do dono (para funcionário), motivo e se os itens voltam ao estoque
 async function estornar(p) {
   if (!p) return;
-  const por = await pedirSupervisor(`estornar a venda ${p.codigoRecibo || `#${p.numeroPedido || ''}`}`);
+  const por = await pedirSupervisor(`estornar a venda ${p.codigoRecibo || `#${p.numeroPedido || ''}`}`, { tipo: 'cancelar', pedidoId: p.id, valorCentavos: Number(p.totalCentavos) || 0 });
   if (!por) return;
+  const autorizacaoId = ultimaAutorizacao;
+  // Venda de um caixa já fechado (selado): o fechamento antigo não muda; o valor sai do caixa aberto agora
+  let estornoNoTurnoId = null;
+  if (p.turnoId && p.turnoId !== estado.turnoId) {
+    try {
+      const t = await getDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', p.turnoId));
+      if (t.exists() && t.data().status === 'fechado') {
+        if (!estado.caixaAberto || !estado.turnoId) return showToast('Esta venda é de um caixa já fechado: abra o caixa para fazer o estorno (o valor sai do caixa aberto agora).', 7000);
+        estornoNoTurnoId = estado.turnoId;
+      }
+    } catch (_) { return showToast('Sem internet: o estorno precisa conferir o caixa da venda.'); }
+  }
   const varejo = ehVarejo(AppState.lojaDados);
   const m = abrirModal(`
     <h3>↩ Estornar venda #${esc(p.numeroPedido || '')}</h3>
     <p>${reais(p.totalCentavos)} · ${esc(NOME_FORMA[p.formaPagamento] || p.formaPagamento || '')}</p>
     <label>Motivo<input data-motivo maxlength="200" placeholder="Ex.: cliente desistiu" /></label>
     <label class="gc-check"><input type="checkbox" data-reintegrar ${varejo ? 'checked' : ''} /> Reintegrar itens ao estoque?</label>
-    <p class="gc-dica">${varejo ? 'Desmarque se o produto não voltou inteiro.' : 'Comida pronta normalmente não volta ao estoque.'} O valor sai do caixa deste turno.</p>
+    <p class="gc-dica">${varejo ? 'Desmarque se o produto não voltou inteiro.' : 'Comida pronta normalmente não volta ao estoque.'} O valor sai do caixa deste turno.${estornoNoTurnoId ? ' A venda é de um caixa já fechado: o fechamento dele não muda.' : ''}</p>
     <button type="button" class="btn-primary gc-perigo" data-ok>Confirmar estorno</button>`);
   m.el.querySelector('[data-motivo]').focus();
   m.el.querySelector('[data-ok]').onclick = async () => {
@@ -1596,7 +1673,8 @@ async function estornar(p) {
     try {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
         status: 'cancelado', estornado: true, canceladoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
-        motivoCancelamento: `Estorno: ${motivo}`.slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: !ehDono()
+        motivoCancelamento: `Estorno: ${motivo}`.slice(0, 200), canceladoPor: auth.currentUser ? auth.currentUser.uid : null, canceladoComPin: !ehDono(),
+        ...(autorizacaoId && !ehDono() ? { autorizacaoId } : {}), ...(estornoNoTurnoId ? { estornoNoTurnoId } : {})
       });
       registrarLog('ESTORNO', { pedidoId: p.id, codigoRecibo: p.codigoRecibo || null, totalCentavos: Number(p.totalCentavos) || 0, motivo, reintegrado: reintegrar }, por);
       if (reintegrar) await ctx.apiEstoque({ acao: 'devolver', pedidoId: p.id }).catch(err => showToast('⚠️ Estornado, mas o estoque não voltou: ' + err.message, 6000));
@@ -1829,14 +1907,18 @@ function enviarLogs() {
 
 // ===================== PIN do supervisor (= PIN do dono, conferido no servidor) =====================
 // Devolve 'dono' (dono logado, sem digitar), 'pin' (PIN certo) ou null (cancelou)
-function pedirSupervisor(acao) {
+// aut = { tipo, pedidoId, valorCentavos }: o servidor guarda uma autorização para AQUELE pedido e devolve o id
+// em ultimaAutorizacao (as regras do Firebase pedem esse id para cancelar, dar desconto, consumo interno...)
+let ultimaAutorizacao = null;
+function pedirSupervisor(acao, aut = null) {
+  ultimaAutorizacao = null;
   if (ehDono()) return Promise.resolve('dono');
   return new Promise((resolver) => {
     const m = abrirModal(`
       <form class="pdv-pin" novalidate>
         <h3>🔐 PIN do supervisor</h3>
         <p class="gc-dica">Para ${esc(acao)}, peça ao supervisor digitar o PIN.</p>
-        <input data-pin type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" />
+        <input data-pin type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" />
         <p class="pdv-erro" data-erro></p>
         <button class="btn-primary" type="submit">Confirmar</button>
         <button class="pdv-link" type="button" data-senha-dono>Esqueceu o PIN? O dono confirma com e-mail e senha</button>
@@ -1844,14 +1926,14 @@ function pedirSupervisor(acao) {
     const inp = m.el.querySelector('[data-pin]');
     inp.focus();
     m.el.querySelector('[data-senha-dono]').onclick = async () => {
-      const ok = await confirmarComSenhaDono(acao);
+      const ok = await confirmarComSenhaDono(acao, aut);
       if (ok) { m.fechar(true); resolver('pin'); }
     };
     m.el.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();
       const btn = m.el.querySelector('button[type="submit"]');
       btn.disabled = true;
-      try { await apiPin({ acao: 'verificar', pin: inp.value.trim(), motivo: acao }); m.fechar(true); resolver('pin'); }
+      try { const d = await apiPin({ acao: 'verificar', pin: inp.value.trim(), motivo: acao, ...(aut || {}) }); ultimaAutorizacao = d.autorizacaoId || null; m.fechar(true); resolver('pin'); }
       catch (err) {
         m.el.querySelector('[data-erro]').textContent = err instanceof TypeError ? 'Sem internet: o PIN precisa ser conferido online.' : err.message;
         inp.value = ''; inp.focus(); btn.disabled = false;
@@ -1862,7 +1944,7 @@ function pedirSupervisor(acao) {
 
 // PIN esquecido: o dono digita o e-mail e a senha dele aqui mesmo (login separado, não troca quem está no caixa).
 // O servidor confere que a conta é a do dono e registra na auditoria.
-function confirmarComSenhaDono(acao) {
+function confirmarComSenhaDono(acao, aut = null) {
   return new Promise((resolver) => {
     const m = abrirModal(`
       <form class="pdv-pin" novalidate>
@@ -1889,7 +1971,8 @@ function confirmarComSenhaDono(acao) {
         const cred = await signInWithEmailAndPassword(auth2, f.email.value.trim(), f.senha.value);
         const tokenDono = await cred.user.getIdToken();
         await sair(auth2).catch(() => {});
-        await apiPin({ acao: 'verificar', tokenDono, motivo: acao });
+        const d = await apiPin({ acao: 'verificar', tokenDono, motivo: acao, ...(aut || {}) });
+        ultimaAutorizacao = d.autorizacaoId || null;
         m.fechar(true);
         resolver(true);
       } catch (err) {
@@ -1922,7 +2005,7 @@ async function abrirTransferencia() {
       <label>Para qual caixa?<select name="destino">${lista.map(t => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.nome)}${t.turnoAtivoId ? '' : ' (fechado)'}</option>`).join('')}</select></label>
       <label>Valor (R$)<input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
       <label>Motivo<input name="motivo" maxlength="80" placeholder="Ex.: troco em moedas" /></label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Transferir</button>
     </form>`);
@@ -2070,7 +2153,7 @@ async function pendenciasFechamento(turnoId, r) {
         ${destinos.length ? `
           <p class="gc-dica">Troca de turno: passe as pendências para um caixa que está aberto. ${emAndamento ? '' : 'Não precisa de PIN: o supervisor faz o acerto com o motoboy depois. '}Fica registrado na auditoria.</p>
           <label>Passar para<select name="destino">${destinos.map(d => `<option value="${esc(d.id)}">${esc(d.id)} · ${esc(d.nome)}${d.operadorNome ? ` (${esc(String(d.operadorNome).split(/\s+/)[0])})` : ''}</option>`).join('')}</select></label>
-          ${ehDono() || !emAndamento ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+          ${ehDono() || !emAndamento ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
           <p class="pdv-erro" data-erro></p>
           <button class="btn-primary" type="submit">🔁 Passar pendências e fechar</button>`
         : emAndamento ? '<p class="mb-alerta-pino">Termine (ou cancele) os pedidos em andamento, ou abra outro caixa para receber as pendências.</p>'
@@ -2226,7 +2309,7 @@ function abrirDevolucao(p, devolvidos) {
       <div class="pdv-dev-itens">${itens.map((x, k) => `<div class="pdv-item"><div class="pdv-item-qtd"><button type="button" data-dmenos="${k}">−</button><strong data-dq="${k}">0</strong><button type="button" data-dmais="${k}">+</button></div><div class="pdv-item-nome">${esc(x.i.nome)}<small>até ${x.resta} un · ${reais(x.i.unitarioCentavos)} cada</small></div></div>`).join('')}</div>
       <label>Motivo<input name="motivo" maxlength="200" placeholder="Ex.: tamanho errado, defeito" /></label>
       <label class="gc-check"><input type="checkbox" name="reintegrar" ${varejo ? 'checked' : ''} /> Reintegrar itens ao estoque?</label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Confirmar devolução</button>
     </form>`);
@@ -2297,7 +2380,7 @@ function abrirCadastroRapido(codigo = '') {
       <label>Preço de venda (R$)<input name="preco" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
       <label>Código de barras<input name="codigo" inputmode="numeric" maxlength="20" autocomplete="off" value="${esc(codigo)}" /></label>
       <label>Estoque agora (vazio = sem controle)<input name="estoque" inputmode="numeric" autocomplete="off" /></label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <label class="gc-check"><input type="checkbox" name="adicionar" checked /> Colocar 1 na venda atual</label>
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Cadastrar</button>
@@ -2340,7 +2423,7 @@ function abrirEntradaEstoque() {
       <div class="pdv-opcoes" data-achados></div>
       <div data-escolhido></div>
       <label>Quantidade que chegou<input name="qtd" inputmode="numeric" autocomplete="off" placeholder="Ex.: 12" /></label>
-      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" /></label>'}
+      ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <p class="pdv-erro" data-erro></p>
       <button class="btn-primary" type="submit">Dar entrada</button>
     </form>`);
@@ -2389,13 +2472,15 @@ async function trocarFormaReal(p) {
   if (t === null) return;
   const escolha = opcoes[Number(t) - 1];
   if (!escolha) return showToast('Opção inválida.');
-  const por = await pedirSupervisor(`mudar a forma de pagamento do pedido #${p.numeroPedido || ''}`);
+  const motivo = (prompt('Motivo da correção (ex.: cliente pagou Pix ao motoboy):') || '').trim();
+  if (motivo.length < 5) return showToast('Escreva o motivo da correção.');
+  const por = await pedirSupervisor(`mudar a forma de pagamento do pedido #${p.numeroPedido || ''}`, { tipo: 'pagamento', pedidoId: p.id, valorCentavos: Number(p.totalCentavos) || 0 });
   if (!por) return;
   try {
-    await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), { formaPagamento: escolha[0], formaPagamentoAntes: p.formaPagamento || null, atualizadoEm: serverTimestamp() });
-    registrarLog('AJUSTE_PAGAMENTO', { pedidoId: p.id, numeroPedido: p.numeroPedido || null, de: p.formaPagamento || null, para: escolha[0], totalCentavos: Number(p.totalCentavos) || 0 }, por);
+    // Pelo servidor: confere o PIN (autorização), o turno aberto e grava quem trocou na auditoria
+    await apiPdv({ acao: 'trocarPagamento', pedidoId: p.id, forma: escolha[0], motivo, ...(ultimaAutorizacao ? { autorizacaoId: ultimaAutorizacao } : {}) });
     showToast(`Pedido #${p.numeroPedido || ''}: agora ${escolha[1]}.`);
-  } catch (err) { console.error(err); showToast('Não foi possível mudar agora.'); }
+  } catch (err) { console.error(err); showToast(err.message || 'Não foi possível mudar agora.', 6000); }
 }
 
 // ===================== Modo quiosque (Modo Caixa) =====================
@@ -2783,9 +2868,9 @@ async function receberMesa(numero, valor, modalConta, contaPessoa = false) {
   const outro = turnoDeOutro();
   if (outro) return showToast(`Este caixa está com o turno de ${outro} aberto.`, 6000);
   modalConta.fechar(true);
-  const pag = await pedirPagamento(valor);
-  if (!pag) return abrirContaMesa(numero);
   const pedidoId = doc(collection(db, 'lojas', AppState.lojaId, 'pedidos')).id;
+  const pag = await pedirPagamento(valor, [], { pedidoId });
+  if (!pag) return abrirContaMesa(numero);
   // Anota no servidor (tenta de novo se a internet falhar: o mesmo ID não cobra duas vezes)
   let r = null;
   while (!r) {
@@ -2801,10 +2886,10 @@ async function receberMesa(numero, valor, modalConta, contaPessoa = false) {
     if (r.fechou) gravarDivMesa(mx, null);
     else if (contaPessoa) { const dv = divMesa(mx); if (dv.pessoas > 1) gravarDivMesa(mx, { pessoas: dv.pessoas, pagas: Math.min(dv.pessoas, dv.pagas + 1) }); }
   }
-  await registrarMesa({ numero, pedidoId, valor, r, pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, docNota: pag.docNota });
+  await registrarMesa({ numero, pedidoId, valor, r, pagamentos: pag.linhas, autorizadoConsumo: pag.autorizadoConsumo, autorizacaoConsumoId: pag.autorizacaoConsumoId, docNota: pag.docNota });
 }
 
-async function registrarMesa({ numero, pedidoId, valor, r, pagamentos, autorizadoConsumo, docNota }) {
+async function registrarMesa({ numero, pedidoId, valor, r, pagamentos, autorizadoConsumo, autorizacaoConsumoId = null, docNota }) {
   const agora = Date.now();
   const taxa = Number(r.pagamento && r.pagamento.taxaCentavos) || 0;
   const fechou = Boolean(r.fechou);
@@ -2818,6 +2903,7 @@ async function registrarMesa({ numero, pedidoId, valor, r, pagamentos, autorizad
     terminalId: terminal ? terminal.id : null,
     terminalNome: terminal ? nomeCurto(terminal) : null,
     ...(consumo ? { consumoInternoCentavos: consumo } : {}),
+    ...(consumo && autorizacaoConsumoId && !ehDono() ? { autorizacaoConsumoId } : {}),
     clienteNome: `Mesa ${numero}`,
     clienteWhatsapp: '',
     enderecoTexto: `Mesa ${numero}`,

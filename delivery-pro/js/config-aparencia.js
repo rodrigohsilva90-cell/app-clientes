@@ -108,6 +108,9 @@ export function abrirConfigAparencia() {
             </div>
           </div>
           <p class="gc-dica" style="margin:-4px 0 6px;">Pedido mínimo 0,00 = sem mínimo.</p>
+          <label class="ap-rot">Troco máximo que o motoboy leva (R$)</label>
+          <input name="trocomax" inputmode="decimal" value="${((Number(l.trocoMaximoCentavos) || 0) / 100).toFixed(2).replace('.', ',')}" class="ap-campo" />
+          <p class="gc-dica" style="margin:-4px 0 6px;">0,00 = sem limite. Ex.: 100,00 recusa "troco para R$ 200" num pedido de R$ 50.</p>
 
           <label class="ap-rot">Instagram da loja (opcional)</label>
           <input name="instagram" maxlength="40" placeholder="@sualoja" value="${esc(l.instagram ? '@' + l.instagram : '')}" class="ap-campo" />
@@ -276,6 +279,7 @@ export function abrirConfigAparencia() {
       corPrimaria: form.cor.value,
       tempoEstimado: form.tempo.value.trim().slice(0, 20) || '30-45 min',
       pedidoMinimoCentavos: reaisParaCentavos(form.minimo.value),
+      trocoMaximoCentavos: reaisParaCentavos(form.trocomax.value),
       logoUrl: form.logo.value.trim() || null,
       bannerUrl: form.banner.value.trim() || null,
       layoutVitrine: form.layout.value === 'varejo' ? 'varejo' : 'gastronomia',
@@ -292,6 +296,7 @@ export function abrirConfigAparencia() {
     dados.whatsapp = zap || null;
     if (dados.nome.length < 2) return irAba('info', form.nome) || showToast('Informe o nome da loja.');
     if (dados.pedidoMinimoCentavos === null) return irAba('info', form.minimo) || showToast('Pedido mínimo inválido. Use o formato 20,00.');
+    if (dados.trocoMaximoCentavos === null) return irAba('info', form.trocomax) || showToast('Troco máximo inválido. Use o formato 100,00 (ou 0,00 para sem limite).');
     if (!urlOk(dados.logoUrl) || !urlOk(dados.bannerUrl)) { form.logo.hidden = form.banner.hidden = false; return irAba('visual', urlOk(dados.logoUrl) ? form.banner : form.logo) || showToast('Os links de imagem precisam começar com https://'); }
     const btn = form.querySelector('button[type="submit"]');
     btn.disabled = true;

@@ -33,11 +33,38 @@ function periodoAnterior(p) {
   return { ini: new Date(p.ini.getTime() - tam), fim: p.ini };
 }
 
+// M4 (auditoria): o dia de cada venda é o DIA DE OPERAÇÃO, igual ao relatório Dinheiro: o dia em que o caixa
+// (turno) foi aberto, no fuso da loja. Venda das 00:30 de um caixa aberto às 18h conta no dia anterior.
+// Sem turno conhecido: o dia em que o pedido foi feito, também no fuso da loja.
+export function diaNaLoja(data, fuso) {
+  if (!data) return null;
+  try {
+    const [a, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: fuso || 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(data).split('-').map(Number);
+    return new Date(a, m - 1, d);
+  } catch (_) { return inicioDoDia(data); }
+}
+export function marcarDiaOperacao(pedidos, turnos, fuso) {
+  const abertura = new Map(turnos.filter(t => t && t.abertoEm && t.abertoEm.toDate).map(t => [t.id, t.abertoEm.toDate()]));
+  for (const p of pedidos) {
+    const criado = p.criadoEm && p.criadoEm.toDate ? p.criadoEm.toDate() : null;
+    const aberto = p.turnoId ? abertura.get(p.turnoId) : null;
+    // um turno não vale para pedido mais de 20 h depois da abertura (turno esquecido aberto)
+    const base = aberto && criado && criado - aberto >= 0 && criado - aberto < 20 * 3600000 ? aberto : criado;
+    p.diaOperacao = diaNaLoja(base, fuso);
+  }
+  return pedidos;
+}
+
 async function buscarPedidos(ini, fim) {
+  // Busca com folga de 1 dia para cada lado e depois separa pelo dia de operação
   const q = query(collection(db, 'lojas', AppState.lojaId, 'pedidos'),
-    where('criadoEm', '>=', Timestamp.fromDate(ini)), where('criadoEm', '<', Timestamp.fromDate(fim)));
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    where('criadoEm', '>=', Timestamp.fromMillis(ini.getTime() - DIA)), where('criadoEm', '<', Timestamp.fromMillis(fim.getTime() + DIA)));
+  const qt = query(collection(db, 'lojas', AppState.lojaId, 'turnos'),
+    where('abertoEm', '>=', Timestamp.fromMillis(ini.getTime() - 2 * DIA)), where('abertoEm', '<', Timestamp.fromMillis(fim.getTime() + DIA)));
+  const [snap, turnos] = await Promise.all([getDocs(q), getDocs(qt).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => [])]);
+  const fuso = (AppState.lojaDados && AppState.lojaDados.fusoHorario) || 'America/Sao_Paulo';
+  return marcarDiaOperacao(snap.docs.map(d => ({ id: d.id, ...d.data() })), turnos, fuso)
+    .filter(p => p.diaOperacao && p.diaOperacao >= ini && p.diaOperacao < fim)
     .filter(p => !['aguardando_pagamento', 'agendado'].includes(p.status)); // Pix que nunca foi pago e agendado que ainda não entrou não são venda
 }
 
@@ -48,13 +75,15 @@ const dataDe = (p) => (p.criadoEm && p.criadoEm.toDate ? p.criadoEm.toDate() : n
 // - o 10% dos garçons (é da equipe) e o consumo interno (não é venda) ficam fora, em linhas separadas
 // - mesa paga em partes conta como 1 pedido (o valor é a soma das partes)
 export function calcular(pedidos, p) {
-  const r = { total: 0, qtd: 0, frete: 0, cancelados: 0, porDia: new Map(), porHora: Array(24).fill(0), porSemana: Array(7).fill(0),
+  const r = { total: 0, qtd: 0, frete: 0, cancelados: 0, ocorrencias: 0, porDia: new Map(), porHora: Array(24).fill(0), porSemana: Array(7).fill(0),
     produtos: new Map(), pagamentos: new Map(), entregas: 0, retiradas: 0, mesas: 0, site: 0, balcao: 0, clientes: new Map(),
     taxaServico: 0, consumo: 0, andamento: { qtd: 0, total: 0 } };
   // Dias do período (para o gráfico mostrar também os dias sem venda)
   for (let t = p.ini.getTime(); t < p.fim.getTime() && t <= Date.now(); t += DIA) r.porDia.set(inicioDoDia(new Date(t)).getTime(), { total: 0, qtd: 0 });
   for (const ped of pedidos) {
-    if (ped.status === 'cancelado' || ped.status === 'ocorrencia') { r.cancelados++; continue; }
+    // B4: ocorrência (cliente ausente, endereço errado) fica separada de cancelamento
+    if (ped.status === 'cancelado') { r.cancelados++; continue; }
+    if (ped.status === 'ocorrencia') { r.ocorrencias++; continue; }
     const bruto = Number(ped.totalCentavos) || 0;
     if (ped.status !== 'concluido') { r.andamento.qtd++; r.andamento.total += bruto; continue; }
     const partes = partesDoPagamento(ped);
@@ -69,16 +98,21 @@ export function calcular(pedidos, p) {
     if (conta) r.qtd++;
     r.total += valor; r.frete += Number(ped.freteCentavos) || 0;
     if (d) {
-      const dia = r.porDia.get(inicioDoDia(d).getTime());
+      const diaOp = ped.diaOperacao || inicioDoDia(d);
+      const dia = r.porDia.get(diaOp.getTime());
       if (dia) { dia.total += valor; if (conta) dia.qtd++; }
       if (conta) r.porHora[d.getHours()]++;
-      r.porSemana[d.getDay()] += valor;
+      r.porSemana[diaOp.getDay()] += valor;
     }
+    // B4: o valor de cada produto já com os descontos do pedido repartidos (cupom, desconto do caixa, cashback...)
+    const somaItens = (ped.itens || []).reduce((a, i) => a + (Number(i.unitarioCentavos) || 0) * (Number(i.quantidade) || 1), 0);
+    const paraItens = Math.max(0, valor - (Number(ped.freteCentavos) || 0) - (Number(ped.acrescimoCentavos) || 0));
+    const fator = somaItens ? Math.min(1, paraItens / somaItens) : 0;
     if (valor) (ped.itens || []).forEach(i => {
       const nome = String(i.nome || 'Item');
       const x = r.produtos.get(nome) || { qtd: 0, total: 0 };
       const q = Number(i.quantidade) || 1;
-      x.qtd += q; x.total += (Number(i.unitarioCentavos) || 0) * q;
+      x.qtd += q; x.total += Math.round((Number(i.unitarioCentavos) || 0) * q * fator);
       r.produtos.set(nome, x);
     });
     for (const parte of partes) {
@@ -200,7 +234,7 @@ export function montarRelatorioVendas(overlay) {
         <div class="rl-tile principal"><span>Faturamento</span><strong>${formatarCentavos(r.total)}</strong>${variacao(r.total, a.total)}</div>
         <div class="rl-tile"><span>Pedidos</span><strong>${r.qtd}</strong>${variacao(r.qtd, a.qtd)}</div>
         <div class="rl-tile"><span>Ticket médio</span><strong>${formatarCentavos(r.ticket)}</strong>${variacao(r.ticket, a.ticket)}</div>
-        <div class="rl-tile"><span>Cancelados</span><strong>${r.cancelados}</strong><span class="rl-var">${r.qtd + r.cancelados ? Math.round((r.cancelados / (r.qtd + r.cancelados)) * 100) : 0}% dos pedidos</span></div>
+        <div class="rl-tile"><span>Cancelados</span><strong>${r.cancelados}</strong><span class="rl-var">${r.qtd + r.cancelados + r.ocorrencias ? Math.round((r.cancelados / (r.qtd + r.cancelados + r.ocorrencias)) * 100) : 0}% dos pedidos${r.ocorrencias ? ` · ${r.ocorrencias} ocorrência${r.ocorrencias > 1 ? 's' : ''} à parte` : ''}</span></div>
       </div>
       <div class="rl-fora">
         <p class="rl-fora-tit">Só pedidos concluídos. Fora do faturamento:</p>
