@@ -1111,3 +1111,11 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/pizzacome/lojas 200 nos dois endereços, sw.js v209, contas-pagar.js servido,
   /api/acompanhar responde, cardápio carrega no celular (emulado iPhone e Android).
   Voltar: Worker versão 216 (39181205-3b8a-472b-832b-3a67acf4a55c) E as regras do commit bb27d97 (as duas coisas juntas).
+- 18/12/2026 09:59 UTC: v210 publicada (a pedido do dono: "Publicar o ramo" e depois "Publicar a 218") = mapa do motoboy do Claude Duet
+  (ramo claude/mapa-motoboy-216, juntado com a v209 no ar): pino aproximado nos pedidos do caixa (frete pelo mapa), sem pino falso,
+  ordem das paradas e desvio pelas ruas (OSRM /table, volta à linha reta), Google Maps de uma parada em modo moto. Cache do app v210.
+  Worker versão 218 (ff9f7f3c-b587-490f-8c75-a491519a6197, implantação ae8dbb2b-2ef9-40c5-8f25-0b43a21f61e8), worker.js sha 9c4b5d7e454d9123…
+  Publicado pela sessão Claude Duet (o dono autorizou publicar daqui). Regras do Firestore NÃO mudaram.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v210, motoboy.js novo servido em rhdelivery.com.br.
+  Não testado num celular de verdade.
+  Voltar: Worker versão 217 (84afd356-1fd6-4f48-ac08-99bb3ad8489b); as regras continuam as da v209.

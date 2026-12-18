@@ -1135,6 +1135,7 @@ function criarCardPedidoBalcao(p) {
       ${p.clienteRestrito ? '<p class="pc-linha" style="color:#9a3412;">⚠ Cliente com 2 ausências seguidas</p>' : ''}
       ${p.tipoEntrega !== 'retirada' ? `<p class="pc-linha" style="color:var(--text-muted);">📍 ${esc(p.enderecoTexto)}</p>` : ''}
       ${p.pinoManual ? '<p class="pc-linha" style="color:#92400e;">📍 Pino ajustado à mão pelo cliente</p>' : ''}
+      ${p.pinoAproximado ? '<p class="pc-linha" style="color:#92400e;">📍 Pino aproximado (endereço digitado no caixa)</p>' : ''}
       ${p.observacao ? `<p class="pc-linha">📝 <strong>${esc(p.observacao)}</strong></p>` : ''}
       ${p.fiscal || lojaEmiteNfce(AppState.lojaDados) ? `<div class="pc-fiscal">
         ${p.fiscal && p.fiscal.documentoMascarado ? `<span>🧾 CPF/CNPJ na nota: <strong data-doc-nota>${esc(p.fiscal.documentoMascarado)}</strong></span> <button type="button" class="btn-outline-sm" data-ver-doc>👁 Ver completo</button>` : '<span>🧾 Sem CPF/CNPJ na nota</span>'}

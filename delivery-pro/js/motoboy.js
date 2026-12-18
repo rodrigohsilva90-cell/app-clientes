@@ -2,13 +2,13 @@ import { auth, db, formatarCentavos, showToast, esc, saudacao, lerRapido } from 
 import { proximoVencimento, dataComDia, FORMAS, textoCombinado } from './pagamento-combinado.js';
 import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
-import { calcularRepasse } from './frete.js';
+import { calcularRepasse, coordsValidas } from './frete.js';
 import { recursoLiberado } from './plano.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
-import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao } from './geo.js';
+import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao, reguaDistancia, carregarDistanciasRuas } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, getDoc, runTransaction, updateDoc, serverTimestamp, Timestamp,
   getDocsFromServer, disableNetwork, enableNetwork
@@ -225,12 +225,14 @@ async function enviarPosicaoParaRota(coords) {
 
 // Melhor ordem das entregas: testa todas as combinações (até 7 paradas) e fica com a de menor custo.
 // Custo = km rodados + um peso pelo tempo que cada cliente espera (quem espera há 35+ min pesa o dobro).
+// 🛣 Km PELAS RUAS quando o servidor de rotas já respondeu (rio, linha de trem e mão única contam);
+// se ainda não respondeu ou está fora, linha reta (como antes).
 function otimizarOrdem(lista, inicio) {
   const comPino = lista.filter(p => p.destinoCoords);
   const semPino = lista.filter(p => !p.destinoCoords);
   if (!inicio || comPino.length < 2) return [...comPino, ...semPino];
   const urgente = (p) => p.criadoEm && p.criadoEm.toMillis && Date.now() - p.criadoEm.toMillis() >= SLA_URGENTE_MS;
-  const dist = (a, b) => calcularDistanciaMetros(a.lat, a.lng, b.lat, b.lng);
+  const { dist } = reguaDistancia([inicio, ...comPino.map(p => p.destinoCoords)]);
   const custo = (ordem) => {
     let pos = inicio, rodado = 0, espera = 0;
     for (const p of ordem) { rodado += dist(pos, p.destinoCoords); espera += rodado * (urgente(p) ? 2 : 1); pos = p.destinoCoords; }
@@ -254,6 +256,16 @@ function otimizarOrdem(lista, inicio) {
   return [...melhor, ...semPino];
 }
 
+// Ponto de partida para ordenar: perto da loja (300 m) conta como a loja; longe, arredondado (~100 m),
+// para a distância pelas ruas já guardada continuar valendo enquanto o GPS oscila
+function pontoDePartida(gps) {
+  const loja = AppState.lojaDados && AppState.lojaDados.localizacao;
+  const lojaOk = loja && Number.isFinite(Number(loja.lat)) && Number.isFinite(Number(loja.lng));
+  if (!gps) return lojaOk ? loja : null;
+  if (lojaOk && calcularDistanciaMetros(gps.lat, gps.lng, loja.lat, loja.lng) <= 300) return loja;
+  return { lat: Math.round(gps.lat * 1000) / 1000, lng: Math.round(gps.lng * 1000) / 1000 };
+}
+
 function ordenarRota(lista) {
   const ids = lista.map(p => p.id).sort().join(',');
   if (!ordemRota.length) { const salva = lerJson(CHAVE_ORDEM(), []); if (Array.isArray(salva)) ordemRota = salva; } // ordem manual sobrevive a recarregar
@@ -270,7 +282,7 @@ function ordenarRota(lista) {
       gravarJson(CHAVE_ORDEM(), ordemRota);
     } else {
       // Ainda na loja (ou bag nova): calcula de novo a partir de onde a moto está (ou da loja)
-      const ponto = ultimaLeitura || ultimaPosicao || AppState.lojaDados.localizacao || null;
+      const ponto = pontoDePartida(ultimaLeitura || ultimaPosicao);
       ordemRota = otimizarOrdem(lista, ponto).map(p => p.id);
       novosNoFim = [];
       gravarJson(CHAVE_ORDEM(), ordemRota);
@@ -280,28 +292,59 @@ function ordenarRota(lista) {
   return ordemRota.map(id => lista.find(p => p.id === id)).filter(Boolean);
 }
 
-// Distância (linha reta) de uma rota: loja → paradas na ordem. Serve para medir o desvio de um pedido extra.
-function custoRota(paradas) {
+// Distância de uma rota: loja → paradas na ordem (pelas ruas quando já se sabe; senão linha reta).
+// Serve para medir o desvio de um pedido extra.
+function custoRota(paradas, dist) {
   let ponto = AppState.lojaDados.localizacao || ultimaPosicao;
   if (!ponto) return 0;
   let total = 0;
   for (const p of paradas) {
     if (!p.destinoCoords) continue;
-    total += calcularDistanciaMetros(ponto.lat, ponto.lng, p.destinoCoords.lat, p.destinoCoords.lng);
+    total += dist(ponto, p.destinoCoords);
     ponto = p.destinoCoords;
   }
   return total;
 }
-// Melhor custo inserindo o pedido novo em qualquer posição da rota atual
+// Melhor custo inserindo o pedido novo em qualquer posição da rota atual (mesma régua para tudo)
 function desvioDoPedido(novo) {
   if (!novo.destinoCoords || !minhasEntregas.length) return 0;
-  const base = custoRota(minhasEntregas);
+  const ponto = AppState.lojaDados.localizacao || ultimaPosicao;
+  const { dist } = reguaDistancia([ponto, ...minhasEntregas.filter(p => p.destinoCoords).map(p => p.destinoCoords), novo.destinoCoords]);
+  const base = custoRota(minhasEntregas, dist);
   let melhor = Infinity;
   for (let i = 0; i <= minhasEntregas.length; i++) {
     const r = [...minhasEntregas.slice(0, i), novo, ...minhasEntregas.slice(i)];
-    melhor = Math.min(melhor, custoRota(r) - base);
+    melhor = Math.min(melhor, custoRota(r, dist) - base);
   }
   return melhor;
+}
+
+// 🛣 Pede ao servidor de rotas (uma chamada) as distâncias pelas ruas entre a loja/moto, a bag e os pedidos
+// disponíveis. Quando chegam: se a bag ainda está na loja e o motoboy não arrumou a ordem à mão, reordena
+// pelas ruas; e a lista "Assumir entrega" passa a medir o desvio pelas ruas.
+let ruasPedidasEm = '';
+function buscarRuasDaBag(motoboyUid, disponiveis) {
+  const partida = pontoDePartida(ultimaLeitura || ultimaPosicao);
+  const loja = AppState.lojaDados && AppState.lojaDados.localizacao;
+  const pontos = [partida, loja, ...minhasEntregas.map(p => p.destinoCoords), ...disponiveis.map(p => p.destinoCoords)]
+    .filter(c => c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)));
+  if (pontos.length < 3) return;
+  const lista = pontos.slice(0, 25);
+  if (reguaDistancia(lista).ruas) return; // já tem tudo
+  const chave = JSON.stringify(lista);
+  if (chave === ruasPedidasEm) return;
+  ruasPedidasEm = chave;
+  carregarDistanciasRuas(lista).then(ok => {
+    ruasPedidasEm = '';
+    if (!ok) return;
+    const bagNaLoja = minhasEntregas.length > 1 && minhasEntregas.every(aindaNaLoja);
+    if (bagNaLoja && !lerJson(CHAVE_MANUAL(), false)) {
+      const nova = otimizarOrdem(minhasEntregas, pontoDePartida(ultimaLeitura || ultimaPosicao)).map(p => p.id);
+      if (nova.join(',') !== minhasEntregas.map(p => p.id).join(',')) { ordemRota = nova; gravarJson(CHAVE_ORDEM(), ordemRota); }
+    }
+    assinaturaTela = '';
+    processarEntregas(motoboyUid);
+  }).catch(() => { ruasPedidasEm = ''; });
 }
 
 function mudarOrdem(novaOrdem, motoboyUid) {
@@ -427,14 +470,20 @@ function ajustarGps() {
   }
 }
 
+// Raio da cerca: condomínio/rural com folga; pino aproximado (endereço digitado no caixa) com folga maior,
+// porque o mapa acha a rua, nem sempre o número
+function raioCerca(p) {
+  if (p && p.pinoAproximado) return 300;
+  return p && (p.tipoLocal === 'condominio' || p.tipoLocal === 'rural') ? 150 : 100;
+}
+
 // Mostra a distância até o cliente da vez e deixa o botão verde quando está dentro da cerca
 function atualizarCerca() {
   const el = document.getElementById('mb-distancia');
   const btn = document.getElementById('btn-concluir-entrega');
   const p = pedidoEmRotaAtual;
   if (!el || !btn || !p || !p.destinoCoords || !ultimaPosicao) return;
-  const raio = p.tipoLocal === 'condominio' || p.tipoLocal === 'rural' ? 150 : 100;
-  const v = validarCercaEntrega(ultimaPosicao, p.destinoCoords, raio);
+  const v = validarCercaEntrega(ultimaPosicao, p.destinoCoords, raioCerca(p));
   el.textContent = v.permitido ? `📍 Você chegou (${v.distanciaMetros} m do pino).` : `📍 Faltam ${v.distanciaMetros >= 1000 ? (v.distanciaMetros / 1000).toFixed(1).replace('.', ',') + ' km' : v.distanciaMetros + ' m'} até o cliente.`;
   btn.classList.toggle('mb-na-cerca', v.permitido);
 }
@@ -534,6 +583,7 @@ function processarEntregas(motoboyUid) {
     });
 
     minhasEntregas = ordenarRota(minhas);
+    buscarRuasDaBag(motoboyUid, disponiveis);
     avisarRespostaPix(minhas);
     sincronizarChats();
     pedidoEmRotaAtual = minhasEntregas[0] || null;
@@ -796,9 +846,10 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   const proximas = minhasEntregas.slice(1);
   const trocoNecessario = trocoDoPedido(pedido);
 
-  const destinoCoords = pedido.destinoCoords || { lat: -23.325, lng: -46.721 }; // Fallback se sem pino
+  // Sem pino não inventa ponto: o mapa abre na moto (ou na loja) e não marca destino falso
+  const destinoCoords = pedido.destinoCoords || null;
   const mapsUrl = pedido.destinoCoords
-    ? `https://www.google.com/maps/dir/?api=1&destination=${destinoCoords.lat},${destinoCoords.lng}`
+    ? `https://www.google.com/maps/dir/?api=1&travelmode=two-wheeler&destination=${destinoCoords.lat},${destinoCoords.lng}`
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pedido.enderecoTexto)}`;
   // Waze direto no ponto marcado pelo cliente (coordenadas, não o nome da rua), modo moto
   const wazeUrl = pedido.destinoCoords
@@ -862,6 +913,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       ${pedido.observacao ? `<div class="mb-recebedor">📝 Obs. do cliente: <strong>${esc(pedido.observacao)}</strong></div>` : ''}
       ${pedido.tipoLocal === 'condominio' ? '<div class="mb-alerta-pino">🏢 Condomínio: entregue na portaria se não puder subir.</div>' : pedido.tipoLocal === 'rural' ? '<div class="mb-alerta-pino">🌳 Sítio / área rural: siga o pino; a referência ajuda na entrada.</div>' : ''}
       ${pedido.pinoManual ? `<div class="mb-alerta-pino">⚠ O cliente ajustou o pino no mapa à mão. Confira a referência ou fale pelo 💬 Chat se não achar.</div>` : ''}
+      ${pedido.pinoAproximado && pedido.destinoCoords ? '<div class="mb-alerta-pino">📍 Pino aproximado: o caixa digitou o endereço e o mapa achou a rua. Confira o número e a referência.</div>' : ''}
       ${!pedido.destinoCoords && pedido.tipoEntrega === 'entrega' ? '<div class="mb-alerta-pino">⚠ Sem pino no mapa: o GPS vai pelo nome da rua. Confira a referência.</div>' : ''}
       ${pago(pedido) ? '<div class="mb-selo-pago">✅ PAGO ONLINE <small>não cobrar nada</small></div>' : pedido.formaPagamento === 'pix' ? `<p class="mb-valor">${linhaCobranca(pedido)}</p>` : `<div class="mb-valor mb2-cob"><div><small>Cobrar na entrega</small><strong class="mb-cobrar">${formatarCentavos(pedido.totalCentavos)}</strong></div>${FORMA[pedido.formaPagamento] || pedido.formaPagamento ? `<span class="mb2-forma">${pedido.formaPagamento === 'dinheiro' ? '💵' : '💳'} ${esc(FORMA[pedido.formaPagamento] || pedido.formaPagamento)}</span>` : ''}</div>`}
       ${!pago(pedido) && /cartao/.test(pedido.formaPagamento || '') ? `<p class="mb-alerta-pino">💳 Digite exatamente <strong>${formatarCentavos(pedido.totalCentavos)}</strong> na maquininha e <strong>mostre o visor ao cliente</strong> antes de ele passar o cartão.</p>` : ''}
@@ -971,10 +1023,12 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
     // O mapa pode girar com a moto (frente sempre para cima): carrega o complemento antes de criar o mapa
     const podeGirar = mapContainer ? await carregarGiroMapa() : false;
     if (mapContainer && document.getElementById('mapa-motoboy') === mapContainer && !mapaMotoboy) {
-      const inicio = ultimaPosicao || destinoCoords;
+      const lojaPonto = coordsValidas(AppState.lojaDados && AppState.lojaDados.localizacao) ? AppState.lojaDados.localizacao : null;
+      const inicio = ultimaPosicao || destinoCoords || lojaPonto;
+      if (!inicio) { mapContainer.classList.add('hidden'); return; } // sem GPS, sem pino e sem loja no mapa: nada honesto para mostrar
       mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15, podeGirar ? { rotate: true, rotateControl: false, touchRotate: false, bearing: 0 } : {});
       ligarControleGiro(mapaMotoboy);
-      L.marker([destinoCoords.lat, destinoCoords.lng]).addTo(mapaMotoboy).bindPopup('Destino do Cliente');
+      if (destinoCoords) L.marker([destinoCoords.lat, destinoCoords.lng]).addTo(mapaMotoboy).bindPopup(pedido.pinoAproximado ? 'Destino do Cliente (aproximado)' : 'Destino do Cliente');
       marcadorMoto = criarMarcadorMoto(mapaMotoboy, inicio);
       mapaMotoboy.on('dragstart zoomstart', () => { mapaMexidoEm = Date.now(); });
       if (pedido.destinoCoords && ultimaPosicao) {
@@ -1401,7 +1455,7 @@ function iniciarRota(motoboyUid) {
   const aqui = ultimaLeitura || ultimaPosicao;
   if (aqui) ultimaPosicao = aqui;
   if (!lerJson(CHAVE_MANUAL(), false)) {
-    ordemRota = otimizarOrdem(minhasEntregas, aqui || AppState.lojaDados.localizacao).map(p => p.id);
+    ordemRota = otimizarOrdem(minhasEntregas, pontoDePartida(aqui)).map(p => p.id);
     gravarJson(CHAVE_ORDEM(), ordemRota);
     minhasEntregas = ordemRota.map(id => minhasEntregas.find(p => p.id === id)).filter(Boolean);
   }
@@ -1663,8 +1717,7 @@ async function tentarFinalizarEntrega(pedido, tipoAcao) {
 
   if (pedido.destinoCoords && ultimaPosicao) {
     // Condomínio (portaria) e sítio/rural: tolerância maior para não travar a baixa
-    const raio = pedido.tipoLocal === 'condominio' || pedido.tipoLocal === 'rural' ? 150 : 100;
-    const validacao = validarCercaEntrega(ultimaPosicao, pedido.destinoCoords, raio);
+    const validacao = validarCercaEntrega(ultimaPosicao, pedido.destinoCoords, raioCerca(pedido));
     if (!validacao.permitido) {
       const motivo = await escolherMotivo({
         titulo: tipoAcao === 'ocorrencia' ? '⚠️ Problema longe do endereço' : '📍 Você está longe do endereço',

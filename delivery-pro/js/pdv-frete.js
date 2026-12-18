@@ -13,7 +13,11 @@ const porBairro = () => Boolean(cfg() && cfg().modo === 'bairro');
 const NOME_FONTE = { mapa: 'pelo mapa', cache: 'pelo mapa', faixa: 'faixa escolhida', bairro: 'pelo bairro', manual: 'digitado à mão' };
 
 // Campos novos da venda (entram em novaVenda e no rascunho)
-export const freteVazio = () => ({ distanciaKm: null, bairro: '', freteFonte: null, freteAviso: null, faixasAbertas: false });
+export const freteVazio = () => ({ distanciaKm: null, bairro: '', freteFonte: null, freteAviso: null, faixasAbertas: false, destinoAprox: null });
+
+// 📍 Ponto que o servidor achou no mapa para o endereço digitado (só vale com o frete calculado "pelo mapa")
+const pontoValido = (c) => Boolean(c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng))
+  && Math.abs(Number(c.lat)) <= 90 && Math.abs(Number(c.lng)) <= 180 && !(Number(c.lat) === 0 && Number(c.lng) === 0));
 
 // Ganho do motoboy desta entrega, pela regra da loja (igual ao servidor)
 export function repasseDaVenda(venda, freteCentavos) {
@@ -32,7 +36,11 @@ export function camposFretePedido(venda, freteCentavos) {
     freteFonte: venda.freteFonte || 'manual',
     freteEstado: 'frete_calculado',
     repasseMotoboyStatus: 'aguardando_entrega',
-    repasseMotoboyCentavos: repasseDaVenda(venda, freteCentavos)
+    repasseMotoboyCentavos: repasseDaVenda(venda, freteCentavos),
+    // Pino APROXIMADO (endereço digitado no caixa, achado no mapa): o motoboy ganha mapa e rota, com aviso para conferir
+    ...((venda.freteFonte === 'mapa' || venda.freteFonte === 'cache') && pontoValido(venda.destinoAprox)
+      ? { destinoCoords: { lat: Number(venda.destinoAprox.lat), lng: Number(venda.destinoAprox.lng) }, pinoAproximado: true }
+      : {})
   };
 }
 
@@ -74,7 +82,8 @@ export function ligarFreteEntrega(box, venda, { aoMudar, subtotalCentavos }) {
   const f = cfg();
   if (!f) return;
   const gratis = () => Number(f.gratisAcimaCentavos) > 0 && subtotalCentavos() >= Number(f.gratisAcimaCentavos);
-  const aplicar = (dados) => { if ('freteCentavos' in dados) dados.freteEditado = false; Object.assign(venda, dados); aoMudar(); };
+  // Qualquer frete que não veio do mapa (bairro, faixa, aviso) apaga o ponto aproximado antigo
+  const aplicar = (dados) => { if ('freteCentavos' in dados) dados.freteEditado = false; if (('freteFonte' in dados || 'freteCentavos' in dados) && !('destinoAprox' in dados)) dados.destinoAprox = null; Object.assign(venda, dados); aoMudar(); };
 
   const campoBairro = box.querySelector('[data-fr-bairro]');
   if (campoBairro) campoBairro.onchange = () => {
@@ -113,6 +122,7 @@ export function ligarFreteEntrega(box, venda, { aoMudar, subtotalCentavos }) {
       aplicar({
         freteCentavos: Number(d.freteCentavos) || 0, distanciaKm: d.distanciaKm || null, bairro: d.bairro || venda.bairro || '',
         freteFonte: d.fonte || 'mapa', faixasAbertas: false,
+        destinoAprox: (d.fonte === 'mapa' || d.fonte === 'cache') && pontoValido(d.destino) ? { lat: Number(d.destino.lat), lng: Number(d.destino.lng) } : null,
         freteAviso: [d.adicional, d.gratisPorValor ? 'grátis pelo valor do pedido' : null].filter(Boolean).join(' · ') || null
       });
     } catch (e) {
@@ -144,6 +154,7 @@ async function calcularNoServidor(corpo) {
 
 // O endereço mudou depois do cálculo pelo mapa: a distância antiga não vale mais
 export function enderecoMudou(venda) {
+  venda.destinoAprox = null; // o ponto era do endereço antigo
   if (venda.freteFonte === 'mapa' || venda.freteFonte === 'cache') {
     Object.assign(venda, { distanciaKm: null, freteFonte: null, freteAviso: 'endereço mudou: calcule de novo', ...(porBairro() ? {} : { bairro: '' }) });
     return true;

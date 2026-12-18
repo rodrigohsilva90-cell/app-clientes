@@ -5357,7 +5357,8 @@ async function freteApi(request, env) {
       return jsonResponse({ configurado: true, modo: f.modo || 'distancia', naoAchou: true, faixas: f.modo === 'bairro' ? [] : faixasManuais(), bairros: f.modo === 'bairro' ? (f.bairros || []).map(b => b.nome) : [] });
     }
     const r = calcularFrete(loja, { lat: g.lat, lng: g.lng, bairro: g.bairro }, new Date(), subtotal);
-    return resposta(r, { fonte: g.cache ? 'cache' : 'mapa', bairro: g.bairro || '', faixas: faixasManuais() });
+    // 📍 Ponto achado no mapa volta junto: o caixa grava no pedido como pino APROXIMADO, para o motoboy ter mapa e rota
+    return resposta(r, { fonte: g.cache ? 'cache' : 'mapa', bairro: g.bairro || '', faixas: faixasManuais(), destino: { lat: g.lat, lng: g.lng } });
   } catch (e) {
     if (e instanceof ErroPedido) return jsonResponse({ erro: e.message }, e.status);
     console.error('frete', e);
