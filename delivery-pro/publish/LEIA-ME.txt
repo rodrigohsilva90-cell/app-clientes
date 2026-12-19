@@ -1356,3 +1356,18 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v231, /, /pizzacome e /api/health 200,
   balcao.js e contas-pagar.js iguais ao repositório.
   Voltar: Worker versão 238 (3022fd97-b641-42f7-aac5-5ed54e71610c).
+- 19/12/2026: v232 publicada (a pedido do dono: "Publicar v232") = PAGAR CONTA PERGUNTA DE ONDE SAIU O DINHEIRO (sessão app pizzaria).
+  js/contas-pagar.js: "Pagar" abre janela com 4 origens (pagoDe): 💵 gaveta (lança a despesa "Conta: …" no caixa aberto escolhido, no MESMO lote
+  que marca a conta paga; dia = hoje; travado sem caixa aberto), 🏦 banco/Pix (pergunta a forma e o dia), 🔐 cofre, 👤 outro. Grava pagoDe e pagoTurnoId.
+  Fluxo de caixa: conta paga da gaveta NÃO entra em "Contas pagas" (já entra em "Despesas do caixa" quando o caixa fecha). Contas antigas sem pagoDe contam como antes.
+  REGRAS DO FIRESTORE publicadas ANTES do Worker (Rules API): contas_pagar aceita pagoDe (gaveta/banco/cofre/outro) e pagoTurnoId (obrigatório se gaveta).
+  Antes conferido no ar: ruleset 96de4d2c-f003-40e2-970e-f92d1c44f80d (sha 900ac67d… = repositório). Novo: ruleset 14f9d867-08aa-4d3a-bda3-b01896b5f783,
+  sha256 69f1695ba1fd524ccee0d0fb0ebd2f4546d53f52d8326574dbcab8d87b31df3b (lido de novo no ar: igual ao arquivo).
+  Voltar as regras: release cloud.firestore → ruleset 96de4d2c-f003-40e2-970e-f92d1c44f80d (só depois de voltar o Worker; o app novo precisa das regras novas).
+  Testes: teste-financeiro.mjs 88/88 (9 novos: pagar da gaveta em lote, caixa fechado não grava nada, banco/cofre/outro, origem inventada, gaveta sem caixa,
+  balcão não paga), teste-regras.mjs 56/56, teste-caixa-operador.mjs 41/41, testes/contas-pagar/teste-tela.mjs 13/13 (jsdom), conta do fluxo conferida.
+  Conferido no ar antes: Worker sha 53d6bc37… = v231 (Worker 239).
+  Worker versão 240 (cd039eda-381f-4658-80b5-d1080e9fadde, implantação 1a68d00e-5fa4-498d-83fe-e559ff88714a), worker.js sha 55fdc6f272c6b337…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v232, /, /pizzacome e /api/health 200,
+  contas-pagar.js e styles.css iguais ao repositório.
+  Voltar: Worker versão 239 (165a2fdf-18dc-4bb4-89b8-f191d52eea75).
