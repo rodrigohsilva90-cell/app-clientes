@@ -4568,3 +4568,8 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
   .mu-recado-corpo small { color: #fde68a; }
   .mu-tirar { color: #fef08a; border-color: #a16207; }
 }
+
+/* Atalhos do caixa: Alt+número em destaque, F-tecla pequena ao lado (no notebook as F são do Windows) */
+.pdv-atalhos button .pdv-f { font-size: 10px; font-weight: 700; opacity: .55; margin-right: 5px; }
+.pdv-dica-teclas { align-self: center; font-size: 11.5px; color: var(--p2-txt2, #cbd5e1); opacity: .85; margin-left: auto; }
+.pdv-dica-teclas b { font-weight: 900; }

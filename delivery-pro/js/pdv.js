@@ -147,17 +147,18 @@ export function abrirPdv(opcoes) {
       </div>
     </header>
     <nav class="pdv-atalhos">
-      <button type="button" data-tecla="busca"><kbd>F2 / Alt+2</kbd> Buscar</button>
-      <button type="button" data-tecla="cliente"><kbd>F3 / Alt+3</kbd> Cliente</button>
-      <button type="button" data-tecla="pagamento"><kbd>F4 / Alt+4</kbd> Pagamento</button>
-      <button type="button" data-tecla="ajuste"><kbd>F6 / Alt+6</kbd> Desconto/Acréscimo</button>
-      <button type="button" data-troco-motoboy class="pdv-troco-motoboy"><kbd>F8 / Alt+8</kbd> 💵 Troco Motoboy</button>
-      <button type="button" data-tecla="limpar"><kbd>F9 / Alt+9</kbd> Limpar carrinho</button>
+      <button type="button" data-tecla="busca"><kbd>Alt+2</kbd><small class="pdv-f">F2</small> Buscar</button>
+      <button type="button" data-tecla="cliente"><kbd>Alt+3</kbd><small class="pdv-f">F3</small> Cliente</button>
+      <button type="button" data-tecla="pagamento"><kbd>Alt+4</kbd><small class="pdv-f">F4</small> Pagamento</button>
+      <button type="button" data-tecla="ajuste"><kbd>Alt+6</kbd><small class="pdv-f">F6</small> Desconto/Acréscimo</button>
+      <button type="button" data-troco-motoboy class="pdv-troco-motoboy"><kbd>Alt+8</kbd><small class="pdv-f">F8</small> 💵 Troco Motoboy</button>
+      <button type="button" data-tecla="limpar"><kbd>Alt+9</kbd><small class="pdv-f">F9</small> Limpar carrinho</button>
       <button type="button" data-tecla="Escape"><kbd>Esc</kbd> Fechar/Voltar</button>
-      <button type="button" data-tecla="cadastro" class="pdv-atalho-2"><kbd>F1 / Alt+1</kbd> Cadastro rápido</button>
-      <button type="button" data-tecla="estoque" class="pdv-atalho-2"><kbd>F7 / Alt+7</kbd> Entrada estoque</button>
+      <button type="button" data-tecla="cadastro" class="pdv-atalho-2"><kbd>Alt+1</kbd><small class="pdv-f">F1</small> Cadastro rápido</button>
+      <button type="button" data-tecla="estoque" class="pdv-atalho-2"><kbd>Alt+7</kbd><small class="pdv-f">F7</small> Entrada estoque</button>
       <button type="button" data-tecla="sangria" class="pdv-atalho-2"><kbd>Alt+5</kbd> Sangria/Suprimento</button>
       <button type="button" data-tecla="reimprimir" class="pdv-atalho-2"><kbd>Alt+0</kbd> Reimprimir</button>
+      <span class="pdv-dica-teclas">💡 Segure <b>Alt</b> e aperte o número (no notebook as teclas F são do Windows)</span>
     </nav>
     <main class="pdv-corpo">
       <section class="pdv-esq">
@@ -181,7 +182,7 @@ export function abrirPdv(opcoes) {
           <div class="pdv-totais" data-totais></div>
         </div>
         <div class="pdv-total"><span>TOTAL</span><strong data-total>R$ 0,00</strong></div>
-        <button type="button" class="pdv-finalizar" data-finalizar>FINALIZAR VENDA <small class="pdv2-tecla">F4</small></button>
+        <button type="button" class="pdv-finalizar" data-finalizar>FINALIZAR VENDA <small class="pdv2-tecla">Alt+4</small></button>
       </aside>
     </main>
     <footer class="pdv-barra">
@@ -319,7 +320,7 @@ function comandoDaTecla(e) {
   if (TECLAS_F[e.key] && !e.ctrlKey && !e.metaKey) return TECLAS_F[e.key];
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     if (e.key === 'Enter') return 'concluir';
-    const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code || ''); // e.code: no Mac o Alt+número vira outro símbolo em e.key
+    const m = /^Digit(\d)$/.exec(e.code || ''); // só a fileira de cima: no Windows, Alt+teclado numérico escreve símbolos (♦ ☺) // e.code: no Mac o Alt+número vira outro símbolo em e.key
     if (m) return TECLAS_ALT[m[1]] || null;
   }
   return null;
@@ -335,7 +336,7 @@ function tecla(t) {
   else if (t === 'ajuste') escolherAjuste();
   else if (t === 'troco') enviarTrocoMotoboy();
   else if (t === 'limpar') limparCarrinho();
-  else if (t === 'concluir') showToast('F10 / Alt+Enter conclui a venda com a janela de pagamento aberta. Abra com F4.');
+  else if (t === 'concluir') showToast('Alt+Enter (ou F10) conclui a venda com a janela de pagamento aberta. Abra com Alt+4.');
   else if (t === 'cadastro') abrirCadastroRapido(ultimoNaoAchado);
   else if (t === 'estoque') abrirEntradaEstoque();
   else if (t === 'sangria') {
@@ -434,7 +435,7 @@ function entrarBusca() {
   if (/^\d{6,}$/.test(termo) || !lista.length) {
     bipe(false);
     if (/^[0-9A-Za-z-]{4,20}$/.test(termo)) ultimoNaoAchado = termo;
-    showToast(`Código "${termo}" não encontrado. F1 = cadastro rápido.`);
+    showToast(`Código "${termo}" não encontrado. Alt+1 = cadastro rápido.`);
     b.select(); return;
   }
   adicionarProduto(lista[Math.min(destaque, lista.length - 1)], qtd);
@@ -791,7 +792,7 @@ function renderTotais() {
   $('[data-barra-total]').textContent = reais(total() - valeAbatido());
   const n = venda.itens.reduce((a, i) => a + i.quantidade, 0);
   $('[data-barra-resumo]').textContent = `${n} ${n === 1 ? 'item' : 'itens'}`;
-  $('[data-finalizar]').innerHTML = `${venda.modo === 'balcao' ? 'FINALIZAR VENDA' : 'LANÇAR PEDIDO'} <small class="pdv2-tecla">F4</small>`;
+  $('[data-finalizar]').innerHTML = `${venda.modo === 'balcao' ? 'FINALIZAR VENDA' : 'LANÇAR PEDIDO'} <small class="pdv2-tecla">Alt+4</small>`;
 }
 
 // ID da venda separado antes de gravar: a autorização do PIN (desconto, consumo) fica presa a esta venda
@@ -911,13 +912,13 @@ function abrirOpcoes(prod, qtd) {
   const sel = {};
   const m = abrirModal(`
     <h3>${esc(prod.nome)}</h3>
-    <p class="gc-dica">Use ← → para andar, Enter para marcar e F4 para adicionar.</p>
+    <p class="gc-dica">Use ← → para andar, Enter para marcar e Alt+4 para adicionar.</p>
     ${grupos.map((g, gi) => `
       <div class="pdv-grupo"><strong>${esc(g.titulo)}</strong> <small>${g.minimo ? `escolha ${g.minimo === (g.maximo || 1) ? g.minimo : `${g.minimo} a ${g.maximo || 1}`}` : `até ${g.maximo || 1}`}</small>
         <div class="pdv-opcoes">${(g.opcoes || []).map((o, oi) => `<button type="button" class="pdv-opcao${opcaoPausada(o) ? ' pausada' : ''}" data-g="${gi}" data-o="${oi}"${opcaoPausada(o) ? ' disabled title="Acabou por enquanto"' : ''}>${esc(o.nome)}${opcaoPausada(o) ? ' <small>· acabou</small>' : Number(o.precoCentavos) ? ` <small>+${reais(o.precoCentavos)}</small>` : ''}</button>`).join('')}</div>
       </div>`).join('')}
     <p class="pdv-aviso" data-aviso-var></p>
-    <button type="button" class="btn-primary" data-ok>Adicionar (F4)</button>`);
+    <button type="button" class="btn-primary" data-ok>Adicionar (Alt+4)</button>`);
   const marcar = (b) => {
     const gi = Number(b.dataset.g), g = grupos[gi], o = g.opcoes[Number(b.dataset.o)];
     sel[gi] = sel[gi] || [];
@@ -997,7 +998,7 @@ function escolherMesa(titulo, dica) {
   });
 }
 async function porNaContaDaMesa() {
-  if (venda.descontoCentavos || venda.acrescimoCentavos) return showToast('Desconto ou acréscimo não vai para a conta da mesa. Tire o ajuste (F6) e dê o desconto quando fechar a conta da mesa.', 7000);
+  if (venda.descontoCentavos || venda.acrescimoCentavos) return showToast('Desconto ou acréscimo não vai para a conta da mesa. Tire o ajuste (Alt+6) e dê o desconto quando fechar a conta da mesa.', 7000);
   const mesa = await escolherMesa('🍽 Pôr na conta de qual mesa?', 'Não cobra agora: os itens entram na conta da mesa e vão para a cozinha. O cliente paga tudo no fim.');
   if (!mesa) return;
   const itens = venda.itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), obs: i.obs || '', ...(i.variacao ? { variacao: i.variacao } : {}) }));
@@ -1222,7 +1223,7 @@ function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
       <button type="button" class="btn-outline-sm" data-add>➕ Lançar este pagamento (Enter)</button>
       <div class="pdv-pag-linhas" data-linhas></div>
       <div class="pdv-pag-falta" data-falta></div>
-      <button type="button" class="pdv-finalizar" data-confirmar>CONFIRMAR VENDA <small class="pdv2-tecla">F10 / Alt+Enter</small></button>`, () => resolver(null));
+      <button type="button" class="pdv-finalizar" data-confirmar>CONFIRMAR VENDA <small class="pdv2-tecla">Alt+Enter</small></button>`, () => resolver(null));
     const el = m.el;
     const inp = el.querySelector('[data-valor]');
     const render = () => {
@@ -1383,7 +1384,7 @@ function telaConcluida(r, { voltarMesa = null } = {}) {
       ${troco ? `<p class="pdv-troco">TROCO: <strong>${reais(troco)}</strong></p>` : ''}
       ${r.pendente ? '<p class="pdv-aviso">📶 Sem internet: a venda ficou guardada neste aparelho e sobe sozinha quando a conexão voltar.</p>' : ''}
       <div class="pdv-ok-botoes">
-        <button type="button" class="btn-outline-sm" data-imprimir>🖨 Imprimir (F9)</button>
+        <button type="button" class="btn-outline-sm" data-imprimir>🖨 Imprimir (Alt+9)</button>
         ${android ? `<a class="btn-outline-sm" data-externo data-rawbt href="${esc(linkRawbt(r))}">🖨 Impressora Bluetooth (RawBT)</a>` : ''}
         <a class="btn-outline-sm btn-whats" data-externo target="_blank" rel="noopener" href="https://wa.me/${tel.length >= 10 ? '55' + esc(tel.replace(/^55/, '')) : ''}?text=${encodeURIComponent(textoRecibo(r))}">📲 Enviar no WhatsApp</a>
         <button type="button" class="btn-outline-sm" data-copiar>📋 Copiar recibo</button>
@@ -1740,7 +1741,7 @@ async function abrirCamera() {
     ultimo = c; ultimoEm = Date.now();
     const prod = acharPorCodigo(c);
     if (prod) { adicionarProduto(prod, 1); ultimoProd = prod; mais1.disabled = false; mais1.textContent = `+1 ${prod.nome.slice(0, 18)}`; status.textContent = `✔ ${prod.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; }
-    else { bipe(false); ultimoNaoAchado = c; status.textContent = `Código ${c} não cadastrado. Feche e use F1 (cadastro rápido).`; }
+    else { bipe(false); ultimoNaoAchado = c; status.textContent = `Código ${c} não cadastrado. Feche e use Alt+1 (cadastro rápido).`; }
   };
   // "+1": mesmo produto de novo sem precisar mirar outra vez (ex.: 6 latas iguais)
   mais1.onclick = () => { if (ultimoProd) { adicionarProduto(ultimoProd, 1); status.textContent = `✔ +1 ${ultimoProd.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; } };
@@ -2410,7 +2411,7 @@ async function aplicarVale(codigo) {
 function abrirCadastroRapido(codigo = '') {
   const m = abrirModal(`
     <form novalidate>
-      <h3>⚡ Cadastro relâmpago (F1)</h3>
+      <h3>⚡ Cadastro relâmpago (Alt+1)</h3>
       <p class="gc-dica">O produto entra na hora para vender e fica marcado <strong>“revisar cadastro”</strong> para o dono completar depois (foto, categoria, custo).</p>
       <label>Nome do produto<input name="nome" maxlength="80" autocomplete="off" /></label>
       <label>Preço de venda (R$)<input name="preco" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
@@ -2454,7 +2455,7 @@ function abrirEntradaEstoque() {
   let escolhido = null;
   const m = abrirModal(`
     <form novalidate>
-      <h3>📦 Entrada de estoque (F7)</h3>
+      <h3>📦 Entrada de estoque (Alt+7)</h3>
       <label>Produto (bipe o código ou digite o nome)<input name="busca" autocomplete="off" /></label>
       <div class="pdv-opcoes" data-achados></div>
       <div data-escolhido></div>
@@ -2479,7 +2480,7 @@ function abrirEntradaEstoque() {
     achados.innerHTML = lista.map(p => `<button type="button" class="pdv-opcao" data-ep="${esc(p.id)}">${esc(p.nome)}</button>`).join('');
     achados.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => escolher(produtos.find(p => p.id === b.dataset.ep)));
   };
-  f.busca.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const p = acharPorCodigo(f.busca.value) || produtos.find(x => x.id === (achados.querySelector('[data-ep]') || {}).dataset?.ep); if (p) escolher(p); else showToast('Produto não encontrado. Use F1 para cadastrar.'); } };
+  f.busca.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const p = acharPorCodigo(f.busca.value) || produtos.find(x => x.id === (achados.querySelector('[data-ep]') || {}).dataset?.ep); if (p) escolher(p); else showToast('Produto não encontrado. Use Alt+1 para cadastrar.'); } };
   f.busca.focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
