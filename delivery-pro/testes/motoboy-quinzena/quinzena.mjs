@@ -257,6 +257,12 @@ for (let d = 1; d <= 15; d++) {
     const res = r.json.resumo;
     (uid === M.ana ? pagoAna : guardadoBia).push({ d, receber: res.receberCentavos, diaria: res.diariaCentavos, bonus: res.bonusCentavos, corridas: res.somaCorridasCentavos, entregas: res.entregas, dias: res.diasDiaria, devolver: res.devolverCentavos });
   }
+  // Antecipação: no dia 10 o dono adianta R$ 100,00 do que a Bia já tem guardado (antes do dia combinado)
+  if (d === 10) {
+    const rA = await acertos({ acao: 'equipePagar', pessoaId: M.bia, pagoComo: 'dinheiro', valorCentavos: 10000, turnoId: cx1, terminalId: 'CX1' }, false);
+    extras.antecipacao = { status: rA.status, erro: rA.json.erro || null };
+    if (rA.status < 300) { gaveta[cx1] -= 10000; extras.antecipado = 10000; }
+  }
   if (cx2) await fechar(cx2, hFecha);
   if (d < 15) await fechar(cx1, hFecha);
   else extras.cx15 = cx1;
@@ -268,9 +274,10 @@ relogio(hora(15, '23:45'));
 const listaAntes = (await acertos({ acao: 'equipeLista' })).json;
 const pBia = listaAntes.pessoas.find(p => p.id === M.bia);
 const somaBia = guardadoBia.reduce((a, x) => a + x.receber, 0);
-conferir('Bia (quinzena)', '"A pagar" é a soma dos 14 acertos diários', somaBia, pBia.aPagarCentavos);
+conferir('Antecipar', 'dono adianta R$ 100,00 à Bia no dia 10 (antes do dia combinado)', 200, extras.antecipacao.status, extras.antecipacao.erro || '');
+conferir('Bia (quinzena)', '"A pagar" é a soma dos acertos diários menos o adiantado', somaBia - (extras.antecipado || 0), pBia.aPagarCentavos);
 const extBia = (await api('/api/motoboy/turno', {}, M.bia)).json;
-conferir('Bia (quinzena)', 'app da Bia mostra o mesmo "A pagar"', somaBia, extBia.aPagarCentavos);
+conferir('Bia (quinzena)', 'app da Bia mostra o mesmo "A pagar"', somaBia - (extras.antecipado || 0), extBia.aPagarCentavos);
 extras.guardadoListaBia = (extBia.guardadoLista || []).length;
 // Antes: gaveta com pouco dinheiro? (o caixa tem o fundo + vendas + o que os motoboys devolveram hoje)
 const saldoAntes = gaveta[cx15];
@@ -308,7 +315,23 @@ conferir('Pagamento em parte', 'entregas que os pagamentos da Bia cobrem (Já re
 conferir('Bia (quinzena)', 'todas as corridas da Bia ficam "pagas"', corridasBia.length, corridasBia.filter(p => p.repasseMotoboyStatus === 'pago').length);
 
 // 2) Cid: 15 dias sem acerto. Encerra e acerta tudo de uma vez, pagando em dinheiro
+// Presença do Cid no dia 9 (veio e não teve entrega): o dono marca no dia 15, digitando 09/12.
+// Por engano marca também o dia 03 (folga) e tira em seguida.
+if (process.env.PRESENCA !== '0') {
+  const rP = await acertos({ acao: 'presenca', uid: M.cid, dia: dia(9) }, false);
+  conferir('Presença', 'dono marca a presença do Cid em 09/12 (sem entrega)', 200, rP.status, rP.json.erro || '');
+  const rE = await acertos({ acao: 'presenca', uid: M.cid, dia: dia(3) }, false);
+  const rT = await acertos({ acao: 'presenca', uid: M.cid, dia: dia(3), remover: true }, false);
+  conferir('Presença', 'marcar e tirar a presença de 03/12 (engano)', '200/200', `${rE.status}/${rT.status}`);
+  const rJ = await acertos({ acao: 'presenca', uid: M.ana, dia: dia(9) }, false);
+  conferir('Presença', 'presença da Ana em 09/12 (já paga) é recusada', 409, rJ.status, rJ.json.erro || '');
+  const rC = await acertos({ acao: 'presenca', uid: M.cid, dia: dia(14) }, false);
+  conferir('Presença', 'presença num dia com entrega não paga diária a mais', 200, rC.status);
+  const rF = await acertos({ acao: 'presenca', uid: M.cid, dia: dia(16) }, false);
+  conferir('Presença', 'presença num dia que ainda não chegou é recusada', 400, rF.status, rF.json.erro || '');
+}
 const previaCid = (await acertos({ acao: 'previa', uid: M.cid, periodo: 'semana' })).json;
+extras.presencasCid = previaCid.presencasSemEntrega;
 extras.previaCid = { dias: previaCid.diasTrabalhados, diasDiaria: previaCid.diasDiaria, diasBonus: previaCid.diasBonus, corridas: previaCid.somaCorridasCentavos, diaria: previaCid.diariaCentavos, bonus: previaCid.bonusCentavos, receber: previaCid.receberCentavos, dinheiro: previaCid.dinheiroRecebidoCentavos, troco: previaCid.fundoTrocoCentavos };
 conferir('Cid (15 dias sem acerto)', 'dinheiro de clientes que ele tem que devolver', comMoto[M.cid], previaCid.dinheiroRecebidoCentavos);
 conferir('Cid (15 dias sem acerto)', 'troco do dia 1 que ele tem que devolver', trocoCom[M.cid], previaCid.fundoTrocoCentavos);

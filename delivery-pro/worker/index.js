@@ -2471,16 +2471,33 @@ const DIAS_EXTRATO = 45;
 // O turno da noite que passa da meia-noite é um turno só: uma diária e uma meta (antes contava 2 diárias e dividia a meta).
 const VIRADA_DIA_TRABALHO_MS = 5 * 60 * 60 * 1000;
 const diaTrabalho = (loja, ms) => diaDaLoja(loja, new Date((Number(ms) || 0) - VIRADA_DIA_TRABALHO_MS));
+// 📅 Presença do motoboy: o dia em que ele veio trabalhar conta a diária mesmo sem nenhuma entrega
+// (regra do dono, 19/12/2026: "diária apenas no dia que ele veio trabalhar"). Vale igual para quem acerta todo dia
+// e para quem acerta a cada 15 dias. Marcada quando o caixa dá troco, quando ele encerra o turno no app,
+// ou à mão pelo dono/balcão (com PIN). Só o servidor grava (lojas/{id}/presencasMotoboy/{uid}_{AAAA-MM-DD}).
+async function marcarPresenca(fs, lojaId, loja, uid, origem, por = null) {
+  const dia = diaTrabalho(loja, Date.now());
+  try {
+    const caminho = `lojas/${lojaId}/presencasMotoboy/${uid}_${dia}`;
+    if (!(await fs.criarSeNaoExiste(caminho, { uid, dia, origem, por: por || uid, em: new Date(), removido: false }))) {
+      const atual = await fs.ler(caminho);
+      // Presença tirada à mão continua tirada; só o dono/balcão marca de novo
+      if (atual && atual.removido && origem === 'balcao') await fs.atualizar(caminho, { removido: false, origem, por: por || uid, em: new Date() });
+    }
+  } catch (err) { console.error('presenca motoboy', err && err.message); }
+  return dia;
+}
 
 // periodo: 'semana' (tudo que está pendente nos últimos 7 dias) ou 'dia' (só as corridas de hoje)
 // incluirAntigas: soma também as corridas sem acerto com mais de 45 dias (o dono decide no acerto, com PIN)
 async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluirAntigas = false } = {}) {
   const rep = (loja && loja.repasse) || {};
-  const [turno, pedidos, acertosAnt] = await Promise.all([
+  const [turno, pedidos, acertosAnt, presencasLidas] = await Promise.all([
     fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`),
     fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'motoboyId', uid, 2000),
     // Acertos anteriores: dias cuja diária já foi paga (inclusive acerto sem corrida, só com a diária do dia)
-    fs.consultarIgual(`lojas/${lojaId}`, 'acertos_motoboy', 'uid', uid, 300).catch(() => [])
+    fs.consultarIgual(`lojas/${lojaId}`, 'acertos_motoboy', 'uid', uid, 300).catch(() => []),
+    fs.consultarIgual(`lojas/${lojaId}`, 'presencasMotoboy', 'uid', uid, 300).catch(() => [])
   ]);
   // Corridas ainda sem acerto dos últimos 45 dias (tem loja que acerta a cada 15 ou 30 dias).
   // As mais antigas não somem: voltam em "antigas" para o dono incluir no acerto ou marcar como pagas por fora.
@@ -2540,9 +2557,16 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   const diariaPaga = new Set(acertadas.map(diaDe));
   for (const a of (Array.isArray(acertosAnt) ? acertosAnt : [])) for (const d of (Array.isArray(a.diasDiaria) ? a.diasDiaria : [])) diariaPaga.add(String(d));
   const entregasAcertadas = (d) => acertadas.filter(p => p.status === 'concluido' && diaDe(p) === d).length;
-  const dias = [...new Set(corridas.map(c => c.dia))];
-  if (!dias.length && turno && periodo === 'semana') dias.push(hojeTrab);
+  // Dias de trabalho: os dias com corrida + os dias de presença (veio e não teve entrega), no mesmo período
+  const diaLimite = incluirAntigas ? '' : diaTrabalho(loja, limite);
+  const presencas = (Array.isArray(presencasLidas) ? presencasLidas : [])
+    .filter(x => x && !x.removido && /^\d{4}-\d{2}-\d{2}$/.test(String(x.dia || '')) && String(x.dia) <= hojeTrab && String(x.dia) >= diaLimite)
+    .filter(x => periodo !== 'dia' || String(x.dia) === hojeTrab);
+  const dias = [...new Set([...corridas.map(c => c.dia), ...presencas.map(x => String(x.dia))])].sort();
   const diasDiaria = dias.filter(d => !diariaPaga.has(d));
+  const corridaNoDia = new Set(corridas.map(c => c.dia));
+  const presencasSemEntrega = presencas.filter(x => !corridaNoDia.has(String(x.dia)) && !diariaPaga.has(String(x.dia)))
+    .map(x => ({ dia: String(x.dia), origem: x.origem || null })).sort((a, b) => a.dia.localeCompare(b.dia));
   const diaria = diasDiaria.length * (Number(rep.diariaCentavos) || 0);
   const meta = Number(rep.metaEntregas) || 0;
   const diasBonus = meta ? dias.filter(d => {
@@ -2581,7 +2605,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   return {
     hoje, hojeLista,
     status: (turno && turno.status) || 'aberto', encerradoEm: (turno && turno.encerradoEm) || null,
-    periodo, diasTrabalhados: dias.length, diasDiaria, diasBonus, entregasHoje, disputas: corridas.filter(c => c.disputa).length,
+    periodo, diasTrabalhados: dias.length, diasDiaria, diasBonus, entregasHoje, presencasSemEntrega, disputas: corridas.filter(c => c.disputa).length,
     pendentesForaDoPeriodo: pendentes.length - corridas.length,
     corridas, entregas, diariaCentavos: diaria, somaCorridasCentavos: somaCorridas, bonusCentavos: bonus,
     meta, bonusMetaCentavos: Number(rep.bonusMetaCentavos) || 0, fundoTrocoCentavos: fundoTroco,
@@ -2687,6 +2711,8 @@ async function turnoMotoboy(request, env) {
       await fs.incrementar(`lojas/${lojaId}/${colPessoa}/${usuario.sub}`, {}, { chavePix: chave || null });
       entregador.chavePix = chave || null;
     }
+    // Encerrar o turno no app = ele veio trabalhar hoje (conta a diária, mesmo sem entrega)
+    if (corpo.acao === 'encerrar') await marcarPresenca(fs, lojaId, loja, usuario.sub, 'encerrou');
     let ext = await extratoTurno(fs, lojaId, usuario.sub, loja);
     // Já recebido no mês (acertos confirmados)
     const mes = diaDaLoja(loja).slice(0, 7);
@@ -3033,6 +3059,7 @@ async function acertosMotoboy(request, env) {
         ? { tipo: 'troco_motoboy', status: 'em_transito', motoboyId: uid, motoboyNome: nomeEnt, criadoEm: new Date(), valorCentavos: dif, descricao: `Troco em trânsito — ${nomeEnt}`, por: quem }
         : { tipo: 'troco_motoboy_volta', motoboyId: uid, motoboyNome: nomeEnt, valorCentavos: -dif, descricao: `Troco devolvido por ${nomeEnt}`, por: quem }, turnoUsado) : false;
       await espelharTroco(fs, lojaId, uid, v);
+      if (v > 0) await marcarPresenca(fs, lojaId, loja, uid, 'troco', quem);
       return jsonResponse({ ok: true, noCaixa });
     }
     // Lista curta para a janela "Enviar troco ao motoboy": entregadores (com o troco que já levam) e pedidos de entrega em aberto
@@ -3098,9 +3125,29 @@ async function acertosMotoboy(request, env) {
         pedidoId: pedido ? pedido.id : null, numeroPedido: pedido ? pedido.numero : null, obs: obs || null, por: quem
       }, turnoId);
       await espelharTroco(fs, lojaId, uid, novo);
+      await marcarPresenca(fs, lojaId, loja, uid, 'troco', quem);
       await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'TROCO_MOTOBOY',
         detalhes: { motoboyId: uid, nome: nomeEnt, valorCentavos: v, totalComEleCentavos: novo, numeroPedido: pedido ? pedido.numero : null, obs: obs || null } });
       return jsonResponse({ ok: true, noCaixa, trocoCentavos: novo, nome: nomeEnt });
+    }
+    // 📅 Dono/balcão marca (ou tira) o dia em que o motoboy veio trabalhar e não teve entrega: vale a diária desse dia
+    if (corpo.acao === 'presenca') {
+      const hojeT = diaTrabalho(loja, Date.now());
+      const dia = corpo.dia == null || corpo.dia === '' ? hojeT : String(corpo.dia);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new ErroPedido('Dia inválido.');
+      if (dia > hojeT || dia < diaTrabalho(loja, Date.now() - DIAS_EXTRATO * 24 * 60 * 60 * 1000)) throw new ErroPedido('Escolha hoje ou um dia dos últimos 45 dias.');
+      const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
+      if (!ent) throw new ErroPedido('Entregador não encontrado.', 404);
+      const remover = corpo.remover === true;
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, remover ? 'tirar a presença do motoboy' : 'marcar a presença do motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const acs = await fs.consultarIgual(`lojas/${lojaId}`, 'acertos_motoboy', 'uid', uid, 300).catch(() => []);
+      if (acs.some(a => Array.isArray(a.diasDiaria) && a.diasDiaria.includes(dia))) throw new ErroPedido('A diária deste dia já entrou num acerto.', 409);
+      const caminho = `lojas/${lojaId}/presencasMotoboy/${uid}_${dia}`;
+      const dados = { uid, dia, origem: 'balcao', por: quem, porNome: nomeQuem || null, em: new Date(), removido: remover };
+      if (!(await fs.criarSeNaoExiste(caminho, dados))) await fs.atualizar(caminho, dados);
+      await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, acao: 'PRESENCA_MOTOBOY', autorizadoPor: autorizado,
+        detalhes: { motoboyId: uid, nome: ent.nome || null, dia, remover } }).catch(() => {});
+      return jsonResponse({ ok: true, dia, remover });
     }
     if (corpo.acao === 'previa') {
       const ent = await lerEntregadorOuEquipe(fs, lojaId, uid);
