@@ -1433,3 +1433,25 @@ v237 (19/12/2026 23:3x UTC, Claude Duet, o dono pediu "Publicar o PIN do caixa";
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v237, js/turno.js novo,
   /api/health ok, /la-dolce-massa abre. NÃO testado num celular nem num caixa de verdade.
   Voltar: Worker versão 244 (55f2502a-2120-4c8b-b7fb-f3cb4020ccdb).
+
+v238 (19/12/2026 23:48 UTC, sessão "app pizzaria", o dono pediu "Publicar v238"):
+  Conta do cliente com Google no site da loja (pedido do dono): botão "👤 Entrar" / "Minha conta" (saldo do cashback,
+  pedidos com o link do acompanhamento, endereços, sair). Cashback só com conta Google: sem conta não ganha nem usa
+  (decisão do dono). O WhatsApp fica ligado à 1ª conta que usa ou ganha com ele (clientes/{whats}.contaUid); outra conta
+  com o mesmo número não vê nem usa. Pedido guarda clienteUid (só o servidor grava; o acompanhamento não mostra).
+  Rota nova /api/conta (resumo). Coleção nova lojas/{l}/contasClientes/{uid} (só o servidor). Login do cliente usa uma
+  instância separada do Firebase ("cliente"), não mexe no login da equipe.
+  Muda worker/index.js, js/vitrine.js, css/styles.css, arquivo novo js/conta-cliente.js (no sw.js e no build.mjs). sw.js delivery-pro-v238.
+  Juntado antes com a v237 da outra sessão (Worker 245) e testado de novo.
+  Testes: testes/conta-cliente servidor 23/23, regras 11/11, tela 16/16; cartão 37/37, InfinitePay 39/39, abertura 36/36 + 67/67,
+  fechamento-pin 51/51 + 36/36, fundo do caixa 23/23, excluir loja 18/18, avisos 20/20, financeiro 88/88, regras 56/56,
+  caixa-operador 41/41, colar cardápio 16/16 + 24/24.
+  Antes de publicar: conferido no ar Worker 245 com sha 7564ac601f2639d1… = repositório.
+  Worker versão 246 (69e51f3e-5e24-41d9-9160-179b3a40eca8, implantação 6d3c35fb-ccdf-4e92-a0d5-9f1f4e63b4bd), worker.js sha 7128297acc542b42…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v238,
+  conta-cliente.js, vitrine.js e styles.css iguais ao repositório, /, /api/health e as lojas abrem, /api/conta sem login = 401.
+  REGRAS DO FIRESTORE publicadas junto (Rules API): antes conferido no ar o ruleset 14f9d867-08aa-4d3a-bda3-b01896b5f783
+  (sha 69f1695b…); novo ruleset fffc6d60-ad88-49cf-8595-21dacb26ff83, sha 0d7d5ad86abd1e80… (lido de novo no ar: igual ao arquivo).
+  Mudança: clienteUid em camposDinheiro() e proibido na criação de pedido pelo app.
+  NÃO testado com a janela do Google de verdade nem num celular.
+  Voltar: Worker versão 245 (46a50a23-ee14-494c-bd65-dcf2faf189cd); regras: release cloud.firestore → ruleset 14f9d867-08aa-4d3a-bda3-b01896b5f783.
