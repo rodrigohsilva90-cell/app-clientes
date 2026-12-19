@@ -8,7 +8,7 @@ import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
-import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao, reguaDistancia, carregarDistanciasRuas } from './geo.js';
+import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao, reguaDistancia, carregarDistanciasRuas, buscarTemposParadas, temposEmLinhaReta, previsaoDasParadas, faixaPrevisao } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, getDoc, runTransaction, updateDoc, serverTimestamp, Timestamp,
   getDocsFromServer, disableNetwork, enableNetwork
@@ -200,12 +200,61 @@ function iniciarTelaMotoboy() {
   escutarDevolucoes(user.uid);
 }
 
+// ⏱ PREVISÃO DE CHEGADA de cada entrega da rota (de onde o motoboy está, na ordem, pelas ruas).
+// Recalcula no máximo 1 vez por minuto (ou quando a rota muda). Vai junto com a posição, em segundos
+// contados do envio (faltaSeg); o servidor da página do cliente desconta o tempo que passou.
+// Pedido sem pino (e os que vêm depois dele) fica sem previsão.
+let previsoes = new Map();   // pedidoId -> { seg, em, ruas }
+let previsaoChave = '';
+let previsaoCalculadaEm = 0;
+function calcularPrevisoes(pos, todas = false) {
+  const rota = todas ? minhasEntregas : minhasEntregas.filter(p => !aindaNaLoja(p));
+  const comPino = [];
+  for (const p of rota) { if (!coordsValidas(p.destinoCoords)) break; comPino.push(p); }
+  const pontos = [pos, ...comPino.map(p => p.destinoCoords)];
+  return { comPino, pontos, aplicar: (trechos, ruas) => {
+    const seg = previsaoDasParadas(trechos);
+    const em = Date.now();
+    previsoes = new Map(comPino.map((p, i) => [p.id, { seg: seg[i], em, ruas }]));
+  } };
+}
+async function atualizarPrevisoes(pos, forcar = false) {
+  if (!coordsValidas(pos) || !minhasEntregas.length) return;
+  const chave = minhasEntregas.filter(p => !aindaNaLoja(p)).map(p => p.id).join(',');
+  if (!forcar && chave === previsaoChave && Date.now() - previsaoCalculadaEm < 60000) return;
+  previsaoChave = chave; previsaoCalculadaEm = Date.now();
+  const c = calcularPrevisoes(pos);
+  if (!c.comPino.length) { previsoes = new Map(); return; }
+  const trechos = await buscarTemposParadas(c.pontos);
+  if (trechos) c.aplicar(trechos, true);
+  else c.aplicar(temposEmLinhaReta(c.pontos), false);
+}
+// Na hora de sair (sem esperar o servidor): estimativa pela linha reta; a das ruas vem no próximo envio.
+function previsoesNaSaida(pos) {
+  if (!coordsValidas(pos)) return;
+  const c = calcularPrevisoes(pos, true); // todas estão saindo agora (ainda marcadas "na loja")
+  if (c.comPino.length) c.aplicar(temposEmLinhaReta(c.pontos), false);
+  previsaoChave = ''; // força a conta pelas ruas no próximo envio
+}
+function faltaSegDe(id) {
+  const g = previsoes.get(id);
+  if (!g) return null;
+  return Math.max(0, Math.round((g.seg - (Date.now() - g.em) / 1000) / 10) * 10);
+}
+const campoPrevisao = (id) => { const f = faltaSegDe(id); return f === null ? {} : { faltaSeg: f }; };
+const horaPrevista = (id) => {
+  const f = faltaSegDe(id);
+  return f === null ? '' : new Date(Date.now() + f * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+};
+
 // Posição vai para TODAS as entregas da rota. Cada cliente recebe só quantas entregas vêm
 // antes da dele ("antes"), nunca os endereços dos outros. A 50 m do destino, para de transmitir
 // para aquele cliente e avisa "chegando" (privacidade).
 async function enviarPosicaoParaRota(coords) {
   // 📍 Rastreio desligado pelo Master: o GPS continua no aparelho (mapa e cerca da entrega), mas a posição não vai para o cliente
   if (!recursoLiberado(AppState.lojaDados, 'gps')) return;
+  // ⏱ previsão: espera a conta pelas ruas no máximo 3 s (senão vai a última que tiver)
+  await Promise.race([atualizarPrevisoes(coords).catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
   // Quem ainda está "na loja" não recebe posição (o cliente não pode achar que a moto já saiu)
   await Promise.all(minhasEntregas.filter(p => !aindaNaLoja(p)).map(async (p, indice) => {
     const d = p.destinoCoords;
@@ -215,7 +264,7 @@ async function enviarPosicaoParaRota(coords) {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
         // Entregas depois da primeira: o cliente NÃO vê onde a moto está (ela pode estar na rua de outro
         // cliente); vê só "parada no caminho". O mapa dele liga quando a entrega dele vira a atual.
-        motoboyCoords: chegou ? { chegou: true } : indice === 0 ? { ...coords, antes: 0 } : { antes: indice },
+        motoboyCoords: chegou ? { chegou: true } : indice === 0 ? { ...coords, antes: 0, ...campoPrevisao(p.id) } : { antes: indice, ...campoPrevisao(p.id) },
         gpsAtualizadoEm: serverTimestamp()
       });
       if (chegou) { chegadaAvisada.add(p.id); avisarCliente(p.id); }
@@ -443,7 +492,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
       const p0 = minhasEntregas[0];
       const d = p0.destinoCoords;
       const perto = d && calcularDistanciaMetros(d.lat, d.lng, aqui.lat, aqui.lng) <= 50;
-      if (!perto) updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p0.id), { motoboyCoords: { ...aqui, antes: 0, foraDoApp: true }, gpsAtualizadoEm: serverTimestamp() }).catch(() => {});
+      if (!perto) updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p0.id), { motoboyCoords: { ...aqui, antes: 0, foraDoApp: true, ...campoPrevisao(p0.id) }, gpsAtualizadoEm: serverTimestamp() }).catch(() => {});
       return;
     }
     if (document.visibilityState !== 'visible' || !minhasEntregas.length) return;
@@ -970,7 +1019,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         <p class="gc-dica">A ordem é a sugerida pelo app (mais perto primeiro). Conhece um caminho melhor? Use as setas.</p>
         ${proximas.map((p, i) => `
           <div class="rota-item">
-            <div><strong>${i + 2}ª · #${esc(p.numeroPedido || p.id.slice(0, 4))}</strong><small>${esc(p.enderecoPartes && p.enderecoPartes.bairro ? p.enderecoPartes.bairro + ' · ' : '')}${esc(p.enderecoTexto)}</small>${p.tentativaAusente ? '<small class="mb-cobrar">⏭️ cliente não atendeu antes</small>' : ''}</div>
+            <div><strong>${i + 2}ª · #${esc(p.numeroPedido || p.id.slice(0, 4))}</strong><small>${esc(p.enderecoPartes && p.enderecoPartes.bairro ? p.enderecoPartes.bairro + ' · ' : '')}${esc(p.enderecoTexto)}</small>${p.tentativaAusente ? '<small class="mb-cobrar">⏭️ cliente não atendeu antes</small>' : ''}${horaPrevista(p.id) ? `<small>⏱️ previsão ${horaPrevista(p.id)}</small>` : ''}</div>
             <div class="rota-setas">
               <button class="btn-outline-sm" type="button" data-subir="${esc(p.id)}" aria-label="Entregar antes">⬆️</button>
               ${i < proximas.length - 1 ? `<button class="btn-outline-sm" type="button" data-descer="${esc(p.id)}" aria-label="Entregar depois">⬇️</button>` : ''}
@@ -1219,6 +1268,13 @@ function falar(texto) {
     speechSynthesis.cancel(); speechSynthesis.speak(f);
   } catch (_) {}
 }
+// "· uns 7 min (chega 20:45)" para a faixa de navegação; vazio sem previsão
+function textoMinutos(id) {
+  const f = faltaSegDe(id);
+  if (f === null) return '';
+  return ` · uns ${faixaPrevisao(f).min} min (${horaPrevista(id)})`;
+}
+
 function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false }) {
   const box = document.getElementById('mb-navegacao');
   if (!box) return;
@@ -1260,7 +1316,7 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
       <strong>${esc(chegando ? 'Destino: casa do cliente' : frase)}</strong>
       <small>${voltaGrande ? `📍 O cliente fica a só ${fmtDist(ateDestino)} daqui (em linha reta). Se der, pare e vá a pé até ${porta}.`
         : foraDaRota ? '🔄 Fora do caminho: recalculando...'
-        : d && !chegando ? `Depois: ${esc(d.seta)} ${esc(d.texto)}${d.rua ? ' ' + esc(d.rua) : ''}` : `Faltam ${fmtDist(faltaTotal)} até o cliente`}</small>
+        : d && !chegando ? `Depois: ${esc(d.seta)} ${esc(d.texto)}${d.rua ? ' ' + esc(d.rua) : ''}` : `Faltam ${fmtDist(faltaTotal)} até o cliente${textoMinutos(p.id)}`}</small>
     </div>
     <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>`;
   ligarBotaoVoz();
@@ -1460,8 +1516,9 @@ function iniciarRota(motoboyUid) {
     minhasEntregas = ordemRota.map(id => minhasEntregas.find(p => p.id === id)).filter(Boolean);
   }
   const saiuEm = Date.now();
+  previsoesNaSaida(aqui); // ⏱ o cliente já recebe uma previsão ao ser avisado
   minhasEntregas.forEach((p, i) => {
-    const coords = i === 0 && aqui ? { lat: aqui.lat, lng: aqui.lng, accuracy: aqui.accuracy || 0, antes: 0, saiuEm } : { antes: i, saiuEm };
+    const coords = i === 0 && aqui ? { lat: aqui.lat, lng: aqui.lng, accuracy: aqui.accuracy || 0, antes: 0, saiuEm, ...campoPrevisao(p.id) } : { antes: i, saiuEm, ...campoPrevisao(p.id) };
     p.motoboyCoords = coords; // a tela muda na hora, mesmo com sinal fraco
     updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), { motoboyCoords: coords, gpsAtualizadoEm: serverTimestamp() })
       .then(() => avisarCliente(p.id)).catch(() => {});
