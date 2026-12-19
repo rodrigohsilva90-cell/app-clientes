@@ -4,7 +4,7 @@
 // contas pagas entram no dia em que foram pagas; contas abertas viram a previsão dos próximos dias.
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
-import { apiCaixa } from './turno.js';
+import { apiCaixa, gavetaAgora } from './turno.js';
 import { collection, query, where, getDocs, addDoc, updateDoc, doc, serverTimestamp, writeBatch, arrayUnion, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reais = (c) => formatarCentavos(Number(c) || 0);
@@ -157,9 +157,12 @@ export function montarContasEFluxo(box) {
 
   async function caixasAbertos() {
     const s = await getDocs(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('status', '==', 'aberto')));
-    return s.docs.map(d => ({ id: d.id, ...d.data() }));
+    const lista = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    // Quanto tem na gaveta de cada um agora (não deixa pagar mais do que tem)
+    await Promise.all(lista.map(async t => { try { t.gaveta = await gavetaAgora(t.id); } catch (err) { console.error(err); t.gaveta = null; } }));
+    return lista;
   }
-  const nomeCaixa = (t) => `${t.terminalId || 'Caixa da loja'}${t.numeroTurno ? ` · turno ${dd(t.numeroTurno)}` : ''}${t.operadorNome ? ` · ${String(t.operadorNome).split(/\s+/)[0]}` : ''}`;
+  const nomeCaixa = (t) => `${t.terminalId || 'Caixa da loja'}${t.numeroTurno ? ` · turno ${dd(t.numeroTurno)}` : ''}${t.operadorNome ? ` · ${String(t.operadorNome).split(/\s+/)[0]}` : ''}${t.gaveta != null ? ` · tem ${reais(t.gaveta)}` : ''}`;
 
   // 💸 Pagar: pergunta DE ONDE saiu o dinheiro. Da gaveta = lança a despesa no caixa aberto junto (tudo ou nada).
   async function pagar(c) {
@@ -175,7 +178,7 @@ export function montarContasEFluxo(box) {
         <strong class="cp-perg">1. De onde saiu o dinheiro?</strong>
         <div class="cp-origens">${Object.entries(ORIGENS).map(([k, o]) => {
           const off = k === 'gaveta' && !abertos.length;
-          return `<button type="button" class="cp-origem" data-origem="${k}" ${off ? 'disabled' : ''}><i>${o.icone}</i><span>${esc(o.nome)}<small>${off ? 'Nenhum caixa aberto agora' : esc(o.dica)}</small></span></button>`;
+          return `<button type="button" class="cp-origem" data-origem="${k}" ${off ? 'disabled' : ''}><i>${o.icone}</i><span>${esc(o.nome)}<small>${off ? 'Nenhum caixa aberto agora' : k === 'gaveta' && abertos.length === 1 && abertos[0].gaveta != null ? `Na gaveta agora: ${reais(abertos[0].gaveta)}. ${esc(o.dica)}` : esc(o.dica)}</small></span></button>`;
         }).join('')}</div>
         <div data-passo2 hidden>
           <strong class="cp-perg">2. Confirme</strong>
@@ -199,12 +202,20 @@ export function montarContasEFluxo(box) {
     const fechar = () => ov.remove();
     $('[data-cancelar]').onclick = fechar;
     ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+    const turnoEscolhido = () => { const id = $('[data-turno]').value || (abertos[0] && abertos[0].id); return abertos.find(t => t.id === id) || null; };
     const efeito = () => {
       if (!origem) return;
       const v = centavosDe($('[data-valor]').value);
       const val = v > 0 ? reais(v) : 'o valor';
+      const t = origem === 'gaveta' ? turnoEscolhido() : null;
+      const falta = t && t.gaveta != null && v > t.gaveta;
+      $('[data-ok]').disabled = !origem || Boolean(falta);
+      if (falta) {
+        $('[data-efeito]').innerHTML = `⛔ <b>A gaveta não tem esse dinheiro.</b> Pelo caixa, tem <b>${reais(Math.max(0, t.gaveta))}</b> agora e a conta é de <b>${val}</b>. Se pagou com dinheiro de fora (cofre, banco, do seu bolso), escolha outra opção acima. Se colocou dinheiro na gaveta, lance antes um <b>suprimento</b> no caixa.`;
+        return;
+      }
       $('[data-efeito]').innerHTML = origem === 'gaveta'
-        ? `➖ Sai <b>${val}</b> da gaveta do caixa escolhido (vira uma despesa "Conta: ${esc(c.descricao.slice(0, 60))}"). No fluxo de caixa ela aparece em <b>Despesas do caixa</b>, uma vez só.`
+        ? `${t && t.gaveta != null ? `💵 Na gaveta agora: <b>${reais(t.gaveta)}</b>. Depois de pagar: <b>${reais(t.gaveta - v)}</b>.<br>` : ''}➖ Sai <b>${val}</b> da gaveta do caixa escolhido (vira uma despesa "Conta: ${esc(c.descricao.slice(0, 60))}"). No fluxo de caixa ela aparece em <b>Despesas do caixa</b>, uma vez só.`
         : `A gaveta do caixa <b>não muda</b>. No fluxo de caixa, <b>${val}</b> entra em <b>Contas pagas</b> no dia escolhido.`;
     };
     ov.querySelectorAll('[data-origem]').forEach(b => b.onclick = () => {
@@ -218,10 +229,10 @@ export function montarContasEFluxo(box) {
       // Da gaveta é sempre hoje (o dinheiro sai do caixa aberto agora)
       const dia = $('[data-dia]');
       if (origem === 'gaveta') { dia.value = hoje; dia.disabled = true; } else dia.disabled = false;
-      $('[data-ok]').disabled = false;
       efeito();
     });
     $('[data-valor]').oninput = efeito;
+    $('[data-turno]').onchange = efeito;
     $('[data-ok]').onclick = async (e) => {
       const btn = e.currentTarget;
       const erro = $('[data-erro]');
@@ -233,6 +244,11 @@ export function montarContasEFluxo(box) {
       const forma = origem === 'banco' ? $('[data-forma-sel]').value : origem === 'outro' ? 'Outro' : 'Dinheiro';
       const turnoId = origem === 'gaveta' ? ($('[data-turno]').value || (abertos[0] && abertos[0].id)) : null;
       if (origem === 'gaveta' && !turnoId) return mostrar('Nenhum caixa aberto. Abra o caixa ou escolha outra opção.');
+      if (origem === 'gaveta') {
+        // Confere de novo na hora (alguém pode ter tirado dinheiro desde que a janela abriu)
+        try { const agora = await gavetaAgora(turnoId); if (valor > agora) return mostrar(`A gaveta deste caixa tem só ${reais(Math.max(0, agora))} agora. Escolha outra opção ou lance um suprimento antes.`); }
+        catch (err) { console.error(err); return mostrar('Não deu para conferir quanto tem na gaveta agora. Confira a internet e tente de novo.'); }
+      }
       btn.disabled = true;
       const dados = { status: 'paga', pagaEm, pagaValorCentavos: valor, formaPagamento: forma, pagoDe: origem, pagoTurnoId: turnoId, atualizadoEm: serverTimestamp() };
       try {

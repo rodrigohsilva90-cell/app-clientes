@@ -399,6 +399,18 @@ async function mediaMesmoDia(estado, turnoId) {
 // Opções do PDV: secundario (caixa extra: não mexe no estado da loja), filaPendente (vendas sem internet ainda no aparelho),
 // pedirPin (supervisor), aoLog(acao, detalhes, autorizadoPor) e aoFechar(turnoId). Devolve true quando o caixa foi fechado.
 // pedirPinGerencial: libera o saldo do turno para quem não é dono (no PDV usa o próprio pedirPin). operadorNome: quem está fechando.
+// 💵 Quanto deveria ter na gaveta AGORA neste turno aberto (mesma conta do fechamento).
+// Usado antes de tirar dinheiro da gaveta para pagar uma conta (contas-pagar.js).
+export async function gavetaAgora(turnoId) {
+  const [snap, snapFora, t] = await Promise.all([
+    getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('turnoId', '==', turnoId))),
+    getDocs(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('estornoNoTurnoId', '==', turnoId))),
+    getDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', turnoId))]);
+  const d = t.exists() ? t.data() : {};
+  const estado = { turnoId, movimentos: d.movimentos || [], fundoTrocoCentavos: d.fundoTrocoCentavos, estornosDeFora: snapFora.docs.map(x => ({ id: x.id, ...x.data() })) };
+  return calcularResumo(snap.docs.map(x => ({ id: x.id, ...x.data() })), estado).dinheiroEsperadoCentavos;
+}
+
 export async function fecharCaixa(estado, opcoes = {}) {
   const { dono = false, secundario = false, filaPendente = 0, pedirPin = null, aoLog = null, aoFechar = null, aoPendencias = null, operadorNome = null } = opcoes;
   const pedirPinGerencial = opcoes.pedirPinGerencial || pedirPin;
