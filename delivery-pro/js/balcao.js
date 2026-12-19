@@ -137,6 +137,7 @@ export async function iniciarBalcao(opcoes = {}) {
         ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
         ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
         <button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>
+        ${ehDono ? '<button id="btn-contas" class="pt-tile" type="button"><i>🧾</i><span>Contas a pagar</span><small class="pt-tile-sub">lançar boleto, aluguel, fornecedor</small></button>' : ''}
         <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
       </div>
       <div class="pt-grupo">Loja</div>
@@ -292,6 +293,9 @@ export async function iniciarBalcao(opcoes = {}) {
     document.querySelector('#bc-nav [data-nav="indicadores"]').onclick = () => abrirMenuRelatorios();
     document.getElementById('btn-relatorios').onclick = () => abrirMenuRelatorios();
     document.getElementById('btn-central-caixa').onclick = abrirCentral;
+    // 🧾 Contas a pagar (só o dono): abre direto na tela de lançar; no dia do vencimento a conta aparece no 📌 Mural
+    const btnContas = document.getElementById('btn-contas');
+    if (btnContas) btnContas.onclick = () => abrirMenuRelatorios('contas');
   }
   // 📌 Mural de avisos (cada aviso com caminho leva para a tela certa)
   import('./mural.js').then(m => {

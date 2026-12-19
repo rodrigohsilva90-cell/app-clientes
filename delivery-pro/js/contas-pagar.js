@@ -90,6 +90,7 @@ export function montarContasEFluxo(box) {
           <div><label>Valor (R$)<input name="valor" inputmode="decimal" required placeholder="0,00" /></label></div>
           <div><label>Vencimento<input name="vencimento" type="date" required value="${hoje}" /></label></div>
         </div>
+        <p class="gc-dica" style="margin:6px 0;">📌 Um dia antes e no dia do vencimento, a conta aparece no <b>Mural de avisos</b> da tela inicial. Vencida e sem pagar, continua lá em vermelho até você marcar "Pagar".</p>
         <button type="submit" class="btn-primary">➕ Lançar conta</button>
       </form>
       <div data-lista><p class="gc-dica">Carregando...</p></div>`;
