@@ -257,7 +257,7 @@ function jsonResponse(data, status = 200) {
 // =====================================================================
 
 class ErroPedido extends Error {
-  constructor(mensagem, status = 400) { super(mensagem); this.status = status; }
+  constructor(mensagem, status = 400, extra = null) { super(mensagem); this.status = status; this.extra = extra; }
 }
 
 const FORMAS_PAGAMENTO = ['pix', 'cartao_entrega', 'dinheiro'];
@@ -3503,7 +3503,12 @@ async function pdvApi(request, env) {
       // Sessão única: o mesmo operador não abre turno em dois caixas ao mesmo tempo
       const meus = await fs.consultarIgual(base, 'turnos', 'operadorId', uid, 50);
       const outro = meus.find(x => x.status === 'aberto' && x.terminalId && x.terminalId !== terminalId);
-      if (outro) throw new ErroPedido(`Você já tem um turno aberto no ${outro.terminalId}. Feche o turno lá antes de abrir aqui.`, 409);
+      if (outro) {
+        const nomeOutro = outro.terminalNome || outro.terminalId;
+        const desdeMs = outro.abertoEm instanceof Date ? outro.abertoEm.getTime() : (Date.parse(outro.abertoEm) || null);
+        throw new ErroPedido(`Você já tem o ${nomeOutro} aberto${outro.numeroTurno ? ` (turno #${String(outro.numeroTurno).padStart(2, '0')})` : ''}. Feche ele antes de abrir outro.`, 409,
+          { outroTerminalId: outro.terminalId, outroTerminalNome: nomeOutro, outroAbertoEmMs: desdeMs, outroNumeroTurno: outro.numeroTurno || null });
+      }
       const estado = (await fs.ler(`${base}/publico/estado`)) || {};
       // Caixa principal já aberto pelo painel (sem terminal): este terminal assume esse turno
       if (t.principal && estado.caixaAberto && estado.turnoId) {
@@ -4216,7 +4221,7 @@ async function pdvApi(request, env) {
 
     throw new ErroPedido('Ação inválida.');
   } catch (err) {
-    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message, ...(err.extra || {}) }, err.status);
     console.error('pdvApi', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível concluir agora.' }, 500);
   }
