@@ -1965,7 +1965,7 @@ async function configInfinitePay(request, env) {
     const { fs, authTime } = semSuporte(await usuarioDaEquipe(request, env, lojaId, ['dono']));
     const caminhoSeg = `lojas/${lojaId}/segredos/infinitepay`;
     if ((corpo.acao === 'salvar' || corpo.acao === 'desligar') && Date.now() / 1000 - authTime > 300) {
-      throw new ErroPedido('Por segurança, digite sua senha de novo para mexer na conta que recebe os pagamentos.', 428);
+      throw new ErroPedido('Por segurança, confirme sua senha (ou sua conta Google) de novo para mexer na conta que recebe os pagamentos.', 428);
     }
     if (corpo.acao === 'status') {
       const [seg, loja, mp] = await Promise.all([fs.ler(caminhoSeg), fs.ler(`lojas/${lojaId}`), fs.ler(`lojas/${lojaId}/segredos/mercadopago`)]);

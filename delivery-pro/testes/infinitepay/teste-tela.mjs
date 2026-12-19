@@ -61,7 +61,7 @@ if (process.env.TELA === 'acomp') {
 } else if (process.env.TELA === 'config') {
   // ---- Configurações do dono ----
   const cfg = await import(new URL('../cartao-online/stubs/config.mjs', import.meta.url).href);
-  cfg.auth.currentUser = { email: 'dono@loja.com', getIdToken: async () => 'tok' };
+  cfg.auth.currentUser = { email: 'dono@loja.com', providerData: [{ providerId: 'password' }], getIdToken: async () => 'tok' };
   w.confirm = globalThis.confirm = () => true;
   // o jsdom não tem o atalho form.senha que os navegadores têm
   Object.defineProperty(w.HTMLFormElement.prototype, 'senha', { get() { return this.querySelector('[name="senha"]'); } });
