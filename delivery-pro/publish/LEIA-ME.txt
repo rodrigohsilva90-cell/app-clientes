@@ -1371,3 +1371,14 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v232, /, /pizzacome e /api/health 200,
   contas-pagar.js e styles.css iguais ao repositório.
   Voltar: Worker versão 239 (165a2fdf-18dc-4bb4-89b8-f191d52eea75).
+- 19/12/2026: v233 publicada (a pedido do dono: "Publicar v233") = PAGAR CONTA DA GAVETA NÃO TIRA MAIS DO QUE TEM (sessão app pizzaria).
+  Achado do dono: caixa da loja turno #11 aberto com R$ 50,00 pagou "Conta: plastico" de R$ 91,82 da gaveta (gaveta -41,82). O lançamento ficou
+  (ninguém apaga movimento); orientado a lançar um suprimento de 91,82 se o dinheiro veio de fora.
+  js/turno.js: gavetaAgora(turnoId) = dinheiroEsperadoCentavos do calcularResumo (mesma conta do fechamento). js/contas-pagar.js: mostra "tem R$ X"
+  em cada caixa, trava "Marcar como paga" quando a conta é maior que a gaveta (com explicação) e confere de novo na hora de gravar.
+  Servidor e regras do Firestore: nada muda. Teste testes/contas-pagar/teste-tela.mjs 20/20 (jsdom).
+  Conferido no ar antes: Worker sha 55fdc6f2… = v232 (Worker 240).
+  Worker versão 241 (d5013466-bbda-404f-8afb-6b10975b8815, implantação 6aa8422f-b944-44d2-99c3-2bc8d4ed6e91), worker.js sha 4580c0cfb3d8de5e…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v233, /, /pizzacome e /api/health 200,
+  contas-pagar.js e turno.js iguais ao repositório.
+  Voltar: Worker versão 240 (cd039eda-381f-4658-80b5-d1080e9fadde).
