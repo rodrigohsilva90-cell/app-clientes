@@ -41,13 +41,13 @@ export function confirmarSenha() {
   });
 }
 
-async function chamar(corpo, jaConfirmou = false) {
+async function chamar(corpo, jaConfirmou = false, rota = '/api/mp/config') {
   if (!jaConfirmou && (corpo.acao === 'salvar' || corpo.acao === 'desligar')) {
     if (!(await confirmarSenha())) throw new Error('Cancelado.');
     jaConfirmou = true;
   }
   const token = await auth.currentUser.getIdToken();
-  const r = await fetch('/api/mp/config', {
+  const r = await fetch(rota, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo })
@@ -62,15 +62,17 @@ export async function abrirConfigPix() {
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
     <div class="card cfg-janela">
-      ${cabecalhoCfg('💳', 'Pix automático e cartão online', 'O cliente paga na hora (QR do Pix ou cartão de crédito) e o dinheiro cai no seu Mercado Pago.')}
+      ${cabecalhoCfg('💳', 'Pix automático e cartão online', 'O cliente paga na hora (Pix ou cartão de crédito) e o dinheiro cai na sua conta Mercado Pago ou InfinitePay.')}
       <div class="cfg-rolagem"><div id="pix-conteudo"><p class="cfg-ajuda">Carregando...</p></div></div>
     </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
   const box = overlay.querySelector('#pix-conteudo');
 
+  let stIP = { ligado: false };
   const desenhar = (st) => {
     const at = AppState.lojaDados.antiTrote || { ativo: false, limiteCentavos: 8000 };
+    if (stIP.ligado) return desenharIP();
     if (st.conectado) {
       box.innerHTML = `
         <div class="pix-ok">✅ <strong>Pix automático ligado</strong><span>Conta: ${esc(st.conta || 'Mercado Pago')}</span></div>
@@ -94,7 +96,8 @@ export async function abrirConfigPix() {
         <div class="cfg-acoes">
           <button class="btn-outline-sm" type="button" id="pix-trocar">🔁 Trocar conta / token</button>
           <button class="btn-outline-sm gc-perigo" type="button" id="pix-desligar">Desligar Pix automático</button>
-        </div>`;
+        </div>
+        <p class="cfg-ajuda">Prefere receber pela InfinitePay? A loja usa uma das duas: desligue o Pix automático e ligue a InfinitePay.</p>`;
       box.querySelector('#at-salvar').onclick = async (e) => {
         const n = Number(String(box.querySelector('#at-limite').value).replace(/R\$|\s/g, '').replace(/\./g, '').replace(',', '.'));
         if (!Number.isFinite(n) || n < 1 || n > 100000) { showToast('Valor inválido. Ex.: 80,00'); return; }
@@ -140,7 +143,9 @@ export async function abrirConfigPix() {
       <label for="pix-token">Access Token de produção</label>
       <input id="pix-token" type="password" autocomplete="off" placeholder="APP_USR-..." />
       <p class="cfg-dica-box">🔒 O token fica guardado criptografado no servidor e nunca mais aparece na tela. Não mande esse código para ninguém.</p>
-      <button class="btn-primary" type="button" id="pix-salvar" style="width:100%; min-height:48px; margin-top:12px;">Conectar Mercado Pago</button>`;
+      <button class="btn-primary" type="button" id="pix-salvar" style="width:100%; min-height:48px; margin-top:12px;">Conectar Mercado Pago</button>
+      ${formIP()}`;
+    ligarFormIP();
     box.querySelector('#pix-salvar').onclick = async (e) => {
       const btn = e.currentTarget;
       const token = box.querySelector('#pix-token').value.trim();
@@ -158,6 +163,91 @@ export async function abrirConfigPix() {
     };
   };
 
-  try { desenhar(await chamar({ acao: 'status' })); }
+  // ---- 💠 InfinitePay (alternativa ao Mercado Pago): o cliente paga na página dela, Pix ou cartão ----
+  let stMP = { conectado: false };
+  const chamarIP = (corpo) => chamar(corpo, false, '/api/ip/config');
+  function formIP(tag = '') {
+    return `
+      <div class="cfg-bloco" id="ip-bloco">
+        <p class="cfg-secao" style="margin-top:16px;">💠 Prefere a InfinitePay?</p>
+        <p class="cfg-dica-box">O cliente paga <strong>Pix ou cartão na página da InfinitePay</strong> e o dinheiro cai na sua conta InfinitePay. O pedido só aparece no balcão depois de pago. As taxas são as do seu plano na InfinitePay (veja no app deles).</p>
+        <ol class="pix-passos cfg-passos">
+          <li>No app da InfinitePay, nas configurações do Checkout, ligue <strong>"Habilitar checkout integrado"</strong>.</li>
+          <li>Escreva aqui a sua <strong>InfiniteTag</strong> (o nome com $ que aparece no app). <strong>Confira com cuidado: o dinheiro vai para ela.</strong></li>
+          <li>Depois de ligar, faça um pedido de teste de R$ 1,00 e devolva pelo app da InfinitePay.</li>
+        </ol>
+        <label for="ip-tag">InfiniteTag</label>
+        <input id="ip-tag" type="text" autocomplete="off" spellcheck="false" placeholder="$sualoja" value="${esc(tag)}" />
+        <label for="ip-chave">Chave de API (opcional)</label>
+        <input id="ip-chave" type="password" autocomplete="off" placeholder="inchk_..." />
+        <p class="cfg-ajuda">Com a chave de API da sua conta InfinitePay, o link de pagamento vence em 30 minutos e aceita um pagamento só. Sem ela, se o cliente pagar depois de o pedido vencer, o pedido aparece em Relatórios › Exceções para você devolver.</p>
+        <button class="btn-primary" type="button" id="ip-salvar" style="width:100%; min-height:48px; margin-top:12px;">Ligar InfinitePay</button>
+      </div>`;
+  }
+  function ligarFormIP() {
+    const btn = box.querySelector('#ip-salvar');
+    if (!btn) return;
+    btn.onclick = async () => {
+      const tag = box.querySelector('#ip-tag').value.trim().replace(/^\$/, '');
+      const apiKey = box.querySelector('#ip-chave').value.trim();
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,39}$/.test(tag)) { showToast('Escreva a sua InfiniteTag (com ou sem o $).', 6000); return; }
+      if (apiKey && !/^inchk_/.test(apiKey)) { showToast('A chave de API começa com inchk_. Se não tiver, deixe em branco.', 6000); return; }
+      if (!confirm(`Os pagamentos online vão cair na InfiniteTag $${tag.toLowerCase()}. Está certo?`)) return;
+      btn.disabled = true; btn.textContent = 'Salvando...';
+      try {
+        const r = await chamarIP({ acao: 'salvar', tag, apiKey });
+        AppState.lojaDados.infinitePayOnline = true;
+        stIP = { ligado: true, tag: r.tag, temChaveApi: r.temChaveApi };
+        showToast('💠 InfinitePay ligada! Faça um pedido de teste de R$ 1,00.', 8000);
+        desenharIP();
+      } catch (err) {
+        showToast(err.message, 8000);
+        btn.disabled = false; btn.textContent = 'Ligar InfinitePay';
+      }
+    };
+  }
+  function desenharIP() {
+    const at = AppState.lojaDados.antiTrote || { ativo: false, limiteCentavos: 8000 };
+    box.innerHTML = `
+      <div class="pix-ok">✅ <strong>InfinitePay ligada</strong><span>InfiniteTag: $${esc(stIP.tag || '')}${stIP.temChaveApi ? ' · com chave de API' : ''}</span></div>
+      <p class="gc-dica">No pedido, o cliente escolhe <strong>"Pix ou cartão online"</strong> e paga na página da InfinitePay. O pedido só aparece no balcão (com campainha) <strong>depois de pago</strong>. Se não pagar em 30 minutos, o pedido é cancelado sozinho. Pedido pago e cancelado: devolva pelo app da InfinitePay e marque em Relatórios › Exceções.</p>
+      <div class="cfg-bloco">
+        <p class="cfg-secao" style="margin-top:12px;">🛡️ Proteção contra trote</p>
+        ${chaveCfg('', at.ativo, 'Pagar antes na 1ª compra', 'Na primeira compra de um WhatsApp novo, entregas a partir do valor abaixo só podem ser pagas online antes.', 'id="at-ativo"')}
+        <label>A partir de (R$)<input type="text" inputmode="decimal" id="at-limite" value="${((Number(at.limiteCentavos) || 8000) / 100).toFixed(2).replace('.', ',')}" /></label>
+        <p class="cfg-ajuda">Cliente que já comprou antes continua podendo pagar na entrega. Retirada no balcão não é afetada.</p>
+        <button class="btn-primary" type="button" id="at-salvar" style="margin-top:10px;">💾 Salvar proteção</button>
+      </div>
+      <div class="cfg-acoes">
+        <button class="btn-outline-sm" type="button" id="ip-trocar">🔁 Trocar InfiniteTag ou chave</button>
+        <button class="btn-outline-sm gc-perigo" type="button" id="ip-desligar">Desligar InfinitePay</button>
+      </div>`;
+    box.querySelector('#at-salvar').onclick = async (e) => {
+      const n = Number(String(box.querySelector('#at-limite').value).replace(/R\$|\s/g, '').replace(/\./g, '').replace(',', '.'));
+      if (!Number.isFinite(n) || n < 1 || n > 100000) { showToast('Valor inválido. Ex.: 80,00'); return; }
+      const antiTrote = { ativo: box.querySelector('#at-ativo').checked, limiteCentavos: Math.round(n * 100) };
+      e.target.disabled = true;
+      try { await updateDoc(doc(db, 'lojas', AppState.lojaId), { antiTrote }); AppState.lojaDados.antiTrote = antiTrote; showToast(antiTrote.ativo ? '🛡️ Proteção contra trote ligada.' : 'Proteção contra trote desligada.'); }
+      catch (err) { console.error(err); showToast('Não foi possível salvar.'); }
+      e.target.disabled = false;
+    };
+    box.querySelector('#ip-trocar').onclick = () => { box.innerHTML = formIP(stIP.tag || ''); ligarFormIP(); };
+    box.querySelector('#ip-desligar').onclick = async () => {
+      if (!confirm('Desligar a InfinitePay? Os clientes voltam a pagar na entrega ou pelo Pix combinado.')) return;
+      try {
+        await chamarIP({ acao: 'desligar' });
+        AppState.lojaDados.infinitePayOnline = false;
+        stIP = { ligado: false };
+        showToast('InfinitePay desligada.');
+        desenhar(stMP);
+      } catch (err) { showToast(err.message); }
+    };
+  }
+
+  try {
+    const [mp, ip] = await Promise.all([chamar({ acao: 'status' }), chamarIP({ acao: 'status' }).catch(() => ({ ligado: false }))]);
+    stMP = mp; stIP = ip;
+    desenhar(mp);
+  }
   catch (err) { box.innerHTML = `<p>${esc(err.message)}</p>`; }
 }

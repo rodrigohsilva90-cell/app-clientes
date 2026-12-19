@@ -246,6 +246,7 @@ let relogioPix = null;
 let conferirPixTimer = null; // confere no banco a cada 10 s, caso o aviso do Mercado Pago atrase
 let esperavaPix = false; // para avisar (vibrar) quando o Pix for confirmado
 function renderPix(p, box, numero) {
+  if (p.pagamentoOnline === 'infinitepay') return renderInfinitePay(p, box, numero);
   // 💳 Cartão online em análise no Mercado Pago (raro): a tela atualiza sozinha quando ele responder
   if (p.pagamentoOnline === 'cartao') {
     box.innerHTML = `<h2>Pedido #${numero}</h2><p style="margin-top:8px;">💳 Confirmando o pagamento no cartão... Esta tela atualiza sozinha. Se o cartão for recusado, nada é cobrado.</p>`;
@@ -317,6 +318,72 @@ function renderPix(p, box, numero) {
   }, 10000);
 }
 
+// ---- 💠 InfinitePay: o cliente paga na página dela. Na volta, ela põe transaction_nsu e slug no endereço:
+// guardamos (só neste aparelho) e mandamos ao servidor, que confere direto na InfinitePay antes de aprovar.
+const RE_URL_IP = /^https:\/\/([a-z0-9-]+\.)*infinitepay\.io\//;
+function transacaoIP(pedidoId) {
+  const chave = `ip_volta_${pedidoId}`;
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const nsu = q.get('transaction_nsu'); const slug = q.get('slug');
+    if (nsu && slug && /^[A-Za-z0-9-]{6,80}$/.test(nsu) && /^[A-Za-z0-9_-]{3,80}$/.test(slug)) {
+      sessionStorage.setItem(chave, JSON.stringify({ transactionNsu: nsu, invoiceSlug: slug }));
+      // tira os números do endereço (não ficam no histórico nem num link compartilhado)
+      history.replaceState(null, '', window.location.pathname);
+    }
+    return JSON.parse(sessionStorage.getItem(chave) || 'null') || {};
+  } catch (_) { return {}; }
+}
+function conferirIP(p) {
+  return fetch('/api/ip/verificar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: AppState.slug, pedidoId: p.id, ...transacaoIP(p.id) }) }).then(r => r.json().catch(() => ({})));
+}
+function renderInfinitePay(p, box, numero) {
+  const ip = p.infinitePay || {};
+  const expira = ip.expiraEm?.toMillis ? ip.expiraEm.toMillis() : Date.parse(ip.expiraEm);
+  const voltou = Boolean(transacaoIP(p.id).transactionNsu);
+  const url = RE_URL_IP.test(String(ip.url || '')) ? ip.url : null;
+  const marca = `${url}|${voltou}`;
+  if (box.dataset.pixDesenhado === marca) return;
+  box.dataset.pixDesenhado = marca;
+  box.innerHTML = `
+    <h2>Pedido #${numero}</h2>
+    <div class="pix-box">
+      <strong>${voltou ? 'Confirmando o seu pagamento...' : 'Pague para enviar o pedido à loja'}</strong>
+      <span class="pix-valor">${formatarCentavos(p.totalCentavos)}</span>
+      ${voltou ? '<p class="gc-dica">Esta tela atualiza sozinha assim que a InfinitePay confirmar. Não precisa enviar comprovante.</p>'
+        : `<p class="gc-dica">O pagamento é feito na página da <strong>InfinitePay</strong> (Pix ou cartão). Depois de pagar, você volta para esta tela.</p>
+      ${url ? `<a class="btn-primary pix-copiar-grande" id="ip-pagar" href="${esc(url)}" rel="noopener">💠 Pagar agora (Pix ou cartão)</a>` : '<p class="gc-dica">⏳ Preparando o pagamento...</p>'}`}
+      <p class="pix-tempo" id="pix-tempo"></p>
+      <button class="btn-outline-sm" type="button" id="pix-ja-paguei" style="width:100%;">Já paguei</button>
+    </div>`;
+  box.querySelector('#pix-ja-paguei').onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true; btn.textContent = 'Conferindo...';
+    try {
+      const d = await conferirIP(p);
+      btn.textContent = d.pago ? '✅ Pagamento confirmado!' : d.vencido ? 'O tempo para pagar acabou.' : 'Ainda não confirmado. Se já pagou, aguarde alguns segundos e toque de novo.';
+    } catch (_) { btn.textContent = 'Sem conexão. Tente de novo.'; }
+    setTimeout(() => { btn.disabled = false; }, 4000);
+  };
+  if (relogioPix) clearInterval(relogioPix);
+  const atualizar = () => {
+    const el = document.getElementById('pix-tempo');
+    if (!el) { clearInterval(relogioPix); return; }
+    const resta = Math.max(0, (expira || 0) - Date.now());
+    el.textContent = resta ? `⏱ Pague em até ${Math.floor(resta / 60000)}:${String(Math.floor(resta / 1000) % 60).padStart(2, '0')}` : '⌛ Conferindo se o pagamento chegou...';
+  };
+  atualizar();
+  relogioPix = setInterval(atualizar, 1000);
+  if (conferirPixTimer) clearInterval(conferirPixTimer);
+  conferirIP(p).catch(() => {}); // na volta da InfinitePay confere na hora
+  conferirPixTimer = setInterval(() => {
+    if (!document.getElementById('pix-tempo')) { clearInterval(conferirPixTimer); conferirPixTimer = null; return; }
+    if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+    conferirIP(p).catch(() => {});
+  }, 10000);
+}
+
 function renderStatus(p) {
   const box = document.getElementById('acomp-status');
   if (!box) return;
@@ -331,7 +398,7 @@ function renderStatus(p) {
     esperavaPix = false;
     if (p.status !== 'cancelado') {
       try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (_) {}
-      showToast('✅ Pix confirmado! A loja já recebeu seu pedido.', 5000);
+      showToast(p.pagamentoOnline === 'infinitepay' ? '✅ Pagamento confirmado! A loja já recebeu seu pedido.' : '✅ Pix confirmado! A loja já recebeu seu pedido.', 5000);
     }
   }
   if (relogioPix) { clearInterval(relogioPix); relogioPix = null; }
@@ -523,6 +590,7 @@ function renderItens(p) {
   const qtd = (p.itens || []).reduce((a, i) => a + (Number(i.quantidade) || 0), 0);
   const formas = { pix: '💠 Pix', dinheiro: '💵 Dinheiro', cartao: '💳 Cartão', cartao_entrega: '💳 Cartão na entrega', cartao_credito: '💳 Crédito', cartao_debito: '💳 Débito' };
   const forma = p.pagamentoOnline === 'cartao' ? `💳 Cartão online${p.cartao && p.cartao.final ? ` final ${esc(p.cartao.final)}` : ''}`
+    : p.pagamentoOnline === 'infinitepay' && p.pagamentoStatus === 'aprovado' ? (p.formaPagamento === 'pix' ? '💠 Pix pela InfinitePay' : '💳 Cartão pela InfinitePay')
     : formas[p.formaPagamento] || (p.formaPagamento ? `💳 ${esc(p.formaPagamento)}` : '');
   box.innerHTML = `
     <div class="ac2-bt"><span class="ac2-n ac2-la" aria-hidden="true">🧾</span><span><b>Seu pedido</b><small>${qtd} ${qtd === 1 ? 'item' : 'itens'} · ${formatarCentavos(p.totalCentavos)}</small></span></div>

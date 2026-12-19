@@ -105,6 +105,16 @@ export default {
       if (url.pathname === '/api/mp/config' && request.method === 'POST') {
         return configMercadoPago(request, env);
       }
+      // 💠 InfinitePay (alternativa ao Mercado Pago): aviso de pagamento, conferência pela tela do cliente e configuração
+      if (url.pathname === '/api/ip/webhook' && request.method === 'POST') {
+        return webhookInfinitePay(request, env, url);
+      }
+      if (url.pathname === '/api/ip/verificar' && request.method === 'POST') {
+        return verificarInfinitePay(request, env);
+      }
+      if (url.pathname === '/api/ip/config' && request.method === 'POST') {
+        return configInfinitePay(request, env);
+      }
       if (url.pathname === '/api/carrinho' && request.method === 'POST') {
         return registrarCarrinho(request, env);
       }
@@ -260,7 +270,7 @@ class ErroPedido extends Error {
   constructor(mensagem, status = 400, extra = null) { super(mensagem); this.status = status; this.extra = extra; }
 }
 
-const FORMAS_PAGAMENTO = ['pix', 'cartao_entrega', 'dinheiro', 'cartao_online'];
+const FORMAS_PAGAMENTO = ['pix', 'cartao_entrega', 'dinheiro', 'cartao_online', 'infinitepay'];
 // 💳 Cartão de crédito online (Mercado Pago da loja): o número do cartão NUNCA passa por aqui.
 // O navegador manda só o "token" de uso único que o formulário do Mercado Pago gerou.
 function lerCartaoOnline(c) {
@@ -401,7 +411,8 @@ async function criarPedidoSeguro(request, env) {
     // Mesmo pedido enviado de novo (internet oscilando): devolve o que já foi gravado
     const jaExiste = await fs.ler(caminho);
     if (jaExiste) return jsonResponse({ id: token, chave: jaExiste.chaveAcomp || null, numeroPedido: jaExiste.numeroPedido, totalCentavos: jaExiste.totalCentavos, duplicado: true,
-      aguardandoPix: jaExiste.status === 'aguardando_pagamento' && jaExiste.formaPagamento === 'pix', aguardandoCartao: jaExiste.status === 'aguardando_pagamento' && jaExiste.pagamentoOnline === 'cartao',
+      aguardandoPix: jaExiste.status === 'aguardando_pagamento' && jaExiste.formaPagamento === 'pix' && jaExiste.pagamentoOnline !== 'infinitepay', aguardandoCartao: jaExiste.status === 'aguardando_pagamento' && jaExiste.pagamentoOnline === 'cartao',
+      ...respostaInfinitePay(jaExiste),
       pagoCartao: jaExiste.pagamentoOnline === 'cartao' && jaExiste.pagamentoStatus === 'aprovado', agendado: Boolean(jaExiste.agendadoPara) }, 200);
 
     // Anti-trote: verificação invisível do Cloudflare Turnstile
@@ -488,27 +499,36 @@ async function criarPedidoSeguro(request, env) {
     // 💳 Cartão online: só com o Mercado Pago da loja conectado e a opção ligada (com a chave pública)
     let cartaoOnline = formaPagamento === 'cartao_online';
     if (cartaoOnline && !cartaoOnlineLigado(loja, env)) throw new ErroPedido('O pagamento com cartão online está desligado nesta loja agora. Escolha outra forma de pagamento.', 409);
+    // 💠 InfinitePay: o cliente paga (Pix ou cartão) na página da InfinitePay; o pedido só vai para a cozinha depois de pago
+    let ipOnline = formaPagamento === 'infinitepay';
+    if (ipOnline && !infinitePayLigado(loja, env)) throw new ErroPedido('O pagamento online está desligado nesta loja agora. Escolha outra forma de pagamento.', 409);
+    // pedidos da InfinitePay abandonados há mais de 30 min: cancela e devolve o estoque antes de contar
+    if (ipOnline) await expirarInfinitePay(fs, lojaId).catch(err => console.error('expirar ip', err && err.message));
     // Anti-flood: no máximo 2 Pix esperando pagamento ao mesmo tempo por WhatsApp
-    if (pixOnline) {
+    if (pixOnline || ipOnline) {
       const recentes = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteWhatsapp', whatsapp, 20);
       const desde = Date.now() - 35 * 60 * 1000;
       const esperando = recentes.filter(p => p.id !== token && p.status === 'aguardando_pagamento' && (Date.parse(p.criadoEm) || 0) > desde);
-      if (esperando.length >= 2) throw new ErroPedido('Você já tem 2 Pix esperando pagamento. Pague um deles ou espere 30 minutos para fazer outro pedido.', 429);
+      if (esperando.length >= 2) throw new ErroPedido(ipOnline ? 'Você já tem 2 pedidos esperando pagamento. Pague um deles ou espere 30 minutos para fazer outro pedido.' : 'Você já tem 2 Pix esperando pagamento. Pague um deles ou espere 30 minutos para fazer outro pedido.', 429);
     }
+    // A loja tem pagamento antecipado (Pix automático do Mercado Pago ou InfinitePay)? E este pedido já paga antes?
+    const temPagaAntes = Boolean((loja.pixOnline === true && env.MP_CHAVE) || infinitePayLigado(loja, env));
+    const pagandoAntes = pixOnline || cartaoOnline || ipOnline;
+    const escolhaPagaAntes = infinitePayLigado(loja, env) ? 'Escolha "Pix ou cartão online" e pague antes de enviar.' : 'Escolha "Pix" e pague pelo QR Code.';
 
     const caminhoCliente = `lojas/${lojaId}/clientes/${whatsapp}`;
     const fichaCliente = await fs.ler(caminhoCliente);
     // Cliente com 2 ausências seguidas (confirmadas pelo balcão): só com Pix antecipado, se a loja tiver Pix automático
     const restrito = Boolean(fichaCliente && Number(fichaCliente.ausenciasSeguidas) >= 2);
-    if (restrito && tipoEntrega === 'entrega' && loja.pixOnline === true && env.MP_CHAVE && !pixOnline && !cartaoOnline) {
-      throw new ErroPedido('Para este WhatsApp, a loja pede o pagamento pelo Pix antes da entrega. Escolha "Pix" e pague pelo QR Code.', 409);
+    if (restrito && tipoEntrega === 'entrega' && temPagaAntes && !pagandoAntes) {
+      throw new ErroPedido(`Para este WhatsApp, a loja pede o pagamento ${infinitePayLigado(loja, env) ? 'online' : 'pelo Pix'} antes da entrega. ${escolhaPagaAntes}`, 409);
     }
     const clienteVip = Boolean(fichaCliente && Number(fichaCliente.totalPedidos) >= 5);
     // Anti-trote: primeira compra alta (WhatsApp sem pedido concluído na loja) só com Pix antecipado
     const at = loja.antiTrote;
-    if (at && at.ativo && tipoEntrega === 'entrega' && loja.pixOnline === true && env.MP_CHAVE && !pixOnline && !cartaoOnline
+    if (at && at.ativo && tipoEntrega === 'entrega' && temPagaAntes && !pagandoAntes
       && !(fichaCliente && Number(fichaCliente.totalPedidos) > 0) && subtotalCentavos >= (Number(at.limiteCentavos) || 8000)) {
-      throw new ErroPedido(`Na primeira compra acima de ${reais(Number(at.limiteCentavos) || 8000)}, a loja pede o pagamento pelo Pix antes da entrega. Escolha "Pix" e pague pelo QR Code.`, 409);
+      throw new ErroPedido(`Na primeira compra acima de ${reais(Number(at.limiteCentavos) || 8000)}, a loja pede o pagamento ${infinitePayLigado(loja, env) ? 'online' : 'pelo Pix'} antes da entrega. ${escolhaPagaAntes}`, 409);
     }
 
     // Tudo o que for reservado daqui em diante (prêmio, cupom, cashback, vaga do horário) é desfeito se o pedido não for gravado
@@ -617,7 +637,12 @@ async function criarPedidoSeguro(request, env) {
     }
 
     // Desconto cobriu tudo: não tem Pix para gerar
-    if (totalCentavos <= 0) { totalCentavos = 0; pixOnline = false; cartaoOnline = false; }
+    if (totalCentavos <= 0) { totalCentavos = 0; pixOnline = false; cartaoOnline = false; ipOnline = false; }
+    // A InfinitePay só cobra a partir de R$ 1,00
+    if (ipOnline && totalCentavos < 100) {
+      await desfazerTudo();
+      throw new ErroPedido('O pagamento online começa em R$ 1,00. Escolha outra forma de pagamento.', 409);
+    }
     // Cartão: o cliente viu um total na tela; se a conta do servidor deu outro, não cobra (mostra o valor certo)
     if (cartaoOnline && dadosCartao.totalEsperado !== null && dadosCartao.totalEsperado !== totalCentavos) {
       await desfazerTudo();
@@ -682,8 +707,10 @@ async function criarPedidoSeguro(request, env) {
       distanciaKm,
       totalCentavos,
       // Cartão online fica gravado como "credito" (o resto do sistema já sabe que crédito + aprovado = pago online)
-      formaPagamento: formaPagamento === 'cartao_online' ? 'credito' : formaPagamento,
+      formaPagamento: formaPagamento === 'cartao_online' ? 'credito' : ipOnline ? 'pix' : formaPagamento,
       ...(formaPagamento === 'cartao_online' ? { pagamentoOnline: 'cartao' } : {}),
+      // InfinitePay: nasce como "pix"; quando a InfinitePay confirmar, vira "pix" ou "credito" (o que o cliente usou)
+      ...(ipOnline ? { pagamentoOnline: 'infinitepay' } : {}),
       // Pedido de R$ 0,00 (cupom/cashback pagou tudo) não tem troco: ninguém cobra nada na entrega
       trocoParaCentavos: formaPagamento === 'dinheiro' && totalCentavos > 0 ? trocoParaCentavos : 0,
       // Frete congelado na criação (estado 1 de 4): o ganho do motoboy não muda depois, nem com cupom ou frete grátis
@@ -691,7 +718,7 @@ async function criarPedidoSeguro(request, env) {
         freteEstado: 'frete_calculado', repasseMotoboyStatus: 'aguardando_entrega',
         repasseMotoboyCentavos: calcularRepasse(loja.repasse, { freteCentavos, distanciaKm, enderecoPartes, adicionalChuva: Boolean(loja.repasse && loja.repasse.chuvaAtiva) }, loja)
       } : {}),
-      status: pixOnline || cartaoOnline ? 'aguardando_pagamento' : agenda ? 'agendado' : 'novo',
+      status: pixOnline || cartaoOnline || ipOnline ? 'aguardando_pagamento' : agenda ? 'agendado' : 'novo',
       origem,
       canal: 'vitrine',
       // CPF/CNPJ na nota (só Pro e se a loja pede): no pedido vai mascarado; o número fica em fiscalPedidos
@@ -717,6 +744,19 @@ async function criarPedidoSeguro(request, env) {
         await devolverPremio();
         await devolverEstoque();
         throw new ErroPedido('O Pix automático está indisponível agora. Escolha outra forma de pagamento ou tente de novo em instantes.', 502);
+      }
+    }
+    if (criado && ipOnline) {
+      try {
+        const infinitePay = await criarLinkInfinitePay(env, fs, lojaId, token, pedido, loja, new URL(request.url).origin, slug);
+        await fs.atualizar(caminho, { infinitePay });
+        pedido.infinitePay = infinitePay;
+      } catch (err) {
+        console.error('infinitepay', err && err.message);
+        try { await fs.apagar([caminho]); } catch (_) {}
+        await devolverPremio();
+        await devolverEstoque();
+        throw new ErroPedido('O pagamento online está indisponível agora. Escolha outra forma de pagamento ou tente de novo em instantes.', 502);
       }
     }
     let cartaoAprovado = false;
@@ -751,7 +791,8 @@ async function criarPedidoSeguro(request, env) {
     const final = criado && !cartaoOnline ? pedido : await fs.ler(caminho);
     const esperando = final?.status === 'aguardando_pagamento';
     return jsonResponse({ id: token, chave: final?.chaveAcomp || null, numeroPedido: final?.numeroPedido, totalCentavos: final?.totalCentavos, duplicado: !criado,
-      aguardandoPix: esperando && final?.formaPagamento === 'pix', aguardandoCartao: esperando && final?.pagamentoOnline === 'cartao',
+      aguardandoPix: esperando && final?.formaPagamento === 'pix' && final?.pagamentoOnline !== 'infinitepay', aguardandoCartao: esperando && final?.pagamentoOnline === 'cartao',
+      ...respostaInfinitePay(final),
       pagoCartao: criado ? cartaoAprovado : final?.pagamentoOnline === 'cartao' && final?.pagamentoStatus === 'aprovado', agendado: Boolean(final?.agendadoPara) }, criado ? 201 : 200);
   } catch (err) {
     // Erro inesperado no meio: devolve o que já tinha sido reservado (prêmio, cupom, cashback, vaga, estoque)
@@ -1733,6 +1774,234 @@ async function verificarPix(request, env) {
 }
 
 // =====================================================================
+// 💠 INFINITEPAY (alternativa ao Mercado Pago, escolhida pela loja). O cliente paga Pix ou cartão
+// na página da InfinitePay (não dá para pôr o formulário dentro do site) e volta para o acompanhamento.
+// Nada que chega de fora é confiado: o aviso (webhook, sem assinatura) e a volta do cliente só trazem
+// os números da transação; o servidor confere em /payment_check com a InfiniteTag DA LOJA e só aprova
+// se pago = sim e o valor do link = total do pedido. Dinheiro cai direto na conta InfinitePay da loja.
+// lojas/{id}/segredos/infinitepay = { tag, apiKey (criptografada, opcional), atualizadoEm }
+// Sem a chave de API o link não vence sozinho: o pedido vence aqui em 30 min (expirarInfinitePay);
+// pagamento que chegar depois fica em Exceções como "a devolver" (a InfinitePay não devolve pela API).
+// =====================================================================
+const IP_API = 'https://api.checkout.infinitepay.io';
+const IP_VALIDADE_MS = 30 * 60 * 1000;
+const IP_FOLGA_MS = 2 * 60 * 1000; // folga para o cliente que pagou no último minuto
+const RE_INFINITE_TAG = /^[a-z0-9][a-z0-9_.-]{1,39}$/;
+const RE_IP_API_KEY = /^inchk_[A-Za-z0-9_-]{10,200}$/;
+const RE_IP_NSU = /^[A-Za-z0-9-]{6,80}$/;
+const RE_IP_SLUG = /^[A-Za-z0-9_-]{3,80}$/;
+const RE_IP_URL = /^https:\/\/([a-z0-9-]+\.)*infinitepay\.io\/[^\s"'<>]{1,400}$/;
+function infinitePayLigado(loja, env) {
+  return Boolean(env && env.MP_CHAVE && loja && loja.infinitePayOnline === true);
+}
+function limparTag(bruto) { return String(bruto || '').trim().replace(/^\$/, '').toLowerCase(); }
+async function dadosInfinitePay(env, fs, lojaId) {
+  const seg = await fs.ler(`lojas/${lojaId}/segredos/infinitepay`);
+  if (!seg || !RE_INFINITE_TAG.test(String(seg.tag || ''))) throw new Error('loja sem InfinitePay');
+  return { tag: seg.tag, apiKey: seg.apiKey ? await decifrarTexto(env, seg.apiKey) : null };
+}
+async function chamarIP(caminho, corpo, apiKey) {
+  const r = await fetch(IP_API + caminho, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(apiKey ? { 'X-Api-Key': apiKey } : {}) },
+    body: JSON.stringify(corpo),
+    signal: AbortSignal.timeout(10000)
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`IP ${caminho} ${r.status}: ${String((d && (d.message || d.error || d.code)) || '').slice(0, 120)}`);
+  return d;
+}
+// Hora em Brasília no formato que a InfinitePay pede (2026-12-31T23:59:59-03:00)
+function isoBrasilia(ms) { return new Date(ms - 3 * 3600000).toISOString().slice(0, 19) + '-03:00'; }
+// O nome do campo com o endereço da página de pagamento não está na documentação: aceita os nomes prováveis,
+// e só endereço https da própria InfinitePay
+function urlDoLinkIP(d) {
+  const cands = [d && d.url, d && d.link, d && d.checkout_url, d && d.payment_url, d && d.data && d.data.url, d && d.data && d.data.link];
+  return cands.find(u => typeof u === 'string' && RE_IP_URL.test(u)) || null;
+}
+async function criarLinkInfinitePay(env, fs, lojaId, pedidoId, pedido, loja, origem, slugLoja) {
+  const { tag, apiKey } = await dadosInfinitePay(env, fs, lojaId);
+  const wa = String(pedido.clienteWhatsapp || '').replace(/\D/g, '');
+  const agora = Date.now();
+  const d = await chamarIP('/links', {
+    handle: tag,
+    // um item só, com o total do servidor (descontos e frete já aplicados): o valor conferido depois é este
+    items: [{ quantity: 1, price: Math.round(Number(pedido.totalCentavos)), description: `Pedido #${pedido.numeroPedido} - ${String((loja && loja.nome) || 'Delivery').slice(0, 60)}` }],
+    order_nsu: pedidoId,
+    redirect_url: `${origem}/${slugLoja}/pedido/${pedidoId}`,
+    webhook_url: `${origem}/api/ip/webhook?loja=${encodeURIComponent(lojaId)}`,
+    customer: { name: String(pedido.clienteNome || 'Cliente').slice(0, 60), ...(wa.length >= 10 ? { phone_number: `+55${wa}` } : {}) },
+    // com a chave de API: o link vence junto com o pedido e só aceita um pagamento
+    ...(apiKey ? { options: { valid_until: isoBrasilia(agora + IP_VALIDADE_MS), single_payment: true } } : {})
+  }, apiKey);
+  const url = urlDoLinkIP(d);
+  if (!url) throw new Error('InfinitePay sem endereço de pagamento');
+  return { url, criadoEm: new Date(agora), expiraEm: new Date(agora + IP_VALIDADE_MS) };
+}
+function respostaInfinitePay(p) {
+  const esperando = Boolean(p && p.status === 'aguardando_pagamento' && p.pagamentoOnline === 'infinitepay');
+  return { aguardandoInfinitePay: esperando, infinitePayUrl: esperando && p.infinitePay && RE_IP_URL.test(String(p.infinitePay.url || '')) ? p.infinitePay.url : null };
+}
+// Confere UMA transação na InfinitePay e atualiza o pedido. transacao = { nsu, slug } (vêm do aviso ou da volta do cliente)
+async function sincronizarInfinitePay(env, fs, lojaId, pedidoId, transacao) {
+  const nsu = String((transacao && transacao.nsu) || '');
+  const slug = String((transacao && transacao.slug) || '');
+  if (!/^[A-Za-z0-9_]{8,100}$/.test(pedidoId) || !RE_IP_NSU.test(nsu) || !RE_IP_SLUG.test(slug)) return { ignorado: true };
+  const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+  const pedido = await fs.ler(caminho);
+  if (!pedido || pedido.pagamentoOnline !== 'infinitepay') return { ignorado: true };
+  const ip = pedido.infinitePay || {};
+  const extras = Array.isArray(ip.extras) ? ip.extras : [];
+  if (ip.transactionNsu === nsu || extras.some(x => x && x.transactionNsu === nsu)) return { pedidoId, status: pedido.status, pago: pedido.pagamentoStatus === 'aprovado' };
+  const { tag } = await dadosInfinitePay(env, fs, lojaId);
+  const chk = await chamarIP('/payment_check', { handle: tag, order_nsu: pedidoId, transaction_nsu: nsu, slug });
+  if (!(chk && chk.success === true && chk.paid === true)) return { pedidoId, status: pedido.status, pago: false };
+  const valor = Math.round(Number(chk.amount));
+  const metodo = chk.capture_method === 'pix' ? 'pix' : 'credito';
+  const transacaoOk = { transactionNsu: nsu, slug, metodo, parcelas: Math.max(1, Math.round(Number(chk.installments) || 1)),
+    pagoCentavos: Math.round(Number(chk.paid_amount)) || valor, valorCentavos: valor, em: new Date() };
+  // Valor diferente do pedido (ex.: alguém criou outro link com o mesmo número de pedido): não aprova, só registra
+  if (valor !== Math.round(Number(pedido.totalCentavos))) {
+    if (!ip.divergente || ip.divergente.transactionNsu !== nsu) await fs.atualizar(caminho, { infinitePay: { ...ip, divergente: transacaoOk } });
+    return { pedidoId, status: pedido.status, divergente: true };
+  }
+  if (pedido.status === 'aguardando_pagamento') {
+    const depois = pedido.agendadoPara ? 'agendado' : 'novo';
+    await fs.atualizar(caminho, { status: depois, pagoEm: new Date(), pagamentoStatus: 'aprovado', formaPagamento: metodo, infinitePay: { ...ip, ...transacaoOk } });
+    return { pedidoId, status: depois, pago: true };
+  }
+  if (pedido.pagamentoStatus === 'aprovado') {
+    // Pagou duas vezes o mesmo link (sem chave de API o link aceita mais de um pagamento): a segunda é para devolver
+    if (extras.length < 5) await fs.atualizar(caminho, { infinitePay: { ...ip, extras: [...extras, transacaoOk] } });
+    return { pedidoId, status: pedido.status, duplicado: true };
+  }
+  if (pedido.status === 'cancelado') {
+    // Pagou depois que o pedido venceu ou foi cancelado: o dinheiro entrou e precisa voltar (Exceções › a devolver)
+    await fs.atualizar(caminho, { pagamentoStatus: 'aprovado', formaPagamento: metodo, pagoEm: new Date(), infinitePay: { ...ip, ...transacaoOk, pagoDepoisDeCancelar: true } });
+    return { pedidoId, status: 'cancelado', pagoDepoisDeCancelar: true };
+  }
+  return { pedidoId, status: pedido.status, ignorado: true };
+}
+function vencidoInfinitePay(p, agora = Date.now()) {
+  const criado = Date.parse(p && p.criadoEm) || (p && p.criadoEm instanceof Date ? p.criadoEm.getTime() : 0);
+  return Boolean(p && p.status === 'aguardando_pagamento' && p.pagamentoOnline === 'infinitepay' && criado && agora - criado > IP_VALIDADE_MS + IP_FOLGA_MS);
+}
+async function cancelarVencidoInfinitePay(fs, lojaId, pedidoId, loja) {
+  const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+  const atual = await fs.ler(caminho); // lê de novo na hora: se pagou neste meio-tempo, não cancela
+  if (!vencidoInfinitePay(atual)) return false;
+  await fs.atualizar(caminho, { status: 'cancelado', motivoCancelamento: 'Pagamento online não foi feito a tempo', canceladoEm: new Date() });
+  try { await devolverPedidoCancelado(fs, lojaId, loja || await fs.ler(`lojas/${lojaId}`), pedidoId); } catch (err) { console.error('devolver ip', err && err.message); }
+  return true;
+}
+// Cancela os pedidos da InfinitePay desta loja abandonados há mais de 30 min (devolve estoque, cupom, cashback...)
+async function expirarInfinitePay(fs, lojaId) {
+  const lista = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'aguardando_pagamento', 30);
+  const vencidos = lista.filter(p => vencidoInfinitePay(p));
+  if (!vencidos.length) return 0;
+  const loja = await fs.ler(`lojas/${lojaId}`);
+  let n = 0;
+  for (const p of vencidos.slice(0, 10)) if (await cancelarVencidoInfinitePay(fs, lojaId, p.id, loja)) n++;
+  return n;
+}
+
+async function webhookInfinitePay(request, env, url) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT || !env.MP_CHAVE) return new Response('ok');
+    const lojaId = String(url.searchParams.get('loja') || '');
+    let corpo = {};
+    try { corpo = await request.json(); } catch (_) {}
+    const pedidoId = String((corpo && corpo.order_nsu) || '');
+    const transacao = { nsu: String((corpo && corpo.transaction_nsu) || ''), slug: String((corpo && (corpo.invoice_slug || corpo.slug)) || '') };
+    if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId) || !/^[A-Za-z0-9_]{8,100}$/.test(pedidoId) || !RE_IP_NSU.test(transacao.nsu) || !RE_IP_SLUG.test(transacao.slug)) return new Response('ok');
+    const fs = await firestore(env);
+    await sincronizarInfinitePay(env, fs, lojaId, pedidoId, transacao);
+    await expirarInfinitePay(fs, lojaId).catch(err => console.error('expirar ip', err && err.message));
+    return new Response('ok');
+  } catch (err) {
+    console.error('webhookIP', err && err.stack || err);
+    return new Response('erro', { status: 500 }); // a InfinitePay tenta de novo
+  }
+}
+
+// A tela do cliente confere sozinha (e no botão "Já paguei"). Na volta da página da InfinitePay, ela traz
+// transaction_nsu e slug no endereço: com eles o servidor confere direto na InfinitePay.
+async function verificarInfinitePay(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT || !env.MP_CHAVE) throw new ErroPedido('Indisponível.', 503);
+    const ipCliente = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`ipv:${ipCliente}`, 90)) throw new ErroPedido('Aguarde um pouco e tente de novo.', 429);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const pedidoId = String(corpo.pedidoId || '');
+    if (!/^[A-Za-z0-9_]{8,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, corpo.slug);
+    const pedido = await fs.ler(`lojas/${lojaId}/pedidos/${pedidoId}`);
+    if (!pedido) throw new ErroPedido('Pedido não encontrado.', 404);
+    if (pedido.pagamentoOnline !== 'infinitepay') return jsonResponse({ status: pedido.status });
+    const transacao = { nsu: String(corpo.transactionNsu || ''), slug: String(corpo.invoiceSlug || '') };
+    if (RE_IP_NSU.test(transacao.nsu) && RE_IP_SLUG.test(transacao.slug)) {
+      const r = await sincronizarInfinitePay(env, fs, lojaId, pedidoId, transacao);
+      if (r.pago || r.pagoDepoisDeCancelar || r.duplicado) return jsonResponse(r);
+    }
+    if (vencidoInfinitePay(pedido) && await cancelarVencidoInfinitePay(fs, lojaId, pedidoId)) return jsonResponse({ pedidoId, status: 'cancelado', vencido: true });
+    return jsonResponse({ pedidoId, status: pedido.status, pago: pedido.pagamentoStatus === 'aprovado' });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('verificarIP', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível conferir agora.' }, 500);
+  }
+}
+
+// Configuração (só o dono). Trocar ou desligar quem recebe o dinheiro pede a senha digitada há pouco (até 5 min),
+// como no Mercado Pago. A loja usa UM dos dois: ligar a InfinitePay com o Mercado Pago conectado é recusado.
+async function configInfinitePay(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT || !env.MP_CHAVE) throw new ErroPedido('Pagamento online indisponível no momento.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const { fs, authTime } = semSuporte(await usuarioDaEquipe(request, env, lojaId, ['dono']));
+    const caminhoSeg = `lojas/${lojaId}/segredos/infinitepay`;
+    if ((corpo.acao === 'salvar' || corpo.acao === 'desligar') && Date.now() / 1000 - authTime > 300) {
+      throw new ErroPedido('Por segurança, digite sua senha de novo para mexer na conta que recebe os pagamentos.', 428);
+    }
+    if (corpo.acao === 'status') {
+      const [seg, loja, mp] = await Promise.all([fs.ler(caminhoSeg), fs.ler(`lojas/${lojaId}`), fs.ler(`lojas/${lojaId}/segredos/mercadopago`)]);
+      return jsonResponse({ ligado: Boolean(loja && loja.infinitePayOnline), tag: (seg && seg.tag) || null, temChaveApi: Boolean(seg && seg.apiKey),
+        mercadoPagoConectado: Boolean(mp && mp.token), atualizadoEm: (seg && seg.atualizadoEm) || null });
+    }
+    if (corpo.acao === 'salvar') {
+      const mp = await fs.ler(`lojas/${lojaId}/segredos/mercadopago`);
+      if (mp && mp.token) throw new ErroPedido('A loja já recebe pelo Mercado Pago. Desligue o Pix automático do Mercado Pago antes de ligar a InfinitePay.', 409);
+      const tag = limparTag(corpo.tag);
+      if (!RE_INFINITE_TAG.test(tag)) throw new ErroPedido('InfiniteTag inválida. Escreva a sua InfiniteTag (o nome que aparece no app da InfinitePay, com ou sem o $).');
+      const chave = String(corpo.apiKey || '').trim();
+      if (chave && !RE_IP_API_KEY.test(chave)) throw new ErroPedido('Chave de API inválida. Ela começa com inchk_. Se não tiver, deixe em branco.');
+      const atual = await fs.ler(caminhoSeg);
+      // chave em branco ao salvar de novo a MESMA tag mantém a chave guardada; trocar a tag apaga a chave antiga
+      const apiKey = chave ? await cifrarTexto(env, chave) : (atual && atual.tag === tag && atual.apiKey) || null;
+      await fs.gravarJuntos([{ caminho: caminhoSeg, dados: { tag, apiKey, atualizadoEm: new Date() } }]);
+      await fs.atualizar(`lojas/${lojaId}`, { infinitePayOnline: true });
+      cacheLojas.clear();
+      return jsonResponse({ ok: true, tag, temChaveApi: Boolean(apiKey) });
+    }
+    if (corpo.acao === 'desligar') {
+      await fs.apagar([caminhoSeg]);
+      await fs.atualizar(`lojas/${lojaId}`, { infinitePayOnline: false });
+      cacheLojas.clear();
+      return jsonResponse({ ok: true });
+    }
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('configIP', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível salvar agora.' }, 500);
+  }
+}
+
+// =====================================================================
 // TERMOS DE USO / PRIVACIDADE: mesma versão de js/termos.js. O aceite do
 // dono fica registrado na loja (versão, data e quem aceitou).
 // =====================================================================
@@ -1931,6 +2200,8 @@ async function configMercadoPago(request, env) {
       return jsonResponse({ ok: true });
     }
     if (corpo.acao === 'salvar') {
+      const lojaAgora = await fs.ler(`lojas/${lojaId}`);
+      if (lojaAgora && lojaAgora.infinitePayOnline) throw new ErroPedido('A loja já recebe pela InfinitePay. Desligue a InfinitePay antes de conectar o Mercado Pago.', 409);
       const { token, conta, mpUserId } = await validarTokenMP(corpo.token);
       await fs.gravarJuntos([{ caminho: caminhoSeg, dados: { token: await cifrarTexto(env, token), conta, mpUserId, atualizadoEm: new Date() } }]);
       await fs.atualizar(`lojas/${lojaId}`, { pixOnline: true });
@@ -3888,14 +4159,16 @@ async function pdvApi(request, env) {
       const linha = (p, extra) => ({ pedidoId: p.id, pedido: nomePed(p), emMs: msDe(p.criadoEm), totalCentavos: n(p.totalCentavos),
         operador: p.operadorNome || nomeUid(p.operadorId), turnoId: p.turnoId || null, ...extra });
       const turnosPer = await fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(deMs - 86400000), new Date(ateMs), 1000).catch(() => []);
-      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [] };
+      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], infinitePayDuplicado: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [] };
       for (const t of turnosPer) if (t.status === 'fechado' && !t.chaveFechamento) out.turnosSemSelo.push({ turnoId: t.id, emMs: t.abertoEm ? new Date(t.abertoEm).getTime() : null, operador: t.operadorNome || nomeUid(t.operadorId), terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null });
       for (const p of pedidos) {
         if (p.status === 'cancelado') {
           out.cancelamentos.push(linha(p, { motivo: textoLimpo(p.motivoCancelamento, 200) || null, por: nomeUid(p.canceladoPor) || (p.canceladoPor ? 'outro usuário' : null),
             comPin: Boolean(p.canceladoComPin), estornado: Boolean(p.estornado), emRota: Boolean(p.canceladoEmRota), canceladoEmMs: msDe(p.canceladoEm) }));
           // Pago por Pix aprovado e depois cancelado: o cliente precisa receber de volta (o app não devolve sozinho)
-          const pixPago = p.formaPagamento === 'pix' && p.pagamentoStatus === 'aprovado';
+          // 💠 Pago na InfinitePay (Pix ou cartão) e cancelado: devolve pelo app da InfinitePay e marca aqui (a API dela não devolve)
+          const ipPago = p.pagamentoOnline === 'infinitepay' && p.pagamentoStatus === 'aprovado';
+          const pixPago = (p.formaPagamento === 'pix' && p.pagamentoStatus === 'aprovado') || ipPago;
           // Pago no cartão online e cancelado: o dono devolve no cartão por aqui (o Mercado Pago faz o estorno)
           if (p.pagamentoOnline === 'cartao' && p.pagamentoStatus === 'aprovado') {
             if (p.devolucaoCartao) out.cartaoDevolvidos.push(linha(p, { devolvido: { valorCentavos: n(p.devolucaoCartao.valorCentavos), em: p.devolucaoCartao.em || null, por: p.devolucaoCartao.porNome || nomeUid(p.devolucaoCartao.por), obs: null } }));
@@ -3903,8 +4176,12 @@ async function pdvApi(request, env) {
           }
           if (pixPago) {
             if (p.devolucaoPix) out.pixDevolvidos.push(linha(p, { devolvido: { valorCentavos: n(p.devolucaoPix.valorCentavos), em: p.devolucaoPix.em || null, por: p.devolucaoPix.porNome || nomeUid(p.devolucaoPix.por), obs: p.devolucaoPix.obs || null } }));
-            else out.pixADevolver.push(linha(p, { valorPagoCentavos: n(p.valorPagoCentavos) || n(p.totalCentavos) }));
+            else out.pixADevolver.push(linha(p, { valorPagoCentavos: n(p.valorPagoCentavos) || n(p.totalCentavos), ...(ipPago ? { infinitePay: (p.infinitePay && p.infinitePay.metodo) || 'pix' } : {}) }));
           }
+        }
+        // 💠 Cliente pagou duas vezes o mesmo link da InfinitePay: a segunda volta pelo app da InfinitePay
+        if (p.infinitePay && Array.isArray(p.infinitePay.extras) && p.infinitePay.extras.length) {
+          out.infinitePayDuplicado.push(linha(p, { valorCentavos: p.infinitePay.extras.reduce((a, x) => a + n(x && x.valorCentavos), 0), vezes: p.infinitePay.extras.length }));
         }
         if (n(p.descontoCentavos) > 0) out.descontos.push(linha(p, { descontoCentavos: n(p.descontoCentavos), comPin: Boolean(p.autorizacaoDescontoId) }));
         if (n(p.consumoInternoCentavos) > 0) out.consumo.push(linha(p, { consumoCentavos: n(p.consumoInternoCentavos), comPin: Boolean(p.autorizacaoConsumoId) }));
@@ -3984,7 +4261,7 @@ async function pdvApi(request, env) {
       const caminho = `${base}/pedidos/${pedidoId}`;
       const p = await fs.ler(caminho);
       if (!p) throw new ErroPedido('Pedido não encontrado.', 404);
-      if (p.status !== 'cancelado' || p.formaPagamento !== 'pix' || p.pagamentoStatus !== 'aprovado') throw new ErroPedido('Só pedido cancelado e pago por Pix aprovado.', 409);
+      if (p.status !== 'cancelado' || !(p.formaPagamento === 'pix' || p.pagamentoOnline === 'infinitepay') || p.pagamentoStatus !== 'aprovado') throw new ErroPedido('Só pedido cancelado e pago por Pix aprovado.', 409);
       if (p.devolucaoPix) throw new ErroPedido('Este Pix já foi marcado como devolvido.', 409);
       const valor = Math.round(Number(corpo.valorCentavos));
       const pago = Number(p.valorPagoCentavos) || Number(p.totalCentavos) || 0;

@@ -1316,7 +1316,7 @@ function abrirModalCheckout() {
     <input id="chk-cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Deixe em branco se não quiser" value="${esc(mascaraDigitando(cpfNotaDigitado))}" style="${campo}" />` : ''}
 
     <div class="chk-tipo chk-pag ck2-quad${cartaoOnlineLigado(loja) ? ' chk-pag-4' : ''}" id="chk-pagamento">
-      ${[['pix', '💠', 'Pix'], ...(cartaoOnlineLigado(loja) ? [['cartao_online', '💳', 'Cartão online']] : []), ['cartao_entrega', '💳', cartaoOnlineLigado(loja) ? 'Cartão na entrega' : 'Cartão'], ['dinheiro', '💵', 'Dinheiro']].map(([v, i, t]) => `<label><input type="radio" name="chk-pag" value="${v}" ${(rascunho.pagamento || 'pix') === v ? 'checked' : ''} /><span class="chk-pag-ic">${i}</span>${t}</label>`).join('')}
+      ${opcoesPagamento(loja).map(([v, i, t]) => `<label><input type="radio" name="chk-pag" value="${v}" ${pagamentoInicial(loja, rascunho.pagamento) === v ? 'checked' : ''} /><span class="chk-pag-ic">${i}</span>${t}</label>`).join('')}
     </div>
     <p class="gc-dica chk-pag-dica" id="chk-pag-dica"></p>
     ${cartaoOnlineLigado(loja) ? `
@@ -1399,6 +1399,7 @@ function abrirModalCheckout() {
     pix: loja.pixOnline ? 'Você paga agora pelo QR Code e a aprovação é automática.' : (pixComQr ? 'O QR Code com o valor aparece logo depois do pedido.' : 'A loja combina o Pix com você.'),
     cartao_entrega: 'Na maquininha, na entrega ou na retirada.',
     cartao_online: 'Você paga agora no cartão de crédito e o pedido vai para a loja já pago.',
+    infinitepay: 'Você paga agora, no Pix ou no cartão, na página da InfinitePay. Depois volta para cá e o pedido vai para a loja já pago.',
     dinheiro: 'Na entrega ou na retirada.'
   };
   const desenharSeguro = () => {
@@ -2056,7 +2057,7 @@ function abrirModalCheckout() {
 
     const btn = document.getElementById('btn-enviar-pedido');
     btn.disabled = true;
-    btn.textContent = pagamento === 'cartao_online' ? 'Conferindo o cartão...' : 'Enviando pedido...';
+    btn.textContent = pagamento === 'cartao_online' ? 'Conferindo o cartão...' : pagamento === 'infinitepay' ? 'Abrindo o pagamento...' : 'Enviando pedido...';
 
     // 💳 Cartão online: o formulário do Mercado Pago gera um código de uso único (o número do cartão não vem para cá)
     let cartao = null;
@@ -2125,7 +2126,7 @@ function abrirModalCheckout() {
         showToast(resultado.erro || 'Erro ao enviar pedido. Tente novamente.', 8000);
         // Cartão recusado: o pedido não foi criado. O cliente corrige ou troca de cartão e envia de novo.
         if (pagamento === 'cartao_online') document.getElementById('chk-cartao-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        if (/Pix antes da entrega/.test(resultado.erro || '')) { selPag.value = 'pix'; selPag.onchange(); }
+        if (/(Pix|online) antes da entrega/.test(resultado.erro || '')) { selPag.value = infinitePayLigado(loja) ? 'infinitepay' : 'pix'; selPag.onchange(); }
         btn.disabled = false;
         btn.textContent = textoBotao();
         return;
@@ -2149,6 +2150,13 @@ function abrirModalCheckout() {
       checkoutToken = novoCheckoutToken();
       cpfNotaDigitado = '';
       salvarPedidoLocal(AppState.lojaId, { id: resultado.id, chave: resultado.chave || null, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });
+      // 💠 InfinitePay: vai direto para a página de pagamento dela; depois de pagar, ela traz o cliente de volta ao acompanhamento
+      const urlIP = resultado.aguardandoInfinitePay && /^https:\/\/([a-z0-9-]+\.)*infinitepay\.io\//.test(String(resultado.infinitePayUrl || '')) ? resultado.infinitePayUrl : null;
+      if (urlIP) {
+        showToast('Abrindo a página de pagamento da InfinitePay...', 5000);
+        setTimeout(() => { window.location.href = urlIP; }, rastreioLigado() ? 400 : 0);
+        return;
+      }
       showToast(resultado.pagoCartao ? '💳 Pagamento aprovado! Pedido enviado à loja.' : resultado.aguardandoCartao ? 'Estamos confirmando o pagamento no cartão.' : resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : resultado.agendado ? '📅 Pedido agendado! A loja começa a preparar perto da hora.' : 'Pedido enviado com sucesso!', 5000);
       // Vai direto para a tela de acompanhamento (o link fica salvo no aparelho).
       // Com Pixel/Analytics aceito, espera um instante para o evento de compra sair.
@@ -2203,6 +2211,19 @@ function abrirEstrelas(loja) {
 // O formulário é o "Card Payment Brick" do próprio Mercado Pago: os campos do cartão ficam dentro dele e
 // o número nunca passa pelo nosso código. Ele devolve um token de uso único que o Worker usa para cobrar.
 // =====================================================================
+// 💠 InfinitePay ligada pela loja (o servidor confere a InfiniteTag guardada). Com ela, "Pix ou cartão online"
+// substitui o Pix combinado: o cliente paga na página da InfinitePay antes de o pedido ir para a cozinha.
+export function infinitePayLigado(loja) {
+  return Boolean(loja && loja.infinitePayOnline === true);
+}
+function opcoesPagamento(loja) {
+  if (infinitePayLigado(loja)) return [['infinitepay', '💠', 'Pix ou cartão online'], ['cartao_entrega', '💳', 'Cartão na entrega'], ['dinheiro', '💵', 'Dinheiro']];
+  return [['pix', '💠', 'Pix'], ...(cartaoOnlineLigado(loja) ? [['cartao_online', '💳', 'Cartão online']] : []), ['cartao_entrega', '💳', cartaoOnlineLigado(loja) ? 'Cartão na entrega' : 'Cartão'], ['dinheiro', '💵', 'Dinheiro']];
+}
+function pagamentoInicial(loja, salvo) {
+  const valores = opcoesPagamento(loja).map(o => o[0]);
+  return valores.includes(salvo) ? salvo : valores[0];
+}
 export function cartaoOnlineLigado(loja) {
   return Boolean(loja && loja.pixOnline === true && loja.cartaoOnline === true && /^(APP_USR|TEST)-[0-9a-f-]{36}$/.test(String(loja.mpPublicKey || '')));
 }

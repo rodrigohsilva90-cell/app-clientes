@@ -690,7 +690,7 @@ function desenharAgendados() {
       const motivo = prompt(`Cancelar o pedido agendado de ${String(p.clienteNome || '').split(/\s+/)[0]} (${quandoAgendado(p)})?${pago ? '\n\nATENÇÃO: o cliente JÁ PAGOU pelo Pix. Devolva o dinheiro pelo Mercado Pago.' : ''}\n\nMotivo (o cliente vê):`, 'Não vamos conseguir atender nesse horário');
       if (motivo === null) return;
       b.disabled = true;
-      try { await apiAgendados({ acao: 'cancelar', pedidoId: p.id, motivo }); avisarCliente(p.id); showToast(pago ? (p.pagamentoOnline === 'cartao' ? 'Cancelado. Devolva o valor no cartão em Relatórios › Exceções.' : 'Cancelado. Lembre de devolver o Pix ao cliente.') : 'Pedido agendado cancelado.', 6000); }
+      try { await apiAgendados({ acao: 'cancelar', pedidoId: p.id, motivo }); avisarCliente(p.id); showToast(pago ? (p.pagamentoOnline === 'cartao' ? 'Cancelado. Devolva o valor no cartão em Relatórios › Exceções.' : p.pagamentoOnline === 'infinitepay' ? 'Cancelado. Devolva o valor pelo app da InfinitePay e marque em Relatórios › Exceções.' : 'Cancelado. Lembre de devolver o Pix ao cliente.') : 'Pedido agendado cancelado.', 6000); }
       catch (err) { showToast(err.message, 5000); b.disabled = false; }
     };
   });
@@ -1045,7 +1045,8 @@ function escolherMotivoRecusa(p, { pago = false, pixCombinado = false, atrasado 
           <small>O cliente verá que o pedido foi cancelado e o motivo.</small></div>
           <button type="button" class="fc-xr" data-rc-voltar aria-label="Voltar">✕</button>
         </div>
-        ${pago ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU no Pix.</strong> Depois de cancelar, devolva o dinheiro pelo seu banco. O pedido fica em Relatórios → ⚠️ Exceções → "Pix a devolver" até você marcar como devolvido.</div>' : ''}
+        ${pago && p.pagamentoOnline === 'infinitepay' ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU pela InfinitePay.</strong> Depois de cancelar, devolva o valor pelo app da InfinitePay. O pedido fica em Relatórios → ⚠️ Exceções → "Pix a devolver" até você marcar como devolvido.</div>' : ''}
+        ${pago && p.pagamentoOnline !== 'infinitepay' ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU no Pix.</strong> Depois de cancelar, devolva o dinheiro pelo seu banco. O pedido fica em Relatórios → ⚠️ Exceções → "Pix a devolver" até você marcar como devolvido.</div>' : ''}
         ${pixCombinado ? '<div class="pedido-aviso">🛡️ Pix combinado: confira no extrato da sua conta se o cliente já mandou o Pix. Se mandou, devolva o dinheiro a ele.</div>' : ''}
         <p class="rc-sub">Escolha o motivo:</p>
         <div class="rc-motivos">
@@ -1136,7 +1137,7 @@ function criarCardPedidoBalcao(p) {
   const corTempo = atrasoNovo || minutos >= 35 ? 'vermelho' : minutos >= 25 ? 'amarelo' : 'verde';
   const trocoCent = p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0;
   const nomePlat = p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : '';
-  const pg = pagoOk ? ['pago', `✅ PAGO${nomePlat || (p.pagamentoOnline === 'cartao' ? ' no cartão online' : p.formaPagamento === 'pix' ? ' no Pix' : '')}`]
+  const pg = pagoOk ? ['pago', `✅ PAGO${nomePlat || (p.pagamentoOnline === 'cartao' ? ' no cartão online' : p.pagamentoOnline === 'infinitepay' ? ' na InfinitePay' : p.formaPagamento === 'pix' ? ' no Pix' : '')}`]
     : p.formaPagamento === 'dinheiro' ? ['din', `💵 Dinheiro${trocoCent ? ` · troco ${formatarCentavos(trocoCent)}${p.trocoProprio ? ' (com o motoboy, dinheiro dele)' : ''}` : ''}`]
     : ['cartao', 'cartao_entrega'].includes(p.formaPagamento) ? ['car', `💳 Cartão${p.formaPagamento === 'cartao_entrega' || p.tipoEntrega !== 'retirada' ? ' na entrega' : ''}`]
     : p.formaPagamento === 'pix' ? ['pix', '💠 Pix']
@@ -1234,7 +1235,7 @@ function criarCardPedidoBalcao(p) {
       });
       avisarCliente(p.id);
       devolverEstoque(p.id);
-      showToast(pago ? `Pedido #${p.numeroPedido || ''} cancelado. Devolva o Pix ao cliente (Relatórios → ⚠️ Exceções → Pix a devolver).` : `Pedido #${p.numeroPedido || ''} cancelado.`, pago ? 8000 : 3000);
+      showToast(pago ? `Pedido #${p.numeroPedido || ''} cancelado. Devolva ${p.pagamentoOnline === 'infinitepay' ? 'o valor pelo app da InfinitePay' : 'o Pix ao cliente'} (Relatórios → ⚠️ Exceções → Pix a devolver).` : `Pedido #${p.numeroPedido || ''} cancelado.`, pago ? 8000 : 3000);
     } catch (err) { console.error(err); e.target.disabled = false; showToast('Não foi possível cancelar agora. Tente de novo.'); }
   });
 
