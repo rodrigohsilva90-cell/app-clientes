@@ -1320,3 +1320,16 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 236 (9ac345da-25b7-459d-a9fa-1c79ede896c0, implantação 51ea13d6-12e5-49d3-a769-e62b4915d42d), worker.js sha e8a7407ab295e06b…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v228, /pizzacome abre.
   Voltar: Worker versão 235 (792af858-d526-41aa-b7eb-88ba7467cf89).
+
+- 19/12/2026: v229 publicada (a pedido do dono: "Publicar v229") = FECHAMENTO MAIS FÁCIL DE ENTENDER (sessão app pizzaria).
+  O dono perguntou a diferença entre "fechar caixa" e "fechar turno" e por que os valores não batiam (Caixa 03, turno #06: vendas em dinheiro
+  R$ 91,30, gaveta R$ 172,80; os R$ 81,50 eram do acerto do Moto1 de uma entrega vendida no turno #08 do caixa da loja; a conta estava certa).
+  js/fechamento.js: barra colorida "De onde veio o dinheiro da gaveta" (vendas deste turno, motoboys, fundo, reforço, outro caixa; saídas em vermelho)
+  e caixa 💡 explicando quando a gaveta é diferente das vendas; "Vendas do turno" com a nota "em qualquer forma de pagamento".
+  js/pdv.js: o botão "Fechar turno" virou "🔒 Fechar caixa" (igual ao painel). Contas, servidor e regras do Firestore: nada muda.
+  Antes de publicar: o Worker no ar tinha mudado para 236 (v228 do Claude Duet, motoboy); o ramo foi juntado com ele, sem conflito,
+  e testado de novo (mural 44/44, cartão online 37/37, worker importa). Conferido no ar antes: sha e8a7407a… = v228.
+  Worker versão 237 (a73b8130-f208-4486-8632-86b4e8e61906, implantação babd4122-a07f-40d6-8797-be9f0e51cb00), worker.js sha 18bbfa8fce7c2305…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v229, /pizzacome abre,
+  fechamento.js, pdv.js, repasse.js e styles.css iguais ao repositório.
+  Voltar: Worker versão 236 (9ac345da-25b7-459d-a9fa-1c79ede896c0).
