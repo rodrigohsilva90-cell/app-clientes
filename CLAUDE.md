@@ -105,3 +105,9 @@ PWA de gestão de clientes (revenda de assinaturas de TV), em português do Bras
   - 2. Confirmação: abrir com R$ 0,00 (digitado ou campo vazio) num caixa com gaveta pergunta "Abrir o caixa com a gaveta vazia (R$ 0,00 de troco)?". Cancelar não abre. Vale no PDV (pergunta e tela "Abrir turno") e no painel (`js/turno.js` `abrirCaixa`). Não pergunta na abertura automática depois do login, em caixa sem gaveta, nem quando o PDV sem internet passa o valor já digitado.
   - Servidor e regras do Firestore: nada muda. `sw.js` CACHE_NAME `delivery-pro-v218`.
   - Teste: `delivery-pro/testes/teste-fundo-caixa.mjs` (precisa do jsdom; roda o código real extraído dos arquivos com dados falsos): 23 de 23. `publish/build.mjs` numa cópia gera Worker que importa sem erro. Não testado num celular/caixa de verdade.
+- 19/12/2026, ramo `claude/simulacao-app-226` (Claude Duet, a partir da 226 = `ef44255`), NÃO PUBLICADO. Achados da simulação do app inteiro numa cópia local:
+  - 1. Link do pedido (`/api/acompanhar`, `worker/index.js` `CAMPOS_INTERNOS`): devolvia a quem tem o link `clienteRestrito` (marca de "2 ausências seguidas"), `clienteVip`, `clientePedidosAntes`, `reservadoNome` (nome do motoboy que reservou) e `repasseMotoboyStatus`. Agora ficam fora. A tela do cliente não usa nenhum deles (conferido em acompanhar.js, rastreio.js, mesa-cliente.js, push-cliente.js, chat-entrega.js).
+  - 2. Vitrine (`js/vitrine.js` `busca.oninput`): o número ao lado da categoria agora acompanha a busca (antes mostrava o total da categoria).
+  - 3. Checkout (`js/vitrine.js`): distância do frete com vírgula ("2,7 km", antes "2.7 km").
+  - Quem publicar: subir CACHE_NAME do `sw.js` (está `delivery-pro-v218`, não mexi). Regras do Firestore: nada muda.
+  - Testes: `testes/teste-busca-contagem.mjs` (jsdom): certo no ramo, falha na 226. Rotas do servidor (111 chamadas) iguais à 226 sem erro do servidor; o link do pedido conferido sem os 5 campos.
