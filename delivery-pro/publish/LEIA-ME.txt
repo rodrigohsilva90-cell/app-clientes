@@ -1257,3 +1257,12 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 230 (9066ff78-338f-40f6-969b-0ee7268f868b, implantação eae9390f-a543-4321-bf90-33556fef507d), worker.js sha 7b1115a30c9e13ac…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, página inicial/pizzacome/health 200, sw.js v222,
   config-pix.js, pix-loja.js e config-fiscal.js iguais ao repositório. Voltar: Worker versão 229 (511d4077-ea5b-44ae-954a-8d58838487cd).
+
+- 19/12/2026: v223 publicada (a pedido do dono: "Publicar a InfinitePay") = INFINITEPAY COMO SEGUNDA OPÇÃO DE PAGAMENTO ONLINE (Claude Duet, ramo claude/infinitepay-229).
+  Desligada em todas as lojas. O lojista liga em Configurações › Pix automático e cartão online (InfiniteTag + senha/conta Google). Uma só: Mercado Pago OU InfinitePay.
+  Antes de publicar: o Worker no ar tinha mudado para 230 (v222, confirmação pela conta Google); o ramo foi juntado com ele e todos os testes rodaram de novo.
+  Testes: InfinitePay servidor 39/39, regras 6/6 (+ cartão 8/8 e antigo 56/56), telas 5+5+6+3+5; cartão online 37/37 e 14+3+2. NÃO testado na InfinitePay de verdade.
+  REGRAS DO FIRESTORE MUDAM (infinitePayOnline protegido; infinitePay em camposDinheiro/criação) e ainda não foram publicadas: texto entregue ao dono.
+  Worker versão 231 (544ff54c-1b7c-4b14-ad5c-7d7b2ba05d47, implantação 48731882-ed56-4a56-bf2c-eb811ed27855), worker.js sha da41366fbae9c8be…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v223, /pizzacome abre.
+  Voltar: Worker versão 230 (9066ff78-338f-40f6-969b-0ee7268f868b).
