@@ -260,7 +260,26 @@ class ErroPedido extends Error {
   constructor(mensagem, status = 400, extra = null) { super(mensagem); this.status = status; this.extra = extra; }
 }
 
-const FORMAS_PAGAMENTO = ['pix', 'cartao_entrega', 'dinheiro'];
+const FORMAS_PAGAMENTO = ['pix', 'cartao_entrega', 'dinheiro', 'cartao_online'];
+// 💳 Cartão de crédito online (Mercado Pago da loja): o número do cartão NUNCA passa por aqui.
+// O navegador manda só o "token" de uso único que o formulário do Mercado Pago gerou.
+function lerCartaoOnline(c) {
+  if (!c || typeof c !== 'object') throw new ErroPedido('Preencha os dados do cartão de novo.');
+  const token = String(c.token || '');
+  const metodo = String(c.paymentMethodId || '').toLowerCase();
+  const emissor = c.issuerId == null || c.issuerId === '' ? null : String(c.issuerId);
+  const email = String(c.email || '').trim().toLowerCase().slice(0, 120);
+  const docTipo = String(c.docTipo || '').toUpperCase();
+  const docNumero = String(c.docNumero || '').replace(/\D/g, '');
+  if (!/^[A-Za-z0-9]{20,64}$/.test(token)) throw new ErroPedido('Preencha os dados do cartão de novo.');
+  if (!/^[a-z_]{2,30}$/.test(metodo)) throw new ErroPedido('Bandeira do cartão não reconhecida.');
+  if (emissor !== null && !/^\d{1,12}$/.test(emissor)) throw new ErroPedido('Preencha os dados do cartão de novo.');
+  if (!/^[^\s@]{1,64}@[^\s@]{1,100}\.[^\s@]{2,20}$/.test(email)) throw new ErroPedido('Informe um e-mail válido para o comprovante do cartão.');
+  if (!['CPF', 'CNPJ'].includes(docTipo) || !(docTipo === 'CPF' ? docNumero.length === 11 : docNumero.length === 14)) throw new ErroPedido('Informe o CPF do dono do cartão.');
+  const totalEsperado = Math.round(Number(c.totalEsperadoCentavos));
+  return { token, metodo, emissor, email, docTipo, docNumero, totalEsperado: Number.isInteger(totalEsperado) && totalEsperado >= 0 ? totalEsperado : null,
+    sessao: /^[A-Za-z0-9:_-]{8,120}$/.test(String(c.deviceId || '')) ? String(c.deviceId) : null };
+}
 
 // Limite simples por IP (por instância do Worker): no máximo 8 pedidos a cada 10 minutos
 const tentativasPorIp = new Map();
@@ -333,6 +352,7 @@ async function criarPedidoSeguro(request, env) {
     if (whatsapp.length < 10 || whatsapp.length > 13) throw new ErroPedido('Informe um WhatsApp válido com DDD.');
     if (endereco.length < 5 || endereco.length > 250) throw new ErroPedido('Informe o endereço completo.');
     if (!FORMAS_PAGAMENTO.includes(formaPagamento)) throw new ErroPedido('Forma de pagamento inválida.');
+    const dadosCartao = formaPagamento === 'cartao_online' ? lerCartaoOnline(corpo.cartao) : null;
     if (!Number.isInteger(trocoParaCentavos) || trocoParaCentavos < 0 || trocoParaCentavos > 100000000) throw new ErroPedido('Valor de troco inválido.');
     // Cupom: só o CÓDIGO vem do navegador (o desconto é calculado aqui). Cashback: só "quero usar".
     const codigoCupom = String(corpo.cupom || '').toUpperCase().replace(/\s+/g, '').slice(0, 30);
@@ -380,7 +400,9 @@ async function criarPedidoSeguro(request, env) {
 
     // Mesmo pedido enviado de novo (internet oscilando): devolve o que já foi gravado
     const jaExiste = await fs.ler(caminho);
-    if (jaExiste) return jsonResponse({ id: token, chave: jaExiste.chaveAcomp || null, numeroPedido: jaExiste.numeroPedido, totalCentavos: jaExiste.totalCentavos, duplicado: true, aguardandoPix: jaExiste.status === 'aguardando_pagamento', agendado: Boolean(jaExiste.agendadoPara) }, 200);
+    if (jaExiste) return jsonResponse({ id: token, chave: jaExiste.chaveAcomp || null, numeroPedido: jaExiste.numeroPedido, totalCentavos: jaExiste.totalCentavos, duplicado: true,
+      aguardandoPix: jaExiste.status === 'aguardando_pagamento' && jaExiste.formaPagamento === 'pix', aguardandoCartao: jaExiste.status === 'aguardando_pagamento' && jaExiste.pagamentoOnline === 'cartao',
+      pagoCartao: jaExiste.pagamentoOnline === 'cartao' && jaExiste.pagamentoStatus === 'aprovado', agendado: Boolean(jaExiste.agendadoPara) }, 200);
 
     // Anti-trote: verificação invisível do Cloudflare Turnstile
     if (env.TURNSTILE_SECRET && !(await turnstileValido(env, corpo.turnstileToken, ip))) {
@@ -463,6 +485,9 @@ async function criarPedidoSeguro(request, env) {
     let totalCentavos = subtotalCentavos + freteCentavos;
     // Pix automático (Mercado Pago da própria loja): o pedido só vai para a cozinha depois de pago
     let pixOnline = formaPagamento === 'pix' && loja.pixOnline === true && Boolean(env.MP_CHAVE);
+    // 💳 Cartão online: só com o Mercado Pago da loja conectado e a opção ligada (com a chave pública)
+    let cartaoOnline = formaPagamento === 'cartao_online';
+    if (cartaoOnline && !cartaoOnlineLigado(loja, env)) throw new ErroPedido('O pagamento com cartão online está desligado nesta loja agora. Escolha outra forma de pagamento.', 409);
     // Anti-flood: no máximo 2 Pix esperando pagamento ao mesmo tempo por WhatsApp
     if (pixOnline) {
       const recentes = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteWhatsapp', whatsapp, 20);
@@ -475,13 +500,13 @@ async function criarPedidoSeguro(request, env) {
     const fichaCliente = await fs.ler(caminhoCliente);
     // Cliente com 2 ausências seguidas (confirmadas pelo balcão): só com Pix antecipado, se a loja tiver Pix automático
     const restrito = Boolean(fichaCliente && Number(fichaCliente.ausenciasSeguidas) >= 2);
-    if (restrito && tipoEntrega === 'entrega' && loja.pixOnline === true && env.MP_CHAVE && !pixOnline) {
+    if (restrito && tipoEntrega === 'entrega' && loja.pixOnline === true && env.MP_CHAVE && !pixOnline && !cartaoOnline) {
       throw new ErroPedido('Para este WhatsApp, a loja pede o pagamento pelo Pix antes da entrega. Escolha "Pix" e pague pelo QR Code.', 409);
     }
     const clienteVip = Boolean(fichaCliente && Number(fichaCliente.totalPedidos) >= 5);
     // Anti-trote: primeira compra alta (WhatsApp sem pedido concluído na loja) só com Pix antecipado
     const at = loja.antiTrote;
-    if (at && at.ativo && tipoEntrega === 'entrega' && loja.pixOnline === true && env.MP_CHAVE && !pixOnline
+    if (at && at.ativo && tipoEntrega === 'entrega' && loja.pixOnline === true && env.MP_CHAVE && !pixOnline && !cartaoOnline
       && !(fichaCliente && Number(fichaCliente.totalPedidos) > 0) && subtotalCentavos >= (Number(at.limiteCentavos) || 8000)) {
       throw new ErroPedido(`Na primeira compra acima de ${reais(Number(at.limiteCentavos) || 8000)}, a loja pede o pagamento pelo Pix antes da entrega. Escolha "Pix" e pague pelo QR Code.`, 409);
     }
@@ -592,7 +617,12 @@ async function criarPedidoSeguro(request, env) {
     }
 
     // Desconto cobriu tudo: não tem Pix para gerar
-    if (totalCentavos <= 0) { totalCentavos = 0; pixOnline = false; }
+    if (totalCentavos <= 0) { totalCentavos = 0; pixOnline = false; cartaoOnline = false; }
+    // Cartão: o cliente viu um total na tela; se a conta do servidor deu outro, não cobra (mostra o valor certo)
+    if (cartaoOnline && dadosCartao.totalEsperado !== null && dadosCartao.totalEsperado !== totalCentavos) {
+      await desfazerTudo();
+      throw new ErroPedido(`O total do pedido ficou ${reais(totalCentavos)}. Confira a sacola e toque em enviar de novo: nada foi cobrado.`, 409, { totalCentavos });
+    }
     if (formaPagamento === 'dinheiro' && trocoParaCentavos && trocoParaCentavos < totalCentavos) {
       await desfazerTudo();
       throw new ErroPedido(`O troco precisa ser para um valor maior que o total (${reais(totalCentavos)}).`);
@@ -651,7 +681,9 @@ async function criarPedidoSeguro(request, env) {
       freteCentavos,
       distanciaKm,
       totalCentavos,
-      formaPagamento,
+      // Cartão online fica gravado como "credito" (o resto do sistema já sabe que crédito + aprovado = pago online)
+      formaPagamento: formaPagamento === 'cartao_online' ? 'credito' : formaPagamento,
+      ...(formaPagamento === 'cartao_online' ? { pagamentoOnline: 'cartao' } : {}),
       // Pedido de R$ 0,00 (cupom/cashback pagou tudo) não tem troco: ninguém cobra nada na entrega
       trocoParaCentavos: formaPagamento === 'dinheiro' && totalCentavos > 0 ? trocoParaCentavos : 0,
       // Frete congelado na criação (estado 1 de 4): o ganho do motoboy não muda depois, nem com cupom ou frete grátis
@@ -659,7 +691,7 @@ async function criarPedidoSeguro(request, env) {
         freteEstado: 'frete_calculado', repasseMotoboyStatus: 'aguardando_entrega',
         repasseMotoboyCentavos: calcularRepasse(loja.repasse, { freteCentavos, distanciaKm, enderecoPartes, adicionalChuva: Boolean(loja.repasse && loja.repasse.chuvaAtiva) }, loja)
       } : {}),
-      status: pixOnline ? 'aguardando_pagamento' : agenda ? 'agendado' : 'novo',
+      status: pixOnline || cartaoOnline ? 'aguardando_pagamento' : agenda ? 'agendado' : 'novo',
       origem,
       canal: 'vitrine',
       // CPF/CNPJ na nota (só Pro e se a loja pede): no pedido vai mascarado; o número fica em fiscalPedidos
@@ -687,6 +719,23 @@ async function criarPedidoSeguro(request, env) {
         throw new ErroPedido('O Pix automático está indisponível agora. Escolha outra forma de pagamento ou tente de novo em instantes.', 502);
       }
     }
+    let cartaoAprovado = false;
+    if (criado && cartaoOnline) {
+      // Cobra na hora. Recusado: o pedido some e tudo o que foi reservado volta (o cliente pode tentar outro cartão).
+      let r;
+      try { r = await cobrarCartao(env, fs, lojaId, token, pedido, loja, new URL(request.url).origin, dadosCartao, ip); }
+      catch (err) { console.error('cartao', err && err.message); r = { erro: true }; }
+      if (r.aprovado) {
+        cartaoAprovado = true;
+      } else if (r.pendente) {
+        // Raro (análise do Mercado Pago): fica esperando; o aviso do Mercado Pago libera ou cancela o pedido
+      } else {
+        try { await fs.apagar([caminho]); } catch (_) {}
+        await devolverPremio();
+        await devolverEstoque();
+        throw new ErroPedido(r.mensagem || 'Não foi possível cobrar no cartão agora. Nada foi cobrado. Tente de novo ou escolha Pix.', r.erro ? 502 : 402);
+      }
+    }
     if (criado) { try { await fs.apagar([`lojas/${lojaId}/carrinhos/${whatsapp}`]); } catch (_) {} }
     // (a baixa do estoque agora acontece antes de gravar: ver reservarEstoque)
     // Ficha do cliente (CRM da loja): só dados do último pedido + contadores, sem histórico duplicado
@@ -699,8 +748,11 @@ async function criarPedidoSeguro(request, env) {
         });
       } catch (err) { console.error('crm', err && err.message); }
     }
-    const final = criado ? pedido : await fs.ler(caminho);
-    return jsonResponse({ id: token, chave: final?.chaveAcomp || null, numeroPedido: final?.numeroPedido, totalCentavos: final?.totalCentavos, duplicado: !criado, aguardandoPix: criado ? pixOnline : final?.status === 'aguardando_pagamento', agendado: Boolean(final?.agendadoPara) }, criado ? 201 : 200);
+    const final = criado && !cartaoOnline ? pedido : await fs.ler(caminho);
+    const esperando = final?.status === 'aguardando_pagamento';
+    return jsonResponse({ id: token, chave: final?.chaveAcomp || null, numeroPedido: final?.numeroPedido, totalCentavos: final?.totalCentavos, duplicado: !criado,
+      aguardandoPix: esperando && final?.formaPagamento === 'pix', aguardandoCartao: esperando && final?.pagamentoOnline === 'cartao',
+      pagoCartao: criado ? cartaoAprovado : final?.pagamentoOnline === 'cartao' && final?.pagamentoStatus === 'aprovado', agendado: Boolean(final?.agendadoPara) }, criado ? 201 : 200);
   } catch (err) {
     // Erro inesperado no meio: devolve o que já tinha sido reservado (prêmio, cupom, cashback, vaga, estoque)
     if (aoFalhar) { try { await aoFalhar(); } catch (_) {} }
@@ -1467,6 +1519,113 @@ async function criarCobrancaPix(env, fs, lojaId, pedidoId, pedido, loja, origem)
   return { mpId: String(pag.id), qrCode: dados.qr_code, qrBase64: dados.qr_code_base64 || null, expiraEm: expira, status: pag.status || 'pending' };
 }
 
+// =====================================================================
+// 💳 CARTÃO DE CRÉDITO ONLINE — MERCADO PAGO DA LOJA (mesma conta do Pix automático).
+// O formulário do Mercado Pago (no navegador do cliente) transforma o cartão num token de uso único;
+// aqui só chega esse token. A cobrança é na hora (binary_mode: aprova ou recusa, sem "em análise"
+// na maioria das vezes), à vista (1x). Aprovado: o pedido vai para a cozinha já pago.
+// =====================================================================
+const RE_CHAVE_PUBLICA_MP = /^(APP_USR|TEST)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function cartaoOnlineLigado(loja, env) {
+  return Boolean(env && env.MP_CHAVE && loja && loja.pixOnline === true && loja.cartaoOnline === true && RE_CHAVE_PUBLICA_MP.test(String(loja.mpPublicKey || '')));
+}
+const RECUSAS_CARTAO = {
+  cc_rejected_bad_filled_card_number: 'Confira o número do cartão.',
+  cc_rejected_bad_filled_date: 'Confira a validade do cartão.',
+  cc_rejected_bad_filled_security_code: 'Confira o código de segurança (CVV) do cartão.',
+  cc_rejected_bad_filled_other: 'Confira os dados do cartão.',
+  cc_rejected_insufficient_amount: 'O cartão não tem limite suficiente.',
+  cc_rejected_call_for_authorize: 'O banco pediu para você autorizar esta compra. Fale com o banco do cartão ou use outro cartão.',
+  cc_rejected_card_disabled: 'O cartão está bloqueado ou ainda não foi ativado. Fale com o banco ou use outro cartão.',
+  cc_rejected_duplicated_payment: 'Já existe um pagamento igual feito agora há pouco. Confira antes de tentar de novo.',
+  cc_rejected_max_attempts: 'Muitas tentativas com este cartão. Use outro cartão ou pague com Pix.',
+  cc_rejected_high_risk: 'A análise de segurança do Mercado Pago recusou o pagamento. Use outro cartão ou pague com Pix.',
+  cc_rejected_blacklist: 'Este cartão não pode ser usado. Use outro cartão ou pague com Pix.',
+  cc_rejected_card_type_not_allowed: 'Este tipo de cartão não é aceito. Use um cartão de crédito.'
+};
+function mensagemRecusaCartao(detalhe) {
+  return `${RECUSAS_CARTAO[String(detalhe || '')] || 'O cartão foi recusado.'} Nada foi cobrado.`;
+}
+async function buscarPagamentoPorReferencia(token, ref) {
+  const d = await chamarMP(token, `/v1/payments/search?external_reference=${encodeURIComponent(ref)}&sort=date_created&criteria=desc`);
+  return (d && Array.isArray(d.results) && d.results[0]) || null;
+}
+// Devolve no cartão (total ou parte). O Mercado Pago devolve para o mesmo cartão que pagou.
+async function estornarNoMP(token, mpId, centavos = null) {
+  return chamarMP(token, `/v1/payments/${encodeURIComponent(mpId)}/refunds`, {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': `estorno-${mpId}-${centavos == null ? 'total' : centavos}` },
+    body: JSON.stringify(centavos == null ? {} : { amount: Math.round(centavos) / 100 })
+  });
+}
+async function cobrarCartao(env, fs, lojaId, pedidoId, pedido, loja, origem, c) {
+  const token = await tokenDaLoja(env, fs, lojaId);
+  const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
+  const ref = `${lojaId}:${pedidoId}`;
+  const nomes = String(pedido.clienteNome || 'Cliente').trim().split(/\s+/);
+  const fone = String(pedido.clienteWhatsapp || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  const ep = pedido.enderecoPartes || {};
+  const corpo = {
+    transaction_amount: Math.round(pedido.totalCentavos) / 100,
+    token: c.token,
+    description: `Pedido #${pedido.numeroPedido} - ${String((loja && loja.nome) || 'Delivery').slice(0, 60)}`,
+    installments: 1,
+    payment_method_id: c.metodo,
+    ...(c.emissor ? { issuer_id: Number(c.emissor) } : {}),
+    payer: { email: c.email, identification: { type: c.docTipo, number: c.docNumero } },
+    external_reference: ref,
+    notification_url: `${origem}/api/mp/webhook?loja=${encodeURIComponent(lojaId)}`,
+    binary_mode: true,
+    capture: true,
+    additional_info: {
+      items: (pedido.itens || []).slice(0, 30).map(i => ({ id: String(i.produtoId || '').slice(0, 60), title: String(i.nome || 'Item').slice(0, 120), quantity: Number(i.quantidade) || 1, unit_price: (Number(i.unitarioCentavos) || 0) / 100 })),
+      payer: { first_name: nomes[0].slice(0, 40), ...(nomes.length > 1 ? { last_name: nomes.slice(1).join(' ').slice(0, 60) } : {}),
+        ...(fone.length >= 10 ? { phone: { area_code: fone.slice(0, 2), number: fone.slice(2) } } : {}) },
+      ...(pedido.tipoEntrega === 'entrega' && ep.rua ? { shipments: { receiver_address: {
+        street_name: String(ep.rua).slice(0, 120), street_number: String(ep.numero || 's/n').slice(0, 10),
+        ...(String(ep.cep || '').replace(/\D/g, '').length === 8 ? { zip_code: String(ep.cep).replace(/\D/g, '') } : {}) } } } : {})
+    }
+  };
+  let pag;
+  try {
+    pag = await chamarMP(token, '/v1/payments', {
+      method: 'POST',
+      headers: { 'X-Idempotency-Key': `cartao-${pedidoId}-${c.token.slice(0, 24)}`, ...(c.sessao ? { 'X-meli-session-id': c.sessao } : {}) },
+      body: JSON.stringify(corpo)
+    });
+  } catch (err) {
+    // A resposta pode ter se perdido no caminho: confere se o pagamento chegou a ser criado antes de dizer que falhou
+    pag = await buscarPagamentoPorReferencia(token, ref).catch(() => null);
+    if (!pag) {
+      const recusouDados = / 400:/.test(String(err && err.message));
+      return recusouDados ? { mensagem: 'O Mercado Pago não aceitou os dados do cartão. Confira e tente de novo. Nada foi cobrado.' } : { erro: true };
+    }
+  }
+  const mpId = String(pag.id);
+  const valorOk = Math.round(Number(pag.transaction_amount) * 100) === Math.round(Number(pedido.totalCentavos));
+  if (pag.status === 'approved' && valorOk) {
+    const final4 = String((pag.card && pag.card.last_four_digits) || '');
+    const cartao = { mpId, bandeira: String(pag.payment_method_id || c.metodo).slice(0, 30), final: /^\d{4}$/.test(final4) ? final4 : null };
+    try {
+      await fs.atualizar(caminho, { status: pedido.agendadoPara ? 'agendado' : 'novo', pagoEm: new Date(), pagamentoStatus: 'aprovado', pagamentoMpId: mpId, cartao });
+    } catch (err) {
+      console.error('cartao gravar', err && err.message);
+      await estornarNoMP(token, mpId).catch(e => console.error('cartao estorno', e && e.message));
+      return { erro: true, mensagem: 'Não conseguimos registrar o pedido. A cobrança foi devolvida ao cartão. Tente de novo em instantes.' };
+    }
+    return { aprovado: true };
+  }
+  if (pag.status === 'approved') {
+    await estornarNoMP(token, mpId).catch(e => console.error('cartao estorno', e && e.message));
+    return { mensagem: 'O valor cobrado não bateu com o pedido e foi devolvido ao cartão. Tente de novo.' };
+  }
+  if (['in_process', 'pending', 'authorized'].includes(pag.status)) {
+    await fs.atualizar(caminho, { cartao: { mpId, pendente: true, bandeira: String(pag.payment_method_id || c.metodo).slice(0, 30) } });
+    return { pendente: true };
+  }
+  return { mensagem: mensagemRecusaCartao(pag.status_detail) };
+}
+
 // Confere o pagamento DIRETO no Mercado Pago (não confia no que chega de fora) e atualiza o pedido
 async function sincronizarPagamento(env, fs, lojaId, mpId) {
   const token = await tokenDaLoja(env, fs, lojaId);
@@ -1476,11 +1635,21 @@ async function sincronizarPagamento(env, fs, lojaId, mpId) {
   const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
   const pedido = await fs.ler(caminho);
   if (!pedido || pedido.status !== 'aguardando_pagamento') return { pedidoId, status: pedido && pedido.status };
+  // Cartão: só vale o aviso do pagamento que está no pedido (uma tentativa recusada antes, com o mesmo número de pedido, não cancela a nova)
+  const doCartao = pedido.pagamentoOnline === 'cartao';
+  if (doCartao && !(pedido.cartao && pedido.cartao.mpId === String(mpId))) return { pedidoId, status: pedido.status, ignorado: true };
   const valorOk = Math.round(Number(pag.transaction_amount) * 100) === Math.round(Number(pedido.totalCentavos));
   if (pag.status === 'approved' && valorOk) {
     const depois = pedido.agendadoPara ? 'agendado' : 'novo';
-    await fs.atualizar(caminho, { status: depois, pagoEm: new Date(), pagamentoStatus: 'aprovado', pagamentoMpId: String(mpId) });
+    await fs.atualizar(caminho, { status: depois, pagoEm: new Date(), pagamentoStatus: 'aprovado', pagamentoMpId: String(mpId),
+      ...(doCartao ? { cartao: { ...pedido.cartao, pendente: false } } : {}) });
     return { pedidoId, status: depois, pago: true };
+  }
+  if (pag.status === 'approved' && !valorOk && doCartao) {
+    await estornarNoMP(token, mpId).catch(e => console.error('cartao estorno', e && e.message));
+    await fs.atualizar(caminho, { status: 'cancelado', motivoCancelamento: 'Valor do cartão diferente do pedido (devolvido)', canceladoEm: new Date() });
+    try { await devolverPedidoCancelado(fs, lojaId, await fs.ler(`lojas/${lojaId}`), pedidoId); } catch (err) { console.error('devolver cartao', err && err.message); }
+    return { pedidoId, status: 'cancelado' };
   }
   if (pag.status === 'approved' && !valorOk) {
     const pagoCentavos = Math.round(Number(pag.transaction_amount) * 100) || 0;
@@ -1490,7 +1659,7 @@ async function sincronizarPagamento(env, fs, lojaId, mpId) {
     return { pedidoId, status: 'aguardando_pagamento', divergente: true, pagoCentavos };
   }
   if (['cancelled', 'rejected', 'expired'].includes(pag.status)) {
-    await fs.atualizar(caminho, { status: 'cancelado', motivoCancelamento: 'Pix não foi pago a tempo', canceladoEm: new Date() });
+    await fs.atualizar(caminho, { status: 'cancelado', motivoCancelamento: doCartao ? 'Pagamento no cartão recusado' : 'Pix não foi pago a tempo', canceladoEm: new Date() });
     try { await devolverPedidoCancelado(fs, lojaId, await fs.ler(`lojas/${lojaId}`), pedidoId); } catch (err) { console.error('devolver pix', err && err.message); }
     return { pedidoId, status: 'cancelado' };
   }
@@ -1707,12 +1876,25 @@ async function configMercadoPago(request, env) {
       throw new ErroPedido('Por segurança, digite sua senha de novo para mexer na conta que recebe o Pix.', 428);
     }
     if (corpo.acao === 'status') {
+      const [seg, loja] = await Promise.all([fs.ler(caminhoSeg), fs.ler(`lojas/${lojaId}`)]);
+      return jsonResponse({ conectado: Boolean(seg && seg.token), conta: (seg && seg.conta) || null, atualizadoEm: (seg && seg.atualizadoEm) || null,
+        cartaoOnline: Boolean(loja && loja.cartaoOnline), chavePublica: (loja && loja.mpPublicKey) || null });
+    }
+    // 💳 Cartão online: liga/desliga e guarda a chave pública (Public Key) da MESMA conta do Access Token.
+    // A chave pública não é segredo (vai para a página do cliente). Não precisa da senha: ela não muda quem recebe.
+    if (corpo.acao === 'cartao') {
       const seg = await fs.ler(caminhoSeg);
-      return jsonResponse({ conectado: Boolean(seg && seg.token), conta: (seg && seg.conta) || null, atualizadoEm: (seg && seg.atualizadoEm) || null });
+      if (!seg || !seg.token) throw new ErroPedido('Conecte o Mercado Pago (Pix automático) antes de ligar o cartão.', 409);
+      const ativo = corpo.ativo === true;
+      const chave = String(corpo.chavePublica || '').trim();
+      if (ativo && !RE_CHAVE_PUBLICA_MP.test(chave)) throw new ErroPedido('Chave pública inválida. Copie a "Public Key" da mesma aplicação do Access Token (começa com APP_USR-).');
+      await fs.atualizar(`lojas/${lojaId}`, ativo ? { cartaoOnline: true, mpPublicKey: chave } : { cartaoOnline: false });
+      cacheLojas.clear();
+      return jsonResponse({ ok: true, cartaoOnline: ativo });
     }
     if (corpo.acao === 'desligar') {
       await fs.apagar([caminhoSeg]);
-      await fs.atualizar(`lojas/${lojaId}`, { pixOnline: false });
+      await fs.atualizar(`lojas/${lojaId}`, { pixOnline: false, cartaoOnline: false });
       cacheLojas.clear();
       return jsonResponse({ ok: true });
     }
@@ -3674,7 +3856,7 @@ async function pdvApi(request, env) {
       const linha = (p, extra) => ({ pedidoId: p.id, pedido: nomePed(p), emMs: msDe(p.criadoEm), totalCentavos: n(p.totalCentavos),
         operador: p.operadorNome || nomeUid(p.operadorId), turnoId: p.turnoId || null, ...extra });
       const turnosPer = await fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(deMs - 86400000), new Date(ateMs), 1000).catch(() => []);
-      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [] };
+      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [] };
       for (const t of turnosPer) if (t.status === 'fechado' && !t.chaveFechamento) out.turnosSemSelo.push({ turnoId: t.id, emMs: t.abertoEm ? new Date(t.abertoEm).getTime() : null, operador: t.operadorNome || nomeUid(t.operadorId), terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null });
       for (const p of pedidos) {
         if (p.status === 'cancelado') {
@@ -3682,6 +3864,11 @@ async function pdvApi(request, env) {
             comPin: Boolean(p.canceladoComPin), estornado: Boolean(p.estornado), emRota: Boolean(p.canceladoEmRota), canceladoEmMs: msDe(p.canceladoEm) }));
           // Pago por Pix aprovado e depois cancelado: o cliente precisa receber de volta (o app não devolve sozinho)
           const pixPago = p.formaPagamento === 'pix' && p.pagamentoStatus === 'aprovado';
+          // Pago no cartão online e cancelado: o dono devolve no cartão por aqui (o Mercado Pago faz o estorno)
+          if (p.pagamentoOnline === 'cartao' && p.pagamentoStatus === 'aprovado') {
+            if (p.devolucaoCartao) out.cartaoDevolvidos.push(linha(p, { devolvido: { valorCentavos: n(p.devolucaoCartao.valorCentavos), em: p.devolucaoCartao.em || null, por: p.devolucaoCartao.porNome || nomeUid(p.devolucaoCartao.por), obs: null } }));
+            else out.cartaoADevolver.push(linha(p, { valorPagoCentavos: n(p.totalCentavos), final: (p.cartao && p.cartao.final) || null }));
+          }
           if (pixPago) {
             if (p.devolucaoPix) out.pixDevolvidos.push(linha(p, { devolvido: { valorCentavos: n(p.devolucaoPix.valorCentavos), em: p.devolucaoPix.em || null, por: p.devolucaoPix.porNome || nomeUid(p.devolucaoPix.por), obs: p.devolucaoPix.obs || null } }));
             else out.pixADevolver.push(linha(p, { valorPagoCentavos: n(p.valorPagoCentavos) || n(p.totalCentavos) }));
@@ -3774,6 +3961,30 @@ async function pdvApi(request, env) {
       await fs.atualizar(caminho, { devolucaoPix });
       await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_PIX', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago, obs: devolucaoPix.obs } });
       return jsonResponse({ ok: true });
+    }
+
+    // 💳 Devolver no cartão (pedido pago no cartão online e cancelado): o Mercado Pago devolve ao mesmo cartão
+    if (acao === 'devolucaoCartao') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono devolve pagamento no cartão.', 403);
+      if (!env.MP_CHAVE) throw new ErroPedido('Indisponível no momento.', 503);
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9_-]{6,60}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+      const caminho = `${base}/pedidos/${pedidoId}`;
+      const p = await fs.ler(caminho);
+      if (!p) throw new ErroPedido('Pedido não encontrado.', 404);
+      if (p.status !== 'cancelado' || p.pagamentoOnline !== 'cartao' || p.pagamentoStatus !== 'aprovado' || !(p.cartao && p.cartao.mpId)) throw new ErroPedido('Só pedido cancelado e pago no cartão online.', 409);
+      if (p.devolucaoCartao) throw new ErroPedido('Este pagamento já foi devolvido.', 409);
+      const pago = Number(p.totalCentavos) || 0;
+      const valor = corpo.valorCentavos == null ? pago : Math.round(Number(corpo.valorCentavos));
+      if (!(valor > 0 && valor <= pago)) throw new ErroPedido('Valor a devolver inválido.');
+      const tokenMp = await tokenDaLoja(env, fs, lojaId);
+      let est;
+      try { est = await estornarNoMP(tokenMp, p.cartao.mpId, valor === pago ? null : valor); }
+      catch (err) { console.error('devolucaoCartao', err && err.message); throw new ErroPedido('O Mercado Pago não fez a devolução agora. Tente de novo ou devolva pelo app do Mercado Pago.', 502); }
+      const devolucaoCartao = { valorCentavos: valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, mpEstornoId: est && est.id != null ? String(est.id) : null };
+      await fs.atualizar(caminho, { devolucaoCartao });
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CARTAO', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago } });
+      return jsonResponse({ ok: true, valorCentavos: valor });
     }
 
     if (acao === 'dinheiro') {

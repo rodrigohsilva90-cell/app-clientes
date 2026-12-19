@@ -62,7 +62,7 @@ export async function abrirConfigPix() {
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
     <div class="card cfg-janela">
-      ${cabecalhoCfg('💳', 'Pix automático', 'O cliente paga pelo QR na hora e o dinheiro cai no seu Mercado Pago.')}
+      ${cabecalhoCfg('💳', 'Pix automático e cartão online', 'O cliente paga na hora (QR do Pix ou cartão de crédito) e o dinheiro cai no seu Mercado Pago.')}
       <div class="cfg-rolagem"><div id="pix-conteudo"><p class="cfg-ajuda">Carregando...</p></div></div>
     </div>`;
   document.body.appendChild(overlay);
@@ -82,6 +82,15 @@ export async function abrirConfigPix() {
           <p class="cfg-ajuda">Cliente que já comprou antes continua podendo pagar na entrega. Retirada no balcão não é afetada.</p>
           <button class="btn-primary" type="button" id="at-salvar" style="margin-top:10px;">💾 Salvar proteção</button>
         </div>
+        <div class="cfg-bloco">
+          <p class="cfg-secao" style="margin-top:12px;">💳 Cartão de crédito online</p>
+          ${chaveCfg('', st.cartaoOnline, 'Aceitar cartão de crédito no site', 'O cliente paga à vista no crédito na hora do pedido, pela mesma conta Mercado Pago do Pix. O pedido chega no balcão já pago.', 'id="ct-ativo"')}
+          <label for="ct-chave">Public Key (chave pública) de produção</label>
+          <input id="ct-chave" type="text" autocomplete="off" spellcheck="false" placeholder="APP_USR-..." value="${esc(st.chavePublica || '')}" />
+          <p class="cfg-ajuda">No Mercado Pago (mercadopago.com.br/developers), abra a <strong>mesma aplicação</strong> do Access Token → <strong>Credenciais de produção</strong> e copie a <strong>Public Key</strong>. Ela não é segredo: aparece na página do cliente.</p>
+          <p class="cfg-ajuda">A taxa do cartão e o prazo para o dinheiro cair são os do Mercado Pago (veja no app deles). Pedido cancelado: devolva no cartão em Relatórios › Exceções.</p>
+          <button class="btn-primary" type="button" id="ct-salvar" style="margin-top:10px;">💾 Salvar cartão online</button>
+        </div>
         <div class="cfg-acoes">
           <button class="btn-outline-sm" type="button" id="pix-trocar">🔁 Trocar conta / token</button>
           <button class="btn-outline-sm gc-perigo" type="button" id="pix-desligar">Desligar Pix automático</button>
@@ -95,10 +104,24 @@ export async function abrirConfigPix() {
         catch (err) { console.error(err); showToast('Não foi possível salvar.'); }
         e.target.disabled = false;
       };
+      box.querySelector('#ct-salvar').onclick = async (e) => {
+        const ativo = box.querySelector('#ct-ativo').checked;
+        const chavePublica = box.querySelector('#ct-chave').value.trim();
+        if (ativo && !/^(APP_USR|TEST)-[0-9a-f-]{36}$/.test(chavePublica)) { showToast('Cole a Public Key (começa com APP_USR-).', 6000); return; }
+        e.target.disabled = true;
+        try {
+          await chamar({ acao: 'cartao', ativo, chavePublica });
+          AppState.lojaDados.cartaoOnline = ativo;
+          if (ativo) AppState.lojaDados.mpPublicKey = chavePublica;
+          st.cartaoOnline = ativo; st.chavePublica = chavePublica;
+          showToast(ativo ? '💳 Cartão online ligado! Faça um pedido de teste.' : 'Cartão online desligado.');
+        } catch (err) { showToast(err.message, 6000); }
+        e.target.disabled = false;
+      };
       box.querySelector('#pix-trocar').onclick = () => desenhar({ conectado: false, trocando: true });
       box.querySelector('#pix-desligar').onclick = async () => {
-        if (!confirm('Desligar o Pix automático? O Pix volta a ser combinado na entrega.')) return;
-        try { await chamar({ acao: 'desligar' }); AppState.lojaDados.pixOnline = false; showToast('Pix automático desligado.'); desenhar({ conectado: false }); }
+        if (!confirm(`Desligar o Pix automático? O Pix volta a ser combinado na entrega.${st.cartaoOnline ? ' O cartão online também desliga.' : ''}`)) return;
+        try { await chamar({ acao: 'desligar' }); AppState.lojaDados.pixOnline = false; AppState.lojaDados.cartaoOnline = false; showToast('Pix automático desligado.'); desenhar({ conectado: false }); }
         catch (err) { showToast(err.message); }
       };
       return;

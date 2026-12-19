@@ -1,0 +1,27 @@
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import fs from 'fs';
+const env = await initializeTestEnvironment({ projectId: 'demo-regras', firestore: { rules: fs.readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8089 } });
+await env.withSecurityRulesDisabled(async (c) => {
+  const db = c.firestore();
+  await setDoc(doc(db, 'lojas/L1'), { nome: 'Loja', pixOnline: true });
+  await setDoc(doc(db, 'lojas/L1/equipe/dono1'), { papel: 'dono' });
+  await setDoc(doc(db, 'lojas/L1/equipe/bal1'), { papel: 'balcao' });
+  await setDoc(doc(db, 'lojas/L1/pedidos/c1'), { status: 'cancelado', totalCentavos: 3500, formaPagamento: 'credito', pagamentoStatus: 'aprovado', pagamentoOnline: 'cartao', cartao: { mpId: '1', final: '4242' } });
+  await setDoc(doc(db, 'lojas/L1/pedidos/c2'), { status: 'novo', totalCentavos: 3500, formaPagamento: 'credito', pagamentoStatus: 'aprovado', pagamentoOnline: 'cartao', cartao: { mpId: '2' } });
+});
+const dono = env.authenticatedContext('dono1').firestore();
+const bal = env.authenticatedContext('bal1').firestore();
+let ok = 0, f = 0;
+const t = async (nome, p) => { try { await p; ok++; console.log('✔', nome); } catch (e) { f++; console.log('✘', nome, e.message); } };
+await t('dono não liga o cartão online direto no banco', assertFails(updateDoc(doc(dono, 'lojas/L1'), { cartaoOnline: true })));
+await t('dono não troca a chave pública direto no banco', assertFails(updateDoc(doc(dono, 'lojas/L1'), { mpPublicKey: 'APP_USR-x' })));
+await t('dono continua mudando o nome da loja', assertSucceeds(updateDoc(doc(dono, 'lojas/L1'), { nome: 'Loja 2' })));
+await t('balcão não marca devolução de cartão no banco', assertFails(updateDoc(doc(bal, 'lojas/L1/pedidos/c1'), { devolucaoCartao: { valorCentavos: 3500 } })));
+await t('dono não marca devolução de cartão no banco', assertFails(updateDoc(doc(dono, 'lojas/L1/pedidos/c1'), { devolucaoCartao: { valorCentavos: 3500 } })));
+await t('balcão não muda os dados do cartão do pedido', assertFails(updateDoc(doc(bal, 'lojas/L1/pedidos/c2'), { cartao: { mpId: '9' } })));
+await t('balcão ainda aceita o pedido pago no cartão', assertSucceeds(updateDoc(doc(bal, 'lojas/L1/pedidos/c2'), { status: 'preparo' })));
+await t('balcão não cria venda dizendo que é cartão online', assertFails(setDoc(doc(bal, 'lojas/L1/pedidos/c3'), { status: 'novo', totalCentavos: 100, formaPagamento: 'credito', pagamentoOnline: 'cartao', operadorId: 'bal1' })));
+console.log(`\n${ok} de ${ok + f} conferências certas`);
+await env.cleanup();
+if (f) process.exit(1);

@@ -502,6 +502,8 @@ const entregasNaLoja = () => pedidosAbertos.filter(p => p.tipoEntrega === 'entre
 const etapaEntrega = (p) => (p.status === 'novo' ? 'novo' : liberadoMotoboy(p) ? 'pronto' : 'preparo');
 
 const nomeCurto = (t) => String(t.nome || t.id).split(' - ')[0];
+// Abrir com R$ 0,00 de troco é válido (gaveta vazia), mas pede confirmação para não abrir zerado sem querer
+const confirmarGavetaVazia = () => confirm('Abrir o caixa com a gaveta vazia (R$ 0,00 de troco)?\n\nSe tiver dinheiro de troco na gaveta, toque em Cancelar e digite o valor.');
 // Caixa extra com turno aberto por outra pessoa: só ela vende ali (sessão única por operador)
 function turnoDeOutro() {
   if (!terminal || terminal.principal || !turnoTerminal || !turnoTerminal.operadorId || !auth.currentUser) return null;
@@ -509,21 +511,35 @@ function turnoDeOutro() {
 }
 
 // Abre o turno pelo servidor (número do turno, sessão única, auditoria). Sem internet, o caixa principal abre pelo aparelho.
+// Fundo sugerido ao abrir: o que ficou na gaveta no último fechamento deste caixa; sem fechamento anterior, o fundo padrão da loja
+async function fundoSugerido() {
+  let v = null;
+  try { v = await lerBastao(terminal.principal ? [terminal.id, 'painel'] : [terminal.id]); } catch (_) {}
+  if (v != null) return { centavos: v, bastao: v };
+  const padrao = Number(AppState.lojaDados && AppState.lojaDados.fundoTrocoPadraoCentavos) || 0;
+  return { centavos: padrao, bastao: null };
+}
+
 async function abrirTurno(fundoDigitado = null) {
   if (!terminal) { showToast('Carregando o caixa... tente de novo em instantes.'); return false; }
   let fundo = 0;
+  let bastao = null;
   if (fundoDigitado !== null) fundo = terminal.possuiGavetaDinheiro ? fundoDigitado : 0;
   else if (terminal.possuiGavetaDinheiro) {
-    const t = prompt(`Abrir ${nomeCurto(terminal)}\n\nQuanto há de dinheiro na gaveta para troco? (R$)`, '0,00');
+    const sug = await fundoSugerido();
+    bastao = sug.bastao;
+    const t = prompt(`Abrir ${nomeCurto(terminal)}\n\nQuanto há de dinheiro na gaveta para troco? (R$)${bastao != null ? `\n\nO último fechamento deixou ${formatarCentavos(bastao)} na gaveta.` : ''}`, (sug.centavos / 100).toFixed(2).replace('.', ','));
     if (t === null) return false;
     fundo = paraCentavos(t);
     if (fundo === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
+    if (fundo === 0 && !confirmarGavetaVazia()) return false;
   }
   try {
     const d = await apiPdv({ acao: 'abrirTurno', fundoTrocoCentavos: fundo });
     terminal.turnoAtivoId = d.turnoId;
     if (!terminal.principal) { turnoTerminal = { id: d.turnoId, numeroTurno: d.numeroTurno, fundoTrocoCentavos: fundo, operadorId: auth.currentUser ? auth.currentUser.uid : null, operadorNome: ctx.nome || null }; atualizarEstado(); }
     showToast(d.recuperado ? 'Turno recuperado: continue de onde parou.' : `Caixa aberto! Turno #${String(d.numeroTurno || '').padStart(2, '0')}. Bom trabalho.`, 4000);
+    if (!d.recuperado && bastao != null && bastao !== fundo && d.turnoId) registrarPassagem(d.turnoId, bastao, fundo);
     focarBusca();
     return true;
   } catch (err) {
@@ -2116,10 +2132,11 @@ function mostrarPortao() {
   if (!f) return;
   (f.fundo || f.pin || f.querySelector('button')).focus();
   // Passagem de bastão: já traz o fundo que ficou na gaveta no último fechamento deste caixa
+  // Sem fechamento anterior: sugere o fundo padrão da loja (⚙ Caixa e taxas), se houver
   let bastao = null;
-  if (f.fundo) lerBastao(terminal.principal ? [terminal.id, 'painel'] : [terminal.id]).then((v) => {
-    bastao = v;
-    if (v != null && f.fundo.isConnected && !f.fundo.value.trim()) { f.fundo.value = (v / 100).toFixed(2).replace('.', ','); f.fundo.select(); }
+  if (f.fundo) fundoSugerido().then((sug) => {
+    bastao = sug.bastao;
+    if ((sug.bastao != null || sug.centavos > 0) && f.fundo.isConnected && !f.fundo.value.trim()) { f.fundo.value = (sug.centavos / 100).toFixed(2).replace('.', ','); f.fundo.select(); }
   }).catch(() => {});
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -2129,6 +2146,7 @@ function mostrarPortao() {
     if (f.fundo) {
       fundo = f.fundo.value.trim() ? paraCentavos(f.fundo.value) : 0;
       if (fundo === null) { erro.textContent = 'Valor do fundo inválido. Ex.: 100,00'; return; }
+      if (fundo === 0 && !confirmarGavetaVazia()) { f.fundo.focus(); return; }
     }
     if (f.pin) {
       const pin = f.pin.value.trim();

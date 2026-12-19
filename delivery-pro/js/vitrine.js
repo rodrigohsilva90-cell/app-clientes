@@ -1315,10 +1315,17 @@ function abrirModalCheckout() {
     <label style="${rotulo}" for="chk-cpf">CPF ou CNPJ na nota <small style="font-weight:400; color:var(--text-muted);">(opcional, para a Nota Fiscal Paulista)</small></label>
     <input id="chk-cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Deixe em branco se não quiser" value="${esc(mascaraDigitando(cpfNotaDigitado))}" style="${campo}" />` : ''}
 
-    <div class="chk-tipo chk-pag ck2-quad" id="chk-pagamento">
-      ${[['pix', '💠', 'Pix'], ['cartao_entrega', '💳', 'Cartão'], ['dinheiro', '💵', 'Dinheiro']].map(([v, i, t]) => `<label><input type="radio" name="chk-pag" value="${v}" ${(rascunho.pagamento || 'pix') === v ? 'checked' : ''} /><span class="chk-pag-ic">${i}</span>${t}</label>`).join('')}
+    <div class="chk-tipo chk-pag ck2-quad${cartaoOnlineLigado(loja) ? ' chk-pag-4' : ''}" id="chk-pagamento">
+      ${[['pix', '💠', 'Pix'], ...(cartaoOnlineLigado(loja) ? [['cartao_online', '💳', 'Cartão online']] : []), ['cartao_entrega', '💳', cartaoOnlineLigado(loja) ? 'Cartão na entrega' : 'Cartão'], ['dinheiro', '💵', 'Dinheiro']].map(([v, i, t]) => `<label><input type="radio" name="chk-pag" value="${v}" ${(rascunho.pagamento || 'pix') === v ? 'checked' : ''} /><span class="chk-pag-ic">${i}</span>${t}</label>`).join('')}
     </div>
     <p class="gc-dica chk-pag-dica" id="chk-pag-dica"></p>
+    ${cartaoOnlineLigado(loja) ? `
+    <div id="box-cartao" class="hidden chk-cartao">
+      <label for="chk-cartao-email" style="${rotulo}">E-mail para o comprovante do cartão</label>
+      <input id="chk-cartao-email" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="voce@email.com" value="${esc(rascunho.emailCartao || '')}" style="${campo}" />
+      <div id="chk-cartao-form" class="chk-cartao-form"><p class="gc-dica">Carregando o formulário seguro do Mercado Pago...</p></div>
+      <p class="gc-dica chk-cartao-nota">🔒 À vista, no crédito. Os dados do cartão vão direto para o Mercado Pago: a loja não vê o número do cartão.</p>
+    </div>` : ''}
 
     <div id="box-troco" class="hidden" style="margin-bottom:10px;">
       <label for="chk-troco" style="${rotulo}">Troco para quanto? (R$)</label>
@@ -1391,6 +1398,7 @@ function abrirModalCheckout() {
   const DICA_PAG = {
     pix: loja.pixOnline ? 'Você paga agora pelo QR Code e a aprovação é automática.' : (pixComQr ? 'O QR Code com o valor aparece logo depois do pedido.' : 'A loja combina o Pix com você.'),
     cartao_entrega: 'Na maquininha, na entrega ou na retirada.',
+    cartao_online: 'Você paga agora no cartão de crédito e o pedido vai para a loja já pago.',
     dinheiro: 'Na entrega ou na retirada.'
   };
   const desenharSeguro = () => {
@@ -1399,6 +1407,11 @@ function abrirModalCheckout() {
   };
   selPag.onchange = () => {
     document.getElementById('box-troco').classList.toggle('hidden', selPag.value !== 'dinheiro');
+    const boxCartao = document.getElementById('box-cartao');
+    if (boxCartao) {
+      boxCartao.classList.toggle('hidden', selPag.value !== 'cartao_online');
+      if (selPag.value === 'cartao_online') abrirFormularioCartao(loja, () => totalAtual);
+    }
     document.getElementById('chk-pag-dica').textContent = DICA_PAG[selPag.value] || '';
     desenharSeguro();
   };
@@ -1431,7 +1444,8 @@ function abrirModalCheckout() {
       destino
     };
     rascunho = { ...rascunho, ...dados, lembrar: lembrar(),
-      observacao: document.getElementById('chk-obs').value, pagamento: selPag.value, troco: document.getElementById('chk-troco').value };
+      observacao: document.getElementById('chk-obs').value, pagamento: selPag.value, troco: document.getElementById('chk-troco').value,
+      emailCartao: document.getElementById('chk-cartao-email') ? document.getElementById('chk-cartao-email').value.trim() : '' };
     return dados;
   }
 
@@ -2035,12 +2049,28 @@ function abrirModalCheckout() {
     }
     const docNota = document.getElementById('chk-cpf') ? lerDocumento(document.getElementById('chk-cpf').value) : { ok: true, vazio: true };
     if (!docNota.ok) falta.push({ id: 'chk-cpf', rotulo: 'CPF/CNPJ', msg: docNota.erro + ' Ou deixe em branco.' });
+    const emailCartao = pagamento === 'cartao_online' && document.getElementById('chk-cartao-email') ? document.getElementById('chk-cartao-email').value.trim() : '';
+    if (pagamento === 'cartao_online' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailCartao)) falta.push({ id: 'chk-cartao-email', rotulo: 'E-mail do cartão', msg: 'Escreva um e-mail para o comprovante do cartão.' });
     if (mostrarFaltando(falta)) return;
     const dadosCliente = guardarCampos();
 
     const btn = document.getElementById('btn-enviar-pedido');
     btn.disabled = true;
-    btn.textContent = 'Enviando pedido...';
+    btn.textContent = pagamento === 'cartao_online' ? 'Conferindo o cartão...' : 'Enviando pedido...';
+
+    // 💳 Cartão online: o formulário do Mercado Pago gera um código de uso único (o número do cartão não vem para cá)
+    let cartao = null;
+    if (pagamento === 'cartao_online') {
+      try { cartao = await lerCartao(emailCartao, docNota.numero || '', totalAtual); }
+      catch (err) {
+        showToast(err.message || 'Confira os dados do cartão.', 6000);
+        document.getElementById('chk-cartao-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        btn.disabled = false;
+        btn.textContent = textoBotao();
+        return;
+      }
+      btn.textContent = 'Cobrando no cartão...';
+    }
 
     const tokenSeguranca = await esperarTurnstile();
     if ((await configPublica()).turnstile && !tokenSeguranca) {
@@ -2075,6 +2105,7 @@ function abrirModalCheckout() {
           ...(verificacaoSalva(whatsapp) ? { verificacao: verificacaoSalva(whatsapp) } : {}),
           ...(agendadoPara() ? { agendadoPara: agendadoPara() } : {}),
           formaPagamento: pagamento,
+          ...(cartao ? { cartao } : {}),
           trocoParaCentavos,
           observacao: document.getElementById('chk-obs').value.trim().slice(0, 200),
           ...(docNota.numero ? { cpfCnpj: docNota.numero } : {}),
@@ -2092,6 +2123,8 @@ function abrirModalCheckout() {
       }
       if (!resp.ok) {
         showToast(resultado.erro || 'Erro ao enviar pedido. Tente novamente.', 8000);
+        // Cartão recusado: o pedido não foi criado. O cliente corrige ou troca de cartão e envia de novo.
+        if (pagamento === 'cartao_online') document.getElementById('chk-cartao-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         if (/Pix antes da entrega/.test(resultado.erro || '')) { selPag.value = 'pix'; selPag.onchange(); }
         btn.disabled = false;
         btn.textContent = textoBotao();
@@ -2116,7 +2149,7 @@ function abrirModalCheckout() {
       checkoutToken = novoCheckoutToken();
       cpfNotaDigitado = '';
       salvarPedidoLocal(AppState.lojaId, { id: resultado.id, chave: resultado.chave || null, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });
-      showToast(resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : resultado.agendado ? '📅 Pedido agendado! A loja começa a preparar perto da hora.' : 'Pedido enviado com sucesso!', 5000);
+      showToast(resultado.pagoCartao ? '💳 Pagamento aprovado! Pedido enviado à loja.' : resultado.aguardandoCartao ? 'Estamos confirmando o pagamento no cartão.' : resultado.aguardandoPix ? 'Quase lá! Pague o Pix para enviar o pedido à loja.' : resultado.agendado ? '📅 Pedido agendado! A loja começa a preparar perto da hora.' : 'Pedido enviado com sucesso!', 5000);
       // Vai direto para a tela de acompanhamento (o link fica salvo no aparelho).
       // Com Pixel/Analytics aceito, espera um instante para o evento de compra sair.
       setTimeout(() => { window.location.href = `/${AppState.slug}/pedido/${resultado.id}`; }, rastreioLigado() ? 400 : 0);
@@ -2163,4 +2196,79 @@ function abrirEstrelas(loja) {
   const fechar = () => ov.remove();
   ov.querySelector('[data-fechar]').onclick = fechar;
   ov.onclick = (e) => { if (e.target === ov) fechar(); };
+}
+
+// =====================================================================
+// 💳 CARTÃO DE CRÉDITO ONLINE (Mercado Pago da loja)
+// O formulário é o "Card Payment Brick" do próprio Mercado Pago: os campos do cartão ficam dentro dele e
+// o número nunca passa pelo nosso código. Ele devolve um token de uso único que o Worker usa para cobrar.
+// =====================================================================
+export function cartaoOnlineLigado(loja) {
+  return Boolean(loja && loja.pixOnline === true && loja.cartaoOnline === true && /^(APP_USR|TEST)-[0-9a-f-]{36}$/.test(String(loja.mpPublicKey || '')));
+}
+const SDK_MP = 'https://sdk.mercadopago.com/js/v2';
+let sdkMp = null;
+let brickCartao = null;      // { controller, chave, el }
+function carregarSdkMp() {
+  if (window.MercadoPago) return Promise.resolve();
+  if (sdkMp) return sdkMp;
+  sdkMp = new Promise((ok, falhou) => {
+    const sc = document.createElement('script');
+    sc.src = SDK_MP;
+    sc.async = true;
+    sc.onload = () => ok();
+    sc.onerror = () => { sdkMp = null; falhou(new Error('sdk')); };
+    document.head.appendChild(sc);
+  });
+  return sdkMp;
+}
+async function abrirFormularioCartao(loja, totalAgora) {
+  const el = document.getElementById('chk-cartao-form');
+  if (!el) return;
+  // Já montado nesta mesma tela: não monta de novo (o cliente não perde o que digitou)
+  if (brickCartao && brickCartao.el === el && brickCartao.chave === loja.mpPublicKey) return;
+  if (brickCartao && brickCartao.controller) { try { brickCartao.controller.unmount(); } catch (_) {} }
+  brickCartao = { controller: null, chave: loja.mpPublicKey, el, pronto: false };
+  const atual = brickCartao;
+  try {
+    await carregarSdkMp();
+    if (brickCartao !== atual || !document.body.contains(el)) return;
+    el.innerHTML = '';
+    const mp = new window.MercadoPago(loja.mpPublicKey, { locale: 'pt-BR' });
+    atual.controller = await mp.bricks().create('cardPayment', 'chk-cartao-form', {
+      initialization: { amount: Math.max(1, Number(totalAgora()) || 0) / 100 },
+      customization: {
+        visual: { hidePaymentButton: true, style: { theme: 'default' } },
+        paymentMethods: { maxInstallments: 1, minInstallments: 1, types: { excluded: ['debit_card'] } }
+      },
+      callbacks: {
+        onReady: () => { atual.pronto = true; },
+        onSubmit: () => Promise.resolve(),
+        onError: (e) => { console.error('cartao mp', e); }
+      }
+    });
+  } catch (err) {
+    console.error('cartao mp', err);
+    brickCartao = null;
+    if (document.body.contains(el)) el.innerHTML = '<p class="gc-dica">⚠️ Não conseguimos abrir o formulário do cartão agora. Confira a internet ou escolha Pix.</p>';
+  }
+}
+async function lerCartao(email, cpfNota, totalCentavos) {
+  if (!brickCartao || !brickCartao.controller || !brickCartao.pronto) throw new Error('Aguarde o formulário do cartão terminar de carregar.');
+  let d;
+  try { d = await brickCartao.controller.getFormData(); } catch (_) { d = null; }
+  if (!d || !d.token) throw new Error('Confira os dados do cartão: número, validade, código de segurança e nome.');
+  const ident = (d.payer && d.payer.identification) || {};
+  const docNumero = String(ident.number || cpfNota || '').replace(/\D/g, '');
+  const docTipo = String(ident.type || (docNumero.length === 14 ? 'CNPJ' : 'CPF')).toUpperCase();
+  return {
+    token: d.token,
+    paymentMethodId: d.payment_method_id,
+    issuerId: d.issuer_id || null,
+    email: (d.payer && d.payer.email) || email,
+    docTipo,
+    docNumero,
+    totalEsperadoCentavos: totalCentavos,
+    deviceId: window.MP_DEVICE_SESSION_ID || null
+  };
 }

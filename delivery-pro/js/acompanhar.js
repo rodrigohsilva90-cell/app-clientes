@@ -246,6 +246,11 @@ let relogioPix = null;
 let conferirPixTimer = null; // confere no banco a cada 10 s, caso o aviso do Mercado Pago atrase
 let esperavaPix = false; // para avisar (vibrar) quando o Pix for confirmado
 function renderPix(p, box, numero) {
+  // 💳 Cartão online em análise no Mercado Pago (raro): a tela atualiza sozinha quando ele responder
+  if (p.pagamentoOnline === 'cartao') {
+    box.innerHTML = `<h2>Pedido #${numero}</h2><p style="margin-top:8px;">💳 Confirmando o pagamento no cartão... Esta tela atualiza sozinha. Se o cartão for recusado, nada é cobrado.</p>`;
+    return;
+  }
   const expira = p.pix && (p.pix.expiraEm?.toMillis ? p.pix.expiraEm.toMillis() : Date.parse(p.pix.expiraEm));
   if (!p.pix || !p.pix.qrCode) {
     box.innerHTML = `<h2>Pedido #${numero}</h2><p style="margin-top:8px;">⏳ Gerando o Pix...</p>`;
@@ -517,7 +522,8 @@ function renderItens(p) {
   box.classList.remove('hidden');
   const qtd = (p.itens || []).reduce((a, i) => a + (Number(i.quantidade) || 0), 0);
   const formas = { pix: '💠 Pix', dinheiro: '💵 Dinheiro', cartao: '💳 Cartão', cartao_entrega: '💳 Cartão na entrega', cartao_credito: '💳 Crédito', cartao_debito: '💳 Débito' };
-  const forma = formas[p.formaPagamento] || (p.formaPagamento ? `💳 ${esc(p.formaPagamento)}` : '');
+  const forma = p.pagamentoOnline === 'cartao' ? `💳 Cartão online${p.cartao && p.cartao.final ? ` final ${esc(p.cartao.final)}` : ''}`
+    : formas[p.formaPagamento] || (p.formaPagamento ? `💳 ${esc(p.formaPagamento)}` : '');
   box.innerHTML = `
     <div class="ac2-bt"><span class="ac2-n ac2-la" aria-hidden="true">🧾</span><span><b>Seu pedido</b><small>${qtd} ${qtd === 1 ? 'item' : 'itens'} · ${formatarCentavos(p.totalCentavos)}</small></span></div>
     ${(p.itens || []).map(i => `

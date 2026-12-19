@@ -338,6 +338,7 @@ export function excecoes(box) {
   const quem = (x) => x ? ` · ${esc(String(x).split(/\s+/)[0])}` : '';
   const SECOES = [
     ['turnosSemSelo', '🔓 Turno fechado sem selo (fora do relatório Dinheiro)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · aberto ${quando(x.emMs)}`],
+    ['cartaoADevolver', '💳 Cartão online a devolver ao cliente', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorPagoCentavos)} pago no cartão${x.final ? ` final ${esc(x.final)}` : ''} e cancelado${quem(x.operador)} · ${quando(x.emMs)}`],
     ['pixADevolver', '💸 Pix a devolver ao cliente', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorPagoCentavos)} pago por Pix e cancelado${quem(x.operador)} · ${quando(x.emMs)}`],
     ['cancelamentos', '❌ Cancelamentos e estornos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${x.estornado ? ' · estorno' : ''}${x.emRota ? ' · em rota' : ''}${quem(x.por)}${pin(x.comPin)} · ${esc(x.motivo || 'sem motivo')} · ${quando(x.canceladoEmMs || x.emMs)}`],
     ['descontos', '🏷 Descontos', (x) => `Pedido ${esc(x.pedido)} · −${reais(x.descontoCentavos)} de ${reais(x.totalCentavos + x.descontoCentavos)}${quem(x.operador)}${pin(x.comPin)} · ${quando(x.emMs)}`],
@@ -347,6 +348,7 @@ export function excecoes(box) {
     ['precoAbaixo', '📉 Venda abaixo do cardápio', (x) => `Pedido ${esc(x.pedido)} · ${esc(x.item)} por ${reais(x.cobradoCentavos)} (cardápio ${reais(x.cardapioCentavos)})${quem(x.operador)} · ${x.comPin ? '✔ PIN' : '⚠️ sem PIN'}`],
     ['fechamentosDivergentes', '🧾 Caixa que não bateu', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · diferença ${reais(x.diferencaCentavos)}${x.divergenteServidor ? ' · ⚠️ conta do servidor diferente' : ''} · ${quando(x.emMs)}`],
     ['pinErrado', '🔐 PIN do supervisor errado', (x) => `${quem(x.operador).slice(3) || '?'} · ${esc(x.motivo || '')} · ${quando(x.emMs)}`],
+    ['cartaoDevolvidos', '↩ Cartão online já devolvido', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.devolvido.valorCentavos)} devolvido no cartão${quem(x.devolvido.por)}`],
     ['pixDevolvidos', '↩ Pix já devolvidos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.devolvido.valorCentavos)} devolvido${quem(x.devolvido.por)}${x.devolvido.obs ? ` · ${esc(x.devolvido.obs)}` : ''}`]
   ];
   const buscar = async () => {
@@ -360,13 +362,20 @@ export function excecoes(box) {
       const d = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ate.getTime() + 999 });
       const partes = SECOES.filter(([k]) => (d[k] || []).length).map(([k, titulo, fmt]) => `
         <h4 style="margin:14px 0 6px;">${titulo} (${d[k].length})</h4>
-        ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'pixADevolver' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'precoAbaixo' && !x.comPin) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'pixADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Marcar devolvido</button>` : ''}</div>`).join('')}`);
+        ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'pixADevolver' || k === 'cartaoADevolver' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'precoAbaixo' && !x.comPin) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'cartaoADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver-cartao="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Devolver no cartão</button>` : ''}${k === 'pixADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Marcar devolvido</button>` : ''}</div>`).join('')}`);
       lista.innerHTML = (d.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : '') + (partes.join('') || '<p class="gc-dica">Nenhuma exceção neste período. 👍</p>');
       lista.querySelectorAll('[data-selar]').forEach(b => b.onclick = async () => {
         if (!confirm('Selar este turno com a conta do servidor, sem contagem da gaveta? As vendas dele passam a contar no relatório Dinheiro.')) return;
         b.disabled = true;
         try { const r = await apiPdv({ acao: 'selarSemContagem', turnoId: b.dataset.selar }); showToast(`Turno selado: ${reais(r.faturamentoCentavos)} de vendas.`); buscar(); }
         catch (err) { b.disabled = false; showToast(err.message); }
+      });
+      lista.querySelectorAll('[data-devolver-cartao]').forEach(b => b.onclick = async () => {
+        const valor = reais(Number(b.dataset.valor) || 0);
+        if (!confirm(`Devolver ${valor} no cartão do cliente? O Mercado Pago devolve ao mesmo cartão que pagou e tira o valor da sua conta Mercado Pago. Não dá para desfazer.`)) return;
+        b.disabled = true;
+        try { const r = await apiPdv({ acao: 'devolucaoCartao', pedidoId: b.dataset.devolverCartao }); showToast(`Devolvido ${reais(r.valorCentavos)} no cartão. O cliente vê na fatura em alguns dias.`, 7000); buscar(); }
+        catch (err) { b.disabled = false; showToast(err.message, 7000); }
       });
       lista.querySelectorAll('[data-devolver]').forEach(b => b.onclick = async () => {
         const sugerido = (Number(b.dataset.valor) / 100).toFixed(2).replace('.', ',');

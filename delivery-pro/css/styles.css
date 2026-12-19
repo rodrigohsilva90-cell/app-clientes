@@ -4469,3 +4469,9 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .rc-outro { display: grid; gap: 8px; margin-top: 10px; }
 .rc-outro[hidden] { display: none; }
 .rc-voltar { margin-top: 12px; width: 100%; }
+
+/* 💳 Cartão online (formulário do Mercado Pago no checkout) */
+.ck2 .ck2-quad.chk-pag-4 { grid-template-columns: 1fr 1fr; }
+.chk-cartao { margin: 8px 0 10px; }
+.chk-cartao-form { min-height: 140px; margin-top: 8px; }
+.chk-cartao-nota { margin-top: 6px; }

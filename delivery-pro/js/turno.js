@@ -65,6 +65,8 @@ export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null,
     if (texto === null) return false;
     fundoTrocoCentavos = reaisParaCentavos(texto);
     if (fundoTrocoCentavos === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
+    // R$ 0,00 é válido (gaveta vazia), mas pede confirmação para não abrir zerado sem querer
+    if (fundoTrocoCentavos === 0 && !confirm('Abrir o caixa com a gaveta vazia (R$ 0,00 de troco)?\n\nSe tiver dinheiro de troco na gaveta, toque em Cancelar e digite o valor.')) return false;
   }
   try {
     // Número do turno (Turno #01, #02...): segue a contagem guardada no estado da loja
