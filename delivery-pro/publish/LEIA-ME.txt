@@ -1182,3 +1182,13 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/página inicial/pizzacome/master/termos 200 nos dois endereços, sw.js v215,
   manifest "RH Delivery", site/termos/vitrine iguais ao repositório. Regras do Firestore NÃO mudaram.
   Voltar: Worker versão 222 (76618feb-cafd-4d64-867c-570026d142a5).
+- 19/12/2026: v216 publicada (a pedido do dono: "Publicar v216") = MAPA DO PEDIDO TRAVADO. Antes, rolar a tela com o dedo por cima do mapa
+  mexia o pino (e trocava o endereço), e era preciso confirmar de novo; um descuido mandava o pino errado. Agora (js/vitrine.js, css/styles.css)
+  o mapa abre travado (sem arrastar, zoom por toque, duplo toque ou toque para marcar; a página rola por cima dele). Botão "✋ Ajustar o pino
+  no mapa" destrava; "Confirmar" trava de novo. GPS, endereço digitado e os botões +/- continuam funcionando com o mapa travado. Cache do app v216.
+  Teste antes (cópia local, celular simulado): travado = arrastar não mexe; depois de "Ajustar" mexe e preenche o endereço; confirmar trava e
+  continua confirmado depois de arrastar. Não testado num celular de verdade.
+  Antes de publicar: conferido no ar Worker 223 com sha a32b9c19… (= v215 anotada).
+  Worker versão 224 (83463c2c-3eb0-4b44-83ee-11e79e7816d7, implantação c184ba13-4bd6-420c-8d9c-c589301ba4d5), worker.js sha b8709da92f2c230b…
+  Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/página inicial/pizzacome/master 200, sw.js v216, vitrine.js e styles.css
+  iguais ao repositório. Regras do Firestore NÃO mudaram. Voltar: Worker versão 223 (c13b221f-e093-414d-9a7f-e0a3f64456e0).
