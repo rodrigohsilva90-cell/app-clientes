@@ -1220,7 +1220,9 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Antes de publicar: conferido no ar Worker 226 com sha ea3a5102… (= v218 anotada). Publicado por PUT com keep_bindings (49 trechos sobre o código no ar).
   Worker versão 227 (e461a7de-f2ca-4820-9149-88fdf4bf4a74, implantação 05ead43b-30e7-471d-88cb-be3f99b0b2bb), worker.js sha eb995ed560d2a02e…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais; sw.js v219 e /pizzacome abrem.
-  Regras do Firestore (firestore.rules sha 63949a49…): AINDA NÃO publicadas (Firebase não conectado nesta sessão); o dono cola no Console ou entra no Firebase.
+  Regras do Firestore (firestore.rules sha 63949a494516fac2761eaebcd3c885bea8b1471e28a3e177a283addabd893e8b): PUBLICADAS em 19/12/2026 15:38 UTC
+  pela sessão app pizzaria (ruleset 8903f126-847d-4dc3-931e-55bf4f6de5c2). Antes estava no ar a versão anterior (sha 42cf7267…, ruleset 92f8c318…, de 18/12 09:46);
+  depois de publicar, lido de novo no ar: sha igual ao arquivo. Voltar as regras: ruleset 92f8c318-1154-4358-8860-4a21733a5d28.
   Voltar: Worker versão 226 (ed77fc96-4801-453e-ba6e-82848a089a68).
 - 19/12/2026: v220 publicada (a pedido do dono: "Publicar v220") = PEDIDO NOVO NÃO CANCELA MAIS SOZINHO + MOTIVOS NA RECUSA (sessão app pizzaria).
   O balcão cancelava sozinho com 15 min sem aceite todo pedido que não tinha Pix confirmado pelo sistema; um "Pix combinado" já pago pelo cliente
