@@ -1347,3 +1347,12 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v230, /, /pizzacome e /api/health 200,
   fechamento.js, turno.js, repasse.js, indicadores.js, relatorios-hub.js e styles.css iguais ao repositório.
   Voltar: Worker versão 237 (a73b8130-f208-4486-8632-86b4e8e61906).
+- 19/12/2026: v231 publicada (a pedido do dono: "Publicar v231") = BOTÃO CONTAS A PAGAR NA TELA INICIAL (sessão app pizzaria).
+  js/balcao.js: botão "🧾 Contas a pagar" (só o dono) em Caixa e loja › Caixa; abre Relatórios › Contas e fluxo direto no formulário.
+  js/contas-pagar.js: frase explicando que a conta aparece no 📌 Mural um dia antes, no dia e enquanto estiver vencida (o mural já fazia isso).
+  Servidor e regras do Firestore: nada muda. Teste do mural 44/44 (inclui as contas vencida/hoje/amanhã).
+  Conferido no ar antes: sha 04ab99f0… = v230 (Worker 238).
+  Worker versão 239 (165a2fdf-18dc-4bb4-89b8-f191d52eea75, implantação 88b0751f-98e4-4aa6-8a41-cb7e6dc465d6), worker.js sha 53d6bc373ec21b1d…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v231, /, /pizzacome e /api/health 200,
+  balcao.js e contas-pagar.js iguais ao repositório.
+  Voltar: Worker versão 238 (3022fd97-b641-42f7-aac5-5ed54e71610c).
