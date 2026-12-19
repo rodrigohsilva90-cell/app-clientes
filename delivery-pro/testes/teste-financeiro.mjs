@@ -152,6 +152,29 @@ await t('dono cancela a conta', true, () => updateDoc(C(db('dono1'), 'c1'), { st
 await t('conta cancelada NÃO volta', false, () => updateDoc(C(db('dono1'), 'cCanc'), { status: 'aberta' }));
 await t('dono NÃO apaga conta', false, () => import('firebase/firestore').then(f => f.deleteDoc(C(db('dono1'), 'c1'))));
 await t('dono NÃO troca quem lançou', false, () => updateDoc(C(db('dono1'), 'c1'), { criadoPor: 'bal1' }));
+// PAGAR CONTA: de onde saiu o dinheiro (v232). Da gaveta = despesa no caixa aberto + conta paga, no mesmo lote
+await preparar();
+const { writeBatch, arrayUnion } = await import('firebase/firestore');
+const pagaDe = (extra) => ({ status: 'paga', pagaEm: '2026-12-19', pagaValorCentavos: 15000, formaPagamento: 'Dinheiro', atualizadoEm: serverTimestamp(), ...extra });
+const loteGaveta = (uid, turno, conta = pagaDe({ pagoDe: 'gaveta', pagoTurnoId: turno })) => {
+  const d = db(uid); const b = writeBatch(d);
+  b.update(doc(d, 'lojas/L1/turnos/' + turno), { movimentos: arrayUnion({ tipo: 'despesa', valorCentavos: 15000, descricao: 'Conta: Queijo', em: Timestamp.now(), por: uid, origem: 'gaveta' }) });
+  b.update(C(d, 'c1'), conta);
+  return b.commit();
+};
+await t('dono paga conta DA GAVETA (despesa no caixa aberto junto)', true, () => loteGaveta('dono1', 'tAberto'));
+await preparar();
+await t('pagar da gaveta NÃO grava num caixa fechado (nada é gravado)', false, () => loteGaveta('dono1', 'tFechado'));
+await t('…e a conta continua em aberto', true, () => import('firebase/firestore').then(async f => { const x = await f.getDoc(C(db('dono1'), 'c1')); if (x.data().status !== 'aberta') throw new Error('mudou'); }));
+await t('dono paga conta pelo BANCO', true, () => updateDoc(C(db('dono1'), 'c1'), pagaDe({ pagoDe: 'banco', pagoTurnoId: null, formaPagamento: 'Boleto' })));
+await preparar();
+await t('dono paga conta pelo COFRE', true, () => updateDoc(C(db('dono1'), 'c1'), pagaDe({ pagoDe: 'cofre', pagoTurnoId: null })));
+await preparar();
+await t('dono paga conta com OUTRO dinheiro', true, () => updateDoc(C(db('dono1'), 'c1'), pagaDe({ pagoDe: 'outro', pagoTurnoId: null })));
+await preparar();
+await t('NÃO aceita origem inventada', false, () => updateDoc(C(db('dono1'), 'c1'), pagaDe({ pagoDe: 'bolso' })));
+await t('NÃO aceita "da gaveta" sem dizer qual caixa', false, () => updateDoc(C(db('dono1'), 'c1'), pagaDe({ pagoDe: 'gaveta', pagoTurnoId: null })));
+await t('caixa NÃO paga conta (nem da gaveta)', false, () => loteGaveta('bal1', 'tAberto'));
 
 console.log(res.join('\n'));
 console.log(`\n${res.filter(r => r.startsWith('✅')).length} de ${res.length} ok`);

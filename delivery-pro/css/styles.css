@@ -4635,3 +4635,16 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .rh-explica p { margin: 6px 0 0; }
 .rh-explica ul { margin: 4px 0 0; padding-left: 18px; }
 :root[data-theme="dark"] .rh-explica { background: #431407; border-color: #9A3412; color: #FED7AA; }
+
+/* Pagar conta: de onde saiu o dinheiro */
+.cp-perg { display: block; margin: 10px 0 6px; font-size: 14px; }
+.cp-origens { display: grid; gap: 6px; }
+.cp-origem { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px 11px; border: 2px solid var(--border, #e2e8f0); border-radius: 11px; background: var(--surface, #fff); color: inherit; font: inherit; cursor: pointer; }
+.cp-origem i { font-style: normal; font-size: 22px; }
+.cp-origem span { display: flex; flex-direction: column; font-weight: 700; font-size: 14px; }
+.cp-origem small { font-weight: 400; font-size: 12px; color: var(--text-muted, #64748b); }
+.cp-origem.ativo { border-color: #16A34A; background: #F0FDF4; }
+.cp-origem:disabled { opacity: .5; cursor: not-allowed; }
+.cp-efeito { background: #F1F5F9; border-radius: 9px; padding: 8px 10px; margin-top: 8px; }
+:root[data-theme="dark"] .cp-origem.ativo { background: #14532D; }
+:root[data-theme="dark"] .cp-efeito { background: #1E293B; }

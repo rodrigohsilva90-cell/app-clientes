@@ -205,7 +205,11 @@ service cloud.firestore {
       match /contas_pagar/{contaId} {
         function contaOk(c) {
           return c.keys().hasOnly(['descricao', 'fornecedor', 'categoria', 'valorCentavos', 'vencimento', 'status', 'pagaEm', 'pagaValorCentavos',
-                                   'formaPagamento', 'obs', 'criadoPor', 'criadoEm', 'atualizadoEm', 'canceladaEm'])
+                                   'formaPagamento', 'obs', 'criadoPor', 'criadoEm', 'atualizadoEm', 'canceladaEm', 'pagoDe', 'pagoTurnoId'])
+            // De onde saiu o dinheiro (v232): gaveta = lançada junto como despesa no caixa aberto pagoTurnoId
+            && (!('pagoDe' in c) || c.pagoDe == null || c.pagoDe in ['gaveta', 'banco', 'cofre', 'outro'])
+            && (c.get('pagoDe', null) != 'gaveta' || (c.get('pagoTurnoId', null) is string && c.get('pagoTurnoId', '').size() <= 64))
+            && (!('pagoTurnoId' in c) || c.pagoTurnoId == null || (c.pagoTurnoId is string && c.pagoTurnoId.size() <= 64))
             && textoAte(c.descricao, 120)
             && (!('fornecedor' in c) || c.fornecedor == null || (c.fornecedor is string && c.fornecedor.size() <= 80))
             && (!('categoria' in c) || c.categoria == null || (c.categoria is string && c.categoria.size() <= 40))
