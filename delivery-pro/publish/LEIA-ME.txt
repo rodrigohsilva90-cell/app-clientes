@@ -1419,3 +1419,17 @@ v236 (19/12/2026 23:16 UTC, sessão "app pizzaria", o dono pediu "Publicar v236"
   19/12/2026 23:2x UTC: os 8 logins sem loja que sobraram da Pizzacome foram apagados (o dono disse "Apagar os 8" e a senha conferiu;
   antes conferido: nenhum tinha perfil nem estava em equipe/entregadores de loja, nenhum era Master).
   Voltar: Worker versão 243 (fc8201e6-3b26-4e10-80cd-981914aabefb).
+
+v237 (19/12/2026 23:3x UTC, Claude Duet, o dono pediu "Publicar o PIN do caixa"; ramo claude/fechamento-pin-242 juntado com o Worker 244):
+  PIN de quem abre e fecha o caixa (PIN rápido de cada pessoa); se o valor não bater, PIN do supervisor obrigatório.
+  Contagem cega blindada: 1ª contagem diferente não mostra o valor; a contagem confirmada fica no servidor antes de mostrar
+  o esperado; fechar com outro valor pede o supervisor e aparece nas Exceções. Detalhes no CLAUDE.md (ramo claude/fechamento-pin-242).
+  Muda worker/index.js, js/turno.js, js/fechamento.js, js/pdv.js, js/balcao.js, js/indicadores.js, js/pdv-admin.js, css/styles.css.
+  sw.js delivery-pro-v237. Regras do Firestore: nada muda. Testes: fechamento-pin 51/51 + 36/36, abertura 36/36 + 67/67,
+  fundo do caixa 23/23, cartão 37/37, InfinitePay 39/39, avisos 20/20, excluir loja 18/18.
+  Antes de publicar: conferido no ar Worker 244 (55f2502a…) com sha b783af9bc625303c… = repositório.
+  Publicado por PUT do script com keep_bindings, aplicando 48 trechos sobre o código no ar (sha conferido antes de subir).
+  Worker versão 245 (46a50a23-ee14-494c-bd65-dcf2faf189cd, implantação 2078f9c2-e1c9-4e9f-ab0b-088376fb142d), worker.js sha 7564ac601f2639d1…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v237, js/turno.js novo,
+  /api/health ok, /la-dolce-massa abre. NÃO testado num celular nem num caixa de verdade.
+  Voltar: Worker versão 244 (55f2502a-2120-4c8b-b7fb-f3cb4020ccdb).
