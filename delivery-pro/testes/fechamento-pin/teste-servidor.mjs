@@ -225,5 +225,58 @@ conferir('contou duas vezes o mesmo valor e bateu: fecha só com o PIN da Bia', 
 r = await contar('naoexiste1', 100);
 conferir('contagem de turno que não existe: recusa', r.st === 409, JSON.stringify(r));
 
+// 10) Abertura: PIN do balcão sempre; valor diferente do esperado = PIN do supervisor obrigatório
+set('lojas/L1/equipe/balc04', { papel: 'balcao', nome: 'Edu' });
+set('lojas/L1/segredos/pinOp_balc04', { sal: 's5', hash: hash('s5', '5555') });
+set('lojas/L1/terminais/CX2', { nome: 'Caixa 02', possuiGavetaDinheiro: true, principal: false });
+const fechouCx2 = Date.now() - 2 * H;
+set('lojas/L1/turnos/T9cx2aaaa', { status: 'fechado', terminalId: 'CX2', numeroTurno: 3, chaveFechamento: 'T9cx2aaaa_v1', abertoEm: new Date(fechouCx2 - 6 * H), operadorNome: 'Ana' });
+set('lojas/L1/fechamentos_caixa/T9cx2aaaa_v1', { turnoId: 'T9cx2aaaa', terminalId: 'CX2', numeroTurno: 3, fechou: 'Ana', fechadoEmMs: fechouCx2, contadoCentavos: 10000, esperadoCentavos: 10000, diferencaCentavos: 0, retiradaCentavos: 0, fundoMantidoCentavos: 10000 });
+set('lojas/L1/turnos/bastao_CX2', { bastao: true, fundoMantidoCentavos: 10000, turnoId: 'T9cx2aaaa', snapshotId: 's9', emMs: fechouCx2 });
+const autAb = (corpo, tok = 'balc04') => pdv({ acao: 'autorizarAbertura', terminalId: 'CX2', ...corpo }, tok);
+const abrirPdv = (corpo, tok = 'balc04') => pdv({ acao: 'abrirTurno', terminalId: 'CX2', ...corpo }, tok);
+r = await autAb({ informadoCentavos: 10000 });
+conferir('abrir sem o PIN do balcão: recusa', r.st === 403 && r.codigo === 'pinCaixa', JSON.stringify(r));
+r = await autAb({ informadoCentavos: 10000, pinCaixa: '1111' });
+conferir('abrir com o PIN de outra pessoa: recusa', r.st === 403 && r.codigo === 'pinCaixa', JSON.stringify(r));
+r = await abrirPdv({ fundoTrocoCentavos: 10000 });
+conferir('abrir turno no PDV sem a confirmação do PIN: recusa', r.st === 403 && r.codigo === 'precisaPinAbertura', JSON.stringify(r));
+r = await autAb({ informadoCentavos: 12000, pinCaixa: '5555' });
+conferir('valor diferente do esperado só com o PIN do balcão: pede o supervisor', r.st === 403 && r.codigo === 'precisaSupervisor' && /100,00/.test(r.erro), JSON.stringify(r));
+r = await autAb({ informadoCentavos: 12000, pinCaixa: '5555', pinSupervisor: '0000' });
+conferir('valor diferente, supervisor errado: recusa', r.st === 403 && r.codigo === 'precisaSupervisor' && /errado/.test(r.erro), JSON.stringify(r));
+r = await autAb({ informadoCentavos: 12000, pinCaixa: '5555', pinSupervisor: '4321' });
+const autDif = r.autorizacaoId;
+conferir('valor diferente com os dois PINs: autoriza', r.st === 200 && r.divergente === true && r.supervisor === 'pin' && /^[a-f0-9]{24}$/.test(autDif || ''), JSON.stringify(r));
+r = await abrirPdv({ fundoTrocoCentavos: 10000, autorizacaoId: autDif });
+conferir('a autorização vale só para o valor conferido (12000 ≠ 10000): recusa', r.st === 403 && r.codigo === 'precisaPinAbertura', JSON.stringify(r));
+r = await abrirPdv({ fundoTrocoCentavos: 12000, autorizacaoId: autDif }, 'balc02');
+conferir('outra pessoa não usa a autorização do Edu', r.st === 403 && r.codigo === 'precisaPinAbertura', JSON.stringify(r));
+r = await abrirPdv({ fundoTrocoCentavos: 12000, autorizacaoId: autDif });
+const turnoAb = r.turnoId;
+conferir('abre o turno com a autorização', r.st === 200 && turnoAb && get(`lojas/L1/turnos/${turnoAb}`).aberturaPin === 'operador' && get(`lojas/L1/turnos/${turnoAb}`).aberturaSupervisor === 'pin', JSON.stringify([r, turnoAb && get(`lojas/L1/turnos/${turnoAb}`)]));
+r = await pdv({ acao: 'registrarAbertura', turnoId: turnoAb, motivo: 'nao_sei', obs: '', autorizacaoId: autDif }, 'balc04');
+const dv = get(`lojas/L1/turnos/${turnoAb}`).divergenciaPassagem;
+conferir('a diferença fica registrada como conferida pelo supervisor', r.st === 200 && r.conferidoPorSupervisor === true && dv && dv.autorizadoPor === 'pin' && dv.esperadoCentavos === 10000 && dv.informadoCentavos === 12000, JSON.stringify([r, dv]));
+// a mesma autorização não abre outro turno
+set('lojas/L1/terminais/CX3', { nome: 'Caixa 03', possuiGavetaDinheiro: true, principal: false });
+r = await pdv({ acao: 'abrirTurno', terminalId: 'CX3', fundoTrocoCentavos: 12000, autorizacaoId: autDif }, 'balc04');
+conferir('autorização já usada não abre outro turno', r.st === 403 || r.st === 409, JSON.stringify(r));
+// valor igual: só o PIN do balcão
+set('lojas/L1/equipe/balc05', { papel: 'balcao', nome: 'Fê' });
+set('lojas/L1/segredos/pinOp_balc05', { sal: 's6', hash: hash('s6', '6666') });
+set('lojas/L1/terminais/CX4', { nome: 'Caixa 04', possuiGavetaDinheiro: true, principal: false });
+set('lojas/L1/turnos/bastao_CX4', { bastao: true, fundoMantidoCentavos: 5000, turnoId: 'T9cx2aaaa', snapshotId: 's9', emMs: fechouCx2 });
+r = await pdv({ acao: 'autorizarAbertura', terminalId: 'CX4', informadoCentavos: 5000, pinCaixa: '6666' }, 'balc05');
+conferir('valor igual ao esperado: só o PIN do balcão', r.st === 200 && r.divergente === false && r.autorizacaoId, JSON.stringify(r));
+r = await pdv({ acao: 'abrirTurno', terminalId: 'CX4', fundoTrocoCentavos: 5000, autorizacaoId: r.autorizacaoId }, 'balc05');
+conferir('abre e fica sem supervisor', r.st === 200 && get(`lojas/L1/turnos/${r.turnoId}`).aberturaSupervisor === null, JSON.stringify(r));
+// dono: nada de PIN
+set('lojas/L1/terminais/CX5', { nome: 'Caixa 05', possuiGavetaDinheiro: true, principal: false });
+r = await pdv({ acao: 'autorizarAbertura', terminalId: 'CX5', informadoCentavos: 777 }, 'dono1');
+conferir('dono: autorizarAbertura nem pede PIN', r.st === 200 && r.dono === true, JSON.stringify(r));
+r = await pdv({ acao: 'abrirTurno', terminalId: 'CX5', fundoTrocoCentavos: 777 }, 'dono1');
+conferir('dono abre turno sem PIN', r.st === 200 && get(`lojas/L1/turnos/${r.turnoId}`).aberturaPin === 'dono', JSON.stringify(r));
+
 console.log(`\n${ok} de ${ok + falhas} passaram.`);
 process.exit(falhas ? 1 : 0);

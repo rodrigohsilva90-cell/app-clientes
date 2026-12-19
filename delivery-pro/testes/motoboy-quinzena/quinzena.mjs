@@ -160,6 +160,8 @@ async function fechar(turnoId, h) {
     quantidade: r.quantidade, ticketMedioCentavos: r.ticketMedioCentavos, cancelados: r.cancelados, pedidosComOcorrencia: r.ocorrencias, baixasLonge: [],
     entregas: r.entregas, retiradas: r.retiradas, pedidosSite: r.porCanal.vitrine, pedidosBalcao: r.porCanal.balcao, topProdutos: [], pedidosTransferidos: [], pendenciasTroco: [], provisaoCorridasCentavos: 0 };
   const financeiro = { saldoLiquidoCentavos: saldo, corridasCentavos: r.corridasMotoboyCentavos, diariasBonusCentavos: diariasBonus, despesasCentavos: r.despesasCentavos, taxasCentavos: 0, taxaPct: 0, semDiarias: false };
+  // 19/12: como o app faz, a contagem confirmada é registrada antes de selar (contagem cega blindada)
+  await api('/api/pdv', { acao: 'registrarContagem', terminalId: cx, turnoId, contadoCentavos: contado, tentativas: 1 }, 'dono01', false);
   const sel = await api('/api/pdv', { acao: 'selarFechamento', terminalId: cx, turnoId, snapshot, resumo: r, financeiro }, 'dono01', false);
   const est = await db.ler(`lojas/${LOJA}/publico/estado`);
   if (est && est.turnoId === turnoId) await db.gravar(`lojas/${LOJA}/publico/estado`, { caixaAberto: false, turnoId: null, ultimoTurnoId: turnoId });

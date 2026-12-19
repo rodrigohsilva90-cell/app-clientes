@@ -29,6 +29,7 @@ function montarPdv({ bastao = null, padrao = 0, gaveta = true, resp = [], confir
     showToast: (m) => log.toasts.push(m), apiPdv: async (c) => { log.api.push(c); return { turnoId: 'T9', numeroTurno: 3 }; },
     registrarPassagem: (...a) => log.passagem.push(a), focarBusca: () => {}, abrirCaixa: async () => true,
     auth: { currentUser: { uid: 'op1' } }, ctx: { nome: 'Rita' }, atualizarEstado: () => {}, turnoTerminal: null,
+    ehDono: () => false, pinsAbertura: async () => ({ autorizacaoId: 'a'.repeat(24) }), // 19/12: PINs da abertura (teste próprio em testes/fechamento-pin)
   };
   Object.assign(ctxv, telaFalsa(log));
   const codigo = [linha(pdv, 'const nomeCurto ='), linha(pdv, 'const confirmarGavetaVazia ='), pega(pdv, 'const paraCentavos ='), pega(pdv, 'async function fundoSugerido('), ateTxt(pdv, 'const conferirAberturaPdv =', "'padrao' : null) });\n"), pega(pdv, 'async function abrirTurno(')].join('\n');
@@ -134,7 +135,7 @@ async function painel({ bastao = null, padrao = 0, resp = [], confirmar = true, 
     lerBastao: async () => bastao, AppState: { lojaId: 'L1', lojaDados: { fundoTrocoPadraoCentavos: padrao } }, formatarCentavos: fmt,
     prompt: (m, d) => { log.prompts.push([m, d]); return resp.length ? resp.shift() : d; }, confirm: () => { log.confirms++; return confirmar; },
     refEstado: () => ({}), showToast: () => {}, getDoc: async () => ({ exists: () => false }), doc: () => ({ id: 'T1' }), collection: () => ({}), db: {},
-    setDoc: async (r, d) => log.gravou.push(d), serverTimestamp: () => 0, auth: { currentUser: { uid: 'u' } }, navigator: { onLine: true }, registrarPassagem: () => {},
+    setDoc: async (r, d) => log.gravou.push(d), serverTimestamp: () => 0, auth: { currentUser: { uid: 'u' } }, navigator: { onLine: true }, registrarPassagem: () => {}, pinsAbertura: async () => ({ autorizacaoId: 'a'.repeat(24) }),
     apiCaixa: async () => ({}), passagem: []
   };
   Object.assign(ctxv, telaFalsa(ctxv));

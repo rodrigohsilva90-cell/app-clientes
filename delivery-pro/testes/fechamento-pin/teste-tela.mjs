@@ -157,5 +157,53 @@ const servidor = ({ semPin = false, esperadoSrv = 10000 } = {}) => (pins, s) => 
   const r = await p;
   ok(r && r.contado === 9000 && !w.document.querySelector('.fc-modal'), 'registrou: segue para a revisão com o valor contado');
 }
+// 8) Janela dos PINs da abertura (js/turno.js pinsAbertura)
+{
+  const { pinsAbertura } = await import(RAIZ + '/js/turno.js');
+  const chamadas = [];
+  // servidor de mentira: Bia 1111, supervisor 4321, esperado 10000
+  const api = async (c) => {
+    chamadas.push(c);
+    if (c.acao !== 'autorizarAbertura') return { ok: true };
+    const erro = (m, codigo) => { const e = new Error(m); e.status = 403; e.codigo = codigo; throw e; };
+    if (c.pinCaixa !== '1111') erro('O seu PIN está errado.', 'pinCaixa');
+    if (c.informadoCentavos !== 10000 && !c.pinSupervisor) erro('O valor da abertura é diferente do esperado (R$ 100,00): o PIN do supervisor é obrigatório para abrir.', 'precisaSupervisor');
+    if (c.informadoCentavos !== 10000 && c.pinSupervisor !== '4321') erro('PIN do supervisor errado.', 'precisaSupervisor');
+    return { ok: true, autorizacaoId: 'c'.repeat(24), divergente: c.informadoCentavos !== 10000 };
+  };
+  globalThis.__AppState.papelLoja = 'balcao';
+  let p = pinsAbertura({ api, informadoCentavos: 10000 });
+  await espera();
+  ok(Boolean($('[data-pin-meu]')) && !$('[data-pin-sup]'), 'abertura com valor igual: pede só o PIN de quem abre');
+  $('[data-pin-meu]').value = '9999'; $('.ab-pins').dispatchEvent(new w.Event('submit', { cancelable: true })); await espera();
+  ok(/errado/.test($('[data-erro]').textContent) && $('[data-pin-meu]').value === '', 'PIN errado: avisa e pede de novo');
+  $('[data-pin-meu]').value = '1111'; $('.ab-pins').dispatchEvent(new w.Event('submit', { cancelable: true }));
+  ok((await p).autorizacaoId === 'c'.repeat(24), 'PIN certo: devolve a autorização');
+  // diferença: a tela da diferença já pegou o PIN do supervisor e o portão o do operador -> vai direto
+  chamadas.length = 0;
+  let r = await pinsAbertura({ api, informadoCentavos: 12000, divergente: true, pinCaixa: '1111', pinSupervisor: '4321' });
+  ok(r.autorizacaoId && chamadas.length === 1 && !$('.ab-pins'), 'os dois PINs já digitados: confere direto, sem abrir a janela');
+  // diferença sem saber (o aparelho achou que batia): o servidor pede o supervisor
+  p = pinsAbertura({ api, informadoCentavos: 12000, pinCaixa: '1111' });
+  await espera();
+  ok(Boolean($('[data-pin-sup]')) && /obrigatório/.test($('[data-erro]').textContent), 'o servidor diz que não bateu: a janela pede o PIN do supervisor');
+  $('[data-pin-sup]').value = '0000'; $('.ab-pins').dispatchEvent(new w.Event('submit', { cancelable: true })); await espera();
+  ok(/supervisor errado/.test($('[data-erro]').textContent) && $('[data-pin-sup]').value === '', 'supervisor errado: avisa e limpa');
+  $('[data-pin-sup]').value = '4321'; $('.ab-pins').dispatchEvent(new w.Event('submit', { cancelable: true }));
+  ok((await p).autorizacaoId, 'supervisor certo: libera');
+  // cancelar
+  p = pinsAbertura({ api, informadoCentavos: 10000 }); await espera();
+  $('[data-cancelar]').click();
+  ok((await p) === null, 'Cancelar: não abre');
+  // sem internet com diferença: não libera
+  const semRede = async () => { throw new TypeError('Failed to fetch'); };
+  p = pinsAbertura({ api: semRede, informadoCentavos: 12000, divergente: true, pinCaixa: '1111', pinSupervisor: '4321' }); await espera();
+  ok(/Sem internet/.test($('[data-erro]').textContent) && Boolean($('.ab-pins')), 'sem internet com diferença: não deixa abrir (o supervisor precisa ser conferido online)');
+  $('[data-cancelar]').click(); await p;
+  // dono: nada
+  globalThis.__AppState.papelLoja = 'dono';
+  r = await pinsAbertura({ api, informadoCentavos: 12000, divergente: true });
+  ok(r.dono === true && !$('.ab-pins'), 'dono: não pede PIN');
+}
 console.log(`\n${passou} de ${passou + falhou} passaram.`);
 process.exit(falhou ? 1 : 0);

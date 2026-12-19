@@ -3629,7 +3629,7 @@ async function anotarErroPinFs(fs, lojaId, uid) {
 // (lojas/{id}/autorizacoes/{autId}) com o tipo, quem pediu, o pedido e o valor. As regras do Firestore só aceitam
 // cancelar venda aceita, dar desconto, consumo interno, tirar a taxa e "Pix caiu" com uma autorização válida.
 // preco (auditoria A3): vender abaixo do preço do cardápio; 12 h como o desconto, porque a venda pode ficar na fila sem internet
-const TIPOS_AUTORIZACAO = { cancelar: 15, frete: 15, pix: 15, pagamento: 15, desconto: 12 * 60, consumo: 12 * 60, preco: 12 * 60 };
+const TIPOS_AUTORIZACAO = { cancelar: 15, frete: 15, pix: 15, pagamento: 15, desconto: 12 * 60, consumo: 12 * 60, preco: 12 * 60, abertura: 30 };
 async function criarAutorizacao(fs, lojaId, { tipo, uid, papel, pedidoId, valorCentavos, motivo, via }) {
   if (!TIPOS_AUTORIZACAO[tipo]) return null;
   const id = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -4086,28 +4086,38 @@ async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {})
 
 // 🔐 Fechamento do turno: confere o PIN de quem fecha e, se a gaveta não bateu, o do supervisor.
 // Devolve o que fica gravado no fechamento e no turno. Erros vêm com `codigo` para a tela saber qual campo mostrar.
-async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSupervisor, naoBateu, quem = {}, turnoId = null, avisoSupervisor = null }) {
+async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSupervisor, naoBateu, quem = {}, turnoId = null, avisoSupervisor = null, abrir = false }) {
+  const verbo = abrir ? 'abrir' : 'fechar';
   if (papel === 'dono') return { pinCaixa: 'dono', naoBateu: Boolean(naoBateu), diferencaAutorizadaPor: naoBateu ? 'dono' : null };
   if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429, { codigo: 'pinBloqueado' });
   const meu = await fs.ler(`lojas/${lojaId}/segredos/pinOp_${uid}`);
-  if (!meu) throw new ErroPedido('Você ainda não tem o seu PIN do caixa. Crie o seu PIN para fechar.', 409, { codigo: 'semPinCaixa' });
+  if (!meu) throw new ErroPedido(`Você ainda não tem o seu PIN do caixa. Crie o seu PIN para ${verbo}.`, 409, { codigo: 'semPinCaixa' });
   const pc = String(pinCaixa || '').trim();
-  if (!pc) throw new ErroPedido('Digite o seu PIN para fechar o caixa.', 403, { codigo: 'pinCaixa' });
+  if (!pc) throw new ErroPedido(`Digite o seu PIN para ${verbo} o caixa.`, 403, { codigo: 'pinCaixa' });
   const ok = /^\d{4}$/.test(pc) && (await hashPin(meu.sal, pc)) === meu.hash;
   if (!ok) {
     await anotarErroPinFs(fs, lojaId, uid);
-    try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...quem, turnoId, detalhes: { motivo: 'PIN do caixa no fechamento do turno', autorizado: false } }); } catch (_) {}
+    try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...quem, turnoId, detalhes: { motivo: abrir ? 'PIN do caixa na abertura do turno' : 'PIN do caixa no fechamento do turno', autorizado: false } }); } catch (_) {}
     throw new ErroPedido('O seu PIN está errado.', 403, { codigo: 'pinCaixa' });
   }
   if (!naoBateu) return { pinCaixa: 'operador', naoBateu: false, diferencaAutorizadaPor: null };
   if (!String(pinSupervisor || '').trim()) throw new ErroPedido(avisoSupervisor || 'A gaveta não bateu: o PIN do supervisor é obrigatório para fechar.', 403, { codigo: 'precisaSupervisor' });
   try {
-    const por = await exigirSupervisor(fs, lojaId, uid, papel, String(pinSupervisor).trim(), 'fechar um caixa que não bateu', { ...quem, turnoId });
+    const por = await exigirSupervisor(fs, lojaId, uid, papel, String(pinSupervisor).trim(), abrir ? 'abrir um caixa com valor diferente do esperado' : 'fechar um caixa que não bateu', { ...quem, turnoId });
     return { pinCaixa: 'operador', naoBateu: true, diferencaAutorizadaPor: por };
   } catch (e) {
     if (e instanceof ErroPedido && !e.extra) e.extra = { codigo: e.status === 429 ? 'pinBloqueado' : 'precisaSupervisor' };
     throw e;
   }
+}
+
+// Autorização da abertura (PIN do caixa conferido, e o do supervisor quando o valor não bateu): mesma pessoa, valor e prazo
+async function lerAutorizacaoAbertura(fs, lojaId, autId, uid, valorCentavos) {
+  if (!/^[a-f0-9]{24}$/.test(String(autId || ''))) return null;
+  const a = await fs.ler(`lojas/${lojaId}/autorizacoes/${autId}`);
+  const expira = a && (a.expiraEm instanceof Date ? a.expiraEm.getTime() : Date.parse(a.expiraEm));
+  if (!a || a.tipo !== 'abertura' || a.por !== uid || !(expira > Date.now()) || Math.round(Number(a.valorCentavos)) !== Math.round(Number(valorCentavos))) return null;
+  return { ...a, id: autId, supervisor: a.via === 'pin+supervisor' };
 }
 
 const TERMINAL_OK = /^CX\d{1,2}$/;
@@ -4351,16 +4361,42 @@ async function pdvApi(request, env) {
           return jsonResponse({ ok: true, turnoId: estado.turnoId, numeroTurno: tu.numeroTurno || null, recuperado: true });
         }
       }
+      // 🔐 Turno novo: o balcão precisa da autorização da abertura (PIN dele e, se o valor não bateu, o do supervisor)
+      let autAbertura = null;
+      if (papel !== 'dono') {
+        autAbertura = await lerAutorizacaoAbertura(fs, lojaId, corpo.autorizacaoId, uid, fundo);
+        if (!autAbertura || autAbertura.usadaEm) throw new ErroPedido('Confirme a abertura com o seu PIN.', 403, { codigo: 'precisaPinAbertura' });
+        await fs.atualizar(`${base}/autorizacoes/${autAbertura.id}`, { usadaEm: new Date() });
+      }
       const numeroTurno = (Number(estado.ultimoNumeroTurno) || 0) + 1;
       const turnoId = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
       await fs.gravarJuntos([{ caminho: `${base}/turnos/${turnoId}`, novo: true, horaServidor: ['abertoEm'], dados: {
-        status: 'aberto', abertoPor: uid, operadorId: uid, operadorNome: nome, terminalId, terminalNome: t.nome || terminalId, fundoTrocoCentavos: fundo, numeroTurno, lojaId } }]);
+        status: 'aberto', abertoPor: uid, operadorId: uid, operadorNome: nome, terminalId, terminalNome: t.nome || terminalId, fundoTrocoCentavos: fundo, numeroTurno, lojaId,
+        aberturaPin: papel === 'dono' ? 'dono' : 'operador', aberturaSupervisor: papel === 'dono' ? 'dono' : (autAbertura && autAbertura.supervisor ? 'pin' : null) } }]);
       await fs.incrementar(`${base}/publico/estado`, {}, t.principal
         ? { caixaAberto: true, turnoId, abertoEm: new Date(), fundoTrocoCentavos: fundo, numeroTurno, ultimoNumeroTurno: numeroTurno }
         : { ultimoNumeroTurno: numeroTurno });
       await fs.incrementar(`${base}/terminais/${terminalId}`, {}, { turnoAtivoId: turnoId, operadorAtivoId: uid, operadorAtivoNome: nome, ultimoAcessoEm: new Date() });
       await gravarLogPdv(fs, lojaId, { ...quem, turnoId, acao: 'ABERTURA_TURNO', detalhes: { numeroTurno, fundoTrocoCentavos: fundo } });
       return jsonResponse({ ok: true, turnoId, numeroTurno });
+    }
+
+    // ---------- 🔐 PINs da abertura (pedido do dono, 19/12/2026): o balcão sempre confirma com o PRÓPRIO PIN; se o valor contado
+    // for diferente do esperado (último fechamento ou fundo padrão), o PIN do supervisor também é obrigatório. O dono não precisa.
+    // Devolve uma autorização curta (30 min) para o abrirTurno do PDV e para o registro da diferença.
+    if (acao === 'autorizarAbertura') {
+      const informado = Math.round(Number(corpo.informadoCentavos));
+      if (!Number.isInteger(informado) || informado < 0 || informado > 100000000) throw new ErroPedido('Valor de abertura inválido.');
+      if (papel === 'dono') return jsonResponse({ ok: true, dono: true });
+      const tid = corpo.terminalId ? String(corpo.terminalId) : null;
+      const g = await gavetasDoCaixa(fs, base, tid);
+      const a = g.semGaveta ? null : await analisarAbertura(fs, base, lojaPlano, g.ids, informado);
+      const divergente = Boolean(a && a.origem && a.diferencaCentavos);
+      const r = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu: divergente, quem, abrir: true,
+        avisoSupervisor: divergente ? `O valor da abertura é diferente do esperado (${(a.esperadoCentavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para abrir.` : null });
+      const autorizacaoId = await criarAutorizacao(fs, lojaId, { tipo: 'abertura', uid, papel, valorCentavos: informado, via: divergente ? 'pin+supervisor' : 'pin',
+        motivo: divergente ? 'abertura com valor diferente do esperado' : 'abertura do caixa' });
+      return jsonResponse({ ok: true, autorizacaoId, divergente, supervisor: r.diferencaAutorizadaPor || null });
     }
 
     // ---------- Abertura com valor diferente do esperado: explica o motivo provável e o caminho de correção (só lê) ----------
@@ -4404,7 +4440,10 @@ async function pdvApi(request, env) {
       const motivo = Object.prototype.hasOwnProperty.call(MOTIVOS_ABERTURA, corpo.motivo) ? corpo.motivo : 'nao_sei';
       const obs = textoLimpo(corpo.obs, 140) || null;
       let autorizadoPor = papel === 'dono' ? 'dono' : null, pinErrado = false;
-      if (papel !== 'dono' && String(corpo.pin || '').trim()) {
+      // Abertura conferida pelo supervisor antes de abrir (autorizarAbertura)
+      const autAb = papel !== 'dono' && corpo.autorizacaoId ? await lerAutorizacaoAbertura(fs, lojaId, corpo.autorizacaoId, uid, informado) : null;
+      if (autAb && autAb.supervisor) autorizadoPor = 'pin';
+      else if (papel !== 'dono' && String(corpo.pin || '').trim()) {
         try { autorizadoPor = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'conferir a diferença na abertura do caixa', quem); }
         catch (e) { if (!(e instanceof ErroPedido)) throw e; pinErrado = true; }
       }
@@ -4654,7 +4693,10 @@ async function pdvApi(request, env) {
         const cs = s.conferenciaServidor || {};
         const base1 = { chave: s.id, emMs: n(s.fechadoEmMs), operador: s.operadorNome || s.fechadoPorNome || null, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null };
         if (s.divergente || n(s.diferencaCentavos) !== 0) out.fechamentosDivergentes.push({ ...base1, diferencaCentavos: n(s.diferencaCentavos), divergenteServidor: Boolean(s.divergente),
-          diferencas: Array.isArray(cs.diferencas) ? cs.diferencas.slice(0, 6) : [] });
+          diferencas: Array.isArray(cs.diferencas) ? cs.diferencas.slice(0, 6) : [],
+          // 🔐 PIN no fechamento: quem autorizou a diferença e se o valor final era diferente da 1ª contagem
+          supervisor: s.diferencaAutorizadaPor || null, contagemMudou: s.contagemMudou && typeof s.contagemMudou === 'object'
+            ? { primeiraCentavos: s.contagemMudou.primeiraCentavos == null ? null : n(s.contagemMudou.primeiraCentavos), finalCentavos: n(s.contagemMudou.finalCentavos) } : null });
         for (const a of Array.isArray(cs.avisos) ? cs.avisos : []) {
           if (a && a.tipo === 'preco') out.precoAbaixo.push({ ...base1, pedido: a.pedido, item: a.item, cobradoCentavos: n(a.cobradoCentavos), cardapioCentavos: n(a.cardapioCentavos), comPin: Boolean(a.autorizado) });
         }

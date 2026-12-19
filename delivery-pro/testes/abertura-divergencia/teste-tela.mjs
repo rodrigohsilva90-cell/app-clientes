@@ -25,7 +25,7 @@ function ambiente({ api, extra = {} }) {
   const log = { api: [], passagem: [], toasts: [], prompts: [], confirms: 0, gravou: [] };
   const ctxv = {
     document: d, esc: (v) => String(v ?? '').replace(/</g, '&lt;'), formatarCentavos: fmt, showToast: (m) => log.toasts.push(m),
-    apiCaixa: async (c) => { log.api.push(c); return api(c); }, registrarPassagem: (...a) => log.passagem.push(a), ...extra
+    apiCaixa: async (c) => { log.api.push(c); return api(c); }, registrarPassagem: (...a) => log.passagem.push(a), AppState: { lojaId: 'L1', papelLoja: 'balcao' }, ...extra
   };
   const codigo = [pega(turno, 'const MOTIVOS_ABERTURA_APP ='), pega(turno, 'export async function conferirAbertura(').replace('export ', ''),
     pega(turno, 'function telaDivergenciaAbertura('), pega(turno, 'export async function registrarDivergenciaAbertura(').replace('export ', '')].join('\n');
@@ -77,6 +77,20 @@ const clicar = (d, sel) => { const b = d.querySelector(sel); if (!b) throw new E
   await t.registrarDivergenciaAbertura({ api: async () => ({ ok: true, registrado: true, pinErrado: true }), turnoId: 'T9', conf: r });
   conf('PIN errado: avisa que registrou sem a conferência', /PIN do supervisor errado/.test(t.log.toasts.at(-1)));
 }
+// 2b) 19/12: abrir com valor diferente sem o PIN do supervisor não deixa
+{
+  const t = ambiente({ api: async () => analise() });
+  const p = t.conferirAbertura({ informadoCentavos: 15000 });
+  await espera();
+  conf('o campo diz que o PIN do supervisor é obrigatório', /obrigatório/.test(t.d.querySelector('[data-pin]').closest('label').textContent));
+  clicar(t.d, '[data-abrir]');
+  await espera();
+  conf('sem o PIN do supervisor: não abre e avisa', Boolean(t.d.querySelector('.ab-overlay')) && /supervisor digitar o PIN/.test(t.d.querySelector('[data-erro-ab]').textContent));
+  t.d.querySelector('[data-pin]').value = '4321';
+  clicar(t.d, '[data-abrir]');
+  const r = await p;
+  conf('com o PIN: segue (o servidor confere logo depois)', r.acao === 'abrir' && r.registrar.pin === '4321');
+}
 // 3) Contar de novo e cancelar
 {
   const t = ambiente({ api: async () => analise() });
@@ -116,6 +130,8 @@ for (const [nome, resp] of [['sem diferença', { origem: 'fechamento', diferenca
   await espera();
   const txt = t.d.body.textContent;
   conf('sem internet: mostra a diferença e avisa que não consultou', /Faltam\s*R\$ 10,00/.test(txt) && /Sem internet agora: não foi possível ver o que o sistema registrou/.test(txt));
+  conf('sem internet: o balcão também vê o PIN do supervisor (obrigatório)', Boolean(t.d.querySelector('[data-pin]')));
+  t.d.querySelector('[data-pin]').value = '4321';
   clicar(t.d, '[data-abrir]');
   const r = await p;
   conf('sem internet: marca para gravar pelo aparelho', r.local === true && r.registrar && r.esperadoCentavos === 10000);
@@ -157,8 +173,9 @@ async function painel({ bastao = 10000, padrao = 0, resp = [], respostas = [], o
     refEstado: () => ({}), showToast: (m) => t.log.toasts.push(m), getDoc: async () => ({ exists: () => false }), doc: () => ({ id: 'T1' }), collection: () => ({}), db: {},
     setDoc: async (r, dd) => t.log.gravou.push(dd), serverTimestamp: () => 0, auth: { currentUser: { uid: 'u' } }, navigator: { onLine: true },
     registrarPassagem: (...a) => t.log.passagem.push(a), apiCaixa: t.ctxv.apiCaixa,
-    conferirAbertura: (o) => { const pr = t.conferirAbertura(o); if (acao) espera().then(() => { const a = acao.shift && acao.shift(); if (a) clicar(t.d, a); }); return pr; },
-    registrarDivergenciaAbertura: (o) => { reg.push(o); return Promise.resolve(); }
+    conferirAbertura: (o) => { const pr = t.conferirAbertura(o); if (acao) espera().then(() => { const a = acao.shift && acao.shift(); const pin = t.d.querySelector('[data-pin]'); if (pin) pin.value = '4321'; if (a) clicar(t.d, a); }); return pr; },
+    registrarDivergenciaAbertura: (o) => { reg.push(o); return Promise.resolve(); },
+    pinsAbertura: async (o) => { t.log.pins = [...(t.log.pins || []), o]; return { autorizacaoId: 'a'.repeat(24) }; }
   };
   const codigo = [pega(turno, 'const reaisParaCentavos ='), pega(turno, 'export async function abrirCaixa(').replace('export ', '')].join('\n');
   const fn = new Function(...Object.keys(extra), `${codigo}\nreturn abrirCaixa;`)(...Object.values(extra));
@@ -169,10 +186,13 @@ async function painel({ bastao = 10000, padrao = 0, resp = [], respostas = [], o
   const p = await painel({ resp: ['150,00', '100,00'], respostas: [analise(), { origem: 'fechamento', diferencaCentavos: 0, esperadoCentavos: 10000 }], acao: ['[data-recontar]'] });
   conf('Painel: digitou 150 → tela → Contar de novo → pergunta de novo (campo vazio)', p.t.log.prompts.length === 2 && p.t.log.prompts[1][1] === '', JSON.stringify(p.t.log.prompts));
   conf('Painel: depois de recontar 100,00 abre sem registrar diferença', p.r === true && p.t.log.gravou[0].fundoTrocoCentavos === 10000 && !p.reg.length && !p.t.log.passagem.length);
+  conf('Painel (19/12): valor igual pede só o PIN de quem abre', p.t.log.pins && p.t.log.pins[0].divergente === false);
 }
 {
   const p = await painel({ resp: ['150,00'], respostas: [analise()], acao: ['[data-abrir]'] });
   conf('Painel: abrir com o contado registra a diferença no turno aberto', p.r === true && p.t.log.gravou[0].fundoTrocoCentavos === 15000 && p.reg.length === 1 && p.reg[0].turnoId === 'T1' && p.reg[0].conf.registrar.motivo === 'retirada_ficou');
+  conf('Painel (19/12): pede os PINs antes de abrir, com o do supervisor porque não bateu', p.t.log.pins && p.t.log.pins.length === 1 && p.t.log.pins[0].divergente === true && p.t.log.pins[0].informadoCentavos === 15000);
+  conf('Painel (19/12): a diferença vai registrada com a autorização dos PINs', p.reg[0].conf.autorizacaoId === 'a'.repeat(24));
 }
 {
   const p = await painel({ resp: ['150,00'], respostas: [analise()], acao: ['[data-cancelar]'] });
@@ -189,6 +209,7 @@ async function painel({ bastao = 10000, padrao = 0, resp = [], respostas = [], o
 {
   const p = await painel({ opcoes: { automatico: true } });
   conf('Painel: abertura automática continua sem perguntar nem conferir', p.r === true && p.t.log.prompts.length === 0 && !p.t.log.api.length);
+  conf('Painel (19/12): abertura automática depois do login não pede PIN', !p.t.log.pins);
 }
 {
   const conf0 = { acao: 'abrir', fundoCentavos: 9000, registrar: { motivo: 'nao_sei' }, mostrou: true, esperadoCentavos: 10000, local: true };
@@ -208,7 +229,8 @@ function montarPdv({ bastao = 10000, resp = [], conferir }) {
     showToast: (m) => log.toasts.push(m), apiPdv: async (c) => { log.api.push(c); if (log.semRede) throw new TypeError('x'); return { turnoId: 'T9', numeroTurno: 3 }; },
     registrarPassagem: (...a) => log.passagem.push(a), focarBusca: () => {}, abrirCaixa: async (o) => { log.caixa.push(o); return true; },
     auth: { currentUser: { uid: 'op1' } }, ctx: { nome: 'Rita' }, atualizarEstado: () => {}, turnoTerminal: null,
-    conferirAbertura: async (o) => { log.conferiu = o; return conferir(o); }, registrarDivergenciaAbertura: (o) => log.reg.push(o), irParaCaixaAberto: () => {}
+    conferirAbertura: async (o) => { log.conferiu = o; return conferir(o); }, registrarDivergenciaAbertura: (o) => log.reg.push(o), irParaCaixaAberto: () => {},
+    ehDono: () => false, pinsAbertura: async (o) => { log.pins = [...(log.pins || []), o]; return { autorizacaoId: 'b'.repeat(24) }; }
   };
   const codigo = [ate(pdv, 'const nomeCurto =', '\n'), ate(pdv, 'const confirmarGavetaVazia =', '\n'), pega(pdv, 'const paraCentavos ='), pega(pdv, 'async function fundoSugerido('),
     ate(pdv, 'const conferirAberturaPdv =', "'padrao' : null) });\n"), pega(pdv, 'async function abrirTurno(')].join('\n');
@@ -222,6 +244,7 @@ function montarPdv({ bastao = 10000, resp = [], conferir }) {
   conf('PDV: Contar de novo pergunta outra vez, sem o valor antigo', t.log.prompts.length === 2 && t.log.prompts[1][1] === '');
   conf('PDV: manda o esperado guardado no aparelho (para sem internet)', t.log.conferiu.esperadoLocal === 10000 && t.log.conferiu.origemLocal === 'fechamento' && t.log.conferiu.informadoCentavos === 9000 && t.log.conferiu.terminalId === 'CX1');
   conf('PDV: abre com 90 e registra a diferença no turno do servidor', r === true && t.log.api[0].fundoTrocoCentavos === 9000 && t.log.reg.length === 1 && t.log.reg[0].turnoId === 'T9' && !t.log.passagem.length);
+  conf('PDV (19/12): pede os PINs (com supervisor) e manda a autorização ao abrir o turno', t.log.pins[0].divergente === true && t.log.api[0].autorizacaoId === 'b'.repeat(24) && t.log.reg[0].conf.autorizacaoId === 'b'.repeat(24));
 }
 {
   const t = montarPdv({ resp: ['80,00'], conferir: () => null });
@@ -232,6 +255,7 @@ function montarPdv({ bastao = 10000, resp = [], conferir }) {
   t.log.semRede = true;
   const r = await t.abrirTurno();
   conf('PDV sem internet: abre pelo aparelho levando o que a tela decidiu', r === true && t.log.caixa[0].fundoTrocoCentavos === 8000 && t.log.caixa[0].divergencia && t.log.caixa[0].divergencia.registrar.motivo === 'nao_sei');
+  conf('PDV sem internet: o painel não pede os PINs de novo', t.log.caixa[0].pinsConferidos === true);
 }
 {
   const t = montarPdv({ conferir: (o) => ({ acao: 'abrir', fundoCentavos: o.informadoCentavos, registrar: null, mostrou: false }) });

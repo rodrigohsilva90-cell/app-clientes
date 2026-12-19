@@ -67,6 +67,10 @@ globalThis.fetch = async (url, op = {}) => {
 const W = await import(process.argv[2]);
 const env = { FIREBASE_SERVICE_ACCOUNT: JSON.stringify({ project_id: 'p', client_email: 'x', private_key: '' }) };
 const pdv = async (corpo, tok = 'balc01') => { const r = await W.pdvApi(new Request('https://x/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ lojaId: 'L1', ...corpo }) }), env); return { st: r.status, ...(await r.json()) }; };
+const abrirComPin = async (corpo, tok = 'balc01') => {
+  const a = await pdv({ acao: 'autorizarAbertura', terminalId: corpo.terminalId, informadoCentavos: corpo.fundoTrocoCentavos, pinCaixa: PIN_OP[tok], pinSupervisor: '4321' }, tok);
+  return pdv({ ...corpo, acao: 'abrirTurno', autorizacaoId: a.autorizacaoId }, tok);
+};
 let ok = 0, falhas = 0;
 const conferir = (nome, cond, extra = '') => { if (cond) { ok++; console.log('✔', nome); } else { falhas++; console.log('✘', nome, extra); } };
 const tem = (a, codigo, nivel) => (a.causas || []).some(c => c.codigo === codigo && (!nivel || c.nivel === nivel));
@@ -80,6 +84,10 @@ set('lojas/L1/equipe/balc01', { papel: 'balcao', nome: 'Bia Lima' });
 set('lojas/L1/equipe/balc02', { papel: 'balcao', nome: 'Caio' });
 const sal = 'sal123';
 set('lojas/L1/segredos/pinDono', { sal, hash: crypto.createHash('sha256').update(`${sal}:4321`).digest('hex') });
+// 19/12: abrir turno pede o PIN do balcão (e o do supervisor se o valor não bater): autorizarAbertura antes do abrirTurno
+set('lojas/L1/segredos/pinOp_balc01', { sal, hash: crypto.createHash('sha256').update(`${sal}:1212`).digest('hex') });
+set('lojas/L1/segredos/pinOp_balc02', { sal, hash: crypto.createHash('sha256').update(`${sal}:2323`).digest('hex') });
+const PIN_OP = { balc01: '1212', balc02: '2323' };
 set('lojas/L1/terminais/CX1', { nome: 'Caixa 01 - Balcão', possuiGavetaDinheiro: true, principal: true });
 set('lojas/L1/terminais/CX2', { nome: 'Caixa 02', possuiGavetaDinheiro: true, principal: false });
 set('lojas/L1/terminais/CX3', { nome: 'Caixa 03 - Pix', possuiGavetaDinheiro: false, principal: false });
@@ -154,7 +162,7 @@ conferir('valor inválido é recusado', (await pdv({ acao: 'conferirAbertura', t
 conferir('quem não é da equipe não consulta', (await pdv({ acao: 'conferirAbertura', terminalId: 'CX1', informadoCentavos: 5 }, 'estranho')).st === 403);
 
 // ----- Abrir e registrar -----
-let r = await pdv({ acao: 'abrirTurno', terminalId: 'CX1', fundoTrocoCentavos: 8000 });
+let r = await abrirComPin({ terminalId: 'CX1', fundoTrocoCentavos: 8000 });
 conferir('abre o turno com R$ 80', r.ok && r.turnoId, JSON.stringify(r));
 const T = r.turnoId;
 a = await pdv({ acao: 'conferirAbertura', terminalId: 'CX1', informadoCentavos: 8000 });
@@ -174,7 +182,7 @@ set(`lojas/L1/turnos/${T}`, { ...get(`lojas/L1/turnos/${T}`), status: 'fechado' 
 set('lojas/L1/terminais/CX1', { ...get('lojas/L1/terminais/CX1'), turnoAtivoId: null });
 set('lojas/L1/publico/estado', { ...get('lojas/L1/publico/estado'), caixaAberto: false, turnoId: null });
 // PIN errado e motivo inválido
-r = await pdv({ acao: 'abrirTurno', terminalId: 'CX2', fundoTrocoCentavos: 3000 }, 'balc02');
+r = await abrirComPin({ terminalId: 'CX2', fundoTrocoCentavos: 3000 }, 'balc02');
 const T2 = r.turnoId;
 r = await pdv({ acao: 'registrarAbertura', turnoId: T2, motivo: 'inventado', pin: '1111' }, 'balc02');
 dv = get(`lojas/L1/turnos/${T2}`).divergenciaPassagem;
@@ -184,7 +192,7 @@ conferir('motivo que não existe vira "não sei"', dv.motivo === 'nao_sei' && dv
 set('lojas/L1/terminais/CX2', { ...get('lojas/L1/terminais/CX2'), turnoAtivoId: null });
 set('lojas/L1/turnos/bastao_CX2', { bastao: true, fundoMantidoCentavos: 3000, turnoId: T2, emMs: Date.now() - 1000 });
 set(`lojas/L1/turnos/${T2}`, { ...get(`lojas/L1/turnos/${T2}`), status: 'fechado' });
-r = await pdv({ acao: 'abrirTurno', terminalId: 'CX2', fundoTrocoCentavos: 3000 }, 'balc02');
+r = await abrirComPin({ terminalId: 'CX2', fundoTrocoCentavos: 3000 }, 'balc02');
 const T3 = r.turnoId;
 r = await pdv({ acao: 'registrarAbertura', turnoId: T3, motivo: 'contagem' }, 'balc02');
 conferir('abertura igual ao fechamento: não grava diferença', r.semDiferenca === true && !get(`lojas/L1/turnos/${T3}`).divergenciaPassagem);
