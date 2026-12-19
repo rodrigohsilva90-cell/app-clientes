@@ -1158,3 +1158,17 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v213 e acompanhar.js novo em rhdelivery.com.br.
   Não testado num celular de verdade. Tempos do servidor são de carro e 3 min por parada é hipótese (não medido com entregas reais).
   Voltar: Worker versão 220 (7258582c-08df-4400-b32e-59703cf5ec48).
+- 19/12/2026: v214 publicada (a pedido do dono: "Publicar v214") = EXCLUIR LOJA COMPLETO (pelo Master).
+  Antes, excluir a loja deixava para trás várias pastas (clientes com telefone, chat da entrega etc.). Agora o servidor (worker/index.js excluirLoja)
+  lista TODAS as pastas da loja (listCollectionIds + runQuery allDescendants, até 1500 itens e 22 buscas por vez) e apaga em lotes de 450;
+  também apaga slugs/{slug}, suporte/{loja}, avisosDono/{loja}, os perfis usuarios/{uid} da equipe/motoboys dessa loja (nunca o do Master)
+  e as fotos no KV. O app (js/master.js) repete sozinho as partes ("Excluindo... N itens") até terminar.
+  NÃO apaga: os logins (Firebase Authentication) nem cobrancasSaas/assinaturasPagas.
+  Feito por cima da v213 do Claude Duet (previsão de chegada) que estava no ar. Cache do app v214.
+  Teste antes (cópia no emulador): loja pequena e loja com 13000 pedidos sem sobrar nada; outra loja e o perfil de quem trabalha em outra loja intactos;
+  confirmação errada recusada; no máximo 28 pedidos à rede por parte (cabe no plano grátis).
+  Antes de publicar: conferido no ar Worker 221 com sha e8d293d2… (= v213 anotada).
+  Worker versão 222 (76618feb-cafd-4d64-867c-570026d142a5, implantação 560029c1-aa4b-4667-8e7c-f52b3d6b5331), worker.js sha 5496a19bdfe6b4d0…
+  Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/página inicial/pizzacome/master/vitrine 200 nos dois endereços, sw.js v214,
+  master.js/acompanhar.js/motoboy.js iguais ao repositório. Não testado excluindo uma loja de verdade.
+  Regras do Firestore NÃO mudaram. Voltar: Worker versão 221 (490fa59e-cbcb-4d83-9e5a-2e37d79b9b17).
