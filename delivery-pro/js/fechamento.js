@@ -276,6 +276,54 @@ export function contagemCega({ turnoId, esperado }) {
   });
 }
 
+// ---------- 🎨 De onde veio o dinheiro da gaveta (barra colorida + explicação) ----------
+// Mostra em cores o que entrou (vendas deste turno, motoboys, fundo, outros caixas) e o que saiu.
+// Quando a gaveta é diferente das vendas, explica o porquê em palavras simples.
+function partesGaveta(r) {
+  const mbTroco = (r.trocoVoltouCentavos || 0) - (r.trocoDevolvidoSaidaCentavos || 0);
+  const mb = r.motoboyClientesCentavos != null ? (r.motoboyClientesCentavos || 0) + Math.max(0, mbTroco) : Math.max(0, r.motoboyLiquidoCentavos || 0);
+  const entra = [
+    ['fundo', '🪙', 'Fundo de troco', r.fundoTrocoCentavos || 0],
+    ['vendas', '🧾', 'Vendas deste turno', r.vendasDinheiroBrutoCentavos || 0],
+    ['moto', '🛵', 'Trazido pelos motoboys', mb],
+    ['reforco', '➕', 'Reforço de caixa', r.reforcosCentavos || 0],
+    ['outro', '🔁', 'Veio de outro caixa', Math.max(0, r.transferidoLiquidoCentavos || 0)]
+  ].filter(x => x[3] > 0);
+  const sai = [
+    ['🧾', 'Sangrias / despesas', r.saidasGavetaCentavos || 0],
+    ['↩️', 'Estornos', r.estornosDinheiroCentavos || 0],
+    ['👥', 'Pagamento da equipe', r.pagamentosEquipeCentavos || 0],
+    ['🛵', 'Pago a motoboys', r.motoboyPagoAntigoCentavos || 0],
+    ['🛵', 'Troco ainda na rua', r.trocoTransitoCentavos || 0],
+    ['🛵', 'Troco que saiu', mbTroco < 0 ? -mbTroco : 0],
+    ['🔁', 'Foi para outro caixa', Math.max(0, -(r.transferidoLiquidoCentavos || 0))]
+  ].filter(x => x[2] > 0);
+  return { entra, sai, mb };
+}
+function barraGaveta(r) {
+  const { entra, sai } = partesGaveta(r);
+  const tot = entra.reduce((a, x) => a + x[3], 0);
+  if (!tot) return '';
+  const barra = entra.map(([cls, , nome, v]) => `<span class="fc-bar-${cls}" style="flex:${v}" title="${esc(nome)}: ${reais(v)}"></span>`).join('');
+  const leg = entra.map(([cls, ic, nome, v]) => `<li><i class="fc-bar-${cls}" aria-hidden="true"></i>${ic} ${esc(nome)} <b>${reais(v)}</b></li>`).join('');
+  const menos = sai.map(([ic, nome, v]) => `<li class="fc-leg-sai"><i aria-hidden="true">−</i>${ic} ${esc(nome)} <b>${reais(v)}</b></li>`).join('');
+  return `<div class="fc-origem"><div class="fc-origem-tit">De onde veio o dinheiro da gaveta</div>
+    <div class="fc-bar" role="img" aria-label="Divisão do dinheiro da gaveta">${barra}</div>
+    <ul class="fc-leg">${leg}${menos}</ul></div>`;
+}
+function explicaGaveta(r) {
+  const { mb } = partesGaveta(r);
+  const vendas = r.vendasDinheiroBrutoCentavos || 0;
+  const out = [];
+  if (mb > 0) {
+    const quem = (r.motoboys || []).filter(m => (m.devolveuCentavos || 0) > 0).map(m => `${esc(String(m.nome || 'Motoboy').split(/\s+/)[0])} (${reais(m.devolveuCentavos)})`).join(', ');
+    out.push(`<b>🛵 ${reais(mb)} vieram dos motoboys${quem ? `: ${quem}` : ''}.</b> É o dinheiro das entregas que eles trouxeram no acerto. Quando a entrega foi vendida em outro turno, a <b>venda</b> aparece lá e o <b>dinheiro</b> aparece aqui. Por isso a gaveta tem mais do que as vendas deste turno.`);
+  }
+  if (r.dinheiroPendenteMotoboyCentavos) out.push(`<b>🛵 ${reais(r.dinheiroPendenteMotoboyCentavos)} ainda estão com motoboys.</b> A venda já conta neste turno, mas o dinheiro só entra na gaveta do caixa onde for feito o acerto.`);
+  if (!out.length) return '';
+  return `<div class="fc-explica"><div class="fc-explica-tit">💡 Por que a gaveta (${reais(r.dinheiroEsperadoCentavos)}) é diferente das vendas em dinheiro (${reais(vendas)})?</div>${out.map(t => `<p>${t}</p>`).join('')}<p class="fc-explica-ok">✅ Nada sumiu: cada real tem o seu lugar.</p></div>`;
+}
+
 // ---------- Passo 3: revisão (formato recibo), checklist e selagem ----------
 // ---------- 🛵 Motoboys no fechamento ----------
 // Conta da gaveta: o que voltou no acerto, o troco que saiu e voltou, o troco ainda na rua (somam r.motoboyLiquidoCentavos − troco na rua)
@@ -385,6 +433,7 @@ export function telaRevisao(dados) {
 
           <section class="fc-card">
             <h4><span class="fc-n">1</span>Conta da gaveta</h4>
+            ${barraGaveta(r)}
             <div class="fc-linha"><span>Fundo de troco inicial</span><b>${reais(r.fundoTrocoCentavos)}</b></div>
             <div class="fc-linha"><span>+ Vendas em dinheiro</span><b>${reais(r.vendasDinheiroBrutoCentavos)}</b></div>
             ${r.reforcosCentavos ? `<div class="fc-linha"><span>+ Reforços de caixa</span><b>${reais(r.reforcosCentavos)}</b></div>` : ''}
@@ -394,13 +443,14 @@ export function telaRevisao(dados) {
             ${r.pagamentosEquipeCentavos ? `<div class="fc-linha fc-eq"><span>− Pagamentos da equipe em dinheiro <small>garçons e motoboys</small></span><b>${reais(r.pagamentosEquipeCentavos)}</b></div>` : ''}
             ${r.transferidoLiquidoCentavos ? `<div class="fc-linha"><span>${r.transferidoLiquidoCentavos > 0 ? '+ Veio de outro caixa' : '− Foi para outro caixa'}</span><b>${reais(Math.abs(r.transferidoLiquidoCentavos))}</b></div>` : ''}
             <div class="fc-linha fc-total"><span>= Deveria ter na gaveta</span><b>${reais(r.dinheiroEsperadoCentavos)}</b></div>
+            ${explicaGaveta(r)}
             ${r.dinheiroAReceberCentavos ? `<div class="fc-mb-info">ℹ️ <b>Pedidos para pagar em dinheiro na entrega ou retirada, ainda não concluídos: ${reais(r.dinheiroAReceberCentavos)}</b><br>O dinheiro ainda não chegou, por isso <b>não</b> entra nesta conta. Entra quando o pedido for concluído.</div>` : ''}
             ${r.dinheiroPendenteMotoboyCentavos ? `<div class="fc-mb-info">ℹ️ <b>Dinheiro de clientes ainda com motoboys: ${reais(r.dinheiroPendenteMotoboyCentavos)}</b><br>Ainda não entrou na gaveta, por isso <b>não</b> entra nesta conta. Entra no acerto de cada um.</div>` : ''}
           </section>
          </div>
          <div class="fc-colB">
           <div class="fc-kpis">
-            <div class="fc-kpi"><small>VENDAS DO TURNO</small><strong>${reais(r.totalCentavos)}</strong><span class="fc-media hidden" data-media></span></div>
+            <div class="fc-kpi"><small>VENDAS DO TURNO</small><strong>${reais(r.totalCentavos)}</strong><span class="fc-kpi-nota">tudo que foi vendido, em qualquer forma de pagamento</span><span class="fc-media hidden" data-media></span></div>
             <div class="fc-kpi" data-kpi-saldo><small>SALDO LÍQUIDO</small>
               <button type="button" class="fc-cadeado" data-liberar>🔒 Ver com PIN</button></div>
           </div>

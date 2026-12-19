@@ -470,7 +470,7 @@ function renderTurno() {
     const outro = turnoDeOutro();
     el.textContent = `● Caixa aberto${n ? ` · Turno #${String(n).padStart(2, '0')}` : ''}${outro ? ` · turno de ${String(outro).split(/\s+/)[0]}` : ''}`;
     el.classList.remove('fechado');
-    $('[data-turno]').textContent = 'Fechar turno';
+    $('[data-turno]').textContent = '🔒 Fechar caixa';
   } else {
     el.textContent = '● Caixa fechado';
     el.classList.add('fechado');

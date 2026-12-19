@@ -4573,3 +4573,29 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .pdv-atalhos button .pdv-f { font-size: 10px; font-weight: 700; opacity: .55; margin-right: 5px; }
 .pdv-dica-teclas { align-self: center; font-size: 11.5px; color: var(--p2-txt2, #cbd5e1); opacity: .85; margin-left: auto; }
 .pdv-dica-teclas b { font-weight: 900; }
+
+/* Fechamento: de onde veio o dinheiro da gaveta (barra colorida) e explicação */
+.fc-origem { margin: 4px 0 10px; }
+.fc-origem-tit { font-size: 12px; font-weight: 800; color: var(--text-muted, #64748b); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .03em; }
+.fc-bar { display: flex; height: 16px; border-radius: 8px; overflow: hidden; gap: 2px; background: #E2E8F0; }
+.fc-bar span { min-width: 6px; }
+.fc-bar-fundo { background: #94A3B8; }
+.fc-bar-vendas { background: #16A34A; }
+.fc-bar-moto { background: #EA580C; }
+.fc-bar-reforco { background: #2563EB; }
+.fc-bar-outro { background: #7C3AED; }
+.fc-leg { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.fc-leg li { display: flex; align-items: center; gap: 6px; }
+.fc-leg li b { margin-left: auto; }
+.fc-leg li > i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.fc-leg-sai { color: #B91C1C; }
+.fc-leg-sai > i { font-style: normal; font-weight: 900; text-align: center; line-height: 12px; }
+.fc-explica { background: #FFF7ED; border: 1px solid #FDBA74; color: #7C2D12; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; line-height: 1.45; }
+.fc-explica p { margin: 6px 0 0; }
+.fc-explica-tit { font-weight: 800; }
+.fc-explica-ok { color: #15803D; font-weight: 700; }
+.fc-kpi-nota { font-size: 10.5px; color: var(--text-muted, #64748b); line-height: 1.2; }
+:root[data-theme="dark"] .fc-explica { background: #431407; border-color: #9A3412; color: #FED7AA; }
+:root[data-theme="dark"] .fc-explica-ok { color: #86EFAC; }
+:root[data-theme="dark"] .fc-bar { background: #334155; }
+:root[data-theme="dark"] .fc-leg-sai { color: #FCA5A5; }
