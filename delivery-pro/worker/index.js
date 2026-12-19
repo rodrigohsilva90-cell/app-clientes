@@ -181,6 +181,9 @@ export default {
       if (url.pathname === '/api/pdv' && request.method === 'POST') {
         return pdvApi(request, env);
       }
+      if (url.pathname === '/api/mural' && request.method === 'POST') {
+        return muralApi(request, env);
+      }
       if (url.pathname === '/api/ajuda' && request.method === 'POST') {
         return pedidoAjuda(request, env);
       }
@@ -3952,6 +3955,136 @@ const TERMINAL_OK = /^CX\d{1,2}$/;
 function terminalPublico(t) {
   return { id: t.id, nome: t.nome, possuiGavetaDinheiro: Boolean(t.possuiGavetaDinheiro), principal: Boolean(t.principal), modoImpressao: t.modoImpressao || 'navegador_58mm',
     ultimoRecibo: Number(t.ultimoRecibo) || 0, turnoAtivoId: t.turnoAtivoId || null, operadorAtivoId: t.operadorAtivoId || null, operadorAtivoNome: t.operadorAtivoNome || null, exigirPinRemoverItem: Boolean(t.exigirPinRemoverItem) };
+}
+
+// =====================================================================
+// 📌 MURAL DE AVISOS (tela principal do painel)
+// ver: recados do dono (toda a equipe) + o que aconteceu hoje (só dono e gerente):
+//   motoboy encerrou o turno / acerto feito, caixa aberto / fechado (diferença), garçons, contas a vencer (só o dono).
+// recado / tirar: só o dono. lojas/{l}/mural/{id} = { texto, porNome, emMs, ateDia, ativo } — só o servidor lê e grava.
+// =====================================================================
+const MURAL_MAX_RECADOS = 15;
+const ID_RECADO = /^r_[0-9a-f]{16}$/;
+const DIA_OK = /^\d{4}-\d{2}-\d{2}$/;
+function somarDias(dia, n) {
+  const [y, m, d] = dia.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+async function muralApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const { fs, uid, papel, nome, gerente } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao', 'cozinha', 'garcom']);
+    const base = `lojas/${lojaId}`;
+    const loja = await fs.ler(base);
+    const fuso = (loja && loja.fusoHorario) || 'America/Sao_Paulo';
+    const hoje = diaDaLoja(loja);
+    const ehDono = papel === 'dono';
+    const acao = String(corpo.acao || 'ver');
+
+    if (acao === 'recado') {
+      if (!ehDono) throw new ErroPedido('Só o dono escreve recados no mural.', 403);
+      const texto = textoLimpo(corpo.texto, 200).replace(/\s+/g, ' ');
+      if (texto.length < 3) throw new ErroPedido('Escreva o recado (pelo menos 3 letras).');
+      let ateDia = corpo.ateDia ? String(corpo.ateDia) : null;
+      if (ateDia && (!DIA_OK.test(ateDia) || ateDia < hoje || ateDia > somarDias(hoje, 60))) throw new ErroPedido('Data do recado inválida (até 60 dias).');
+      const ativos = (await fs.listar(`${base}/mural`)).filter(r => r.ativo && (!r.ateDia || r.ateDia >= hoje));
+      if (ativos.length >= MURAL_MAX_RECADOS) throw new ErroPedido(`O mural já tem ${MURAL_MAX_RECADOS} recados. Tire um antes de escrever outro.`, 409);
+      const id = 'r_' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+      await fs.criarSeNaoExiste(`${base}/mural/${id}`, { texto, ateDia, ativo: true, porUid: uid, porNome: nome || 'Dono', em: new Date(), emMs: Date.now() });
+      return jsonResponse({ ok: true, id });
+    }
+    if (acao === 'tirar') {
+      if (!ehDono) throw new ErroPedido('Só o dono tira recados do mural.', 403);
+      const id = String(corpo.id || '');
+      if (!ID_RECADO.test(id)) throw new ErroPedido('Recado inválido.');
+      const r = await fs.ler(`${base}/mural/${id}`);
+      if (!r) throw new ErroPedido('Recado não encontrado.', 404);
+      // Não apaga: fica guardado como tirado (quem e quando)
+      if (r.ativo) await fs.atualizar(`${base}/mural/${id}`, { ativo: false, tiradoEmMs: Date.now(), tiradoPor: uid });
+      return jsonResponse({ ok: true });
+    }
+    if (acao !== 'ver') throw new ErroPedido('Ação inválida.');
+
+    const recados = (await fs.listar(`${base}/mural`).catch(() => []))
+      .filter(r => r.ativo && (!r.ateDia || r.ateDia >= hoje))
+      .sort((a, b) => (Number(b.emMs) || 0) - (Number(a.emMs) || 0)).slice(0, MURAL_MAX_RECADOS)
+      .map(r => ({ id: r.id, texto: String(r.texto || ''), porNome: r.porNome || 'Dono', emMs: Number(r.emMs) || null, ateDia: r.ateDia || null }));
+    if (!ehDono && !gerente) return jsonResponse({ recados, eventos: null, hoje });
+
+    const inicio = instanteNoFuso(fuso, hoje, 0);
+    const pegar = (p) => p.catch((e) => { console.error('mural', e && e.message); return []; });
+    const ms = (v) => (v ? new Date(v).getTime() || null : null);
+    const [motoboys, acertos, abertos, fechados, presencas, mesas, terminais, equipe, contas] = await Promise.all([
+      pegar(fs.listar(`${base}/turnosMotoboy`)),
+      pegar(fs.consultarEntre(base, 'acertos_motoboy', 'confirmadoEm', new Date(inicio), new Date(Date.now() + 60000), 200)),
+      pegar(fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30)),
+      pegar(fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', inicio, Date.now() + 60000, 100)),
+      pegar(fs.listar(`${base}/mesasPresenca`)),
+      loja && loja.salao && loja.salao.ativo ? pegar(fs.consultarIgual(base, 'mesas', 'status', 'aberta', 200)) : Promise.resolve([]),
+      pegar(fs.listar(`${base}/terminais`)),
+      pegar(fs.listar(`${base}/equipe`)),
+      ehDono ? pegar(fs.consultarIgual(base, 'contas_pagar', 'status', 'aberta', 300)) : Promise.resolve([])
+    ]);
+    const nomeTerminal = (id) => { const t = terminais.find(x => x.id === id); return (t && t.nome) || (id ? `Caixa ${String(id).replace(/^CX/, '').padStart(2, '0')}` : 'Caixa da loja'); };
+    const papelDe = new Map(equipe.map(e => [e.id, e.papel || 'balcao']));
+    const nomeDe = new Map(equipe.map(e => [e.id, e.nome || '']));
+    const eventos = [];
+    const add = (e) => eventos.push(e);
+
+    // 🛵 Motoboys
+    for (const t of motoboys) {
+      const em = ms(t.encerradoEm);
+      if (t.status === 'aguardando_acerto') add({ tipo: 'motoboy', nivel: 'atencao', icone: '🛵', emMs: em, abrir: 'acertos',
+        texto: `${textoLimpo(t.nome || 'Motoboy', 40)} encerrou o turno. Falta fazer o acerto.` });
+    }
+    for (const a of acertos) add({ tipo: 'acerto', nivel: 'ok', icone: '✅', emMs: ms(a.confirmadoEm), abrir: 'acertos',
+      texto: `Acerto de ${textoLimpo(a.nome || 'motoboy', 40)} feito${a.confirmadoPorNome ? ` por ${textoLimpo(String(a.confirmadoPorNome).split(/\s+/)[0], 30)}` : ''} · ${Number(a.entregas) || 0} entrega${Number(a.entregas) === 1 ? '' : 's'}` });
+
+    // 💰 Caixas
+    for (const t of abertos) add({ tipo: 'caixaAberto', nivel: 'info', icone: '🔓', emMs: ms(t.abertoEm),
+      texto: `${textoLimpo(nomeTerminal(t.terminalId), 40)} aberto${t.operadorNome ? ` por ${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)}` : ''}${t.numeroTurno ? ` · turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}` });
+    for (const f of fechados) {
+      if (f.status === 'reaberto') continue;
+      const dif = Number(f.diferencaCentavos) || 0;
+      const quem = f.fechadoPorNome || f.fechou;
+      const partes = [`${textoLimpo(nomeTerminal(f.terminalId), 40)} fechado${quem ? ` por ${textoLimpo(String(quem).split(/\s+/)[0], 30)}` : ''}`];
+      if (f.semContagem) partes.push('sem contagem');
+      else partes.push(dif === 0 ? 'gaveta bateu' : `${dif < 0 ? 'faltou' : 'sobrou'} ${(Math.abs(dif) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`);
+      if (f.divergente) partes.push('conferência do servidor não bateu');
+      add({ tipo: 'caixaFechado', nivel: dif !== 0 || f.divergente ? 'atencao' : 'ok', icone: '🔒', emMs: Number(f.fechadoEmMs) || null, abrir: 'caixas', texto: partes.join(' · ') });
+    }
+
+    // 🍽 Garçons (quem mexeu nas mesas hoje) e mesas abertas
+    for (const p of presencas) {
+      const em = Number(p.em) || 0;
+      if (em < inicio || papelDe.get(p.id) !== 'garcom') continue;
+      const ativo = Date.now() - em < 15 * 60000;
+      add({ tipo: 'garcom', nivel: 'info', icone: '🍽', emMs: em,
+        texto: `${textoLimpo(p.nome || nomeDe.get(p.id) || 'Garçom', 40)} (garçom) ${ativo ? 'está nas mesas agora' : 'mexeu nas mesas pela última vez'}` });
+    }
+    if (mesas.length) add({ tipo: 'mesas', nivel: 'info', icone: '🍽', emMs: null, texto: `${mesas.length} mesa${mesas.length > 1 ? 's' : ''} aberta${mesas.length > 1 ? 's' : ''} agora` });
+
+    // 🧾 Contas a pagar (só o dono): vencidas, hoje e amanhã
+    const amanha = somarDias(hoje, 1);
+    for (const c of contas) {
+      const v = String(c.vencimento || '');
+      if (!DIA_OK.test(v) || v > amanha) continue;
+      const quando = v < hoje ? `venceu ${v.slice(8, 10)}/${v.slice(5, 7)}` : v === hoje ? 'vence hoje' : 'vence amanhã';
+      add({ tipo: 'conta', nivel: v <= hoje ? 'atencao' : 'info', icone: '🧾', emMs: null, abrir: 'contas', vencimento: v,
+        texto: `${textoLimpo(c.descricao || 'Conta', 60)} · ${((Number(c.valorCentavos) || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} · ${quando}` });
+    }
+
+    const peso = { atencao: 0, info: 1, ok: 2 };
+    eventos.sort((a, b) => (peso[a.nivel] - peso[b.nivel]) || ((b.emMs || 0) - (a.emMs || 0)));
+    return jsonResponse({ recados, eventos: eventos.slice(0, 40), hoje, agoraMs: Date.now() });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('muralApi', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível carregar o mural.' }, 500);
+  }
 }
 
 async function pdvApi(request, env) {

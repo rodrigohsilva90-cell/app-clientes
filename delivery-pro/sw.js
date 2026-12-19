@@ -63,6 +63,7 @@ const STATIC_ASSETS = [
   '/js/mesa-cliente.js',
   '/js/config-marketing.js',
   '/js/banner-cupom.js',
+  '/js/mural.js',
   '/js/rastreio.js',
   '/js/clientes.js',
   '/js/tema.js',

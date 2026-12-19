@@ -69,6 +69,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
         ${voltar ? `<a id="kds-voltar" class="kds-btn-topo" href="/${encodeURIComponent(AppState.slug)}/painel" title="Voltar ao balcão" aria-label="Voltar ao balcão">←</a>` : ''}
         <button type="button" id="kds-sair" class="kds-btn-topo">Sair</button>
       </header>
+      <div id="kds-recados" class="mu-faixa mu-faixa-escura hidden" aria-live="polite"></div>
       <nav class="kds-abas" id="kds-abas" role="tablist">
         ${ETAPAS.map((e, i) => `<button type="button" role="tab" data-etapa="${e.id}" class="${i === 0 ? 'ativa' : ''}">${e.titulo} <b class="kds-cont kds-c-${e.id}" data-cont="${e.id}">0</b></button>`).join('')}
       </nav>
@@ -82,6 +83,8 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     </div>
   `;
 
+  // 📌 Recados do dono (mural)
+  import('./mural.js').then(m => m.montarRecados(document.getElementById('kds-recados'))).catch(err => console.error('recados', err));
   // Sair: usa o mesmo botão de sair do app (mesmo login de sempre)
   document.getElementById('kds-sair').onclick = () => {
     if (!confirm('Sair da conta nesta tela?')) return;
