@@ -2552,6 +2552,21 @@ textarea.ap-campo { resize: vertical; }
 .imp2-janela .cfg-barra small.imp2-resumo { color: var(--text); font-weight: 600; }
 .imp2-janela .cfg-barra .btn-primary:disabled { opacity: .5; }
 @media (max-width: 380px) { .imp2-modelos { grid-template-columns: repeat(2, 1fr); } }
+/* Importar: colar o texto do cardápio (Claude Duet, 19/12/2026) */
+.imp3-texto { width: 100%; box-sizing: border-box; min-height: 120px; border: 1px solid var(--border); border-radius: 12px; padding: 10px; font: inherit; font-size: 15px; background: var(--bg); color: var(--text); resize: vertical; }
+.imp3-ler { width: 100%; min-height: 44px; margin-top: 8px; font-weight: 700; cursor: pointer; }
+.imp3-lista { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.imp3-cat { border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; }
+.imp2-janela .cfg-rolagem input.imp3-catnome:not([type=checkbox]) { font-weight: 800; font-size: 16px; border: 0; border-bottom: 1px dashed var(--border); border-radius: 0; padding: 6px 2px; margin: 0 0 2px; background: transparent; }
+.imp3-item { display: grid; grid-template-columns: minmax(0, 1fr) 92px 40px; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); }
+.imp3-cat .imp3-item:first-of-type { border-top: 0; }
+.imp2-janela .cfg-rolagem .imp3-item input:not([type=checkbox]), .imp2-janela .cfg-rolagem .imp3-item select { margin: 0; padding: 8px; min-width: 0; font-size: 15px; border-radius: 8px; }
+.imp2-janela .cfg-rolagem .imp3-item input.imp3-nome:not([type=checkbox]) { font-weight: 600; }
+.imp2-janela .cfg-rolagem .imp3-item input.imp3-preco:not([type=checkbox]) { text-align: right; }
+.imp2-janela .cfg-rolagem .imp3-item input.imp3-desc:not([type=checkbox]) { grid-column: 1 / 2; font-size: 13px; color: var(--text-muted); }
+.imp2-janela .cfg-rolagem .imp3-item select.imp3-mover { grid-column: 2 / 4; font-size: 13px; padding: 6px 4px; }
+.imp3-tirar { border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; border-radius: 8px; font-weight: 800; cursor: pointer; min-height: 40px; }
+.imp3-avisos { color: #92400e; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .imp2-modelos .imp-modelo.ativo { background: rgba(234,29,44,.12); }
   :root:not([data-theme="light"]) .imp2-passo .cfg-opcao.imp2-ok:has(input:checked) { background: rgba(22,163,74,.12); }

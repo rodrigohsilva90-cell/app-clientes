@@ -1,0 +1,22 @@
+Pizzaria Bella Massa
+Aberto agora
+4,8 (312)
+Pizzas Tradicionais
+Calabresa
+Molho de tomate, mussarela, calabresa fatiada e cebola
+R$ 45,90
+Margherita
+Molho de tomate, mussarela, tomate e manjericão
+R$ 42,90
+Portuguesa
+Mussarela, presunto, ovo, cebola, ervilha e azeitona
+A partir de R$ 39,90
+Pizzas Doces
+Chocolate com morango
+Chocolate ao leite e morangos frescos
+R$ 49,90
+Bebidas
+Coca-Cola 2L
+R$ 14,00
+Guaraná Antarctica lata 350ml
+R$ 6,00

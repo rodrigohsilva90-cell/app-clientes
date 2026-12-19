@@ -1,0 +1,8 @@
+Testes do "colar o texto do cardápio" (Importar cardápio). Nada sai do computador; o Firestore da tela é de mentira.
+Rodar a partir da pasta delivery-pro/testes/cartao-online (usa os stubs de lá; precisa de jsdom@24):
+1) Leitura dos textos (exemplos/ no jeito do MenuDino, iFood, Anota AI, Goomer e WhatsApp):
+   RAIZ=$(cd ../.. && pwd) node --import ./stubs/registrar.mjs ../colar-cardapio/teste-leitura.mjs
+2) Tela (prévia editável, adicionar, substituir):
+   RAIZ=$(cd ../.. && pwd) node --import ./stubs/registrar.mjs ../colar-cardapio/teste-tela.mjs
+Resultado em 19/12/2026: leitura 16 de 16, tela 24 de 24.
+Os exemplos foram escritos à mão imitando o que sai ao copiar a página de cada plataforma; não são cópias de lojas reais.
