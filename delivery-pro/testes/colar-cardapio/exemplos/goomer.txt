@@ -1,0 +1,17 @@
+Entradas
+Bruschetta
+Pão italiano, tomate, manjericão e azeite
+R$ 22,00
+Pratos principais
+Filé à parmegiana
+Acompanha arroz e fritas
+R$ 54,90
+Risoto de cogumelos
+Arroz arbóreo, mix de cogumelos e parmesão
+R$ 49,00
+Sobremesas
+Pudim
+R$ 12,00
+Petit gâteau
+Com sorvete de creme
+R$ 21,00
