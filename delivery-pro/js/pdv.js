@@ -548,8 +548,26 @@ async function abrirTurno(fundoDigitado = null) {
       focarBusca();
       return ok;
     }
+    if (err.dados && err.dados.outroTerminalId) { irParaCaixaAberto(err.dados); return false; }
     showToast(err instanceof TypeError ? 'Sem internet: este caixa precisa de internet para abrir o turno.' : err.message, 6000);
     return false;
+  }
+}
+// O operador já tem turno aberto em outro caixa (ex.: limpou os dados do navegador e o aparelho virou um caixa novo):
+// mostra qual é e deixa trazer aquele caixa para este aparelho, para continuar vendendo ou fechar.
+async function irParaCaixaAberto(d) {
+  const quando = d.outroAbertoEmMs ? new Date(d.outroAbertoEmMs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  const ok = confirm(`Você já tem o ${d.outroTerminalNome || d.outroTerminalId} aberto${d.outroNumeroTurno ? ` (turno #${String(d.outroNumeroTurno).padStart(2, '0')})` : ''}${quando ? `, desde ${quando}` : ''}.\n\n`
+    + `Só dá para ter um caixa aberto por pessoa.\n\nToque em OK para usar o ${d.outroTerminalNome || d.outroTerminalId} neste aparelho: lá você continua vendendo ou fecha o caixa.`);
+  if (!ok) return;
+  try {
+    const r = await apiPdv({ acao: 'terminal', terminalId: d.outroTerminalId });
+    if (!r.terminal || r.terminal.id !== d.outroTerminalId) throw new Error('Não foi possível trocar de caixa agora.');
+    usarTerminal(r.terminal);
+    if (portao) { try { portao.fechar(true); } catch (_) {} portao = null; }
+    showToast(`Este aparelho agora é o ${r.terminal.nome}. Continue vendendo ou toque em Fechar caixa.`, 7000);
+  } catch (err) {
+    showToast(err instanceof TypeError ? 'Sem internet: tente de novo.' : err.message, 6000);
   }
 }
 async function fecharTurno() {
@@ -1814,7 +1832,7 @@ async function apiPdv(corpo) {
   const r = await fetch('/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` },
     body: JSON.stringify({ lojaId: AppState.lojaId, terminalId: terminal ? terminal.id : undefined, turnoId: estado.turnoId || undefined, ...corpo }) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = r.status; e.dados = d; throw e; }
   return d;
 }
 async function apiPin(corpo) {
