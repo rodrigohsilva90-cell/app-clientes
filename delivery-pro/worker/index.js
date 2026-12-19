@@ -5633,6 +5633,46 @@ async function firestore(env) {
       return { em: deValor(f.abertoEm || { nullValue: null }), aberto: deValor(f.status || { nullValue: null }) === 'aberto' };
     },
     // Apaga documentos (tudo ou nada)
+    // Nomes das pastas (coleções) dentro de um documento
+    async listarColecoes(caminhoDoc) {
+      const ids = [];
+      let pagina = '';
+      for (let i = 0; i < 20; i++) {
+        const resp = await fetch(`${url}/${caminhoDoc}:listCollectionIds`, {
+          method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ pageSize: 100, ...(pagina ? { pageToken: pagina } : {}) })
+        });
+        if (!resp.ok) throw new Error(`Firestore listCollectionIds ${caminhoDoc}: ${resp.status} ${await resp.text()}`);
+        const r = await resp.json();
+        ids.push(...(r.collectionIds || []));
+        if (!r.nextPageToken) break;
+        pagina = r.nextPageToken;
+      }
+      return ids;
+    },
+    // Caminhos (só os nomes, sem os dados) de todos os documentos de uma pasta debaixo de caminhoPai,
+    // em qualquer nível (ex.: pedidos/X/chat_entrega), até "max"
+    async caminhosDe(caminhoPai, colecao, max, orcamento) {
+      const out = [];
+      let ultimo = null;
+      while (out.length < max && (!orcamento || orcamento.n < orcamento.max)) {
+        if (orcamento) orcamento.n++;
+        const limite = Math.min(1000, max - out.length);
+        const structuredQuery = {
+          from: [{ collectionId: colecao, allDescendants: true }],
+          select: { fields: [{ fieldPath: '__name__' }] },
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: limite,
+          ...(ultimo ? { startAt: { values: [{ referenceValue: ultimo }], before: false } } : {})
+        };
+        const resp = await fetch(`${url}/${caminhoPai}:runQuery`, { method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ structuredQuery }) });
+        if (!resp.ok) throw new Error(`Firestore runQuery ${colecao}: ${resp.status} ${await resp.text()}`);
+        const linhas = (await resp.json()).filter(x => x && x.document && x.document.name);
+        for (const x of linhas) out.push(x.document.name.slice(base.length + 1));
+        if (linhas.length < limite) break;
+        ultimo = linhas[linhas.length - 1].document.name;
+      }
+      return out;
+    },
     async apagar(caminhos) {
       const resp = await fetch(`https://firestore.googleapis.com/v1/${base}:commit`, {
         method: 'POST',
@@ -6860,6 +6900,43 @@ function enderecoOficial(env, url) {
 }
 
 // Atalhos do domínio próprio (só GET/HEAD; o resto segue normal)
+// 🗑 Excluir loja: acha todas as pastas dentro de lojas/{id} (e as de dentro delas, como pedidos/X/chat_entrega)
+// e devolve o caminho de cada documento. Não lê os dados, só os nomes.
+// Cada vez apaga uma parte (o servidor tem limite de chamadas por vez); a tela do Master repete sozinha até acabar.
+const EXCLUIR_MAX_DOCS = 1500;   // documentos por vez (4 gravações)
+const EXCLUIR_MAX_BUSCAS = 22;   // buscas no Firebase por vez
+const SUBPASTAS_CONHECIDAS = ['chat_entrega'];
+// Pastas que o app conhece e que não têm pastas dentro (não precisa olhar dentro delas)
+const PASTAS_SEM_SUBPASTA = new Set(['equipe', 'entregadores', 'clientes', 'publico', 'turnos', 'segredos', 'carrinhos', 'pushPedidos', 'autorizacoes',
+  'auditoria', 'terminais', 'acertos_motoboy', 'acertosTrava', 'turnosMotoboy', 'estoqueAjustes', 'contas_pagar', 'mesas', 'mesasFechadas',
+  'mesasPagamentos', 'mesasPresenca', 'cozinha', 'equipeConta', 'equipePagamentos', 'fiscalPedidos', 'enderecosPedidos', 'verificacoes',
+  'contadores', 'fechamentos_caixa', 'chat_entrega']);
+async function caminhosDaLoja(fs, lojaId, max) {
+  const raiz = `lojas/${lojaId}`;
+  const orcamento = { n: 1, max: EXCLUIR_MAX_BUSCAS };
+  const fila = [...new Set([...(await fs.listarColecoes(raiz)), ...SUBPASTAS_CONHECIDAS])];
+  const vistos = new Set();
+  const caminhos = new Set();
+  while (fila.length) {
+    if (orcamento.n >= orcamento.max) return { caminhos: [...caminhos], completo: false };
+    const col = fila.shift();
+    if (vistos.has(col)) continue;
+    vistos.add(col);
+    const antes = orcamento.n;
+    const lista = await fs.caminhosDe(raiz, col, max - caminhos.size + 1, orcamento);
+    lista.forEach(c => caminhos.add(c));
+    if (caminhos.size > max) return { caminhos: [...caminhos].slice(0, max), completo: false };
+    // a busca parou pelo limite de chamadas antes de acabar esta pasta: o resto fica para a próxima vez
+    if (orcamento.n >= orcamento.max && lista.length >= 1000 * (orcamento.n - antes)) return { caminhos: [...caminhos], completo: false };
+    // Pasta nova (que o app ainda não conhece): olha se tem pastas dentro do primeiro documento
+    if (lista.length && !PASTAS_SEM_SUBPASTA.has(col) && orcamento.n < orcamento.max) {
+      orcamento.n++;
+      for (const sub of await fs.listarColecoes(lista[0])) if (!vistos.has(sub)) fila.push(sub);
+    }
+  }
+  return { caminhos: [...caminhos], completo: true };
+}
+
 // Repassa as páginas de login do Firebase (/__/auth/handler, /__/auth/iframe, /__/firebase/init.json), sem guardar nada
 const ORIGEM_LOGIN_FIREBASE = 'https://delivery-pro-38f75.firebaseapp.com';
 async function repassarLoginFirebase(request, url) {
@@ -7841,21 +7918,24 @@ async function painelMaster(request, env) {
       if (!slug) { const s = (await fs.listar('slugs')).find(x => x.lojaId === lojaId); if (s) slug = s.id; }
       const confirmar = String(corpo.confirmar || '').trim().toLowerCase();
       if (confirmar !== String(slug || loja.nome || '').toLowerCase()) throw new ErroPedido('Confirmação não confere. Digite exatamente o endereço da loja.');
-      const caminhos = [];
+      // TUDO o que está dentro da loja (todas as pastas, também as que surgirem no futuro e as de dentro dos pedidos).
+      // Os logins (e-mail e senha) NÃO são apagados. Loja muito grande: apaga em partes (o dono aperta de novo).
+      const { caminhos, completo } = await caminhosDaLoja(fs, lojaId, EXCLUIR_MAX_DOCS);
       const pessoas = new Set();
-      for (const sub of ['equipe', 'entregadores', 'pedidos', 'publico', 'turnos', 'segredos', 'carrinhos', 'pushPedidos']) {
-        const docs = await fs.listar(`lojas/${lojaId}/${sub}`);
-        docs.forEach(d => { caminhos.push(`lojas/${lojaId}/${sub}/${d.id}`); if (sub === 'equipe' || sub === 'entregadores') pessoas.add(d.id); });
-      }
+      for (const c of caminhos) { const m = /^lojas\/[^/]+\/(equipe|entregadores)\/([^/]+)$/.exec(c); if (m) pessoas.add(m[2]); }
       // Perfil de quem trabalhava só nesta loja deixa de apontar para ela
       for (const uid of pessoas) {
         if (uid === usuario.sub) continue;
         const perfil = await fs.ler(`usuarios/${uid}`);
         if (perfil && perfil.lojaId === lojaId) caminhos.push(`usuarios/${uid}`);
       }
-      if (slug) caminhos.push(`slugs/${slug}`);
-      caminhos.push(`lojas/${lojaId}`);
-      for (let i = 0; i < caminhos.length; i += 400) await fs.apagar(caminhos.slice(i, i + 400));
+      // Só na última parte: o endereço, o suporte, os avisos ao dono e a própria loja (assim dá para continuar se parar no meio)
+      if (completo) {
+        if (slug) caminhos.push(`slugs/${slug}`);
+        caminhos.push(`suporte/${lojaId}`, `avisosDono/${lojaId}`, `lojas/${lojaId}`);
+      }
+      for (let i = 0; i < caminhos.length; i += 450) await fs.apagar(caminhos.slice(i, i + 450));
+      if (!completo) return jsonResponse({ ok: true, apagados: caminhos.length, terminou: false });
       // Fotos enviadas pela loja (KV)
       if (env.FOTOS) {
         try {
@@ -7869,7 +7949,14 @@ async function painelMaster(request, env) {
         } catch (_) {}
       }
       cacheLojas.clear();
-      return jsonResponse({ ok: true, apagados: caminhos.length });
+      cachePacote.clear();
+      if (slug) {
+        try {
+          await caches.default.delete(new Request(`https://cache-interno.delivery-pro/loja/${slug}`));
+          await caches.default.delete(new Request(`https://cache-interno.delivery-pro/vitrine/${slug}`));
+        } catch (_) {}
+      }
+      return jsonResponse({ ok: true, apagados: caminhos.length, terminou: true });
     }
 
     // Entrega a loja de demonstração ao cliente: cria (ou usa) o login dele, passa a ser o dono

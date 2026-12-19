@@ -844,7 +844,8 @@ function abrirExcluir(loja) {
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('🗑', 'Excluir loja', esc(loja.nome))}
       <div class="cfg-rolagem">
-      <p>Isso apaga <strong>de vez</strong> a loja: cardápio, pedidos, equipe, fotos e o endereço <strong>/${esc(loja.slug || '')}</strong>. <strong>Não tem como desfazer.</strong></p>
+      <p>Isso apaga <strong>de vez</strong> tudo da loja: cardápio, pedidos, clientes, caixa e fechamentos, equipe, motoboys, mesas, contas, relatórios, fotos e o endereço <strong>/${esc(loja.slug || '')}</strong>. <strong>Não tem como desfazer.</strong></p>
+      <p style="font-size:.9em;color:var(--text-muted)">Os logins (e-mail e senha) das pessoas não são apagados: quem entrar de novo verá que a conta não tem loja.</p>
       ${loja.demo ? '' : '<div class="pedido-aviso">⚠ Esta loja já pertence a um cliente. O dono perde o acesso ao cardápio e ao painel.</div>'}
       <label>Para confirmar, digite: <strong>${esc(alvo)}</strong></label>
       <input name="conf" autocomplete="off" autocapitalize="none" />
@@ -862,7 +863,19 @@ function abrirExcluir(loja) {
     const btn = f.querySelector('button[type="submit"]');
     btn.disabled = true; btn.textContent = 'Excluindo...';
     try {
-      await api({ acao: 'excluirLoja', lojaId: loja.id, confirmar: f.conf.value.trim() });
+      // O servidor apaga em partes: repete sozinho até terminar (loja grande leva mais vezes)
+      let total = 0, r = null;
+      for (let parte = 1; parte <= 200; parte++) {
+        r = await api({ acao: 'excluirLoja', lojaId: loja.id, confirmar: f.conf.value.trim() });
+        total += Number(r && r.apagados) || 0;
+        if (!r || r.terminou !== false) break;
+        btn.textContent = `Excluindo... ${total} itens`;
+      }
+      if (r && r.terminou === false) {
+        showToast(`Loja muito grande: ${total} itens apagados. Toque em "Excluir de vez" de novo para continuar.`, 8000);
+        btn.disabled = false; btn.textContent = '🗑 Continuar excluindo';
+        return;
+      }
       lojas = lojas.filter(l => l.id !== loja.id);
       overlay.remove();
       showToast('Loja excluída.');
