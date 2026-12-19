@@ -1269,3 +1269,17 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 231 (544ff54c-1b7c-4b14-ad5c-7d7b2ba05d47, implantação 48731882-ed56-4a56-bf2c-eb811ed27855), worker.js sha da41366fbae9c8be…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v223, /pizzacome abre.
   Voltar: Worker versão 230 (9066ff78-338f-40f6-969b-0ee7268f868b).
+
+- 19/12/2026: (Claude Duet) v224 = Worker 232 (b73b9638-d34b-4024-9fa1-d9df931c82ee, implantação dc04b9f4-b6b8-412a-aeac-54373076acd6), worker.js sha 38134760ddc612a3…:
+  colar o texto do cardápio de outra plataforma (ramo claude/colar-cardapio-231). Anotado aqui pela sessão app pizzaria (estava só no histórico do ramo).
+
+- 19/12/2026: v225 publicada (a pedido do dono: "Publicar v225") = BANNER DO CUPOM PARA DIVULGAR (sessão app pizzaria).
+  Novo js/banner-cupom.js: ao criar um cupom (⚙ Marketing › Cupons) abre a janela do banner; cada cupom tem o botão "🖼️ Banner".
+  Imagem feita no próprio aparelho (canvas, nada vai ao servidor): Post 1080x1350 ou Story/Status 1080x1920, com cor, logo e nome da loja, desconto,
+  código, regras e o link. Botões: Compartilhar (celular), Baixar imagem (PNG), Copiar texto para a legenda.
+  Antes de publicar: o Worker no ar tinha mudado para 232 (v224 do Claude Duet); o ramo foi juntado com ele e os testes rodaram de novo
+  (colar cardápio 16/16 e 24/24, cartão online 37/37 e 14/14). Regras do Firestore: nada muda. NÃO testado num celular de verdade.
+  Worker versão 233 (c220916a-1432-400b-bad3-0b10fc091b49, implantação 73ef1d8e-633a-4146-a0d3-accb8399d149), worker.js sha 1699b07c5655909b…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v225, /pizzacome abre,
+  banner-cupom.js, config-marketing.js, styles.css e importar-cardapio.js iguais ao repositório.
+  Voltar: Worker versão 232 (b73b9638-d34b-4024-9fa1-d9df931c82ee).
