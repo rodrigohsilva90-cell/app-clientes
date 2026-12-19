@@ -1212,3 +1212,13 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 226 (ed77fc96-4801-453e-ba6e-82848a089a68, implantação 02d9603b-87ab-40ad-9467-9738635be23d), worker.js sha ea3a5102a9b52451…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais; rhdelivery.com.br serve sw.js v218 e pdv.js novo.
   Não testado num caixa de verdade. Voltar: Worker versão 225 (740b07a5-c206-42f3-966b-fe5103ade3d8).
+- 19/12/2026: v219 publicada (a pedido do dono: "Publicar o cartão") = CARTÃO DE CRÉDITO ONLINE pelo Mercado Pago da loja (Claude Duet, ramo claude/cartao-online-226).
+  Checkout: opção "Cartão online" (formulário oficial do Mercado Pago, à vista, só crédito); cobra na hora no Worker; recusado não cria pedido e devolve as reservas;
+  devolução no cartão em Relatórios > Exceções; liga/desliga e Public Key em Configurações > Pix automático e cartão online. Detalhes no CLAUDE.md. Cache do app v219.
+  Teste antes: testes/cartao-online (servidor 30/30 com Mercado Pago falso, regras 8/8 + teste-regras.mjs 56/56 no emulador, tela no jsdom 14+3+2); build importa.
+  NÃO testado com o Mercado Pago de verdade nem num celular. Cartão vem DESLIGADO em todas as lojas.
+  Antes de publicar: conferido no ar Worker 226 com sha ea3a5102… (= v218 anotada). Publicado por PUT com keep_bindings (49 trechos sobre o código no ar).
+  Worker versão 227 (e461a7de-f2ca-4820-9149-88fdf4bf4a74, implantação 05ead43b-30e7-471d-88cb-be3f99b0b2bb), worker.js sha eb995ed560d2a02e…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais; sw.js v219 e /pizzacome abrem.
+  Regras do Firestore (firestore.rules sha 63949a49…): AINDA NÃO publicadas (Firebase não conectado nesta sessão); o dono cola no Console ou entra no Firebase.
+  Voltar: Worker versão 226 (ed77fc96-4801-453e-ba6e-82848a089a68).
