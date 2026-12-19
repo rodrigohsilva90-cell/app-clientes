@@ -1237,3 +1237,12 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 228 (ca0e41d7-745f-4241-ad4b-23926290f1a8, implantação ce185f3d-5fbb-4355-ab9e-b35dcc4b1fd6), worker.js sha c9c6bdb1a6e6b3ee…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, página inicial/pizzacome/health 200, sw.js v220,
   balcao.js e styles.css iguais ao repositório. Voltar: Worker versão 227 (e461a7de-f2ca-4820-9149-88fdf4bf4a74).
+
+- 19/12/2026: v221 publicada (a pedido do dono: "Publicar a conferência") = CONFERÊNCIA DA PUBLIC KEY AO LIGAR O CARTÃO ONLINE (Claude Duet, ramo claude/conferir-chave-mp-228).
+  Ao ligar o cartão, o servidor cria um token de cartão de TESTE com a Public Key e lê esse token com o Access Token da loja (nenhum pagamento).
+  Chave de outra aplicação = recusa 409; chave que o MP não reconhece ou TEST- = recusa 400; MP sem resposta = liga e a tela avisa. Cache do app v221.
+  Regras do Firestore NÃO mudaram. Testes: cartão servidor 37/37 (MP de mentira). NÃO testado no Mercado Pago de verdade (ver CLAUDE.md).
+  Antes de publicar: conferido no ar Worker 228 com sha c9c6bdb1… (= v220 anotada).
+  Worker versão 229 (511d4077-ea5b-44ae-954a-8d58838487cd, implantação 4359d8cc-4d1f-4ef0-9f7c-695a794a34f2), worker.js sha 5f7bcbc8a4502380…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v221, /pizzacome abre.
+  Voltar: Worker versão 228 (ca0e41d7-745f-4241-ad4b-23926290f1a8).
