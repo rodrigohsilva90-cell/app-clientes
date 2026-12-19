@@ -1394,3 +1394,16 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 242 (289686c3-74ba-47bf-9bac-b2aac86a658c, implantação e7395a08-d4fc-45e5-ad4c-a6346ab33ccf), worker.js sha da03011e2a541c21…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v234, /pizzacome abre, /api/health ok.
   Voltar: Worker versão 241 (d5013466-bbda-404f-8afb-6b10975b8815).
+
+v235 (19/12/2026 23:07 UTC, sessão "app pizzaria", o dono pediu "Publicar v235"):
+  Avisos no celular do dono (pedido novo, encomenda nova, resumo das encomendas do dia às 9h; js/avisos-celular.js novo),
+  faixa "Vendas do caixa hoje" na tela do dono, Estoque com botões ➕ Entrada e ➖ Baixa, telas até 1560px no computador grande.
+  Junta a v234 da outra sessão (abertura do caixa explica a diferença). sw.js delivery-pro-v235. Regras do Firestore: nada muda.
+  Testes: avisos 20/20, estoque e vendas 18/18, mural 44/44, cartão 37/37, InfinitePay 39/39, contas 20/20, abertura 36/36 + 57/57.
+  Antes de publicar: conferido no ar Worker 242 (289686c3…) com sha da03011e2a541c21… = repositório.
+  Worker versão 243 (fc8201e6-3b26-4e10-80cd-981914aabefb, implantação bc3c1472-8673-46fd-ba5d-d760ac83f405), worker.js sha b13a6a391130862a…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v235, arquivos novos iguais,
+  /, /api/health, /lachonete-da-ge e /la-dolce-massa abrem. /pizzacome dá 404: a loja Pizzacome não existe mais no Firebase (cadastro,
+  endereço e fotos apagados, sem registro de quando; não foi esta publicação). Avisado ao dono.
+  Aviso no celular NÃO testado num celular de verdade.
+  Voltar: Worker versão 242 (289686c3-74ba-47bf-9bac-b2aac86a658c).
