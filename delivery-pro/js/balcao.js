@@ -123,6 +123,7 @@ export async function iniciarBalcao(opcoes = {}) {
           <div id="status-caixa" class="pt-chip">⏳ Verificando caixa...</div>
           <div id="status-rede" class="pt-chip"></div>
           <button id="status-som" type="button" class="pt-chip pt-chip-alerta">🔇 Campainha desligada · toque para ligar</button>
+          ${ehDono ? '<button id="status-aviso-cel" type="button" class="pt-chip pt-chip-alerta" hidden></button>' : ''}
         </div>
         <div class="pt2-venda" data-num="hoje"><span>💰 Vendido hoje</span><b>0</b><button type="button" class="pt-olho" data-olho hidden title="Esconder o valor" aria-label="Esconder o valor">👁️</button></div>
         <button id="btn-pedido-manual" class="pt-cta" type="button"><span class="pt-cta-ico">🧾</span><span>Novo pedido<small>Balcão / Telefone</small></span></button>
@@ -167,6 +168,8 @@ export async function iniciarBalcao(opcoes = {}) {
 
     <!-- Entregador chegou no cliente e pediu para a loja avisar (1 clique abre o WhatsApp da loja) -->
     <div id="chegadas-motoboy" class="chegadas-motoboy hidden" role="alert"></div>
+
+    ${ehDono ? '<section id="bc-vendas-caixa" class="bc-vcx" hidden aria-label="Vendas do caixa hoje"></section>' : ''}
 
     <!-- Kanban de Pedidos (no celular vira abas com contador) -->
     <nav class="bc-abas pt2-abas" id="bc-abas">
@@ -308,6 +311,8 @@ export async function iniciarBalcao(opcoes = {}) {
     } });
   }).catch(err => console.error('mural', err));
   document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => (veIndicadores ? abrirCentral() : document.getElementById('btn-caixa').click());
+  // 🔔 Dono sem aviso no celular: etiqueta no topo para ligar (some quando liga)
+  if (ehDono) import('./avisos-celular.js').then(m => m.montarChipAviso(document.getElementById('status-aviso-cel'))).catch(err => console.error('aviso celular', err));
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
     endereco: () => abrirConfigEntrega(), horario: () => abrirConfigHorarios(), pix: () => abrirConfigPixLoja(),
     aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
@@ -741,6 +746,7 @@ function escutarPedidosEmTempoReal() {
     const ms = (p) => (p.entregueEm?.toMillis ? p.entregueEm.toMillis() : 0);
     concluidosHoje = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.status === 'concluido' || p.status === 'ocorrencia').sort((a, b) => ms(b) - ms(a));
     renderizarConcluidos();
+    desenharVendasCaixa();
     desenharAvisosDono();
     adotarPedidosNoTurno();
     desenharNumeros();
@@ -981,6 +987,32 @@ function detalheAvisos(itens) {
   overlay.querySelector('[data-ok]').onclick = () => { fechar(); marcarVistos(itens.map(i => i.id)); desenharAvisosDono(); };
 }
 
+// 🧾 Vendas do caixa (v234): a venda do PDV já nasce concluída, então não passa por Novos/Preparo/Rota.
+// Esta faixa mostra ao dono o que cada caixa vendeu hoje e as últimas vendas, sem abrir relatório.
+const ehVendaCaixa = (p) => p.canal === 'balcao' && Boolean(p.terminalId);
+function desenharVendasCaixa() {
+  const el = document.getElementById('bc-vendas-caixa');
+  if (!el) return;
+  const vendas = concluidosHoje.filter(p => p.status === 'concluido' && ehVendaCaixa(p));
+  if (!vendas.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const hora = (p) => (p.entregueEm?.toDate ? p.entregueEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+  const porCaixa = new Map();
+  for (const p of vendas) {
+    const c = porCaixa.get(p.terminalId) || { n: 0, total: 0, ultima: p };
+    c.n++; c.total += Number(p.totalCentavos) || 0;
+    porCaixa.set(p.terminalId, c);
+  }
+  const total = vendas.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="bc-vcx-topo"><strong>🧾 Vendas do caixa hoje</strong><span>${vendas.length} venda${vendas.length > 1 ? 's' : ''} · <b>${formatarCentavos(total)}</b></span></div>
+    <div class="bc-vcx-caixas">${[...porCaixa.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([t, c]) => `
+      <div class="bc-vcx-cx"><b>${esc(t)}</b><span>${c.n} venda${c.n > 1 ? 's' : ''}</span><strong>${formatarCentavos(c.total)}</strong><small>última ${hora(c.ultima)}</small></div>`).join('')}</div>
+    <ul class="bc-vcx-ult">${vendas.slice(0, 4).map(p => `
+      <li><span>${hora(p)}</span><span>#${esc(p.numeroPedido || p.id.slice(0, 4))} · ${esc(p.terminalId)}${p.operadorNome ? ` · ${esc(String(p.operadorNome).split(/\s+/)[0])}` : ''}</span><b>${formatarCentavos(p.totalCentavos)}</b></li>`).join('')}</ul>
+    <small class="bc-vcx-dica">Venda do caixa já sai paga e entregue: ela aparece aqui e em ✅ Feitos.</small>`;
+}
+
 function renderizarConcluidos() {
   const col = document.getElementById('col-concluido');
   if (!col) return;
@@ -992,7 +1024,7 @@ function renderizarConcluidos() {
     ${concluidosHoje.slice(0, 30).map(p => `
       <div class="card conc-item${p.status === 'ocorrencia' ? ' ocorrencia' : ''}">
         <div><strong>#${esc(p.numeroPedido || p.id.slice(0, 4))}</strong> · ${esc(String(p.clienteNome || '').split(/\s+/)[0])}
-          <small>${p.status === 'ocorrencia' ? '⚠ ocorrência' : p.tipoEntrega === 'retirada' ? '🏪 retirou' : `🛵 ${esc(p.motoboyNome || 'entregue')}`}${p.entregueEm?.toDate ? ` · ${p.entregueEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}${p.avaliacaoNota ? ` · ${'★'.repeat(p.avaliacaoNota)}` : ''}</small>
+          <small>${p.status === 'ocorrencia' ? '⚠ ocorrência' : ehVendaCaixa(p) ? `🧾 Caixa ${esc(p.terminalId)}` : p.tipoEntrega === 'retirada' ? '🏪 retirou' : `🛵 ${esc(p.motoboyNome || 'entregue')}`}${p.entregueEm?.toDate ? ` · ${p.entregueEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}${p.avaliacaoNota ? ` · ${'★'.repeat(p.avaliacaoNota)}` : ''}</small>
         </div>
         <span>${formatarCentavos(p.totalCentavos)}</span>
         ${(() => { const bl = baixaLonge(p); return bl ? `<div class="conc-longe"><small><b>📍 Baixa ${bl.metros != null ? `a ${bl.metros >= 1000 ? `${(bl.metros / 1000).toFixed(1).replace('.', ',')} km` : `${bl.metros} m`}` : 'longe'} do endereço</b> · Motoboy: “${esc(bl.motivo)}”</small></div>` : ''; })()}
@@ -1592,7 +1624,11 @@ async function abrirEstoqueRapido() {
           <button type="button" class="es2-r es2-r-ok" data-filtro="ok"><b>0</b>✅ Com estoque</button>
         </div>
         <input type="search" class="es2-busca" data-busca placeholder="🔎 Procurar produto..." autocomplete="off" hidden />
-        <p class="es2-dica">Caiu ou estragou? <strong>−1 perda</strong>. Chegou mais? <strong>+1</strong> ou <strong>Definir</strong>. As vendas descontam sozinhas.</p>
+        <div class="es2-atalhos" data-atalhos hidden>
+          <button type="button" class="es2-at es2-at-ent" data-mov="entrada"><span aria-hidden="true">➕</span><b>Entrada</b><small>Chegou mercadoria</small></button>
+          <button type="button" class="es2-at es2-at-bx" data-mov="baixa"><span aria-hidden="true">➖</span><b>Baixa</b><small>Saiu sem ser venda</small></button>
+        </div>
+        <p class="es2-dica">Chegou mercadoria? <strong>➕ Entrada</strong>. Estragou, quebrou ou a equipe usou? <strong>➖ Baixa</strong>. As vendas descontam sozinhas.</p>
         <div data-lista class="es2-lista"><p class="gc-dica">Carregando...</p></div>
       </div>
     </div>`;
@@ -1663,6 +1699,89 @@ async function abrirEstoqueRapido() {
     });
   }
   overlay.querySelectorAll('[data-filtro]').forEach(b => { b.onclick = () => { filtro = filtro === b.dataset.filtro ? '' : b.dataset.filtro; desenhar(); }; });
+  overlay.querySelectorAll('[data-mov]').forEach(b => { b.onclick = () => abrirMovimento(b.dataset.mov); });
+  // ➕ Entrada / ➖ Baixa (v234): escolhe o produto, a quantidade e (na baixa) o motivo, numa tela só
+  const MOTIVOS_BAIXA = [['quebra', '💥 Caiu, quebrou ou estragou'], ['consumo', '🍽 Consumo da equipe'], ['brinde', '🎁 Brinde ou cortesia'], ['acerto', '🔢 Contagem errada']];
+  const nomeVar = (k) => k.split('|').filter(x => x !== '-').join(' · ');
+  function abrirMovimento(tipo) {
+    const entrada = tipo === 'entrada';
+    const caixa = document.createElement('div');
+    caixa.className = 'gc-overlay';
+    caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
+      ${cabecalhoCfg(entrada ? '➕' : '➖', entrada ? 'Entrada no estoque' : 'Baixa no estoque', entrada ? 'Chegou mercadoria' : 'Saiu sem ser venda')}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <label class="es2-mov-l">Produto</label>
+        ${produtos.length >= 6 ? '<input type="search" class="es2-busca" data-mbusca placeholder="🔎 Procurar..." autocomplete="off" />' : ''}
+        <select data-mprod class="es2-mov-sel" size="${Math.min(6, Math.max(3, produtos.length))}"></select>
+        <div data-mvarw hidden><label class="es2-mov-l">Tamanho / cor</label><select data-mvar class="es2-mov-sel"></select></div>
+        <label class="es2-mov-l">Quantas unidades?</label>
+        <div class="es2-mov-qtd">
+          <button type="button" class="es2-b" data-mmenos aria-label="Menos">−</button>
+          <input type="number" inputmode="numeric" min="1" max="1000" step="1" value="1" data-mqtd />
+          <button type="button" class="es2-b" data-mmais aria-label="Mais">+</button>
+        </div>
+        ${entrada ? '' : `<label class="es2-mov-l">O que aconteceu?</label>
+          <div class="es2-mov-mot">${MOTIVOS_BAIXA.map(([m, t], i) => `<label><input type="radio" name="es2-mot" value="${m}" ${i === 0 ? 'checked' : ''}/> ${t}</label>`).join('')}</div>`}
+        <p class="es2-mov-efeito" data-mefeito></p>
+        <button type="button" class="btn-primary es2-mov-ok" data-mok>${entrada ? '➕ Dar entrada' : '➖ Dar baixa'}</button>
+      </div></div>`;
+    document.body.appendChild(caixa);
+    const fechar = () => caixa.remove();
+    caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
+    caixa.onclick = (e) => { if (e.target === caixa) fechar(); };
+    const selP = caixa.querySelector('[data-mprod]'), selV = caixa.querySelector('[data-mvar]'), wV = caixa.querySelector('[data-mvarw]');
+    const campoQ = caixa.querySelector('[data-mqtd]'), efeito = caixa.querySelector('[data-mefeito]'), ok = caixa.querySelector('[data-mok]');
+    const busca = caixa.querySelector('[data-mbusca]');
+    const prod = () => produtos.find(x => x.id === selP.value);
+    const atualDe = (p) => (!p ? 0 : usaGrade(p) ? Number(p.estoqueGrade[selV.value]) || 0 : estoqueAtual(p, AppState.lojaDados));
+    const qtd = () => Math.round(Number(campoQ.value));
+    function listar() {
+      const termo = (busca?.value || '').trim().toLowerCase();
+      const antes = selP.value;
+      const vis = produtos.filter(p => !termo || String(p.nome || '').toLowerCase().includes(termo));
+      selP.innerHTML = vis.map(p => `<option value="${esc(p.id)}">${esc(p.nome)} (${qtdTexto(totalDe(p))})</option>`).join('');
+      if (vis.some(p => p.id === antes)) selP.value = antes; else if (vis.length) selP.value = vis[0].id;
+      variacoes();
+    }
+    function variacoes() {
+      const p = prod();
+      if (p && usaGrade(p)) {
+        const antes = selV.value;
+        selV.innerHTML = Object.entries(p.estoqueGrade).map(([k, q]) => `<option value="${esc(k)}">${esc(nomeVar(k))} (${Number(q) <= 0 ? 'esgotado' : q + ' un.'})</option>`).join('');
+        if (antes in p.estoqueGrade) selV.value = antes;
+        wV.hidden = false;
+      } else { selV.innerHTML = ''; wV.hidden = true; }
+      conta();
+    }
+    function conta() {
+      const p = prod(), q = qtd(), at = atualDe(p);
+      let msg = '', pode = Boolean(p) && Number.isFinite(q) && q >= 1 && q <= 1000;
+      if (!p) msg = 'Nenhum produto com esse nome.';
+      else if (!pode) msg = 'Digite de 1 a 1000 unidades.';
+      else if (!entrada && q > at) { pode = false; msg = `⛔ Só tem ${at} un. Não dá para baixar ${q}.`; }
+      else msg = `Tem ${at} un. → vai ficar <b>${entrada ? at + q : at - q} un.</b>`;
+      efeito.innerHTML = msg;
+      ok.disabled = !pode;
+    }
+    if (busca) busca.oninput = listar;
+    selP.onchange = variacoes; selV.onchange = conta; campoQ.oninput = conta;
+    caixa.querySelector('[data-mmenos]').onclick = () => { campoQ.value = String(Math.max(1, (qtd() || 1) - 1)); conta(); };
+    caixa.querySelector('[data-mmais]').onclick = () => { campoQ.value = String(Math.min(1000, (qtd() || 0) + 1)); conta(); };
+    ok.onclick = async () => {
+      const p = prod(), q = qtd();
+      if (!p || ok.disabled) return;
+      const motivo = entrada ? 'reposicao' : (caixa.querySelector('input[name="es2-mot"]:checked')?.value || 'quebra');
+      ok.disabled = true; ok.textContent = 'Salvando...';
+      try {
+        const d = await apiEstoque({ produtoId: p.id, delta: entrada ? q : -q, motivo, ...(usaGrade(p) ? { variacao: selV.value } : {}) });
+        showToast(`${entrada ? '➕' : '➖'} ${q} un. de ${p.nome}${d.estoque != null ? ` · agora: ${d.estoque} un.` : ''}`);
+        fechar();
+      } catch (err) { showToast(err.message); ok.disabled = false; ok.textContent = entrada ? '➕ Dar entrada' : '➖ Dar baixa'; }
+      await carregar();
+    };
+    listar();
+    setTimeout(() => (busca || campoQ).focus(), 50);
+  }
   campoBusca.oninput = desenhar;
   async function carregar() {
     try {
@@ -1671,6 +1790,7 @@ async function abrirEstoqueRapido() {
     } catch (err) { lista.innerHTML = '<p class="gc-dica">Não foi possível carregar.</p>'; return; }
     if (!produtos.length) { lista.innerHTML = '<p class="gc-dica">Nenhum produto com controle de estoque. Ligue em ⚙ Configurações → Produtos e preços → produto → "Controlar estoque".</p>'; return; }
     overlay.querySelector('[data-resumo]').hidden = false;
+    overlay.querySelector('[data-atalhos]').hidden = false;
     campoBusca.hidden = produtos.length < 6;
     desenhar();
   }
@@ -1707,6 +1827,9 @@ async function abrirEstoqueRapido() {
 const menuConfig = () => [
   { titulo: '📘 Ajuda', itens: [
     { icone: '📘', busca: 'ajuda guia manual tutorial como usar duvida aprender passo a passo explicacao', nome: 'Como usar o sistema', dica: 'Guia com pesquisa por palavra: pix, caixa, motoboy...', abrir: () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.')) }
+  ] },
+  { titulo: '🔔 Avisos', itens: [
+    { icone: '🔔', busca: 'aviso avisos notificacao notificacoes celular push pedido novo encomenda tocar alerta', nome: 'Avisos no celular', dica: 'Pedido novo e encomendas no celular, mesmo com o painel fechado', abrir: () => import('./avisos-celular.js').then(m => m.abrirAvisosCelular()).catch(() => showToast('Não foi possível abrir agora.')) }
   ] },
   { titulo: '🍕 Cardápio', itens: [
     { icone: '🍕', busca: 'cardapio produto preco foto oferta promocao estoque item adicional sabor tamanho', nome: 'Produtos e preços', dica: 'Adicionar, editar, fotos, ofertas e estoque', abrir: () => abrirGestaoCardapio() },
