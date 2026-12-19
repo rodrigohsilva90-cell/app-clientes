@@ -1333,3 +1333,17 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v229, /pizzacome abre,
   fechamento.js, pdv.js, repasse.js e styles.css iguais ao repositório.
   Voltar: Worker versão 236 (9ac345da-25b7-459d-a9fa-1c79ede896c0).
+- 19/12/2026: v230 publicada (a pedido do dono: "Publicar v230") = CAIXA MAIS CLARO, 4 MELHORIAS (sessão app pizzaria).
+  1. Indicadores: o dia do caixa agora é o dia em que ele ABRIU (igual ao relatório 💵 Dinheiro). Antes era pelo fechamento e o "Saldo líquido"
+     não batia com o Dinheiro (teste: R$ 994,50 x R$ 88,00 no mesmo dia). Aviso "🕒 caixa ficou aberto mais de um dia" (js/indicadores.js).
+  2. Fechar caixa com pedido em aberto: lista com 🛵/🏪, nº, status, motoboy e valor; aviso do dinheiro que ainda não chegou; botões
+     "⏳ Esperar e finalizar" / "➡️ Fechar mesmo assim" (js/fechamento.js, js/turno.js).
+  3. Acerto do motoboy: quadro com barra colorida (clientes + troco), ganho e "A gaveta fica com R$ X a mais" (js/repasse.js).
+  4. Relatório Dinheiro: linha "💼 Levado das gavetas (malote)", caixa 💡 explicando a diferença, "🕒 fechado só em dd/mm" (js/relatorios-hub.js;
+     servidor devolve retirada e diaFechou). Regras do Firestore: nada muda.
+  Testes: testes/indicadores-dia 9/9 (v229 dava 2/9), mural 44/44, cartão online 37/37, worker importa.
+  Conferido no ar antes: sha 18bbfa8f… = v229 (Worker 237), sem mudança de outra sessão.
+  Worker versão 238 (3022fd97-b641-42f7-aac5-5ed54e71610c, implantação f04f21e4-3664-4363-8ca1-206fe696cad5), worker.js sha 04ab99f082316de4…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v230, /, /pizzacome e /api/health 200,
+  fechamento.js, turno.js, repasse.js, indicadores.js, relatorios-hub.js e styles.css iguais ao repositório.
+  Voltar: Worker versão 237 (a73b8130-f208-4486-8632-86b4e8e61906).
