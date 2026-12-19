@@ -4457,3 +4457,9 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .rl-tabela { border-collapse: collapse; }
 .rl-tabela th, .rl-tabela td { padding: 6px 8px; border-bottom: 1px solid #e5e7eb; text-align: right; white-space: nowrap; }
 .rl-tabela th:first-child, .rl-tabela td:first-child { text-align: left; }
+
+/* 💳 Cartão online (formulário do Mercado Pago no checkout) */
+.ck2 .ck2-quad.chk-pag-4 { grid-template-columns: 1fr 1fr; }
+.chk-cartao { margin: 8px 0 10px; }
+.chk-cartao-form { min-height: 140px; margin-top: 8px; }
+.chk-cartao-nota { margin-top: 6px; }

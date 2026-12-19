@@ -27,6 +27,7 @@ export function avisoCompraSegura(forma, valor = '', lojaNome = 'a loja') {
   const textos = {
     pago: `✅ <strong>Já está pago.</strong> Não pague nada a mais na entrega. Se alguém cobrar, recuse e fale com a loja.`,
     pix_online: `Pague <strong>só pelo QR Code desta página</strong>. A loja nunca pede Pix por WhatsApp, ligação ou para outra chave.`,
+    cartao_online: `Digite o cartão <strong>só no formulário do Mercado Pago desta página</strong>. A loja nunca pede número, validade ou código do cartão por WhatsApp ou ligação.`,
     pix: `Antes de pagar o Pix, confira no app do banco se o recebedor é <strong>${lojaNome}</strong> e se o valor é exatamente ${v}. Desconfie de outra chave ou de outro nome.`,
     cartao_entrega: `Na entrega, <strong>olhe o visor da maquininha</strong> antes de aproximar o cartão ou digitar a senha: tem que ser exatamente ${v}. Não entregue o cartão na mão de ninguém.`,
     dinheiro: `Pague exatamente ${v} na entrega (mais o troco combinado). A loja não cobra "taxa extra" por mensagem.`

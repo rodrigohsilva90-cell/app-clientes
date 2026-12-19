@@ -703,7 +703,7 @@ function desenharAgendados() {
       const motivo = prompt(`Cancelar o pedido agendado de ${String(p.clienteNome || '').split(/\s+/)[0]} (${quandoAgendado(p)})?${pago ? '\n\nATENÇÃO: o cliente JÁ PAGOU pelo Pix. Devolva o dinheiro pelo Mercado Pago.' : ''}\n\nMotivo (o cliente vê):`, 'Não vamos conseguir atender nesse horário');
       if (motivo === null) return;
       b.disabled = true;
-      try { await apiAgendados({ acao: 'cancelar', pedidoId: p.id, motivo }); avisarCliente(p.id); showToast(pago ? 'Cancelado. Lembre de devolver o Pix ao cliente.' : 'Pedido agendado cancelado.', 6000); }
+      try { await apiAgendados({ acao: 'cancelar', pedidoId: p.id, motivo }); avisarCliente(p.id); showToast(pago ? (p.pagamentoOnline === 'cartao' ? 'Cancelado. Devolva o valor no cartão em Relatórios › Exceções.' : 'Cancelado. Lembre de devolver o Pix ao cliente.') : 'Pedido agendado cancelado.', 6000); }
       catch (err) { showToast(err.message, 5000); b.disabled = false; }
     };
   });
@@ -1098,7 +1098,7 @@ function criarCardPedidoBalcao(p) {
   const corTempo = atrasoNovo || minutos >= 35 ? 'vermelho' : minutos >= 25 ? 'amarelo' : 'verde';
   const trocoCent = p.formaPagamento === 'dinheiro' && p.trocoParaCentavos > p.totalCentavos ? p.trocoParaCentavos - p.totalCentavos : 0;
   const nomePlat = p.plataforma && p.plataforma.nome ? ` no ${esc(p.plataforma.nome)}${p.plataforma.pedido ? ` #${esc(p.plataforma.pedido)}` : ''}` : '';
-  const pg = pagoOk ? ['pago', `✅ PAGO${nomePlat || (p.formaPagamento === 'pix' ? ' no Pix' : '')}`]
+  const pg = pagoOk ? ['pago', `✅ PAGO${nomePlat || (p.pagamentoOnline === 'cartao' ? ' no cartão online' : p.formaPagamento === 'pix' ? ' no Pix' : '')}`]
     : p.formaPagamento === 'dinheiro' ? ['din', `💵 Dinheiro${trocoCent ? ` · troco ${formatarCentavos(trocoCent)}${p.trocoProprio ? ' (com o motoboy, dinheiro dele)' : ''}` : ''}`]
     : ['cartao', 'cartao_entrega'].includes(p.formaPagamento) ? ['car', `💳 Cartão${p.formaPagamento === 'cartao_entrega' || p.tipoEntrega !== 'retirada' ? ' na entrega' : ''}`]
     : p.formaPagamento === 'pix' ? ['pix', '💠 Pix']

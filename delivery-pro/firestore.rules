@@ -70,6 +70,8 @@ service cloud.firestore {
              'plano', 'pagoAte', 'trialAte', 'planoAntesDoBloqueio', 'bloqueadaEm', 'ativo', 'demo',
              'donoUid', 'transferidaEm', 'slug', 'criadoEm', 'origemParceiro',
              'termosVersao', 'termosAceitoEm', 'termosAceitoPor', 'pixOnline',
+             // 💳 cartão online: só o servidor liga (confere se o Mercado Pago está conectado e a chave pública)
+             'cartaoOnline', 'mpPublicKey',
              // limites (funcionários/motoboys/caixas) e recursos (chaves liga/desliga) só o Master muda
              'limites', 'recursos',
              'avaliacoesSoma', 'avaliacoesQtd', 'avaliacoesN1', 'avaliacoesN2', 'avaliacoesN3', 'avaliacoesN4', 'avaliacoesN5'])
@@ -301,7 +303,9 @@ service cloud.firestore {
                   'estornoNoTurnoId', 'autorizacaoId', 'autorizacaoDescontoId', 'autorizacaoConsumoId', 'autorizacaoPrecoId', 'recebidoNoCaixaPor',
                   'recebidoNoTerminal', 'acertoId', 'trocasPagamento', 'pixConferido', 'pixConferidoPor',
                   // B5: devolução de Pix só o servidor grava (ação devolucaoPix, dono)
-                  'devolucaoPix', 'chaveAcomp'];
+                  'devolucaoPix', 'chaveAcomp',
+                  // 💳 cartão online: pagamento e devolução no cartão só o servidor grava
+                  'pagamentoOnline', 'cartao', 'devolucaoCartao', 'pagamentoMpId'];
         }
         // Autorização do PIN (criada pelo servidor) válida para quem está logado, para este tipo e, se dado, este pedido/valor
         function autorizado(campo, tipo, valor) {
@@ -396,7 +400,7 @@ service cloud.firestore {
         function criacaoOk() {
           let d = request.resource.data;
           return d.get('status', '') in ['novo', 'preparo', 'entrega', 'concluido']
-            && !d.keys().hasAny(['canceladoPor', 'canceladoEm', 'estornado', 'estornoNoTurnoId', 'acertoId', 'trocasPagamento', 'devolucaoPix'])
+            && !d.keys().hasAny(['canceladoPor', 'canceladoEm', 'estornado', 'estornoNoTurnoId', 'acertoId', 'trocasPagamento', 'devolucaoPix', 'pagamentoOnline', 'cartao', 'devolucaoCartao', 'pagamentoMpId'])
             && d.get('descontoCentavos', 0) is int && d.get('descontoCentavos', 0) >= 0
             && (d.get('descontoCentavos', 0) == 0 || ehDono(lojaId) || autorizado('autorizacaoDescontoId', 'desconto', d.get('descontoCentavos', 0)))
             && d.get('consumoInternoCentavos', 0) is int && d.get('consumoInternoCentavos', 0) >= 0

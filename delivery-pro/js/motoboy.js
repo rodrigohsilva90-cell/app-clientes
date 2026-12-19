@@ -66,7 +66,7 @@ const MSG_RAPIDAS = [
   ['🔢', 'Não achei o nº', '🔢 Estou aqui na frente, mas não achei o número/complemento. Pode me confirmar?'],
   ['🏢', 'Deixei na portaria', '🏢 Deixei seu pedido na portaria, como combinado.']
 ];
-const FORMA = { dinheiro: 'Dinheiro', cartao_entrega: 'Cartão (maquininha)', cartao: 'Cartão (maquininha)', pix: 'Pix' };
+const FORMA = { dinheiro: 'Dinheiro', cartao_entrega: 'Cartão (maquininha)', cartao: 'Cartão (maquininha)', credito: 'Cartão (maquininha)', debito: 'Cartão (maquininha)', pix: 'Pix' };
 
 // Motoboy que passou do limite do plano da loja: tela de aviso (o resto do app nem começa)
 export async function iniciarMotoboy() {
