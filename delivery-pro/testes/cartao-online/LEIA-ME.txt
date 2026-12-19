@@ -10,3 +10,4 @@ Rodar a partir da pasta delivery-pro/testes/cartao-online:
    RAIZ=$(cd ../.. && pwd) node --import ./stubs/registrar.mjs teste-tela.mjs
    (também com SEM_CARTAO=1 e SEM_SDK=1 na frente)
 Resultado em 19/12/2026: servidor 30 de 30, regras 8 de 8 (e o teste-regras.mjs antigo 56 de 56), tela 14 + 3 + 2.
+Conferência da Public Key (ramo claude/conferir-chave-mp-228): servidor 37 de 37.

@@ -6,7 +6,10 @@ const fromV = x => 'stringValue' in x ? x.stringValue : 'integerValue' in x ? Nu
 const set = (path, obj) => DB.set(path, { fields: obj, ut: String(++ver) });
 const get = (path) => DB.get(path) && DB.get(path).fields;
 // ---- Mercado Pago de mentira ----
-const MP = { pagamentos: new Map(), chamadas: [], proximo: 'approved', detalhe: 'accredited', falharRede: false, cobrarOutroValor: false, estornos: [] };
+const MP = { pagamentos: new Map(), chamadas: [], proximo: 'approved', detalhe: 'accredited', falharRede: false, cobrarOutroValor: false, estornos: [], 
+  // Conferência da Public Key: cada chave pública pertence a uma "aplicação"; o Access Token da loja é da app1.
+  appDaChave: { 'APP_USR-1a2b3c4d-1111-2222-3333-444455556666': 'app1', 'APP_USR-9f9f9f9f-1111-2222-3333-444455556666': 'app2' },
+  appDoToken: { 'APP_USR-123456789012345678901234567890': 'app1' }, cardTokens: new Map(), conferenciaFora: false, gravouCartao: 0 };
 let idMp = 1000;
 const res = (st, j) => ({ ok: st < 300, status: st, json: async () => j, text: async () => JSON.stringify(j) });
 globalThis.fetch = async (url, op = {}) => {
@@ -31,6 +34,19 @@ globalThis.fetch = async (url, op = {}) => {
     if ((m = cam.match(/^\/v1\/payments\/(\d+)\/refunds$/))) { MP.estornos.push({ id: m[1], body }); return res(201, { id: 777, amount: body.amount || MP.pagamentos.get(m[1]).transaction_amount }); }
     if ((m = cam.match(/^\/v1\/payments\/(\d+)$/))) { const p = MP.pagamentos.get(m[1]); return p ? res(200, p) : res(404, {}); }
     if (cam === '/users/me') return res(200, { id: 1, nickname: 'LOJA' });
+    if ((m = cam.match(/^\/v1\/card_tokens\?public_key=(.+)$/)) && op.method === 'POST') {
+      if (MP.conferenciaFora) return res(503, { message: 'service unavailable' });
+      const app = MP.appDaChave[decodeURIComponent(m[1])];
+      if (!app) return res(404, { message: 'public_key not found', error: 'not_found' });
+      if (body.card_number !== '5031433215406351') return res(400, { message: 'cartão inesperado' });
+      MP.gravouCartao++;
+      const id = 'ct' + Math.random().toString(36).slice(2, 14) + 'abcdefghij';
+      MP.cardTokens.set(id, app); return res(201, { id, status: 'active', live_mode: true });
+    }
+    if ((m = cam.match(/^\/v1\/card_tokens\/([A-Za-z0-9]+)$/))) {
+      const tok = String((op.headers && op.headers.Authorization) || '').replace('Bearer ', '');
+      return MP.cardTokens.get(m[1]) && MP.cardTokens.get(m[1]) === MP.appDoToken[tok] ? res(200, { id: m[1], status: 'active' }) : res(404, { message: 'card_token not found' });
+    }
     return res(404, { message: 'nao simulado ' + cam });
   }
   if (u.endsWith(':commit')) {
@@ -96,8 +112,26 @@ const PK = 'APP_USR-1a2b3c4d-1111-2222-3333-444455556666';
 conferir('conectar o Mercado Pago (token de produção)', (await mpCfg({ acao: 'salvar', token: 'APP_USR-123456789012345678901234567890' })).ok === true);
 conferir('balcão não liga o cartão', (await mpCfg({ acao: 'cartao', ativo: true, chavePublica: PK }, 'balc01')).st === 403);
 conferir('chave pública inválida é recusada', (await mpCfg({ acao: 'cartao', ativo: true, chavePublica: 'abc' })).st === 400);
+{ // 🔎 conferência da Public Key
+  const pagAntes = MP.chamadas.filter(x => x.cam === '/v1/payments').length;
+  let q = await mpCfg({ acao: 'cartao', ativo: true, chavePublica: 'APP_USR-9f9f9f9f-1111-2222-3333-444455556666' });
+  conferir('chave de outra aplicação é recusada (409) e o cartão não liga', q.st === 409 && /outra aplicação/.test(q.erro) && get('lojas/L1').cartaoOnline !== true, JSON.stringify(q));
+  q = await mpCfg({ acao: 'cartao', ativo: true, chavePublica: 'APP_USR-00000000-1111-2222-3333-444455556666' });
+  conferir('chave que o Mercado Pago não reconhece é recusada (400)', q.st === 400 && /não reconheceu/.test(q.erro) && get('lojas/L1').cartaoOnline !== true, JSON.stringify(q));
+  q = await mpCfg({ acao: 'cartao', ativo: true, chavePublica: 'TEST-1a2b3c4d-1111-2222-3333-444455556666' });
+  conferir('chave de TESTE é recusada antes de chamar o Mercado Pago', q.st === 400 && /TESTE/.test(q.erro) && get('lojas/L1').cartaoOnline !== true, JSON.stringify(q));
+  MP.conferenciaFora = true;
+  q = await mpCfg({ acao: 'cartao', ativo: true, chavePublica: PK });
+  conferir('Mercado Pago fora do ar: liga, mas avisa que não conferiu', q.ok === true && q.chaveConferida === false && get('lojas/L1').cartaoOnline === true, JSON.stringify(q));
+  MP.conferenciaFora = false;
+  await mpCfg({ acao: 'cartao', ativo: false });
+  conferir('desligar não chama a conferência', get('lojas/L1').cartaoOnline === false);
+  conferir('conferência não cria nenhum pagamento', MP.chamadas.filter(x => x.cam === '/v1/payments').length === pagAntes);
+  const cts = MP.chamadas.filter(x => /^\/v1\/card_tokens\//.test(x.cam));
+  conferir('token de teste é lido com o Access Token da loja', cts.length >= 1 && cts.every(x => x.headers.Authorization === 'Bearer APP_USR-123456789012345678901234567890'));
+}
 let r = await mpCfg({ acao: 'cartao', ativo: true, chavePublica: PK });
-conferir('dono liga o cartão online', r.ok === true && get('lojas/L1').cartaoOnline === true && get('lojas/L1').mpPublicKey === PK);
+conferir('dono liga o cartão online (chave confere)', r.ok === true && r.chaveConferida === true && get('lojas/L1').cartaoOnline === true && get('lojas/L1').mpPublicKey === PK, JSON.stringify(r));
 r = await mpCfg({ acao: 'status' });
 conferir('status mostra cartão ligado e a chave', r.cartaoOnline === true && r.chavePublica === PK);
 
