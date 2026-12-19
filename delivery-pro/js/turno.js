@@ -53,20 +53,31 @@ export function escutarEstadoCaixa(callback) {
 }
 
 // fundoTrocoCentavos/terminalId vêm do PDV quando abre sem internet (o valor já foi perguntado lá)
-export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null, automatico = false } = {}) {
+// divergencia: o que a tela de divergência do PDV decidiu (o PDV sem internet passa para cá)
+export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null, automatico = false, divergencia = null } = {}) {
   // Passagem de bastão: sugere o fundo que ficou na gaveta no último fechamento
   const bastao = await lerBastao(['painel', terminalId || 'CX1']);
   // Abertura automática (logo depois do login do caixa): usa o que ficou na gaveta, sem perguntar
   if (fundoTrocoCentavos === null && automatico) fundoTrocoCentavos = bastao != null ? bastao : (Number(AppState.lojaDados && AppState.lojaDados.fundoTrocoPadraoCentavos) || 0);
+  let conf = null;
   if (fundoTrocoCentavos === null) {
     const padrao = Number(AppState.lojaDados && AppState.lojaDados.fundoTrocoPadraoCentavos) || 0;
-    const sugestao = ((bastao != null ? bastao : padrao) / 100).toFixed(2).replace('.', ',');
-    const texto = prompt(`Abrir caixa\n\nQuanto há de dinheiro no caixa para troco? (R$)${bastao != null ? `\n\nO último fechamento deixou ${formatarCentavos(bastao)} na gaveta.` : ''}`, sugestao);
-    if (texto === null) return false;
-    fundoTrocoCentavos = reaisParaCentavos(texto);
-    if (fundoTrocoCentavos === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
-    // R$ 0,00 é válido (gaveta vazia), mas pede confirmação para não abrir zerado sem querer
-    if (fundoTrocoCentavos === 0 && !confirm('Abrir o caixa com a gaveta vazia (R$ 0,00 de troco)?\n\nSe tiver dinheiro de troco na gaveta, toque em Cancelar e digite o valor.')) return false;
+    let sugestao = ((bastao != null ? bastao : padrao) / 100).toFixed(2).replace('.', ',');
+    for (;;) {
+      const texto = prompt(`Abrir caixa\n\nQuanto há de dinheiro no caixa para troco? (R$)${bastao != null ? `\n\nO último fechamento deixou ${formatarCentavos(bastao)} na gaveta.` : ''}`, sugestao);
+      if (texto === null) return false;
+      const valor = reaisParaCentavos(texto);
+      if (valor === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
+      // Valor diferente do esperado: explica o motivo provável e o caminho de correção antes de abrir
+      conf = await conferirAbertura({ api: apiCaixa, terminalId, informadoCentavos: valor,
+        esperadoLocal: bastao != null ? bastao : (padrao > 0 ? padrao : null), origemLocal: bastao != null ? 'fechamento' : (padrao > 0 ? 'padrao' : null) });
+      if (!conf) return false;
+      if (conf.acao === 'recontar') { sugestao = ''; continue; }
+      fundoTrocoCentavos = conf.fundoCentavos;
+      break;
+    }
+    // R$ 0,00 é válido (gaveta vazia), mas pede confirmação para não abrir zerado sem querer (a tela de divergência já perguntou)
+    if (fundoTrocoCentavos === 0 && !conf.mostrou && !confirm('Abrir o caixa com a gaveta vazia (R$ 0,00 de troco)?\n\nSe tiver dinheiro de troco na gaveta, toque em Cancelar e digite o valor.')) return false;
   }
   try {
     // Número do turno (Turno #01, #02...): segue a contagem guardada no estado da loja
@@ -87,7 +98,9 @@ export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null,
     // Sem internet o Firestore guarda no aparelho e sobe depois: não fica esperando a resposta
     if (navigator.onLine) await gravando; else gravando.catch(err => console.error('abrir caixa offline', err));
     showToast(automatico ? `Caixa aberto automaticamente com ${formatarCentavos(fundoTrocoCentavos)} de troco. Se na gaveta tiver outro valor, lance um suprimento ou uma sangria.` : 'Caixa aberto! Bom turno.', automatico ? 8000 : undefined);
-    if (bastao != null && bastao !== fundoTrocoCentavos) registrarPassagem(turno.id, bastao, fundoTrocoCentavos);
+    const decidido = conf || divergencia;
+    if (decidido && decidido.registrar) registrarDivergenciaAbertura({ api: apiCaixa, turnoId: turno.id, conf: decidido });
+    else if (!decidido && bastao != null && bastao !== fundoTrocoCentavos) registrarPassagem(turno.id, bastao, fundoTrocoCentavos);
     return true;
   } catch (err) {
     console.error(err);
@@ -382,6 +395,121 @@ export async function registrarPassagem(turnoId, esperadoCentavos, informadoCent
   catch (err) { console.error('passagem', err); }
 }
 
+// ---------- Abertura com valor diferente do esperado: mostra a diferença, o motivo provável e o caminho de correção ----------
+// O servidor lê o que ficou registrado (fechamento anterior, troco com motoboy, turnos abertos depois) e diz o que é provável.
+// Sem internet: mostra só a diferença, com o aviso de que não deu para consultar.
+// Devolve { acao: 'abrir', fundoCentavos, registrar: {motivo, obs, pin} | null, mostrou } | { acao: 'recontar' } | null (cancelou)
+const MOTIVOS_ABERTURA_APP = {
+  contagem: 'Erro de contagem (agora ou no fechamento anterior)', retirada_ficou: 'A retirada do fechamento anterior ficou na gaveta',
+  troco_motoboy: 'Troco do motoboy voltou ou saiu sem acerto', retirada_sem_lancamento: 'Dinheiro tirado da gaveta sem lançar',
+  colocado_sem_lancamento: 'Dinheiro colocado na gaveta sem lançar', outro_caixa: 'Dinheiro foi para outro caixa ou veio dele',
+  fundo_diferente: 'O fundo de troco de hoje é outro', nao_sei: 'Não sei o motivo'
+};
+export async function conferirAbertura({ api = apiCaixa, terminalId = null, informadoCentavos, esperadoLocal = null, origemLocal = null } = {}) {
+  const informado = Math.round(Number(informadoCentavos) || 0);
+  const abrirDireto = { acao: 'abrir', fundoCentavos: informado, registrar: null, mostrou: false };
+  let a = null, semConsulta = null;
+  try {
+    a = await Promise.race([
+      api({ acao: 'conferirAbertura', informadoCentavos: informado, ...(terminalId ? { terminalId } : {}) }),
+      new Promise((_, rej) => setTimeout(() => rej(new TypeError('demorou')), 8000))
+    ]);
+  } catch (err) { semConsulta = err instanceof TypeError || !err.status ? 'internet' : 'erro'; }
+  if (a && (a.jaAberto || a.semGaveta)) return abrirDireto;
+  if (!a) {
+    if (origemLocal == null || esperadoLocal == null || esperadoLocal === informado) return abrirDireto;
+    a = { origem: origemLocal, esperadoCentavos: esperadoLocal, informadoCentavos: informado, diferencaCentavos: informado - esperadoLocal, causas: [],
+      caminhos: [{ codigo: 'recontar', texto: 'Conte a gaveta de novo, nota por nota e moeda por moeda. Muitas diferenças são de contagem.' },
+        { codigo: 'registrar', texto: 'Se o valor contado está certo, abra com ele e escolha o motivo: a diferença fica registrada para o dono. Se o dinheiro aparecer depois, lance um suprimento; se for para tirar, uma sangria.' }],
+      motivoSugerido: origemLocal === 'padrao' ? 'fundo_diferente' : 'nao_sei', motivos: MOTIVOS_ABERTURA_APP, pedePin: false, local: true };
+  }
+  if (!a.origem || !a.diferencaCentavos) return abrirDireto;
+  return telaDivergenciaAbertura(a, semConsulta);
+}
+
+function telaDivergenciaAbertura(a, semConsulta) {
+  return new Promise((resolver) => {
+    const dif = Number(a.diferencaCentavos) || 0;
+    const esperado = Number(a.esperadoCentavos) || 0, informado = Number(a.informadoCentavos) || 0;
+    const ant = a.anterior || null;
+    const fmtData = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    const detAnt = ant ? [ant.numeroTurno ? `turno #${String(ant.numeroTurno).padStart(2, '0')}` : '', ant.fechou ? esc(String(ant.fechou).split(/\s+/)[0]) : '', fmtData(ant.fechadoEmMs)].filter(Boolean).join(', ') : '';
+    const origemTxt = a.origem === 'padrao'
+      ? 'Esperado é o fundo de troco padrão da loja (⚙ Caixa e taxas): este caixa ainda não tem fechamento com contagem.'
+      : `Esperado é o que ficou na gaveta no último fechamento${detAnt ? ` (${detAnt})` : ''}.`;
+    const motivos = a.motivos || MOTIVOS_ABERTURA_APP;
+    const rotulo = { provavel: 'Provável', registrado: 'Registrado', possivel: 'Pode ser' };
+    const causas = (a.causas || []);
+    const temProvavel = causas.some(c => c.nivel === 'provavel');
+    const codigos = new Set(causas.map(c => c.codigo));
+    const corrigirEsperado = codigos.has('retirada_ficou') ? `Tirei a retirada: abrir com ${formatarCentavos(esperado)}`
+      : codigos.has('troco_motoboy') ? `Abrir com ${formatarCentavos(esperado)} e fazer o acerto do troco` : null;
+    const semMotivoHtml = semConsulta
+      ? `<div class="ab-sem-motivo">📵 ${semConsulta === 'internet' ? 'Sem internet agora' : 'Não deu para consultar agora'}: não foi possível ver o que o sistema registrou. Confira a contagem antes de abrir.</div>`
+      : (a.semMotivo || (!temProvavel && a.origem !== 'padrao'))
+        ? '<div class="ab-sem-motivo">❓ <b>Não deu para descobrir o motivo.</b> O sistema não tem nenhum registro que explique esta diferença. Pode ser erro de contagem, ou dinheiro tirado ou colocado na gaveta sem lançamento.</div>'
+        : '';
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay ab-overlay';
+    overlay.innerHTML = `
+      <div class="card gc-form ab-card" role="dialog" aria-modal="true" aria-labelledby="ab-titulo">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <h3 id="ab-titulo">${dif < 0 ? '💸 Está faltando dinheiro na gaveta' : '💰 Está sobrando dinheiro na gaveta'}</h3>
+          <button class="btn-outline-sm" type="button" data-cancelar aria-label="Cancelar">✕</button>
+        </div>
+        <div class="ab-numeros">
+          <div><small>Esperado</small><b>${formatarCentavos(esperado)}</b></div>
+          <div><small>Você contou</small><b>${formatarCentavos(informado)}</b></div>
+          <div class="${dif < 0 ? 'ab-falta' : 'ab-sobra'}"><small>${dif < 0 ? 'Faltam' : 'Sobram'}</small><b>${formatarCentavos(Math.abs(dif))}</b></div>
+        </div>
+        <p class="gc-dica">${origemTxt}</p>
+        <h4 class="ab-sub">Por que pode ter acontecido</h4>
+        ${semMotivoHtml}
+        ${causas.length ? `<ul class="ab-causas">${causas.map(c => `<li class="ab-${esc(c.nivel)}"><span class="ab-nivel">${rotulo[c.nivel] || ''}</span> ${esc(c.texto)}</li>`).join('')}</ul>` : ''}
+        <h4 class="ab-sub">Como corrigir</h4>
+        <ol class="ab-caminhos">${(a.caminhos || []).map(c => `<li>${esc(c.texto)}</li>`).join('')}</ol>
+        <div class="ab-registro">
+          <label>Motivo (fica registrado)<select data-motivo>${Object.entries(motivos).map(([k, t]) => `<option value="${esc(k)}"${k === a.motivoSugerido ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+          <label>Observação (opcional)<input type="text" maxlength="140" data-obs placeholder="Ex.: o dono levou R$ 50 para o banco" /></label>
+          ${a.pedePin ? '<label>PIN do supervisor (se ele conferiu com você)<input type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" data-pin placeholder="opcional" /></label>' : ''}
+        </div>
+        <div class="ab-botoes">
+          <button type="button" class="btn-primary" data-abrir>✅ Abrir com ${formatarCentavos(informado)} e registrar a diferença</button>
+          ${corrigirEsperado ? `<button type="button" class="btn-outline-sm" data-esperado>${esc(corrigirEsperado)}</button>` : ''}
+          <button type="button" class="btn-outline-sm" data-recontar>🔁 Contar de novo</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const $ = (q) => overlay.querySelector(q);
+    const teclas = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } };
+    document.addEventListener('keydown', teclas, true);
+    const fim = (v) => { document.removeEventListener('keydown', teclas, true); overlay.remove(); resolver(v); };
+    $('[data-cancelar]').onclick = () => fim(null);
+    $('[data-recontar]').onclick = () => fim({ acao: 'recontar' });
+    if ($('[data-esperado]')) $('[data-esperado]').onclick = () => fim({ acao: 'abrir', fundoCentavos: esperado, registrar: null, mostrou: true, corrigido: [...codigos].find(c => c === 'retirada_ficou' || c === 'troco_motoboy') });
+    $('[data-abrir]').onclick = () => {
+      const pinEl = $('[data-pin]');
+      fim({ acao: 'abrir', fundoCentavos: informado, mostrou: true, local: Boolean(a.local), esperadoCentavos: esperado, origem: a.origem,
+        registrar: { motivo: $('[data-motivo]').value, obs: $('[data-obs]').value.trim().slice(0, 140), pin: pinEl ? pinEl.value.trim() : '' } });
+    };
+    $('[data-abrir]').focus();
+  });
+}
+
+// Grava a diferença da abertura no turno, pelo servidor (com o motivo). Sem internet: grava só os números, pelo aparelho.
+export async function registrarDivergenciaAbertura({ api = apiCaixa, turnoId, conf }) {
+  if (!turnoId || !conf || !conf.registrar) return;
+  const local = () => registrarPassagem(turnoId, conf.esperadoCentavos, conf.fundoCentavos);
+  if (conf.local) return local();
+  try {
+    const r = await api({ acao: 'registrarAbertura', turnoId, motivo: conf.registrar.motivo, obs: conf.registrar.obs || '', pin: conf.registrar.pin || '' });
+    if (r && r.registrado) showToast(r.pinErrado ? '⚠️ PIN do supervisor errado: a diferença foi registrada sem a conferência dele.' : `Diferença registrada${r.conferidoPorSupervisor ? ', conferida pelo supervisor' : ''}. O dono vê em Relatórios › Exceções.`, 7000);
+  } catch (err) {
+    if (err instanceof TypeError || !err.status || err.status >= 500) return local();
+    showToast(err.message, 6000);
+  }
+}
+
 // Média do faturamento dos últimos turnos (até 4) no mesmo dia da semana e no mesmo caixa
 async function mediaMesmoDia(estado, turnoId) {
   const ini = estado.abertoEm?.toDate ? estado.abertoEm.toDate() : null;
@@ -474,7 +602,13 @@ export async function fecharCaixa(estado, opcoes = {}) {
   if (aoPendencias && semAcerto) ocorrencias.push(`Fechado com ${semAcerto} motoboy(s) sem acerto (liberado no caixa)`);
   if (r.motoboyTransferidoCentavos) ocorrencias.push(`Dinheiro com motoboys passou para o próximo turno: ${formatarCentavos(r.motoboyTransferidoCentavos)}`);
   if (estado.motivoReabertura) ocorrencias.push(`Turno reaberto (revisão v${estado.versaoFechamento}): ${estado.motivoReabertura}`);
-  if (estado.divergenciaPassagem) ocorrencias.push(`Divergência na passagem de turno: anterior deixou ${formatarCentavos(estado.divergenciaPassagem.esperadoCentavos)}, abertura informou ${formatarCentavos(estado.divergenciaPassagem.informadoCentavos)}`);
+  if (estado.divergenciaPassagem) {
+    const dv = estado.divergenciaPassagem;
+    const motivoDv = dv.motivoTexto ? ` (motivo: ${String(dv.motivoTexto).slice(0, 80)}${dv.obs ? ` · ${String(dv.obs).slice(0, 80)}` : ''})` : '';
+    ocorrencias.push(dv.origem === 'padrao'
+      ? `Abertura diferente do fundo padrão: padrão ${formatarCentavos(dv.esperadoCentavos)}, abertura informou ${formatarCentavos(dv.informadoCentavos)}${motivoDv}`
+      : `Divergência na passagem de turno: anterior deixou ${formatarCentavos(dv.esperadoCentavos)}, abertura informou ${formatarCentavos(dv.informadoCentavos)}${motivoDv}`);
+  }
 
   // Passo 2: contagem cega (com dupla checagem se der diferença)
   const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos });

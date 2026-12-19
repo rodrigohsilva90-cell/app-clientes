@@ -929,7 +929,7 @@ function desenharAvisosDono() {
     const dif = (Number(dv.informadoCentavos) || 0) - (Number(dv.esperadoCentavos) || 0);
     const hora = t.abertoEm?.toDate ? t.abertoEm.toDate().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
     itens.push({ id, tipo: 'passagem', dif, html: `<b>💵 Diferença na passagem de caixa${t.terminalId ? ` (${esc(t.terminalId)})` : ''}</b>
-      <span>O fechamento anterior deixou <b>${formatarCentavos(dv.esperadoCentavos)}</b> na gaveta e ${esc(String(t.operadorNome || 'a abertura').split(/\s+/)[0])} abriu com <b>${formatarCentavos(dv.informadoCentavos)}</b>: ${dif < 0 ? `faltou ${formatarCentavos(-dif)}` : `sobrou ${formatarCentavos(dif)}`}.${hora ? ` (${hora})` : ''}</span>` });
+      <span>${dv.origem === 'padrao' ? `O fundo de troco padrão é <b>${formatarCentavos(dv.esperadoCentavos)}</b>` : `O fechamento anterior deixou <b>${formatarCentavos(dv.esperadoCentavos)}</b> na gaveta`} e ${esc(String(t.operadorNome || 'a abertura').split(/\s+/)[0])} abriu com <b>${formatarCentavos(dv.informadoCentavos)}</b>: ${dif < 0 ? `faltou ${formatarCentavos(-dif)}` : `sobrou ${formatarCentavos(dif)}`}.${dv.motivoTexto ? ` Motivo: ${esc(String(dv.motivoTexto))}${dv.obs ? ` (“${esc(String(dv.obs))}”)` : ''}.` : ''}${hora ? ` (${hora})` : ''}</span>` });
   }
   for (const p of concluidosHoje) {
     const bl = baixaLonge(p);

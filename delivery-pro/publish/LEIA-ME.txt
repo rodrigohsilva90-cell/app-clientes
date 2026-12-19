@@ -1382,3 +1382,15 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v233, /, /pizzacome e /api/health 200,
   contas-pagar.js e turno.js iguais ao repositório.
   Voltar: Worker versão 240 (cd039eda-381f-4658-80b5-d1080e9fadde).
+- 19/12/2026: v234 publicada (a pedido do dono: "Publicar a abertura") = ABERTURA DO CAIXA EXPLICA A DIFERENÇA E O CAMINHO DE CORREÇÃO (Claude Duet, ramo claude/abertura-divergencia-241).
+  Abrir o caixa com valor diferente do esperado (último fechamento ou fundo padrão) mostra a diferença, o motivo provável pelo que o sistema registrou
+  (retirada que ficou na gaveta, troco com motoboy, fechamento anterior que não bateu, turno fechado sem contagem, fundo padrão digitado, caixa fechado
+  muito tempo) ou "Não deu para descobrir o motivo", e o caminho de correção. A diferença fica gravada com o motivo (e o PIN do supervisor, opcional)
+  e aparece em Relatórios › Exceções e na auditoria (ABERTURA_DIVERGENTE). /api/pdv ações conferirAbertura e registrarAbertura.
+  Arquivos: worker/index.js, js/turno.js, js/pdv.js, js/pdv-admin.js, js/balcao.js, js/indicadores.js, js/fechamento.js, css/styles.css, sw.js.
+  Regras do Firestore: nada muda. Testes: testes/abertura-divergencia servidor 36/36 e tela 57/57; teste-fundo-caixa 23/23; cartão 37/37; InfinitePay 39/39.
+  NÃO testado num celular nem num caixa de verdade.
+  Antes de publicar: conferido no ar Worker 241 (d5013466…) com sha 4580c0cfb3d8de5e… = repositório.
+  Worker versão 242 (289686c3-74ba-47bf-9bac-b2aac86a658c, implantação e7395a08-d4fc-45e5-ad4c-a6346ab33ccf), worker.js sha da03011e2a541c21…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v234, /pizzacome abre, /api/health ok.
+  Voltar: Worker versão 241 (d5013466-bbda-404f-8afb-6b10975b8815).

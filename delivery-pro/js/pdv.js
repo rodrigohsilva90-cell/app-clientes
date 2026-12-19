@@ -10,7 +10,7 @@ import { AppState } from './router.js';
 import { montarItem, opcaoPausada } from './cardapio.js';
 import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
 import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
-import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem } from './turno.js';
+import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem, conferirAbertura, registrarDivergenciaAbertura } from './turno.js';
 import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
 import { abrirEquipeAPagar } from './equipe-pagar.js';
@@ -521,31 +521,49 @@ async function fundoSugerido() {
   return { centavos: padrao, bastao: null };
 }
 
-async function abrirTurno(fundoDigitado = null) {
+// Valor da abertura diferente do esperado: a tela explica o motivo provável e o caminho de correção (turno.js conferirAbertura)
+const conferirAberturaPdv = (valor, sug) => conferirAbertura({ api: apiPdv, terminalId: terminal.id, informadoCentavos: valor,
+  esperadoLocal: sug && sug.bastao != null ? sug.bastao : (sug && sug.centavos > 0 ? sug.centavos : null),
+  origemLocal: sug && sug.bastao != null ? 'fechamento' : (sug && sug.centavos > 0 ? 'padrao' : null) });
+
+// confDigitado: o que a tela de divergência decidiu na tela "Abrir turno" (registra a diferença depois de abrir)
+async function abrirTurno(fundoDigitado = null, confDigitado = null) {
   if (!terminal) { showToast('Carregando o caixa... tente de novo em instantes.'); return false; }
   let fundo = 0;
   let bastao = null;
+  let conf = confDigitado;
   if (fundoDigitado !== null) fundo = terminal.possuiGavetaDinheiro ? fundoDigitado : 0;
   else if (terminal.possuiGavetaDinheiro) {
     const sug = await fundoSugerido();
     bastao = sug.bastao;
-    const t = prompt(`Abrir ${nomeCurto(terminal)}\n\nQuanto há de dinheiro na gaveta para troco? (R$)${bastao != null ? `\n\nO último fechamento deixou ${formatarCentavos(bastao)} na gaveta.` : ''}`, (sug.centavos / 100).toFixed(2).replace('.', ','));
-    if (t === null) return false;
-    fundo = paraCentavos(t);
-    if (fundo === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
-    if (fundo === 0 && !confirmarGavetaVazia()) return false;
+    let sugestao = (sug.centavos / 100).toFixed(2).replace('.', ',');
+    for (;;) {
+      const t = prompt(`Abrir ${nomeCurto(terminal)}\n\nQuanto há de dinheiro na gaveta para troco? (R$)${bastao != null ? `\n\nO último fechamento deixou ${formatarCentavos(bastao)} na gaveta.` : ''}`, sugestao);
+      if (t === null) return false;
+      const valor = paraCentavos(t);
+      if (valor === null) { showToast('Valor inválido. Use o formato 50,00.'); return false; }
+      conf = await conferirAberturaPdv(valor, sug);
+      if (!conf) return false;
+      if (conf.acao === 'recontar') { sugestao = ''; continue; }
+      fundo = conf.fundoCentavos;
+      break;
+    }
+    if (fundo === 0 && !conf.mostrou && !confirmarGavetaVazia()) return false;
   }
   try {
     const d = await apiPdv({ acao: 'abrirTurno', fundoTrocoCentavos: fundo });
     terminal.turnoAtivoId = d.turnoId;
     if (!terminal.principal) { turnoTerminal = { id: d.turnoId, numeroTurno: d.numeroTurno, fundoTrocoCentavos: fundo, operadorId: auth.currentUser ? auth.currentUser.uid : null, operadorNome: ctx.nome || null }; atualizarEstado(); }
     showToast(d.recuperado ? 'Turno recuperado: continue de onde parou.' : `Caixa aberto! Turno #${String(d.numeroTurno || '').padStart(2, '0')}. Bom trabalho.`, 4000);
-    if (!d.recuperado && bastao != null && bastao !== fundo && d.turnoId) registrarPassagem(d.turnoId, bastao, fundo);
+    if (!d.recuperado && d.turnoId) {
+      if (conf && conf.registrar) registrarDivergenciaAbertura({ api: apiPdv, turnoId: d.turnoId, conf });
+      else if (!conf && bastao != null && bastao !== fundo) registrarPassagem(d.turnoId, bastao, fundo);
+    }
     focarBusca();
     return true;
   } catch (err) {
     if (err instanceof TypeError && terminal.principal) {
-      const ok = await abrirCaixa({ fundoTrocoCentavos: fundo, terminalId: terminal.id });
+      const ok = await abrirCaixa({ fundoTrocoCentavos: fundo, terminalId: terminal.id, divergencia: conf });
       focarBusca();
       return ok;
     }
@@ -2134,20 +2152,19 @@ function mostrarPortao() {
   (f.fundo || f.pin || f.querySelector('button')).focus();
   // Passagem de bastão: já traz o fundo que ficou na gaveta no último fechamento deste caixa
   // Sem fechamento anterior: sugere o fundo padrão da loja (⚙ Caixa e taxas), se houver
-  let bastao = null;
+  let sugPortao = null;
   if (f.fundo) fundoSugerido().then((sug) => {
-    bastao = sug.bastao;
+    sugPortao = sug;
     if ((sug.bastao != null || sug.centavos > 0) && f.fundo.isConnected && !f.fundo.value.trim()) { f.fundo.value = (sug.centavos / 100).toFixed(2).replace('.', ','); f.fundo.select(); }
   }).catch(() => {});
   f.onsubmit = async (e) => {
     e.preventDefault();
     const erro = m.el.querySelector('[data-erro]');
     erro.textContent = '';
-    let fundo = 0;
+    let fundo = 0, conf = null;
     if (f.fundo) {
       fundo = f.fundo.value.trim() ? paraCentavos(f.fundo.value) : 0;
       if (fundo === null) { erro.textContent = 'Valor do fundo inválido. Ex.: 100,00'; return; }
-      if (fundo === 0 && !confirmarGavetaVazia()) { f.fundo.focus(); return; }
     }
     if (f.pin) {
       const pin = f.pin.value.trim();
@@ -2161,9 +2178,20 @@ function mostrarPortao() {
     }
     const btn = f.querySelector('button[type="submit"]');
     btn.disabled = true;
-    const ok = await abrirTurno(fundo);
+    if (f.fundo) {
+      // Valor diferente do esperado: explica o motivo provável e o caminho de correção antes de abrir
+      conf = await conferirAberturaPdv(fundo, sugPortao);
+      if (!conf || conf.acao === 'recontar') {
+        btn.disabled = false;
+        if (conf) { f.fundo.value = ''; erro.textContent = 'Conte a gaveta de novo e digite o valor.'; }
+        f.fundo.focus();
+        return;
+      }
+      fundo = conf.fundoCentavos;
+      if (fundo === 0 && !conf.mostrou && !confirmarGavetaVazia()) { btn.disabled = false; f.fundo.focus(); return; }
+    }
+    const ok = await abrirTurno(fundo, conf);
     btn.disabled = false;
-    if (ok && f.fundo && bastao != null && bastao !== fundo && terminal && terminal.turnoAtivoId) registrarPassagem(terminal.turnoAtivoId, bastao, fundo);
     if (ok) { m.fechar(true); if (portao === m) portao = null; }
   };
 }
