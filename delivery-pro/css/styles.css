@@ -547,6 +547,9 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .chk-pino-centro { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); z-index: 500; pointer-events: none; font-size: 38px; line-height: 1; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); transition: opacity .2s; }
 .chk-pino-centro::after { content: ''; position: absolute; left: 50%; bottom: -3px; width: 8px; height: 4px; margin-left: -4px; border-radius: 50%; background: rgba(0,0,0,.35); }
 .chk-pino-centro.inativo { opacity: .35; }
+.chk-mapa-ajustar { display: none; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 600; border: 0; border-radius: 999px; padding: 10px 16px; font-size: 15px; font-weight: 700; background: var(--primary); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.3); cursor: pointer; white-space: nowrap; }
+.chk-mapa-wrap.travado .chk-mapa-ajustar { display: block; }
+.chk-mapa-wrap.travado .chk-mapa { filter: saturate(.85); }
 .chk-confirmar { display: flex; flex-direction: column; gap: 6px; border: 2px solid var(--primary); border-radius: 12px; padding: 10px; margin: 4px 0 12px; background: #fff7ed; }
 .chk-confirmar.ok { border-color: #16a34a; background: #f0fdf4; }
 .chk-confirmar small { font-size: 13px; color: var(--text-muted); }

@@ -1156,6 +1156,8 @@ function abrirModalCheckout() {
   if (destino && !pinoConfirmado && enderecos.some(e => e.gpsVerificado && coordsValidas(e.destino) && e.destino.lat === destino.lat && e.destino.lng === destino.lng)) pinoConfirmado = true;
   const lembrarPino = () => { if (rascunho) { rascunho.destino = destino; rascunho.pinoConfirmado = pinoConfirmado; rascunho.pinoManual = pinoManual; } };
   let ignorarMovimento = false;
+  // Mapa travado: rolar a página por cima dele não mexe no pino. Só destrava com "Ajustar o pino"; confirmar trava de novo.
+  let ajustandoMapa = false;
   let descontoPremio = 0;     // prêmio do cartão fidelidade escolhido (o Worker confere de novo)
   let usarPremio = false;
   // 🏷️ Cupom (só o código vai para o Worker), 💸 cashback e 📅 agendamento: ficam no rascunho ao redesenhar
@@ -1289,8 +1291,8 @@ function abrirModalCheckout() {
           <button class="btn-outline-sm" id="chk-gps" type="button">📍 Estou em casa (usar GPS)</button>
         </div>
         <p class="chk-mapa-status" id="chk-mapa-status">Digite a rua e o número: o mapa vai até lá sozinho.</p>
-        <div class="chk-mapa-wrap"><div id="chk-mapa" class="chk-mapa"></div><div class="chk-pino-centro inativo" id="chk-pino" aria-hidden="true"><span>📍</span></div></div>
-        <p class="gc-dica">Arraste o mapa com o dedo até a ponta do pino ficar <strong>em cima do seu portão</strong>. Isso calcula a entrega e leva o motoboy direto até você.</p>
+        <div class="chk-mapa-wrap travado"><div id="chk-mapa" class="chk-mapa"></div><div class="chk-pino-centro inativo" id="chk-pino" aria-hidden="true"><span>📍</span></div><button type="button" class="chk-mapa-ajustar" id="chk-ajustar">✋ Ajustar o pino no mapa</button></div>
+        <p class="gc-dica">O mapa fica <strong>travado</strong> para não mudar sem querer quando você rola a tela. Para mudar, toque em <strong>✋ Ajustar o pino</strong> e arraste o mapa até a ponta do pino ficar <strong>em cima do seu portão</strong>.</p>
         <div class="chk-confirmar hidden" id="chk-confirmar"></div>
       ` : ''}
       <label style="${rotulo}">Salvar este endereço como</label>
@@ -1717,6 +1719,18 @@ function abrirModalCheckout() {
     atualizarTotais();
     agendarRuaDetectada(preencher);
   }
+  function travarMapa() {
+    const wrap = document.querySelector('.chk-mapa-wrap');
+    if (wrap) wrap.classList.toggle('travado', !ajustandoMapa);
+    if (!mapa) return;
+    for (const h of ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard']) {
+      if (mapa[h]) ajustandoMapa ? mapa[h].enable() : mapa[h].disable();
+    }
+  }
+  function ajustarMapa() {
+    ajustandoMapa = true; travarMapa();
+    statusMapa('✋ Arraste o mapa até a ponta do pino ficar no seu portão. Depois toque em <strong>Confirmar</strong>.');
+  }
   function atualizarPino() {
     document.getElementById('chk-pino')?.classList.toggle('inativo', !destino);
   }
@@ -1767,7 +1781,7 @@ function abrirModalCheckout() {
     box.classList.toggle('ok', pinoConfirmado);
     box.classList.toggle('longe', Boolean(avisoLonge));
     box.innerHTML = avisoLonge + (pinoConfirmado
-      ? `<span>✅ <strong>Endereço e local confirmados.</strong> Se mexer no mapa, confirme de novo.</span>${rua}`
+      ? `<span>✅ <strong>Endereço e local confirmados.</strong> 🔒 O mapa ficou travado. Para mudar, toque em ✋ Ajustar o pino.</span>${rua}`
       : doPino
         ? `<span class="chk-pergunta">📍 Preenchemos pelo mapa: <strong>${esc([c.rua, c.bairro].filter(Boolean).join(' – '))}</strong>${cidadeUf.cidade ? ` (${esc(cidadeUf.cidade)})` : ''}.<br><strong>O endereço está certo?</strong>${c.numero ? '' : ' Falta só o <strong>número</strong>.'}</span>
            <button type="button" class="btn-primary" id="chk-confirmar-btn">✅ Sim, está certo</button>
@@ -1776,7 +1790,7 @@ function abrirModalCheckout() {
     const b = document.getElementById('chk-confirmar-btn');
     if (b) b.onclick = () => {
       if (doPino && !lerCampos().numero) { showToast('Coloque o número da casa e toque de novo.'); document.getElementById('chk-numero').focus(); return; }
-      pinoConfirmado = true; lembrarPino(); atualizarTotais(); statusMapa('✅ Endereço confirmado!');
+      pinoConfirmado = true; ajustandoMapa = false; travarMapa(); lembrarPino(); atualizarTotais(); statusMapa('✅ Endereço confirmado!');
       content.querySelectorAll('.chk-mapa-wrap.campo-erro, #chk-confirmar.campo-erro').forEach(el => el.classList.remove('campo-erro'));
       document.getElementById('chk-faltando')?.classList.add('hidden');
     };
@@ -1798,7 +1812,7 @@ function abrirModalCheckout() {
     if (coordsValidas(loja.localizacao)) L.circleMarker([loja.localizacao.lat, loja.localizacao.lng], { radius: 7, color: 'var(--primary)' }).addTo(mapa).bindTooltip('🏪 Loja');
     // Cliente arrastou o mapa: o novo ponto é o que está embaixo do pino
     mapa.on('dragend', () => {
-      if (ignorarMovimento) return;
+      if (ignorarMovimento || !ajustandoMapa) return;
       buscaSeq++; // cancela busca por texto em andamento
       const c = mapa.getCenter();
       destino = { lat: c.lat, lng: c.lng };
@@ -1808,8 +1822,10 @@ function abrirModalCheckout() {
       statusMapa('📍 Pino ajustado. Preenchendo o endereço...');
     });
     // Tocar num ponto leva o mapa até ele (o pino fica em cima)
-    mapa.on('click', (e) => { buscaSeq++; marcar(e.latlng, { manual: true, preencher: true }); statusMapa('📍 Pino ajustado. Preenchendo o endereço...'); });
+    mapa.on('click', (e) => { if (!ajustandoMapa) return; buscaSeq++; marcar(e.latlng, { manual: true, preencher: true }); statusMapa('📍 Pino ajustado. Preenchendo o endereço...'); });
     atualizarPino();
+    travarMapa();
+    document.getElementById('chk-ajustar')?.addEventListener('click', ajustarMapa);
     setTimeout(() => mapa && mapa.invalidateSize(), 200);
   }
 
