@@ -4724,3 +4724,26 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .ab-sem-motivo { background: #fff4e5; color: #6b4200; border-radius: 8px; padding: 8px; font-size: 14px; margin: 6px 0; }
 .ab-registro { display: grid; gap: 6px; margin-top: 10px; }
 .ab-botoes { display: grid; gap: 8px; margin-top: 12px; }
+
+/* 👤 Conta do cliente (Google) no site da loja (v237) */
+.vt2-st .cc-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-family: inherit; }
+.cc-google { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 8px; padding: 10px 14px; border: 1px solid #dadce0; border-radius: 10px; background: #fff; color: #1f1f1f; font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.2; cursor: pointer; }
+.cc-google:hover { background: #f6f8fc; }
+.cc-janela { width: min(480px, 100%); max-height: 90vh; overflow-y: auto; }
+.cc-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.cc-quem { display: grid; gap: 2px; margin-bottom: 10px; }
+.cc-quem small { color: var(--text-secondary, #666); }
+.cc-saldo { display: flex; gap: 8px; align-items: flex-start; background: rgba(236,72,153,.1); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.cc-saldo span { display: grid; gap: 2px; }
+.cc-saldo strong { font-size: 18px; }
+.cc-saldo small { color: var(--text-secondary, #666); }
+.cc-saldo.cc-aviso { background: #fff4e5; color: #6b4200; }
+.cc-janela h4 { margin: 12px 0 6px; }
+.cc-lista, .cc-end { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cc-lista a { display: flex; justify-content: space-between; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; color: inherit; text-decoration: none; }
+.cc-lista a > span { display: grid; gap: 2px; min-width: 0; }
+.cc-lista small { color: var(--text-secondary, #666); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+.cc-dir { text-align: right; flex-shrink: 0; }
+.cc-dir .cc-ganho { color: #9d174d; font-weight: 600; }
+.cc-end li { padding: 8px 10px; background: var(--bg); border-radius: 8px; font-size: 14px; }
+.cc-sair { margin-top: 14px; width: 100%; }

@@ -15,7 +15,7 @@ export async function load(url, ctx, next) {
     const raiz = process.env.RAIZ + '/js';
     const nomes = new Set();
     for (const f of fs.readdirSync(raiz)) { const s = fs.readFileSync(path.join(raiz, f), 'utf8'); for (const m of s.matchAll(/import\s*\{([^}]+)\}\s*from\s*'([^']+)'/g)) if (m[2] === alvo) m[1].split(',').map(x => x.trim().split(/\s+as\s+/)[0]).filter(Boolean).forEach(n => nomes.add(n)); }
-    const src = [...nomes].map(n => `export const ${n} = (...a) => (globalThis.__fb && globalThis.__fb.${n} ? globalThis.__fb.${n}(...a) : ({ exists: () => false, data: () => ({}), docs: [] }));`).join('\n');
+    const src = [...nomes].map(n => `export const ${n} = function (...a) { if (globalThis.__fb && globalThis.__fb.${n}) return new.target ? new globalThis.__fb.${n}(...a) : globalThis.__fb.${n}(...a); return { exists: () => false, data: () => ({}), docs: [] }; };`).join('\n');
     return { format: 'module', source: src, shortCircuit: true };
   }
   return next(url, ctx);

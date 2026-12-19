@@ -1,0 +1,17 @@
+Conta do cliente com Google (v237) - testes
+
+1) Servidor (Firestore de mentira, nada sai do computador): 23 casos
+   cd testes/conta-cliente
+   node montar-worker.mjs ../../worker/index.js ./w.mjs && node teste-servidor.mjs ./w.mjs
+
+2) Regras do Firestore (emulador na porta 8089, projeto demo-regras): 11 casos
+   node teste-regras.mjs   (dentro de "firebase emulators:exec --only firestore --project demo-regras")
+
+3) Tela "Minha conta" (jsdom; rodar da pasta testes/cartao-online, que tem os stubs, com o jsdom instalado): 16 casos
+   RAIZ=$(cd ../.. && pwd) node --import ./stubs/registrar.mjs ../conta-cliente/teste-tela.mjs
+
+O que é testado: sem conta não ganha nem usa cashback; login de e-mail e senha não vale como conta do cliente;
+a 1ª conta que usa ou ganha com um WhatsApp fica dona dele; outra conta com o mesmo WhatsApp não vê nem usa o saldo;
+"Minha conta" mostra saldo, pedidos (com o link do acompanhamento) e endereços; o acompanhamento não mostra a conta;
+ninguém grava clienteUid nem lê as contas pelo app.
+NÃO testado com a janela do Google de verdade nem num celular.

@@ -308,6 +308,8 @@ service cloud.firestore {
                   'recebidoNoTerminal', 'acertoId', 'trocasPagamento', 'pixConferido', 'pixConferidoPor',
                   // B5: devolução de Pix só o servidor grava (ação devolucaoPix, dono)
                   'devolucaoPix', 'chaveAcomp',
+                  // 👤 conta Google do cliente (cashback preso à conta): só o servidor grava
+                  'clienteUid',
                   // 💳 cartão online: pagamento e devolução no cartão só o servidor grava
                   'pagamentoOnline', 'cartao', 'devolucaoCartao', 'pagamentoMpId', 'infinitePay'];
         }
@@ -404,7 +406,7 @@ service cloud.firestore {
         function criacaoOk() {
           let d = request.resource.data;
           return d.get('status', '') in ['novo', 'preparo', 'entrega', 'concluido']
-            && !d.keys().hasAny(['canceladoPor', 'canceladoEm', 'estornado', 'estornoNoTurnoId', 'acertoId', 'trocasPagamento', 'devolucaoPix', 'pagamentoOnline', 'cartao', 'devolucaoCartao', 'pagamentoMpId', 'infinitePay'])
+            && !d.keys().hasAny(['canceladoPor', 'canceladoEm', 'estornado', 'estornoNoTurnoId', 'acertoId', 'trocasPagamento', 'devolucaoPix', 'pagamentoOnline', 'cartao', 'devolucaoCartao', 'pagamentoMpId', 'infinitePay', 'clienteUid'])
             && d.get('descontoCentavos', 0) is int && d.get('descontoCentavos', 0) >= 0
             && (d.get('descontoCentavos', 0) == 0 || ehDono(lojaId) || autorizado('autorizacaoDescontoId', 'desconto', d.get('descontoCentavos', 0)))
             && d.get('consumoInternoCentavos', 0) is int && d.get('consumoInternoCentavos', 0) >= 0

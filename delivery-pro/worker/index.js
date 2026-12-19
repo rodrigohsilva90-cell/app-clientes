@@ -142,6 +142,9 @@ export default {
       if (url.pathname === '/api/cashback' && request.method === 'GET') {
         return consultarCashback(request, env, url);
       }
+      if (url.pathname === '/api/conta' && request.method === 'POST') {
+        return contaClienteApi(request, env);
+      }
       if (url.pathname === '/api/marketing' && request.method === 'POST') {
         return marketingDono(request, env);
       }
@@ -521,6 +524,8 @@ async function criarPedidoSeguro(request, env) {
 
     const caminhoCliente = `lojas/${lojaId}/clientes/${whatsapp}`;
     const fichaCliente = await fs.ler(caminhoCliente);
+    // 👤 Conta Google do cliente (opcional para pedir; obrigatória para o cashback)
+    const contaCliente = await contaDoCliente(request, env);
     // Cliente com 2 ausências seguidas (confirmadas pelo balcão): só com Pix antecipado, se a loja tiver Pix automático
     const restrito = Boolean(fichaCliente && Number(fichaCliente.ausenciasSeguidas) >= 2);
     if (restrito && tipoEntrega === 'entrega' && temPagaAntes && !pagandoAntes) {
@@ -599,7 +604,9 @@ async function criarPedidoSeguro(request, env) {
 
     // Cashback: usa o saldo que ainda vale, tirando de forma atômica (se o saldo mudou no meio, desfaz e avisa)
     let cashbackUsadoCentavos = 0;
-    if (usarCashback && totalCentavos > 0) {
+    if (usarCashback && totalCentavos > 0 && cfgCashback(mkt).ativo) {
+      if (!contaCliente) { await desfazerTudo(); throw new ErroPedido('Entre com a sua conta Google para usar o cashback.', 401); }
+      if (!fichaDaConta(fichaCliente, contaCliente.uid)) { await desfazerTudo(); throw new ErroPedido('O cashback deste WhatsApp está em outra conta Google. Entre com ela ou desmarque "usar cashback".', 409); }
       if (tipoEntrega === 'entrega' && cfgCashback(mkt).conferirEndereco && saldoCashback(fichaCliente) > 0) {
         const visto = chaveEnd ? await fs.ler(`lojas/${lojaId}/enderecosPedidos/${chaveEnd}`).catch(() => null) : null;
         let conhecido = Boolean(visto && visto.w && Number(visto.w[`h${await chaveWhats(whatsapp)}`]) > 0);
@@ -702,6 +709,7 @@ async function criarPedidoSeguro(request, env) {
       descontoFidelidadeCentavos,
       ...(cupomAplicado ? { cupom: cupomAplicado, descontoCupomCentavos } : {}),
       ...(cashbackUsadoCentavos ? { cashbackUsadoCentavos } : {}),
+      ...(contaCliente ? { clienteUid: contaCliente.uid } : {}),
       ...(agenda ? { agendadoPara: new Date(agenda.ms), agendadoDia: agenda.dia, agendadoHora: agenda.hora, agendaContada: true } : {}),
       adicionalChuva: Boolean(loja.repasse && loja.repasse.chuvaAtiva),
       itens,
@@ -787,8 +795,14 @@ async function criarPedidoSeguro(request, env) {
         if (chaveEnd) await fs.incrementar(`lojas/${lojaId}/enderecosPedidos/${chaveEnd}`, { pedidos: 1 }, { ultimoEm: new Date() }).catch((err) => console.error('endereco', err && err.message));
         await fs.incrementar(caminhoCliente, { pedidosFeitos: 1 }, {
           nome, whatsapp, ultimoPedidoEm: new Date(), optInMarketing,
-          ...(tipoEntrega === 'entrega' ? { ultimoEnderecoTexto: endereco } : {})
+          ...(tipoEntrega === 'entrega' ? { ultimoEnderecoTexto: endereco } : {}),
+          // Usou o cashback com esta conta: o WhatsApp fica ligado a ela
+          ...(contaCliente && cashbackUsadoCentavos && !(fichaCliente && fichaCliente.contaUid) ? { contaUid: contaCliente.uid } : {})
         });
+        if (contaCliente) {
+          await fs.incrementar(`lojas/${lojaId}/contasClientes/${contaCliente.uid}`, { pedidos: 1 },
+            { nome: nome.slice(0, 80), email: contaCliente.email, whatsapp, ultimoPedidoEm: new Date() });
+        }
       } catch (err) { console.error('crm', err && err.message); }
     }
     const final = criado && !cartaoOnline ? pedido : await fs.ler(caminho);
@@ -1266,6 +1280,72 @@ async function codigoWhatsApi(request, env) {
   }
 }
 
+// 👤 CONTA DO CLIENTE (v237): o cliente entra com a conta Google no site da loja. O cashback fica preso à conta:
+// sem conta não ganha nem usa (decisão do dono, 19/12/2026). O WhatsApp da ficha (clientes/{whats}) fica ligado
+// a UMA conta (contaUid), na primeira vez que essa conta usa ou ganha o cashback dele.
+// lojas/{l}/contasClientes/{uid} = { nome, email, whatsapp, criadoEm, ultimoPedidoEm, pedidos } — só o servidor lê e grava.
+async function contaDoCliente(request, env) {
+  const h = request.headers.get('Authorization') || '';
+  const t = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  if (!t || t.length > 4096) return null;
+  try {
+    const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    const u = await verificarTokenFirebase(t, conta.project_id);
+    // Só conta Google (o login de e-mail e senha é da equipe das lojas)
+    if (!u || !u.sub || !(u.firebase && u.firebase.sign_in_provider === 'google.com')) return null;
+    return { uid: String(u.sub), email: String(u.email || '').slice(0, 120), nome: String(u.name || '').slice(0, 80) };
+  } catch (_) { return null; }
+}
+// A ficha do WhatsApp é desta conta? (vazia = ainda não é de ninguém)
+const fichaDaConta = (ficha, uid) => !ficha || !ficha.contaUid || ficha.contaUid === uid;
+
+async function contaClienteApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível no momento.', 503);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite(`conta:${ip}`, 30)) throw new ErroPedido('Muitas consultas. Aguarde alguns minutos.', 429);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const conta = await contaDoCliente(request, env);
+    if (!conta) throw new ErroPedido('Entre com a sua conta Google.', 401);
+    const fs = await firestore(env);
+    const lojaId = await lojaPeloSlug(fs, corpo.slug);
+    const caminho = `lojas/${lojaId}/contasClientes/${conta.uid}`;
+    const cad = (await fs.ler(caminho)) || {};
+    if (corpo.acao === 'resumo') {
+      const m = await fs.ler(`lojas/${lojaId}/segredos/marketing`);
+      const cb = cfgCashback(m);
+      const whatsapp = String(cad.whatsapp || '');
+      const ficha = whatsapp ? await fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`) : null;
+      const minha = ficha && ficha.contaUid === conta.uid;
+      const saldo = cb.ativo && minha ? saldoCashback(ficha) : 0;
+      const lista = (await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteUid', conta.uid, 60).catch(() => []))
+        .sort((a, b) => msDe(b.criadoEm) - msDe(a.criadoEm));
+      const pedidos = lista.slice(0, 15).map(p => ({
+        id: p.id, numero: p.numeroPedido || null, em: p.criadoEm ? new Date(msDe(p.criadoEm)).toISOString() : null, status: p.status,
+        totalCentavos: Number(p.totalCentavos) || 0, tipoEntrega: p.tipoEntrega, chave: p.chaveAcomp || null,
+        itens: (Array.isArray(p.itens) ? p.itens : []).slice(0, 4).map(i => `${Number(i.quantidade) || 1}x ${String(i.nome || '').slice(0, 40)}`),
+        cashbackGanhoCentavos: Number(p.cashbackGanhoCentavos) || 0, cashbackUsadoCentavos: Number(p.cashbackUsadoCentavos) || 0
+      }));
+      const vistos = new Set(); const enderecos = [];
+      for (const p of lista) {
+        if (p.tipoEntrega !== 'entrega' || !p.enderecoPartes || enderecos.length >= 5) continue;
+        const e = p.enderecoPartes; const k = `${e.rua}|${e.numero}|${e.compl}`.toLowerCase();
+        if (vistos.has(k)) continue; vistos.add(k);
+        enderecos.push({ rua: e.rua || '', numero: e.numero || '', bairro: e.bairro || '', compl: e.compl || '', cep: e.cep || '', apelido: e.apelido || '' });
+      }
+      return jsonResponse({ nome: cad.nome || conta.nome, email: conta.email, whatsapp: whatsapp || null, outraConta: Boolean(ficha && ficha.contaUid && !minha),
+        cashback: { ativo: cb.ativo, percentual: cb.ativo ? cb.percentual : 0, saldoCentavos: saldo, validoAte: saldo && ficha.cashbackValidoAte ? String(ficha.cashbackValidoAte).slice(0, 10) : null },
+        pedidos, enderecos });
+    }
+    throw new ErroPedido('Ação inválida.');
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('contaClienteApi', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível carregar agora.' }, 500);
+  }
+}
+
 async function consultarCashback(request, env, url) {
   try {
     const ip = request.headers.get('CF-Connecting-IP') || 'local';
@@ -1276,6 +1356,12 @@ async function consultarCashback(request, env, url) {
     const lojaId = await lojaPeloSlug(fs, url.searchParams.get('loja'));
     const [m, f] = await Promise.all([fs.ler(`lojas/${lojaId}/segredos/marketing`), fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`)]);
     const cb = cfgCashback(m);
+    // 👤 Sem conta Google não tem cashback (nem ganha nem usa): a vitrine mostra "Entre com o Google"
+    if (cb.ativo) {
+      const conta = await contaDoCliente(request, env);
+      if (!conta) return jsonResponse({ ativo: true, percentual: cb.percentual, precisaConta: true });
+      if (!fichaDaConta(f, conta.uid)) return jsonResponse({ ativo: true, percentual: cb.percentual, saldoCentavos: 0, outraConta: true });
+    }
     // Código ligado: o saldo só aparece para quem confirmou o número neste aparelho
     if (cb.ativo && codigoLigado(env, m) && !(await tokenCodigoOk(env, lojaId, whatsapp, url.searchParams.get('v')))) {
       return jsonResponse({ ativo: true, percentual: cb.percentual, precisaCodigo: true });
@@ -2365,10 +2451,13 @@ async function carimbarPedido(request, env) {
     }
     // Cashback dos pedidos feitos pelo link: % do que o cliente pagou pelos itens (sem a entrega e sem descontos)
     let cashbackGanhoCentavos = 0;
-    if (p.canal === 'vitrine') {
+    if (p.canal === 'vitrine' && p.clienteUid) {
       try {
         const cb = cfgCashback(await fs.ler(`lojas/${lojaId}/segredos/marketing`));
-        if (cb.ativo) {
+        const fichaAntes = cb.ativo ? await fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`) : null;
+        // 👤 Cashback só para a conta dona deste WhatsApp (o 1º que ganhar com uma conta liga o número a ela)
+        if (cb.ativo && fichaDaConta(fichaAntes, p.clienteUid)) {
+          if (!(fichaAntes && fichaAntes.contaUid)) await fs.atualizar(`lojas/${lojaId}/clientes/${whatsapp}`, { contaUid: p.clienteUid });
           const base = Math.max(0, (Number(p.subtotalCentavos) || 0) - (Number(p.descontoFidelidadeCentavos) || 0)
             - (p.cupom && p.cupom.tipo !== 'frete' ? Number(p.descontoCupomCentavos) || 0 : 0) - (Number(p.cashbackUsadoCentavos) || 0));
           cashbackGanhoCentavos = Math.floor(base * cb.percentual / 100);
@@ -5203,7 +5292,7 @@ async function pedidoAjuda(request, env) {
 // =====================================================================
 const CAMPOS_PESSOAIS = ['clienteNome', 'clienteWhatsapp', 'enderecoTexto', 'enderecoPartes', 'destinoCoords', 'coordsBaixa',
   'recebedorNome', 'recebedorWhats', 'observacao', 'gpsAtualizadoEm', 'tentativaAusente', 'chegouLocal', 'fiscal'];
-const CAMPOS_INTERNOS = ['chaveAcomp', 'operadorId', 'operadorNome', 'canceladoPor', 'autorizacaoId', 'autorizacaoDescontoId', 'autorizacaoConsumoId',
+const CAMPOS_INTERNOS = ['chaveAcomp', 'clienteUid', 'operadorId', 'operadorNome', 'canceladoPor', 'autorizacaoId', 'autorizacaoDescontoId', 'autorizacaoConsumoId',
   'autorizacaoPrecoId', 'trocasPagamento', 'formaPagamentoAntes', 'repasseMotoboyCentavos', 'repasseCalc', 'acertoId', 'pixConferidoPor',
   'devolvidoLojaPor', 'devolucaoPix', 'chatClienteQtd', 'chatClienteEm', 'reservadoPor', 'reservadoEm', 'turnoId', 'estornoNoTurnoId'];
 function igualSeguro(a, b) {

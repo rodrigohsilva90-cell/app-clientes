@@ -14,9 +14,11 @@ let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
 import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js';
 import { iniciarRastreio, rastrear, rastreioLigado } from './rastreio.js';
+import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle } from './conta-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let carrinho = [];
+let pararConta = null; // escuta do login do cliente (troca o botão Entrar / Minha conta)
 let mesaQr = null; // 📲 cliente veio pelo QR Code da mesa: a sacola vai para a conta da mesa
 // Cupom, cashback, pedido agendado e Pixel/Analytics (o Worker confere tudo de novo ao receber o pedido)
 let extra = {};
@@ -197,6 +199,7 @@ export async function iniciarVitrine() {
           ${seloEstrelas(loja)}
           ${fidelidadeTexto ? `<span class="vt2-fid">${fidelidadeTexto}</span>` : ''}
           ${cashbackAtivo() ? `<span class="vt2-fid">💸 ${esc(extra.cashback.percentual)}% de volta em cashback</span>` : ''}
+          ${mesaQr ? '' : '<button type="button" class="vt2-fid cc-btn" id="vt-conta">👤 Entrar</button>'}
         </div>
         ${infos.length ? `<div class="vt2-infos">${infos.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('')}</div>` : ''}
         ${(loja.mostrarEndereco && loja.enderecoTexto) || loja.instagram ? `<div class="vt2-links">
@@ -272,6 +275,19 @@ export async function iniciarVitrine() {
     </div>
   `;
 
+  // 👤 Conta do cliente (Google): "Entrar" ou "Minha conta"
+  const btnConta = root.querySelector('#vt-conta');
+  if (btnConta) {
+    if (pararConta) pararConta();
+    pararConta = onConta((u) => {
+      btnConta.textContent = u ? `👤 ${String(u.displayName || 'Minha conta').split(' ')[0]}` : '👤 Entrar';
+      btnConta.title = u ? 'Minha conta: pedidos, endereços e cashback' : 'Entrar com a conta Google';
+    });
+    btnConta.onclick = async () => {
+      if (contaAtual()) abrirMinhaConta(AppState.slug);
+      else if (await entrarComAviso()) abrirMinhaConta(AppState.slug);
+    };
+  }
   const btnEstrelas = root.querySelector('[data-estrelas]');
   if (btnEstrelas) btnEstrelas.onclick = () => abrirEstrelas(loja);
   renderizarProdutos(dadosCardapio, modoLayout);
@@ -1881,8 +1897,22 @@ function abrirModalCheckout() {
     const seq = ++seqCb;
     if (!digitos) { saldoCb = 0; if (box) box.innerHTML = `💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong> para usar no próximo pedido. Digite seu WhatsApp para ver o seu saldo.</span>`; atualizarTotais(); return; }
     let r = null;
-    try { const v = verificacaoSalva(digitos); const resp = await fetch(`/api/cashback?loja=${encodeURIComponent(AppState.slug)}&whats=${digitos}${v ? `&v=${encodeURIComponent(v)}` : ''}`); r = resp.ok ? await resp.json() : null; } catch (_) { r = null; }
+    try { const v = verificacaoSalva(digitos); const resp = await fetch(`/api/cashback?loja=${encodeURIComponent(AppState.slug)}&whats=${digitos}${v ? `&v=${encodeURIComponent(v)}` : ''}`, { headers: await cabecalhoConta() }); r = resp.ok ? await resp.json() : null; } catch (_) { r = null; }
     if (seq !== seqCb || !box) return;
+    // 👤 Cashback só com a conta Google
+    if (r && r.precisaConta) {
+      saldoCb = 0; usarCb = false;
+      box.innerHTML = `💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong>. Entre com a sua conta Google para ganhar e usar o seu saldo.${botaoGoogle('Entrar com Google e ganhar cashback', 'chk-cb-google')}</span>`;
+      document.getElementById('chk-cb-google').onclick = async () => { if (await entrarComAviso()) consultarCb(digitos); };
+      atualizarTotais();
+      return;
+    }
+    if (r && r.outraConta) {
+      saldoCb = 0; usarCb = false;
+      box.innerHTML = `💸 <span>O cashback deste WhatsApp está em <strong>outra conta Google</strong>. Para usar o saldo, saia e entre com a conta certa. Este pedido não ganha cashback nesta conta.</span>`;
+      atualizarTotais();
+      return;
+    }
     if (r && r.precisaCodigo) {
       saldoCb = 0;
       box.innerHTML = `💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong>. <button type="button" class="btn-outline-sm" id="chk-cb-codigo">Ver meu saldo</button> <small>(enviamos um código para o seu WhatsApp)</small></span>`;
@@ -2085,7 +2115,7 @@ function abrirModalCheckout() {
       // O Worker recalcula preços e frete com os dados oficiais e grava o pedido
       const resp = await fetch('/api/pedidos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await cabecalhoConta()) },
         body: JSON.stringify({
           slug: AppState.slug,
           checkoutToken,
@@ -2116,6 +2146,14 @@ function abrirModalCheckout() {
       });
       const resultado = await resp.json().catch(() => ({}));
       renovarTurnstile();
+      if (resp.status === 401 && descontoCb > 0) {
+        // Saiu da conta (ou ela venceu) com o cashback marcado: entra de novo e confere o saldo
+        btn.disabled = false;
+        btn.textContent = textoBotao();
+        showToast(resultado.erro || 'Entre com a sua conta Google para usar o cashback.', 6000);
+        if (await entrarComAviso()) { consultarCb(whatsapp); showToast('Pronto. Confira o cashback e toque em enviar o pedido de novo.', 6000); }
+        return;
+      }
       if (resp.status === 428) {
         btn.disabled = false;
         btn.textContent = textoBotao();
