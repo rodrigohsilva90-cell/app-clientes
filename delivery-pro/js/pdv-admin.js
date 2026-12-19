@@ -9,7 +9,7 @@ import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https:
 
 const reais = (c) => formatarCentavos(c);
 const NOME_ACAO = {
-  LOGIN: 'Entrou', SUPORTE: 'Suporte remoto', ABERTURA_TURNO: 'Abriu o caixa', VENDA: 'Venda', SANGRIA: 'Sangria', SUPRIMENTO: 'Suprimento', DESPESA: 'Despesa',
+  LOGIN: 'Entrou', SUPORTE: 'Suporte remoto', ABERTURA_TURNO: 'Abriu o caixa', ABERTURA_DIVERGENTE: '⚠️ Abriu o caixa com diferença', VENDA: 'Venda', SANGRIA: 'Sangria', SUPRIMENTO: 'Suprimento', DESPESA: 'Despesa',
   CANCELAMENTO_ITEM: 'Tirou item / cancelou venda', DESCONTO: 'Desconto', CADASTRO_RELAMPAGO: 'Cadastro relâmpago', ENTRADA_ESTOQUE: 'Entrada de estoque',
   DEVOLUCAO_TROCA: 'Devolução / troca', SAIDA_TELA_CHEIA: 'Saiu da tela cheia', FECHAMENTO_TURNO: 'Fechou o caixa', ESTORNO: 'Estorno',
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
@@ -17,7 +17,7 @@ const NOME_ACAO = {
   TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy', REABERTURA_TURNO: '↺ Reabriu um fechamento (v2)', PAGAMENTO_EQUIPE: '💰 Pagou a equipe',
   PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente'
 };
-const ALERTA = new Set(['DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO', 'PRECO_ABAIXO']);
+const ALERTA = new Set(['ABERTURA_DIVERGENTE', 'DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO', 'PRECO_ABAIXO']);
 
 async function apiPdv(corpo) {
   const u = auth.currentUser;
@@ -157,6 +157,7 @@ function resumoDetalhes(acao, d) {
   if (Array.isArray(d.faltas)) partes.push(d.faltas.map(f => `${f.nome || f.produtoId}: faltou ${f.faltou}`).join(', '));
   if (d.motivo) partes.push(d.motivo);
   if (acao === 'FECHAMENTO_TURNO' && d.diferenca != null) partes.push(`diferença ${reais(d.diferenca)}`);
+  if (acao === 'ABERTURA_DIVERGENTE' && d.esperado != null) partes.push(`esperado ${reais(d.esperado)}, abriu com ${reais(d.informado)}${d.obs ? ` · “${d.obs}”` : ''}`);
   if (acao === 'PIN') partes.push(d.autorizado ? 'certo' : 'ERRADO');
   if (d.de && d.para && acao !== 'AJUSTE_REPASSE') partes.push(`${d.de} → ${d.para}`);
   if (d.vale) partes.push(`vale ${d.vale}`);
@@ -331,13 +332,14 @@ export function excecoes(box) {
       <div><label>Até</label><input type="date" data-ate value="${iso(hoje)}" /></div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;"><button type="button" class="btn-primary" data-buscar>🔎 Buscar</button></div>
-    <p class="gc-dica">Cancelamentos, descontos, consumo interno, troca de forma de pagamento, Pix conferido na mão, venda abaixo do cardápio, caixa que não bateu e PIN errado. Até 62 dias por vez.</p>
+    <p class="gc-dica">Cancelamentos, descontos, consumo interno, troca de forma de pagamento, Pix conferido na mão, venda abaixo do cardápio, caixa aberto ou fechado com diferença e PIN errado. Até 62 dias por vez.</p>
     <div data-lista></div>`;
   const quando = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   const pin = (x) => x ? ' · ✔ PIN' : '';
   const quem = (x) => x ? ` · ${esc(String(x).split(/\s+/)[0])}` : '';
   const SECOES = [
     ['turnosSemSelo', '🔓 Turno fechado sem selo (fora do relatório Dinheiro)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · aberto ${quando(x.emMs)}`],
+    ['aberturasDivergentes', '💵 Caixa aberto com valor diferente do esperado', (x) => `${esc(x.terminalId || 'Caixa da loja')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · abriu com ${reais(x.informadoCentavos)}, esperado ${reais(x.esperadoCentavos)} (${x.origem === 'padrao' ? 'fundo padrão' : 'último fechamento'}) · ${x.diferencaCentavos < 0 ? `faltou ${reais(-x.diferencaCentavos)}` : `sobrou ${reais(x.diferencaCentavos)}`} · ${x.motivo ? `motivo: ${esc(x.motivo)}` : 'sem motivo informado'}${x.obs ? ` · “${esc(x.obs)}”` : ''}${x.comPin ? ' · ✔ supervisor conferiu' : ''}${x.aberto ? ' · caixa ainda aberto' : ''} · ${quando(x.emMs)}`],
     ['cartaoADevolver', '💳 Cartão online a devolver ao cliente', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorPagoCentavos)} pago no cartão${x.final ? ` final ${esc(x.final)}` : ''} e cancelado${quem(x.operador)} · ${quando(x.emMs)}`],
     ['pixADevolver', '💸 Pix a devolver ao cliente', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorPagoCentavos)} pago ${x.infinitePay ? `na InfinitePay (${x.infinitePay === 'pix' ? 'Pix' : 'cartão'}) e cancelado: devolva pelo app da InfinitePay` : 'por Pix e cancelado'}${quem(x.operador)} · ${quando(x.emMs)}`],
     ['infinitePayDuplicado', '💸 Pago duas vezes na InfinitePay', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorCentavos)} pago a mais (${x.vezes}x): devolva pelo app da InfinitePay · ${quando(x.emMs)}`],
@@ -363,7 +365,7 @@ export function excecoes(box) {
       const d = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ate.getTime() + 999 });
       const partes = SECOES.filter(([k]) => (d[k] || []).length).map(([k, titulo, fmt]) => `
         <h4 style="margin:14px 0 6px;">${titulo} (${d[k].length})</h4>
-        ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'pixADevolver' || k === 'cartaoADevolver' || k === 'infinitePayDuplicado' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'precoAbaixo' && !x.comPin) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'cartaoADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver-cartao="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Devolver no cartão</button>` : ''}${k === 'pixADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Marcar devolvido</button>` : ''}</div>`).join('')}`);
+        ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'pixADevolver' || k === 'cartaoADevolver' || k === 'infinitePayDuplicado' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'aberturasDivergentes' && x.semMotivo) || (k === 'precoAbaixo' && !x.comPin) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'cartaoADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver-cartao="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Devolver no cartão</button>` : ''}${k === 'pixADevolver' ? `<button type="button" class="btn-outline-sm" data-devolver="${esc(x.pedidoId)}" data-valor="${x.valorPagoCentavos}">Marcar devolvido</button>` : ''}</div>`).join('')}`);
       lista.innerHTML = (d.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : '') + (partes.join('') || '<p class="gc-dica">Nenhuma exceção neste período. 👍</p>');
       lista.querySelectorAll('[data-selar]').forEach(b => b.onclick = async () => {
         if (!confirm('Selar este turno com a conta do servidor, sem contagem da gaveta? As vendas dele passam a contar no relatório Dinheiro.')) return;

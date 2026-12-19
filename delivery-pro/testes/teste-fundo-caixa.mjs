@@ -1,3 +1,5 @@
+// (19/12: a abertura com valor diferente do esperado agora passa pela tela da divergência, aqui imitada por telaFalsa;
+//  o teste dela é testes/abertura-divergencia/teste-tela.mjs)
 // Teste das 2 mudanças do caixa (fundo sugerido no PDV + confirmar abertura com R$ 0,00), com o código real extraído dos arquivos
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
@@ -6,6 +8,13 @@ const pdv = readFileSync(DIR + '/js/pdv.js', 'utf8'), turno = readFileSync(DIR +
 const pega = (src, ini) => { const i = src.indexOf(ini); if (i < 0) throw new Error('não achei ' + ini); const fim = ini.startsWith('const ') ? '\n};\n' : '\n}\n'; const f = src.indexOf(fim, i); return src.slice(i, f + fim.length); };
 const linha = (src, ini) => { const i = src.indexOf(ini); return src.slice(i, src.indexOf('\n', i) + 1); };
 const fmt = (c) => 'R$ ' + ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
+const telaFalsa = (log) => ({
+  conferirAbertura: async (o) => (o.esperadoLocal != null && o.esperadoLocal !== o.informadoCentavos
+    ? { acao: 'abrir', fundoCentavos: o.informadoCentavos, registrar: { motivo: 'nao_sei' }, mostrou: true, esperadoCentavos: o.esperadoLocal }
+    : { acao: 'abrir', fundoCentavos: o.informadoCentavos, registrar: null, mostrou: false }),
+  registrarDivergenciaAbertura: (o) => log.passagem.push([o.turnoId, o.conf.esperadoCentavos, o.conf.fundoCentavos])
+});
+const ateTxt = (src, ini, fim) => { const i = src.indexOf(ini); if (i < 0) throw new Error('não achei ' + ini); return src.slice(i, src.indexOf(fim, i) + fim.length); };
 let ok = 0, falhou = 0;
 const conf = (nome, cond, extra = '') => { if (cond) { ok++; console.log('OK  ', nome); } else { falhou++; console.log('FALHA', nome, extra); } };
 
@@ -21,7 +30,8 @@ function montarPdv({ bastao = null, padrao = 0, gaveta = true, resp = [], confir
     registrarPassagem: (...a) => log.passagem.push(a), focarBusca: () => {}, abrirCaixa: async () => true,
     auth: { currentUser: { uid: 'op1' } }, ctx: { nome: 'Rita' }, atualizarEstado: () => {}, turnoTerminal: null,
   };
-  const codigo = [linha(pdv, 'const nomeCurto ='), linha(pdv, 'const confirmarGavetaVazia ='), pega(pdv, 'const paraCentavos ='), pega(pdv, 'async function fundoSugerido('), pega(pdv, 'async function abrirTurno(')].join('\n');
+  Object.assign(ctxv, telaFalsa(log));
+  const codigo = [linha(pdv, 'const nomeCurto ='), linha(pdv, 'const confirmarGavetaVazia ='), pega(pdv, 'const paraCentavos ='), pega(pdv, 'async function fundoSugerido('), ateTxt(pdv, 'const conferirAberturaPdv =', "'padrao' : null) });\n"), pega(pdv, 'async function abrirTurno(')].join('\n');
   const fn = new Function(...Object.keys(ctxv), `${codigo}\nreturn { abrirTurno, fundoSugerido };`)(...Object.values(ctxv));
   return { ...fn, log };
 }
@@ -45,7 +55,8 @@ function montarPdv({ bastao = null, padrao = 0, gaveta = true, resp = [], confir
   conf('PDV: texto da confirmação fala em gaveta vazia', /gaveta vazia/.test(t.log.ultimoConfirm || ''));
 }
 {
-  const t = montarPdv({ bastao: 15000, resp: ['0'], confirmar: false });
+  // Sem nada para comparar: continua a confirmação da gaveta vazia (com fechamento anterior, quem pergunta é a tela da divergência)
+  const t = montarPdv({ bastao: null, resp: ['0'], confirmar: false });
   const r = await t.abrirTurno();
   conf('PDV: digitou 0 e tocou Cancelar na confirmação: NÃO abre', r === false && t.log.api.length === 0);
 }
@@ -86,7 +97,8 @@ async function portao({ bastao = null, padrao = 0, digitar = null, confirmar = t
     confirm: () => { log.confirms++; return confirmar; }, abrirTurno: async (f) => { log.abriu.push(f); return true; },
     registrarPassagem: (...a) => log.passagem.push(a), Event: dom.window.Event,
   };
-  const codigo = [linha(pdv, 'const nomeCurto ='), linha(pdv, 'const confirmarGavetaVazia ='), pega(pdv, 'const paraCentavos ='), pega(pdv, 'async function fundoSugerido('), pega(pdv, 'function mostrarPortao(')].join('\n');
+  Object.assign(ctxv, telaFalsa(log), { abrirTurno: async (f, c) => { log.abriu.push(f); if (c && c.registrar) log.passagem.push(['T9', c.esperadoCentavos, f]); return true; } });
+  const codigo = [linha(pdv, 'const nomeCurto ='), linha(pdv, 'const confirmarGavetaVazia ='), pega(pdv, 'const paraCentavos ='), pega(pdv, 'async function fundoSugerido('), ateTxt(pdv, 'const conferirAberturaPdv =', "'padrao' : null) });\n"), pega(pdv, 'function mostrarPortao(')].join('\n');
   const mostrar = new Function(...Object.keys(ctxv), `${codigo}\nreturn mostrarPortao;`)(...Object.values(ctxv));
   mostrar();
   await new Promise(r => setTimeout(r, 20));
@@ -123,7 +135,9 @@ async function painel({ bastao = null, padrao = 0, resp = [], confirmar = true, 
     prompt: (m, d) => { log.prompts.push([m, d]); return resp.length ? resp.shift() : d; }, confirm: () => { log.confirms++; return confirmar; },
     refEstado: () => ({}), showToast: () => {}, getDoc: async () => ({ exists: () => false }), doc: () => ({ id: 'T1' }), collection: () => ({}), db: {},
     setDoc: async (r, d) => log.gravou.push(d), serverTimestamp: () => 0, auth: { currentUser: { uid: 'u' } }, navigator: { onLine: true }, registrarPassagem: () => {},
+    apiCaixa: async () => ({}), passagem: []
   };
+  Object.assign(ctxv, telaFalsa(ctxv));
   const codigo = [pega(turno, 'const reaisParaCentavos ='), pega(turno, 'export async function abrirCaixa(').replace('export ', '')].join('\n');
   const fn = new Function(...Object.keys(ctxv), `${codigo}\nreturn abrirCaixa;`)(...Object.values(ctxv));
   const r = await fn(opcoes);

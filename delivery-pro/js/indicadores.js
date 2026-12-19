@@ -145,7 +145,7 @@ export function abrirIndicadores(opcoes = {}) {
       acerto: () => '🛵 Motoboy ficou sem acerto',
       passagem: (m) => {
         const dif = n(m.informadoCentavos) - n(m.esperadoCentavos);
-        return `💵 Passagem de caixa: deixaram ${reais(m.esperadoCentavos)}, abriu com ${reais(m.informadoCentavos)} (${dif < 0 ? `faltou ${reais(-dif)}` : `sobrou ${reais(dif)}`})`;
+        return `💵 ${m.origem === 'padrao' ? `Abertura de caixa: fundo padrão ${reais(m.esperadoCentavos)}` : `Passagem de caixa: deixaram ${reais(m.esperadoCentavos)}`}, abriu com ${reais(m.informadoCentavos)} (${dif < 0 ? `faltou ${reais(-dif)}` : `sobrou ${reais(dif)}`})${m.motivo ? ` · motivo: ${esc(m.motivo)}` : ''}`;
       },
       longe: (m) => `📍 ${n(m.qtd)} entrega${n(m.qtd) === 1 ? '' : 's'} concluída${n(m.qtd) === 1 ? '' : 's'} longe do endereço`
     };

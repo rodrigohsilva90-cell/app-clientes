@@ -3719,13 +3719,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
 const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -3885,7 +3885,7 @@ function passagemDoSnapshot(s) {
   const d = s && s.divergenciaPassagem;
   if (d && typeof d === 'object') {
     const e = Number(d.esperadoCentavos) || 0, i = Number(d.informadoCentavos) || 0;
-    return e === i ? null : { esperadoCentavos: e, informadoCentavos: i };
+    return e === i ? null : { esperadoCentavos: e, informadoCentavos: i, ...(d.origem === 'padrao' ? { origem: 'padrao' } : {}), ...(d.motivoTexto ? { motivo: textoLimpo(d.motivoTexto, 80) } : {}) };
   }
   // Fechamentos antigos: só tinham a frase nas ocorrências
   const reais = (t) => Math.round(Number(String(t).replace(/\./g, '').replace(',', '.')) * 100);
@@ -3894,6 +3894,139 @@ function passagemDoSnapshot(s) {
     if (m) { const e = reais(m[1]), i = reais(m[2]); if (Number.isFinite(e) && Number.isFinite(i) && e !== i) return { esperadoCentavos: e, informadoCentavos: i }; }
   }
   return null;
+}
+
+// ---------- Abertura do caixa com valor diferente do esperado: motivo provável e caminho de correção ----------
+// Esperado = o que ficou na gaveta no último fechamento deste caixa (bastão); sem fechamento, o fundo padrão da loja.
+// Só lê o que o sistema registrou: o fechamento anterior, o que estava com motoboy e os turnos abertos depois.
+const MOTIVOS_ABERTURA = {
+  contagem: 'Erro de contagem (agora ou no fechamento anterior)',
+  retirada_ficou: 'A retirada do fechamento anterior ficou na gaveta',
+  troco_motoboy: 'Troco do motoboy voltou ou saiu sem acerto',
+  retirada_sem_lancamento: 'Dinheiro tirado da gaveta sem lançar',
+  colocado_sem_lancamento: 'Dinheiro colocado na gaveta sem lançar',
+  outro_caixa: 'Dinheiro foi para outro caixa ou veio dele',
+  fundo_diferente: 'O fundo de troco de hoje é outro',
+  nao_sei: 'Não sei o motivo'
+};
+const reaisSrv = (c) => ((Number(c) || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function quandoSrv(loja, ms) {
+  if (!ms) return '';
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: (loja && loja.fusoHorario) || 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+}
+const msDeData = (v) => v instanceof Date ? v.getTime() : (v ? (Date.parse(v) || null) : null);
+// Quais "bastões" valem para esta gaveta (igual ao app: o caixa principal pode ter fechado pelo painel ou pelo CX1)
+async function gavetasDoCaixa(fs, base, terminalId) {
+  if (!terminalId) return { ids: ['painel', 'CX1'], terminalId: null };
+  const t = TERMINAL_OK.test(terminalId) ? await fs.ler(`${base}/terminais/${terminalId}`) : null;
+  if (!t) throw new ErroPedido('Caixa não encontrado.', 404);
+  return { ids: t.principal ? [terminalId, 'painel'] : [terminalId], terminalId, principal: Boolean(t.principal), semGaveta: t.possuiGavetaDinheiro === false };
+}
+async function analisarAbertura(fs, base, loja, ids, informado, { ignorarTurnoId = null } = {}) {
+  const n = (v) => Number(v) || 0;
+  let bastao = null;
+  for (const id of ids) {
+    const b = await fs.ler(`${base}/turnos/bastao_${id}`).catch(() => null);
+    if (b && Number.isFinite(Number(b.fundoMantidoCentavos)) && (!bastao || n(b.emMs) > n(bastao.emMs))) bastao = { ...b, gaveta: id };
+  }
+  const padrao = Math.max(0, Math.round(n(loja && loja.fundoTrocoPadraoCentavos)));
+  const origem = bastao ? 'fechamento' : padrao > 0 ? 'padrao' : null;
+  const out = { origem, esperadoCentavos: null, informadoCentavos: informado, diferencaCentavos: 0, causas: [], caminhos: [], semMotivo: false, motivoSugerido: null, anterior: null };
+  if (!origem) return out;
+  const esperado = bastao ? Math.max(0, Math.round(n(bastao.fundoMantidoCentavos))) : padrao;
+  const dif = informado - esperado;
+  out.esperadoCentavos = esperado;
+  out.diferencaCentavos = dif;
+  if (!dif) return out;
+  const causa = (codigo, nivel, texto) => out.causas.push({ codigo, nivel, texto });
+  const caminho = (codigo, texto) => { if (!out.caminhos.some(c => c.codigo === codigo)) out.caminhos.push({ codigo, texto }); };
+  const sobra = dif > 0;
+  let sugerido = null;
+  if (bastao) {
+    let s = null, tu = null;
+    try {
+      tu = bastao.turnoId ? await fs.ler(`${base}/turnos/${bastao.turnoId}`) : null;
+      const chave = (tu && tu.chaveFechamento) || null;
+      s = chave ? await fs.ler(`${base}/fechamentos_caixa/${chave}`) : null;
+    } catch (_) { /* segue só com o bastão */ }
+    const fechouMs = n(s && s.fechadoEmMs) || n(bastao.emMs) || null;
+    const ant = {
+      numeroTurno: (s && s.numeroTurno) || (tu && tu.numeroTurno) || null, terminalId: (s && s.terminalId) || (tu && tu.terminalId) || null,
+      fechou: textoLimpo((s && (s.fechou || s.fechadoPorNome)) || '', 40) || null, fechadoEmMs: fechouMs,
+      contadoCentavos: s ? n(s.contadoCentavos) : null, esperadoCentavos: s ? n(s.esperadoCentavos) : null, diferencaCentavos: s ? n(s.diferencaCentavos) : null,
+      retiradaCentavos: s ? n(s.retiradaCentavos) : null, fundoMantidoCentavos: esperado, trocoTransitoCentavos: s ? n(s.trocoTransitoCentavos) : 0,
+      justificativa: s && s.justificativa ? textoLimpo(s.justificativa, 140) : null
+    };
+    out.anterior = ant;
+    const quem = ant.fechou ? ` por ${ant.fechou.split(/\s+/)[0]}` : '';
+    const turnoTxt = ant.numeroTurno ? `turno #${String(ant.numeroTurno).padStart(2, '0')}` : 'turno anterior';
+    // 1) A retirada do fechamento ficou na gaveta
+    if (sobra && n(ant.retiradaCentavos) > 0 && dif === n(ant.retiradaCentavos)) {
+      causa('retirada_ficou', 'provavel', `No fechamento do ${turnoTxt}${quem}, a gaveta tinha ${reaisSrv(ant.contadoCentavos)}: ${reaisSrv(ant.retiradaCentavos)} eram para retirar e ${reaisSrv(esperado)} para ficar. A sobra de agora é exatamente o valor da retirada: parece que esse dinheiro não saiu da gaveta.`);
+      caminho('tirar_retirada', `Se o dinheiro da retirada ainda está na gaveta, tire ${reaisSrv(ant.retiradaCentavos)}, guarde onde a loja guarda (cofre ou com o dono) e abra com ${reaisSrv(esperado)}.`);
+      sugerido = sugerido || 'retirada_ficou';
+    }
+    // 2) Troco que estava com motoboy quando o caixa fechou
+    const troco = n(ant.trocoTransitoCentavos);
+    if (troco > 0 && sobra && dif === troco) {
+      causa('troco_motoboy', 'provavel', `Quando o caixa fechou, ${reaisSrv(troco)} de troco estavam com motoboy, sem acerto. A sobra de agora é exatamente esse valor: parece que o troco voltou para a gaveta sem passar pelo acerto.`);
+      caminho('acerto_troco', `Abra com ${reaisSrv(esperado)} e faça o acerto do troco com o motoboy (🛵 Motoboys › Acerto). O acerto lança a volta do troco neste caixa e a conta fecha certa.`);
+      sugerido = sugerido || 'troco_motoboy';
+    } else if (troco > 0) {
+      causa('troco_motoboy_aberto', 'registrado', `Quando o caixa fechou, ${reaisSrv(troco)} de troco estavam com motoboy, sem acerto. Se parte desse dinheiro voltou para a gaveta sem acerto, a conta muda.`);
+    }
+    // 3) O fechamento anterior já não bateu
+    if (ant.diferencaCentavos) {
+      const pd = n(ant.diferencaCentavos);
+      const txtAnt = `O fechamento do ${turnoTxt}${quem} já teve ${pd < 0 ? 'falta' : 'sobra'} de ${reaisSrv(Math.abs(pd))} (esperado ${reaisSrv(ant.esperadoCentavos)}, contado ${reaisSrv(ant.contadoCentavos)})${ant.justificativa ? `. Explicação dada: “${ant.justificativa}”` : ''}.`;
+      if (dif === -pd) {
+        causa('contagem_anterior', 'provavel', `${txtAnt} A diferença de agora é o contrário daquela: a contagem do fechamento anterior pode ter sido errada.`);
+        sugerido = sugerido || 'contagem';
+      } else causa('fechamento_divergente', 'registrado', txtAnt);
+    }
+    // 4) Turnos desta gaveta abertos depois do fechamento (ainda abertos, ou fechados sem contagem)
+    try {
+      if (fechouMs) {
+        const depois = (await fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(fechouMs + 1000), new Date(Date.now() + 60000), 50))
+          .filter(t => t.id !== ignorarTurnoId && !String(t.id).startsWith('bastao_'))
+          .filter(t => (t.terminalId ? ids.includes(t.terminalId) : ids.includes('painel')));
+        for (const t of depois.slice(0, 3)) {
+          const nt = t.numeroTurno ? `turno #${String(t.numeroTurno).padStart(2, '0')}` : 'um turno';
+          const quando = quandoSrv(loja, msDeData(t.abertoEm));
+          if (t.status === 'aberto') {
+            causa('outro_turno_aberto', 'registrado', `Este caixa já tem o ${nt} aberto desde ${quando}${t.operadorNome ? ` (${textoLimpo(t.operadorNome, 30).split(/\s+/)[0]})` : ''}. O dinheiro da gaveta pode estar sendo contado nos dois turnos.`);
+            caminho('outro_turno', 'Feche o outro turno aberto deste caixa (ou continue nele) antes de abrir um novo.');
+          } else if (t.status === 'fechado' && !t.chaveFechamento) {
+            causa('turno_sem_contagem', 'registrado', `Depois desse fechamento, o ${nt} deste caixa foi aberto (${quando}) e fechado sem a contagem da gaveta. O dinheiro desse turno não passou pela conferência.`);
+          }
+        }
+      }
+    } catch (_) { /* consulta opcional */ }
+    // 5) Digitou o fundo padrão da loja em vez do que ficou
+    if (padrao > 0 && informado === padrao && padrao !== esperado) {
+      causa('fundo_padrao', 'provavel', `Você informou ${reaisSrv(padrao)}, que é o fundo de troco padrão da loja (⚙ Caixa e taxas), e não o que ficou no último fechamento (${reaisSrv(esperado)}).`);
+      sugerido = sugerido || 'contagem';
+    }
+    // 6) Tempo com o caixa fechado (o sistema não vê a gaveta fechada)
+    const horas = fechouMs ? (Date.now() - fechouMs) / 3600000 : 0;
+    if (horas >= 12) {
+      const tempo = horas >= 48 ? `${Math.floor(horas / 24)} dias` : `${Math.round(horas)} horas`;
+      causa('tempo_fechado', 'possivel', `O caixa ficou fechado por ${tempo} (desde ${quandoSrv(loja, fechouMs)}). Com o caixa fechado o sistema não registra quem mexeu na gaveta.`);
+    }
+  } else {
+    causa('sem_fechamento', 'registrado', `Este caixa ainda não tem fechamento com contagem. O esperado é o fundo de troco padrão da loja (${reaisSrv(padrao)}, em ⚙ Caixa e taxas).`);
+    caminho('fundo_hoje', `Se hoje o fundo de troco é outro, está certo: abra com o valor contado e escolha “${MOTIVOS_ABERTURA.fundo_diferente}”. Para mudar o padrão, ⚙ Caixa e taxas.`);
+    sugerido = sugerido || 'fundo_diferente';
+  }
+  if (informado === 0 && esperado > 0) causa('gaveta_vazia', 'possivel', `A gaveta está vazia. Se o dinheiro foi para o cofre, o banco ou ficou com o dono sem sangria, isso explica a falta.`);
+  out.semMotivo = !out.causas.some(c => c.nivel === 'provavel') && origem === 'fechamento';
+  // Caminhos de sempre (na ordem em que fazem sentido)
+  out.caminhos.unshift({ codigo: 'recontar', texto: 'Conte a gaveta de novo, nota por nota e moeda por moeda. Muitas diferenças são de contagem.' });
+  if (bastao) caminho('perguntar', `Pergunte a quem fechou o caixa${out.anterior && out.anterior.fechou ? ` (${out.anterior.fechou.split(/\s+/)[0]})` : ''} se tirou ou colocou dinheiro depois do fechamento.`);
+  caminho('registrar', `Se o valor contado está certo, abra com ele e escolha o motivo: a diferença fica registrada e o dono vê em Relatórios › Exceções. Se o dinheiro aparecer depois, lance um suprimento; se for para tirar, uma sangria.`);
+  caminho('supervisor', 'Chame o supervisor para conferir com você. Com o PIN dele, fica registrado que ele conferiu.');
+  out.motivoSugerido = sugerido || (sobra ? 'contagem' : 'nao_sei');
+  return out;
 }
 
 async function gravarLogPdv(fs, lojaId, l) {
@@ -4204,6 +4337,62 @@ async function pdvApi(request, env) {
       return jsonResponse({ ok: true, turnoId, numeroTurno });
     }
 
+    // ---------- Abertura com valor diferente do esperado: explica o motivo provável e o caminho de correção (só lê) ----------
+    if (acao === 'conferirAbertura') {
+      const informado = Math.round(Number(corpo.informadoCentavos));
+      if (!Number.isInteger(informado) || informado < 0 || informado > 100000000) throw new ErroPedido('Valor de abertura inválido.');
+      const tid = corpo.terminalId ? String(corpo.terminalId) : null;
+      const g = await gavetasDoCaixa(fs, base, tid);
+      if (g.semGaveta) return jsonResponse({ origem: null, semGaveta: true });
+      // Turno desta gaveta ainda aberto: abrir só continua o mesmo turno (não há passagem)
+      const estado = (await fs.ler(`${base}/publico/estado`)) || {};
+      if (tid) {
+        const t = await fs.ler(`${base}/terminais/${tid}`);
+        const ativo = t && t.turnoAtivoId ? await fs.ler(`${base}/turnos/${t.turnoAtivoId}`) : null;
+        if (ativo && ativo.status === 'aberto') return jsonResponse({ origem: null, jaAberto: true });
+        if (g.principal && estado.caixaAberto && estado.turnoId) {
+          const tu = await fs.ler(`${base}/turnos/${estado.turnoId}`);
+          if (tu && tu.status === 'aberto' && (!tu.terminalId || tu.terminalId === tid)) return jsonResponse({ origem: null, jaAberto: true });
+        }
+      } else if (estado.caixaAberto && estado.turnoId) {
+        const tu = await fs.ler(`${base}/turnos/${estado.turnoId}`);
+        if (tu && tu.status === 'aberto') return jsonResponse({ origem: null, jaAberto: true });
+      }
+      const a = await analisarAbertura(fs, base, lojaPlano, g.ids, informado);
+      return jsonResponse({ ...a, motivos: MOTIVOS_ABERTURA, pedePin: papel !== 'dono' });
+    }
+    // Registra no turno aberto a diferença da abertura, com o motivo escolhido (e o PIN do supervisor, se ele conferiu).
+    // Gravado pelo servidor: o esperado é recalculado aqui, não vem do aparelho. Aparece nas Exceções.
+    if (acao === 'registrarAbertura') {
+      const turnoId = String(corpo.turnoId || '');
+      if (!/^[A-Za-z0-9]{6,40}$/.test(turnoId)) throw new ErroPedido('Turno inválido.');
+      const tu = await fs.ler(`${base}/turnos/${turnoId}`);
+      if (!tu || tu.status !== 'aberto') throw new ErroPedido('Este turno não está aberto.', 409);
+      if (papel !== 'dono' && !gerente && tu.abertoPor !== uid && tu.operadorId !== uid) throw new ErroPedido('Só quem abriu o caixa registra a diferença da abertura.', 403);
+      const dvAntes = tu.divergenciaPassagem && typeof tu.divergenciaPassagem === 'object' ? tu.divergenciaPassagem : null;
+      if (dvAntes && dvAntes.motivo) throw new ErroPedido('A diferença desta abertura já foi registrada.', 409);
+      const informado = Math.round(Number(tu.fundoTrocoCentavos) || 0);
+      const g = await gavetasDoCaixa(fs, base, tu.terminalId || null).catch(() => ({ ids: ['painel', 'CX1'] }));
+      const a = await analisarAbertura(fs, base, lojaPlano, g.ids, informado, { ignorarTurnoId: turnoId });
+      if (!a.origem || !a.diferencaCentavos) return jsonResponse({ ok: true, semDiferenca: true });
+      const motivo = Object.prototype.hasOwnProperty.call(MOTIVOS_ABERTURA, corpo.motivo) ? corpo.motivo : 'nao_sei';
+      const obs = textoLimpo(corpo.obs, 140) || null;
+      let autorizadoPor = papel === 'dono' ? 'dono' : null, pinErrado = false;
+      if (papel !== 'dono' && String(corpo.pin || '').trim()) {
+        try { autorizadoPor = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'conferir a diferença na abertura do caixa', quem); }
+        catch (e) { if (!(e instanceof ErroPedido)) throw e; pinErrado = true; }
+      }
+      const registro = {
+        esperadoCentavos: a.esperadoCentavos, informadoCentavos: informado, em: new Date(), origem: a.origem,
+        motivo, motivoTexto: MOTIVOS_ABERTURA[motivo], obs, causas: a.causas.filter(c => c.nivel !== 'possivel').map(c => c.codigo).slice(0, 6),
+        semMotivo: Boolean(a.semMotivo), por: uid, porNome: textoLimpo(nome, 40) || null, autorizadoPor, ...(pinErrado ? { pinErrado: true } : {})
+      };
+      await fs.atualizar(`${base}/turnos/${turnoId}`, { divergenciaPassagem: registro });
+      await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || null, turnoId, autorizadoPor, acao: 'ABERTURA_DIVERGENTE', detalhes: {
+        numeroTurno: tu.numeroTurno || null, esperado: a.esperadoCentavos, informado, diferenca: a.diferencaCentavos, origem: a.origem, motivo: MOTIVOS_ABERTURA[motivo], ...(obs ? { obs } : {}) } });
+      return jsonResponse({ ok: true, registrado: true, pinErrado, conferidoPorSupervisor: autorizadoPor === 'pin' });
+    }
+
     // Turno fechado no app: o terminal fica livre e o fechamento entra na auditoria
     if (acao === 'turnoFechado') {
       const terminalId = String(corpo.terminalId || '');
@@ -4347,7 +4536,19 @@ async function pdvApi(request, env) {
       const linha = (p, extra) => ({ pedidoId: p.id, pedido: nomePed(p), emMs: msDe(p.criadoEm), totalCentavos: n(p.totalCentavos),
         operador: p.operadorNome || nomeUid(p.operadorId), turnoId: p.turnoId || null, ...extra });
       const turnosPer = await fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(deMs - 86400000), new Date(ateMs), 1000).catch(() => []);
-      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], infinitePayDuplicado: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [] };
+      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], infinitePayDuplicado: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [], aberturasDivergentes: [] };
+      // 💵 Caixa aberto com valor diferente do esperado (último fechamento ou fundo padrão), com o motivo escolhido na abertura
+      for (const t of turnosPer) {
+        const dv = t.divergenciaPassagem;
+        if (!dv || typeof dv !== 'object' || String(t.id).startsWith('bastao_')) continue;
+        const e = n(dv.esperadoCentavos), i = n(dv.informadoCentavos);
+        const em = t.abertoEm ? new Date(t.abertoEm).getTime() : msDe(dv.em);
+        if (e === i || !em || em < deMs || em >= ateMs) continue;
+        out.aberturasDivergentes.push({ turnoId: t.id, emMs: em, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null, operador: t.operadorNome || nomeUid(t.operadorId || t.abertoPor),
+          esperadoCentavos: e, informadoCentavos: i, diferencaCentavos: i - e, origem: dv.origem === 'padrao' ? 'padrao' : 'fechamento',
+          motivo: textoLimpo(dv.motivoTexto, 80) || null, obs: textoLimpo(dv.obs, 140) || null, semMotivo: !dv.motivo || dv.motivo === 'nao_sei', semRegistro: Boolean(dv.semMotivo),
+          comPin: dv.autorizadoPor === 'pin' || dv.autorizadoPor === 'dono', aberto: t.status === 'aberto' });
+      }
       for (const t of turnosPer) if (t.status === 'fechado' && !t.chaveFechamento) out.turnosSemSelo.push({ turnoId: t.id, emMs: t.abertoEm ? new Date(t.abertoEm).getTime() : null, operador: t.operadorNome || nomeUid(t.operadorId), terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null });
       for (const p of pedidos) {
         if (p.status === 'cancelado') {
@@ -4621,7 +4822,7 @@ async function pdvApi(request, env) {
         const e = n(t.divergenciaPassagem.esperadoCentavos), i = n(t.divergenciaPassagem.informadoCentavos);
         if (e === i) continue;
         const abertoMs = t.abertoEm instanceof Date ? t.abertoEm.getTime() : (Date.parse(t.abertoEm) || null);
-        alertas.unshift({ id: null, aberto: true, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null, abertoEmMs: abertoMs, operador: textoLimpo(t.operadorNome, 40) || null, motivos: [{ tipo: 'passagem', esperadoCentavos: e, informadoCentavos: i }] });
+        alertas.unshift({ id: null, aberto: true, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null, abertoEmMs: abertoMs, operador: textoLimpo(t.operadorNome, 40) || null, motivos: [{ tipo: 'passagem', esperadoCentavos: e, informadoCentavos: i, ...(t.divergenciaPassagem.origem === 'padrao' ? { origem: 'padrao' } : {}), ...(t.divergenciaPassagem.motivoTexto ? { motivo: textoLimpo(t.divergenciaPassagem.motivoTexto, 80) } : {}) }] });
       }
       const turnos = [...atual].sort((x, y) => n(y.fechadoEmMs) - n(x.fechadoEmMs)).slice(0, 80).map(s => ({
         id: s.id, snapshotId: s.snapshotId || s.id, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null, versao: n(s.versao) || 1,

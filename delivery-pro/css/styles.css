@@ -4648,3 +4648,25 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .cp-efeito { background: #F1F5F9; border-radius: 9px; padding: 8px 10px; margin-top: 8px; }
 :root[data-theme="dark"] .cp-origem.ativo { background: #14532D; }
 :root[data-theme="dark"] .cp-efeito { background: #1E293B; }
+
+/* Abertura do caixa com valor diferente do esperado (js/turno.js telaDivergenciaAbertura) */
+.ab-overlay { z-index: 100000; }
+.ab-card { max-width: 480px; width: 100%; margin: 0; max-height: 92vh; overflow-y: auto; }
+.ab-numeros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 6px; }
+.ab-numeros > div { background: var(--bg, #f4f4f5); border-radius: 10px; padding: 8px; text-align: center; }
+.ab-numeros small { display: block; font-size: 12px; opacity: .75; }
+.ab-numeros b { font-size: 17px; }
+.ab-numeros .ab-falta b { color: #c0392b; }
+.ab-numeros .ab-sobra b { color: #b7791f; }
+.ab-sub { margin: 12px 0 4px; font-size: 15px; }
+.ab-causas, .ab-caminhos { margin: 4px 0; padding-left: 20px; font-size: 14px; line-height: 1.4; }
+.ab-causas { list-style: none; padding-left: 0; }
+.ab-causas li { margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: var(--bg, #f4f4f5); }
+.ab-causas li.ab-provavel { border-left: 4px solid #b7791f; }
+.ab-causas li.ab-registrado { border-left: 4px solid #3b6fb6; }
+.ab-causas li.ab-possivel { border-left: 4px solid #999; }
+.ab-nivel { font-weight: 700; font-size: 12px; text-transform: uppercase; margin-right: 4px; }
+.ab-caminhos li { margin: 4px 0; }
+.ab-sem-motivo { background: #fff4e5; color: #6b4200; border-radius: 8px; padding: 8px; font-size: 14px; margin: 6px 0; }
+.ab-registro { display: grid; gap: 6px; margin-top: 10px; }
+.ab-botoes { display: grid; gap: 8px; margin-top: 12px; }
