@@ -182,7 +182,8 @@ export function corrigirPagamento({ pedidos = [], ehDono = false, api }) {
 
 // ---------- Passo 2: contagem cega com dupla checagem ----------
 // Devolve { contado, cedulas, tentativas } ou null (cancelou; o rascunho fica guardado).
-export function contagemCega({ turnoId, esperado }) {
+// registrar(contado, tentativas): grava a contagem confirmada no servidor ANTES de a tela mostrar o esperado (contagem blindada)
+export function contagemCega({ turnoId, esperado, registrar = null }) {
   return new Promise((resolver) => {
     const rasc = lerRascunho(turnoId);
     // A recontagem obrigatória vale para o mesmo valor esperado; se ele mudou (pagamento corrigido), pede de novo
@@ -268,11 +269,21 @@ export function contagemCega({ turnoId, esperado }) {
         tentativas = 1;
         salvarRascunho(turnoId, { tentativas, esperadoTentativa: esperado });
         aviso.classList.remove('hidden');
-        aviso.innerHTML = `<strong>Diferença detectada (${sinal(diferenca)}).</strong><br/>Reconte a gaveta com calma antes de confirmar. Se der o mesmo valor, toque em Conferir de novo.`;
+        // Blindado: não mostra o valor nem se faltou ou sobrou (senão dá para "acertar" o número sem contar)
+        aviso.innerHTML = '<strong>A contagem não bateu.</strong><br/>Conte a gaveta de novo com calma, nota por nota. Se der o mesmo valor, toque em Conferir de novo.';
         f.valor.select();
         return;
       }
-      fim({ contado, cedulas: cedulasAtuais(), tentativas: tentativas + 1 });
+      const resultado = { contado, cedulas: cedulasAtuais(), tentativas: tentativas + 1 };
+      if (!registrar) { fim(resultado); return; }
+      // A contagem confirmada vai para o servidor antes de aparecer o esperado. Sem internet, não segue (não dá para blindar).
+      const btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      Promise.resolve().then(() => registrar(contado, resultado.tentativas)).then(() => fim(resultado)).catch((err) => {
+        btn.disabled = false;
+        aviso.classList.remove('hidden');
+        aviso.innerHTML = `<strong>Não deu para registrar a contagem.</strong><br/>${esc(err && err.message ? err.message : 'Confira a internet e toque em Conferir de novo.')}`;
+      });
     };
   });
 }
@@ -396,6 +407,10 @@ export function telaRevisao(dados) {
   const snapshotId = `${terminal === 'Painel' ? 'CX' : terminal}-${dd(fechadoEm.getDate())}${dd(fechadoEm.getMonth() + 1)}-${dd(fechadoEm.getHours())}${dd(fechadoEm.getMinutes())}-v${versao}`;
   const c = r.canais;
   let fundoManter = rasc.fundoManter != null ? Number(rasc.fundoManter) : Math.min(r.fundoTrocoCentavos, contado);
+  // 🔐 PIN no fechamento: quem fecha digita o próprio PIN; se a gaveta não bateu, o supervisor também. O dono não precisa.
+  const pedirPins = !dados.podeVerGerencial;
+  const nomeQuemFecha = String(dados.operadorFechou || '').split(/\s+/)[0];
+  let criandoPin = false;
   let lucro = null; // { corridas, diariasBonus, despesas, estornos, saldo }
   let gerencialAberto = false;
   let media = null;
@@ -501,6 +516,14 @@ export function telaRevisao(dados) {
               <label class="fc-chk"><input type="checkbox" data-chk="fundo" ${rasc.chk?.fundo ? 'checked' : ''} /><i aria-hidden="true"></i>Separei o fundo de troco na gaveta</label>
               <label class="fc-chk"><input type="checkbox" data-chk="motoboys" ${rasc.chk?.motoboys ? 'checked' : ''} /><i aria-hidden="true"></i>Conferi o acerto dos motoboys</label>
             </div>
+            ${pedirPins ? `<div class="fc-pins">
+              <label class="fc-pin" data-bloco-meu><span>🔑 Seu PIN${nomeQuemFecha ? ` (${esc(nomeQuemFecha)})` : ''}: confirma que foi você que fechou</span>
+                <input data-pin-meu type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="Seu PIN" /></label>
+              <div class="fc-pin hidden" data-bloco-criar><span>🔑 Você ainda não tem PIN. Crie um de 4 números só seu</span>
+                <input data-pin-novo2 type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" placeholder="Repita o PIN" aria-label="Repita o PIN" /></div>
+              <label class="fc-pin ${diferenca !== 0 ? '' : 'hidden'}" data-bloco-sup><span>🔐 PIN do supervisor (obrigatório: <span data-motivo-sup>${diferenca !== 0 ? 'a gaveta não bateu' : 'o fechamento não bateu com o que o sistema registrou'}</span>)</span>
+                <input data-pin-sup type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" /></label>
+            </div>` : ''}
           </section>
          </div>
         </div>
@@ -659,6 +682,19 @@ export function telaRevisao(dados) {
       if (faltando.length) { erro.textContent = 'Marque os 3 itens do checklist antes de selar.'; mostrarEncerrar(); return; }
       const justificativa = just ? just.value.trim().slice(0, 300) : '';
       if (diferenca !== 0 && justificativa.length < 5) { erro.textContent = `Explique por que ${diferenca < 0 ? 'faltou' : 'sobrou'} dinheiro na gaveta.`; mostrarEncerrar(); just.focus(); return; }
+      const pins = {};
+      if (pedirPins) {
+        const meu = $('[data-pin-meu]').value.trim();
+        if (!/^\d{4}$/.test(meu)) { erro.textContent = criandoPin ? 'Crie o seu PIN: 4 números.' : 'Digite o seu PIN (4 números) para fechar.'; mostrarEncerrar(); $('[data-pin-meu]').focus(); return; }
+        if (criandoPin && meu !== $('[data-pin-novo2]').value.trim()) { erro.textContent = 'Os dois PINs estão diferentes.'; $('[data-pin-novo2]').focus(); return; }
+        pins.pinCaixa = meu;
+        if (criandoPin) pins.criarPin = true;
+        if (!$('[data-bloco-sup]').classList.contains('hidden')) {
+          const sup = $('[data-pin-sup]').value.trim();
+          if (!/^\d{4,6}$/.test(sup)) { erro.textContent = 'A gaveta não bateu: peça ao supervisor digitar o PIN.'; mostrarEncerrar(); $('[data-pin-sup]').focus(); return; }
+          pins.pinSupervisor = sup;
+        }
+      }
       const btn = e.currentTarget;
       const textoBtn = btn.innerHTML;
       btn.disabled = true;
@@ -685,9 +721,17 @@ export function telaRevisao(dados) {
         provisaoCorridasCentavos: dados.acertosPendentes ? (r.corridasMotoboyCentavos || 0) : 0,
         ...(estado.motivoReabertura ? { reabertura: { motivo: String(estado.motivoReabertura).slice(0, 200), snapshotAnterior: estado.snapshotIdAnterior || null } } : {})
       };
-      const ok = await dados.aoSelar(snapshot, lucro);
-      if (ok) { apagarRascunho(turnoId); fim(true); }
-      else { btn.disabled = false; btn.innerHTML = textoBtn; }
+      const ok = await dados.aoSelar(snapshot, lucro, pins);
+      if (ok === true) { apagarRascunho(turnoId); fim(true); return; }
+      btn.disabled = false; btn.innerHTML = textoBtn;
+      // O servidor diz qual PIN falta ou está errado: a tela mostra o campo certo (nada foi gravado)
+      const codigo = ok && ok.codigo;
+      if (!pedirPins || !codigo) return;
+      erro.textContent = ok.erro || '';
+      mostrarEncerrar();
+      if (codigo === 'pinCaixa') { const i = $('[data-pin-meu]'); i.value = ''; i.focus(); }
+      else if (codigo === 'semPinCaixa') { criandoPin = true; $('[data-bloco-criar]').classList.remove('hidden'); $('[data-pin-meu]').value = ''; $('[data-pin-meu]').focus(); }
+      else if (codigo === 'precisaSupervisor') { $('[data-bloco-sup]').classList.remove('hidden'); const i = $('[data-pin-sup]'); i.value = ''; i.focus(); }
     };
   });
 }

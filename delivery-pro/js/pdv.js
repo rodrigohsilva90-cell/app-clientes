@@ -10,7 +10,7 @@ import { AppState } from './router.js';
 import { montarItem, opcaoPausada } from './cardapio.js';
 import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
 import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
-import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem, conferirAbertura, registrarDivergenciaAbertura } from './turno.js';
+import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem, conferirAbertura, registrarDivergenciaAbertura, pinsAbertura } from './turno.js';
 import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
 import { abrirEquipeAPagar } from './equipe-pagar.js';
@@ -527,7 +527,8 @@ const conferirAberturaPdv = (valor, sug) => conferirAbertura({ api: apiPdv, term
   origemLocal: sug && sug.bastao != null ? 'fechamento' : (sug && sug.centavos > 0 ? 'padrao' : null) });
 
 // confDigitado: o que a tela de divergência decidiu na tela "Abrir turno" (registra a diferença depois de abrir)
-async function abrirTurno(fundoDigitado = null, confDigitado = null) {
+// pinCaixa: o PIN que o operador já digitou no portão (senão a janela dos PINs pede)
+async function abrirTurno(fundoDigitado = null, confDigitado = null, pinCaixa = '') {
   if (!terminal) { showToast('Carregando o caixa... tente de novo em instantes.'); return false; }
   let fundo = 0;
   let bastao = null;
@@ -550,8 +551,17 @@ async function abrirTurno(fundoDigitado = null, confDigitado = null) {
     }
     if (fundo === 0 && !conf.mostrou && !confirmarGavetaVazia()) return false;
   }
+  // 🔐 PIN de quem abre e, se o valor não bateu, o do supervisor (o servidor confere e o abrirTurno exige a autorização)
+  let aut = { dono: true };
+  if (!ehDono()) {
+    aut = await pinsAbertura({ api: apiPdv, terminalId: terminal.id, informadoCentavos: fundo, divergente: Boolean(conf && conf.registrar), pinCaixa,
+      pinSupervisor: conf && conf.registrar ? conf.registrar.pin : '' });
+    if (!aut) return false;
+    if (aut.autorizacaoId && conf) conf.autorizacaoId = aut.autorizacaoId;
+  }
   try {
-    const d = await apiPdv({ acao: 'abrirTurno', fundoTrocoCentavos: fundo });
+    if (aut.offline) throw new TypeError('sem internet');
+    const d = await apiPdv({ acao: 'abrirTurno', fundoTrocoCentavos: fundo, ...(aut.autorizacaoId ? { autorizacaoId: aut.autorizacaoId } : {}) });
     terminal.turnoAtivoId = d.turnoId;
     if (!terminal.principal) { turnoTerminal = { id: d.turnoId, numeroTurno: d.numeroTurno, fundoTrocoCentavos: fundo, operadorId: auth.currentUser ? auth.currentUser.uid : null, operadorNome: ctx.nome || null }; atualizarEstado(); }
     showToast(d.recuperado ? 'Turno recuperado: continue de onde parou.' : `Caixa aberto! Turno #${String(d.numeroTurno || '').padStart(2, '0')}. Bom trabalho.`, 4000);
@@ -563,7 +573,7 @@ async function abrirTurno(fundoDigitado = null, confDigitado = null) {
     return true;
   } catch (err) {
     if (err instanceof TypeError && terminal.principal) {
-      const ok = await abrirCaixa({ fundoTrocoCentavos: fundo, terminalId: terminal.id, divergencia: conf });
+      const ok = await abrirCaixa({ fundoTrocoCentavos: fundo, terminalId: terminal.id, divergencia: conf, pinsConferidos: true });
       focarBusca();
       return ok;
     }
@@ -590,7 +600,7 @@ async function irParaCaixaAberto(d) {
   }
 }
 async function fecharTurno() {
-  if (!(await pedirSupervisor('fechar o caixa'))) return;
+  // 🔐 Sem PIN do supervisor no começo: no fim, quem fecha digita o próprio PIN e, se a gaveta não bater, o supervisor também (o servidor confere)
   const turnoId = estado.turnoId;
   await fecharCaixa({ ...estado }, {
     dono: ehDono(),
@@ -1851,7 +1861,7 @@ async function apiPdv(corpo) {
   const r = await fetch('/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` },
     body: JSON.stringify({ lojaId: AppState.lojaId, terminalId: terminal ? terminal.id : undefined, turnoId: estado.turnoId || undefined, ...corpo }) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = r.status; e.dados = d; throw e; }
+  if (!r.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = r.status; e.dados = d; e.codigo = d.codigo || null; throw e; }
   return d;
 }
 async function apiPin(corpo) {
@@ -2190,7 +2200,7 @@ function mostrarPortao() {
       fundo = conf.fundoCentavos;
       if (fundo === 0 && !conf.mostrou && !confirmarGavetaVazia()) { btn.disabled = false; f.fundo.focus(); return; }
     }
-    const ok = await abrirTurno(fundo, conf);
+    const ok = await abrirTurno(fundo, conf, f.pin ? f.pin.value.trim() : '');
     btn.disabled = false;
     if (ok) { m.fechar(true); if (portao === m) portao = null; }
   };

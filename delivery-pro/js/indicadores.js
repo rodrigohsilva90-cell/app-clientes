@@ -264,7 +264,7 @@ export async function abrirFechamentoSelado(id) {
     <div class="card fc-modal" style="max-width:480px;" role="dialog" aria-modal="true">
       <div class="fc-banner ${s.diferencaCentavos ? 'fc-erro' : 'fc-ok'}" style="border-radius:10px;">${s.diferencaCentavos ? `⚠️ DIVERGÊNCIA: ${s.diferencaCentavos > 0 ? '+' : '−'}${reais(Math.abs(s.diferencaCentavos))}` : '✅ GAVETA CONFERIDA'}</div>
       <p style="margin:8px 0 4px;"><strong>#${esc(s.snapshotId || id)}</strong>${s.status === 'reaberto' ? ' <span class="fc-pilula fc-amarela">Reaberto (substituído)</span>' : ''}</p>
-      <small class="gc-dica">Terminal ${esc(s.terminalId || 'Painel')} · Abriu: ${esc(String(s.abriu || '—').split(/\s+/)[0])} · Fechou: ${esc(String(s.fechou || s.fechadoPorNome || '—').split(/\s+/)[0])} · ${quando(s.abertoEmMs)} → ${quando(s.fechadoEmMs)}</small>
+      <small class="gc-dica">Terminal ${esc(s.terminalId || 'Painel')} · Abriu: ${esc(String(s.abriu || '—').split(/\s+/)[0])} · Fechou: ${esc(String(s.fechadoPorNome || s.fechou || '—').split(/\s+/)[0])}${s.pinCaixa === 'operador' ? ' (confirmou com o PIN)' : ''}${s.diferencaAutorizadaPor === 'pin' ? ' · 🔐 diferença com PIN do supervisor' : ''} · ${quando(s.abertoEmMs)} → ${quando(s.fechadoEmMs)}</small>
       <section class="fc-card" style="margin-top:10px;">
         <h4>Gaveta</h4>
         ${linha('Contado', reais(s.contadoCentavos))}${linha('Esperado', reais(s.esperadoCentavos))}${linha('Fundo mantido', reais(s.fundoMantidoCentavos))}
@@ -286,6 +286,9 @@ export async function abrirFechamentoSelado(id) {
         return `<section class="fc-card"><h4>${cs.divergente ? '⚠️ ' : '✓ '}Conferência do servidor</h4>
         ${cs.divergente ? (cs.diferencas || []).map(x => x.campo === 'precoAbaixoSemPin'
           ? linha(`Vendas abaixo do cardápio sem PIN do supervisor`, `${Number(x.servidor) || 0} (${(x.pedidos || []).map(esc).join(', ')})`, 'fc-consumo')
+          : x.campo === 'contagemMudou'
+          ? linha(x.primeiraCentavos == null ? 'Contagem da gaveta não registrada antes de mostrar o esperado' : `Fechou com valor diferente da 1ª contagem (${Number(x.contagens) || 1} contagem(ns))`,
+            x.primeiraCentavos == null ? `fechou com ${reais(x.finalCentavos)}` : `1ª ${reais(x.primeiraCentavos)} · final ${reais(x.finalCentavos)}`, 'fc-consumo')
           : linha(`${esc(NOMES[x.campo] || x.campo)}: app ${reais(x.appCentavos)}`, `servidor ${reais(x.servidorCentavos)}`, 'fc-consumo')).join('') : '<p class="gc-dica">A conta refeita com os pedidos gravados bateu com a do fechamento.</p>'}
         ${cs.descontosCentavos ? linha('Descontos dados no turno', reais(cs.descontosCentavos)) : ''}
         ${cs.estornosDeOutroCaixaCentavos ? linha('Estornos de vendas de caixas já fechados', reais(cs.estornosDeOutroCaixaCentavos)) : ''}

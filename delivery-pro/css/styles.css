@@ -3481,6 +3481,11 @@ body.pdv-tema-claro .pdv-modal-fundo > .pdv-modal input:not([type="checkbox"]):n
 .fc-tela .fc-consumo { background: var(--fc-amar-bg); color: var(--fc-amar); }
 .fc-tela .fc-just { display: block; font-size: 12px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; }
 .fc-tela .fc-just textarea { margin-top: 6px; border: 1.5px solid #F59E0B; border-radius: 12px; padding: 10px; background: var(--fc-amar-bg); color: var(--text); font: inherit; font-size: 14px; text-transform: none; letter-spacing: 0; resize: vertical; }
+/* 🔐 PIN no fechamento do turno */
+.fc-tela .fc-pins { display: grid; gap: 10px; margin-top: 12px; }
+.fc-tela .fc-pin { display: block; font-size: 12px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; }
+.fc-tela .fc-pin .pin-campo { display: block; width: 100%; max-width: 220px; margin-top: 6px; text-transform: none; letter-spacing: .3em; }
+.fc-tela .fc-pin[data-bloco-sup] span { color: #B45309; }
 .fc-checks { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .fc-chk { position: relative; display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--border); border-radius: 12px; padding: 11px 10px; font-weight: 700; font-size: 13.5px; cursor: pointer; }
 .fc-tela .fc-chk input { position: absolute; opacity: 0; width: 1px !important; height: 1px; margin: 0; }

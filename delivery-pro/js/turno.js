@@ -42,7 +42,7 @@ export async function apiCaixa(corpo) {
     resp = await fetch('/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
   } catch (_) { throw new Error('Sem internet agora. Tente de novo quando a conexão voltar.'); }
   const d = await resp.json().catch(() => ({}));
-  if (!resp.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = resp.status; throw e; }
+  if (!resp.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = resp.status; e.codigo = d.codigo || null; throw e; }
   return d;
 }
 
@@ -54,7 +54,8 @@ export function escutarEstadoCaixa(callback) {
 
 // fundoTrocoCentavos/terminalId vêm do PDV quando abre sem internet (o valor já foi perguntado lá)
 // divergencia: o que a tela de divergência do PDV decidiu (o PDV sem internet passa para cá)
-export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null, automatico = false, divergencia = null } = {}) {
+// pinsConferidos: quem chama já conferiu os PINs da abertura (PDV sem internet). Abertura automática depois do login: sem PIN.
+export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null, automatico = false, divergencia = null, pinsConferidos = false } = {}) {
   // Passagem de bastão: sugere o fundo que ficou na gaveta no último fechamento
   const bastao = await lerBastao(['painel', terminalId || 'CX1']);
   // Abertura automática (logo depois do login do caixa): usa o que ficou na gaveta, sem perguntar
@@ -78,6 +79,13 @@ export async function abrirCaixa({ fundoTrocoCentavos = null, terminalId = null,
     }
     // R$ 0,00 é válido (gaveta vazia), mas pede confirmação para não abrir zerado sem querer (a tela de divergência já perguntou)
     if (fundoTrocoCentavos === 0 && !conf.mostrou && !confirm('Abrir o caixa com a gaveta vazia (R$ 0,00 de troco)?\n\nSe tiver dinheiro de troco na gaveta, toque em Cancelar e digite o valor.')) return false;
+  }
+  // 🔐 PIN de quem abre e, se o valor não bateu, o do supervisor (o dono não precisa)
+  if (!automatico && !pinsConferidos) {
+    const decid = conf || divergencia;
+    const aut = await pinsAbertura({ terminalId, informadoCentavos: fundoTrocoCentavos, divergente: Boolean(decid && decid.registrar), pinSupervisor: decid && decid.registrar ? decid.registrar.pin : '' });
+    if (!aut) return false;
+    if (aut.autorizacaoId && decid) decid.autorizacaoId = aut.autorizacaoId;
   }
   try {
     // Número do turno (Turno #01, #02...): segue a contagem guardada no estado da loja
@@ -471,7 +479,8 @@ function telaDivergenciaAbertura(a, semConsulta) {
         <div class="ab-registro">
           <label>Motivo (fica registrado)<select data-motivo>${Object.entries(motivos).map(([k, t]) => `<option value="${esc(k)}"${k === a.motivoSugerido ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
           <label>Observação (opcional)<input type="text" maxlength="140" data-obs placeholder="Ex.: o dono levou R$ 50 para o banco" /></label>
-          ${a.pedePin ? '<label>PIN do supervisor (se ele conferiu com você)<input type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" data-pin placeholder="opcional" /></label>' : ''}
+          ${a.pedePin || (a.local && AppState.papelLoja !== 'dono') ? '<label>PIN do supervisor (obrigatório para abrir com este valor)<input type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" data-pin placeholder="••••" /></label>' : ''}
+          <p class="pdv-erro" data-erro-ab></p>
         </div>
         <div class="ab-botoes">
           <button type="button" class="btn-primary" data-abrir>✅ Abrir com ${formatarCentavos(informado)} e registrar a diferença</button>
@@ -489,10 +498,104 @@ function telaDivergenciaAbertura(a, semConsulta) {
     if ($('[data-esperado]')) $('[data-esperado]').onclick = () => fim({ acao: 'abrir', fundoCentavos: esperado, registrar: null, mostrou: true, corrigido: [...codigos].find(c => c === 'retirada_ficou' || c === 'troco_motoboy') });
     $('[data-abrir]').onclick = () => {
       const pinEl = $('[data-pin]');
+      // 🔐 Abrir com valor diferente do esperado: o PIN do supervisor é obrigatório (o servidor confere logo depois)
+      if (pinEl && !/^\d{4,6}$/.test(pinEl.value.trim())) { $('[data-erro-ab]').textContent = 'Para abrir com este valor, peça ao supervisor digitar o PIN.'; pinEl.focus(); return; }
       fim({ acao: 'abrir', fundoCentavos: informado, mostrou: true, local: Boolean(a.local), esperadoCentavos: esperado, origem: a.origem,
         registrar: { motivo: $('[data-motivo]').value, obs: $('[data-obs]').value.trim().slice(0, 140), pin: pinEl ? pinEl.value.trim() : '' } });
     };
     $('[data-abrir]').focus();
+  });
+}
+
+// 🔐 PINs da abertura (pedido do dono, 19/12/2026): o balcão sempre confirma com o próprio PIN; se o valor contado for diferente
+// do esperado, o PIN do supervisor também é obrigatório. O servidor confere os dois e devolve uma autorização (30 min).
+// Devolve { autorizacaoId } | { dono: true } | { offline: true } (sem internet, sem diferença e PIN igual ao guardado no aparelho) | null (cancelou).
+// pinCaixa / pinSupervisor: já digitados em outra tela (o PDV pede o PIN do operador no portão; a tela da diferença, o do supervisor).
+export async function pinsAbertura({ api = apiCaixa, terminalId = null, informadoCentavos, divergente = false, pinCaixa = '', pinSupervisor = '' } = {}) {
+  if (AppState.papelLoja === 'dono') return { dono: true };
+  const informado = Math.round(Number(informadoCentavos) || 0);
+  const tentar = async (pc, ps) => api({ acao: 'autorizarAbertura', informadoCentavos: informado, ...(terminalId ? { terminalId } : {}), pinCaixa: pc, ...(ps ? { pinSupervisor: ps } : {}) });
+  const semInternet = (err) => err instanceof TypeError || !err.status || /internet/i.test(String(err.message || ''));
+  const confereLocal = async (pin) => {
+    try {
+      const uid = auth.currentUser ? auth.currentUser.uid : '';
+      const guardado = localStorage.getItem(`pdv_pinop_${AppState.lojaId}_${uid}`);
+      if (!guardado) return false;
+      const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${uid}:${AppState.lojaId}:${pin}`)))].map(b => b.toString(16).padStart(2, '0')).join('');
+      return h === guardado;
+    } catch (_) { return false; }
+  };
+  let pedirSup = Boolean(divergente), aviso = '', criar = false;
+  // Os dois PINs já vieram de outra tela: tenta direto
+  if (/^\d{4}$/.test(String(pinCaixa || '')) && (!pedirSup || /^\d{4,6}$/.test(String(pinSupervisor || '')))) {
+    try { const d = await tentar(pinCaixa, pedirSup ? pinSupervisor : ''); return d.dono ? { dono: true } : { autorizacaoId: d.autorizacaoId }; }
+    catch (err) {
+      if (semInternet(err)) {
+        if (!pedirSup && await confereLocal(pinCaixa)) return { offline: true };
+        aviso = pedirSup ? 'Sem internet: com diferença na gaveta, o PIN do supervisor precisa ser conferido online.' : 'Sem internet: não deu para conferir o seu PIN agora.';
+      } else {
+        aviso = err.message;
+        if (err.codigo === 'precisaSupervisor') pedirSup = true;
+        if (err.codigo === 'semPinCaixa') criar = true;
+      }
+      if (err.codigo !== 'pinCaixa' && err.codigo !== 'semPinCaixa') pinCaixa = String(pinCaixa); else pinCaixa = '';
+      if (err.codigo === 'precisaSupervisor') pinSupervisor = '';
+    }
+  }
+  return new Promise((resolver) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay ab-overlay';
+    const desenhar = () => {
+      overlay.innerHTML = `
+        <form class="card ab-card ab-pins" novalidate role="dialog" aria-modal="true" aria-label="Confirmar a abertura do caixa">
+          <h3>🔐 Abrir o caixa com ${formatarCentavos(informado)}</h3>
+          <p class="gc-dica">${pedirSup ? 'O valor é diferente do esperado: além do seu PIN, o supervisor confirma com o PIN dele.' : 'Confirme com o seu PIN: fica registrado que foi você que abriu.'}</p>
+          <label>${criar ? 'Crie o seu PIN (4 números, só seu)' : 'Seu PIN'}<input data-pin-meu type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" value="${esc(pinCaixa || '')}" /></label>
+          ${criar ? '<label>Repita o PIN<input data-pin-meu2 type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" placeholder="••••" /></label>' : ''}
+          ${pedirSup ? `<label>PIN do supervisor (obrigatório)<input data-pin-sup type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" value="${esc(pinSupervisor || '')}" /></label>` : ''}
+          <p class="pdv-erro" data-erro>${esc(aviso)}</p>
+          <button class="btn-primary" type="submit">🔓 Abrir o caixa</button>
+          <button class="btn-outline-sm" type="button" data-cancelar>Cancelar</button>
+        </form>`;
+      const f = overlay.querySelector('form');
+      const foco = overlay.querySelector('[data-pin-meu]').value ? overlay.querySelector('[data-pin-sup]') : overlay.querySelector('[data-pin-meu]');
+      (foco || overlay.querySelector('[data-pin-meu]')).focus();
+      overlay.querySelector('[data-cancelar]').onclick = () => fim(null);
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const erro = overlay.querySelector('[data-erro]');
+        const pc = overlay.querySelector('[data-pin-meu]').value.trim();
+        const ps = pedirSup ? overlay.querySelector('[data-pin-sup]').value.trim() : '';
+        if (!/^\d{4}$/.test(pc)) { erro.textContent = 'Digite o seu PIN (4 números).'; return; }
+        if (criar && pc !== overlay.querySelector('[data-pin-meu2]').value.trim()) { erro.textContent = 'Os dois PINs estão diferentes.'; return; }
+        if (pedirSup && !/^\d{4,6}$/.test(ps)) { erro.textContent = 'Peça ao supervisor digitar o PIN.'; return; }
+        const btn = f.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        try {
+          if (criar) { try { await api({ acao: 'pinOperador', modo: 'definir', pin: pc }); } catch (err) { if (err.status !== 409) throw err; } }
+          const d = await tentar(pc, ps);
+          fim(d.dono ? { dono: true } : { autorizacaoId: d.autorizacaoId });
+        } catch (err) {
+          btn.disabled = false;
+          if (semInternet(err)) {
+            if (!pedirSup && await confereLocal(pc)) { fim({ offline: true }); return; }
+            erro.textContent = pedirSup ? 'Sem internet: com diferença na gaveta, o PIN do supervisor precisa ser conferido online.' : 'Sem internet: não deu para conferir o seu PIN agora.';
+            return;
+          }
+          aviso = err.message;
+          pinCaixa = err.codigo === 'pinCaixa' || err.codigo === 'semPinCaixa' ? '' : pc;
+          pinSupervisor = err.codigo === 'precisaSupervisor' ? '' : ps;
+          if (err.codigo === 'precisaSupervisor') pedirSup = true;
+          if (err.codigo === 'semPinCaixa') criar = true;
+          desenhar();
+        }
+      };
+    };
+    const teclas = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } };
+    const fim = (v) => { document.removeEventListener('keydown', teclas, true); overlay.remove(); resolver(v); };
+    document.addEventListener('keydown', teclas, true);
+    document.body.appendChild(overlay);
+    desenhar();
   });
 }
 
@@ -502,7 +605,8 @@ export async function registrarDivergenciaAbertura({ api = apiCaixa, turnoId, co
   const local = () => registrarPassagem(turnoId, conf.esperadoCentavos, conf.fundoCentavos);
   if (conf.local) return local();
   try {
-    const r = await api({ acao: 'registrarAbertura', turnoId, motivo: conf.registrar.motivo, obs: conf.registrar.obs || '', pin: conf.registrar.pin || '' });
+    const r = await api({ acao: 'registrarAbertura', turnoId, motivo: conf.registrar.motivo, obs: conf.registrar.obs || '',
+      ...(conf.autorizacaoId ? { autorizacaoId: conf.autorizacaoId } : { pin: conf.registrar.pin || '' }) });
     if (r && r.registrado) showToast(r.pinErrado ? '⚠️ PIN do supervisor errado: a diferença foi registrada sem a conferência dele.' : `Diferença registrada${r.conferidoPorSupervisor ? ', conferida pelo supervisor' : ''}. O dono vê em Relatórios › Exceções.`, 7000);
   } catch (err) {
     if (err instanceof TypeError || !err.status || err.status >= 500) return local();
@@ -611,7 +715,8 @@ export async function fecharCaixa(estado, opcoes = {}) {
   }
 
   // Passo 2: contagem cega (com dupla checagem se der diferença)
-  const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos });
+  const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos,
+    registrar: (contado, tentativas) => apiCaixa({ acao: 'registrarContagem', turnoId: estado.turnoId, terminalId: estado.terminalId || undefined, contadoCentavos: contado, tentativas }) });
   if (!contagem) return false;
   const contado = contagem.contado;
   r.informadoDinheiroGavetaCentavos = contado;
@@ -653,14 +758,20 @@ export async function fecharCaixa(estado, opcoes = {}) {
     liberarGerencial: async () => (pedirPinGerencial ? Boolean(await pedirPinGerencial('ver o saldo do turno')) : (showToast('Só o dono vê o saldo do turno.'), false)),
     calcularLucro, media: () => mediaMesmoDia(estado, estado.turnoId),
     corrigirPagamento: () => corrigirPagamento({ pedidos, ehDono: dono, api: (c) => apiCaixa({ terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, ...c }) }),
-    aoSelar: async (snapshot, lucroVisto) => {
+    aoSelar: async (snapshot, lucroVisto, pins = {}) => {
       try {
+        // 🔐 Primeiro fechamento sem PIN: cria o PIN de quem está fechando (uma vez só; depois só o dono troca)
+        if (pins.criarPin) {
+          try { await apiCaixa({ acao: 'pinOperador', modo: 'definir', pin: pins.pinCaixa }); }
+          catch (err) { if (err.status !== 409) return { codigo: 'semPinCaixa', erro: err.message }; }
+        }
         // O servidor grava o snapshot imutável (fechamentos_caixa/{turno}_v{versão}) e fecha o turno.
         // Repetir o envio (clique duplo, internet caindo no meio) não cria outro fechamento.
         let lucro = lucroVisto;
         if (!lucro) { try { lucro = await calcularLucro(); } catch (_) { lucro = null; } }
         const financeiro = lucro ? { saldoLiquidoCentavos: lucro.saldo, corridasCentavos: lucro.corridas, diariasBonusCentavos: lucro.diariasBonus, despesasCentavos: lucro.despesas, taxasCentavos: lucro.taxas, taxaPct: lucro.taxaPct, semDiarias: Boolean(lucro.semDiarias) } : null;
-        await apiCaixa({ acao: 'selarFechamento', terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, snapshot, resumo: r, financeiro });
+        await apiCaixa({ acao: 'selarFechamento', terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, snapshot, resumo: r, financeiro,
+          ...(pins.pinCaixa ? { pinCaixa: pins.pinCaixa } : {}), ...(pins.pinSupervisor ? { pinSupervisor: pins.pinSupervisor } : {}) });
         if (!opcoes.semBastao) {
           setDoc(refBastao(snapshot.terminalId), { bastao: true, fundoMantidoCentavos: snapshot.fundoMantidoCentavos, turnoId: estado.turnoId, snapshotId: snapshot.snapshotId, emMs: Date.now() })
             .catch(err => console.error('bastão', err));
@@ -672,6 +783,8 @@ export async function fecharCaixa(estado, opcoes = {}) {
         return true;
       } catch (err) {
         console.error(err);
+        // PIN faltando ou errado: a tela do fechamento mostra o campo certo (nada foi gravado)
+        if (err.codigo && ['pinCaixa', 'semPinCaixa', 'precisaSupervisor'].includes(err.codigo)) return { codigo: err.codigo, erro: err.message };
         showToast(`${err.message || 'Erro ao fechar o caixa.'} A contagem continua guardada neste aparelho.`, 7000);
         return false;
       }
