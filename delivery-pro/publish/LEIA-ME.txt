@@ -1246,3 +1246,14 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 229 (511d4077-ea5b-44ae-954a-8d58838487cd, implantação 4359d8cc-4d1f-4ef0-9f7c-695a794a34f2), worker.js sha 5f7bcbc8a4502380…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v221, /pizzacome abre.
   Voltar: Worker versão 228 (ca0e41d7-745f-4241-ad4b-23926290f1a8).
+- 19/12/2026: v222 publicada (a pedido do dono: "Publicar v222") = CONFIRMAR PELA CONTA GOOGLE AO SALVAR O PIX (sessão app pizzaria).
+  Dono que entrou com o Google não tem senha no app: ao salvar/trocar o Pix (ou as chaves fiscais) o app pedia senha e dava "senha inválida".
+  Agora (js/config-pix.js confirmarSenha): conta só Google mostra "Confirmar com o Google" (reauthenticateWithPopup, mesma conta, login_hint);
+  conta com senha continua com a senha; conta com os dois mostra os dois. A janela do Google renova o auth_time que o servidor confere (5 min).
+  Textos do aviso no servidor, pix-loja.js e config-fiscal.js falam "senha (ou conta Google)". Cache do app v222. Regras do Firestore NÃO mudaram.
+  Teste antes: janela no navegador com Firebase falso (só Google, só senha, os dois, conta errada, senha errada, cancelar); cartão servidor 37/37.
+  Não testado com uma conta Google de verdade. O ramo foi juntado com a v221 (Claude Duet) antes do build.
+  Antes de publicar: conferido no ar Worker 229 com sha 5f7bcbc8… (= v221 anotada).
+  Worker versão 230 (9066ff78-338f-40f6-969b-0ee7268f868b, implantação eae9390f-a543-4321-bf90-33556fef507d), worker.js sha 7b1115a30c9e13ac…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, página inicial/pizzacome/health 200, sw.js v222,
+  config-pix.js, pix-loja.js e config-fiscal.js iguais ao repositório. Voltar: Worker versão 229 (511d4077-ea5b-44ae-954a-8d58838487cd).

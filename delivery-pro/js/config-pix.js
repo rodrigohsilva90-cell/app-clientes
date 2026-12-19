@@ -4,29 +4,59 @@ import { auth, db, showToast, esc } from './config.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
-import { EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { EmailAuthProvider, reauthenticateWithCredential, GoogleAuthProvider, reauthenticateWithPopup } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
-// Antigolpe: pede a senha do dono de novo antes de trocar/desligar a conta que recebe o Pix
+// Antigolpe: pede a senha do dono de novo antes de trocar/desligar a conta que recebe o Pix.
+// Quem entrou com o Google não tem senha no app: confirma escolhendo a MESMA conta Google na janela do Google
+// (isso também renova a hora do login que o servidor confere, até 5 min).
 export function confirmarSenha() {
+  const u = auth.currentUser;
+  const provs = (u?.providerData || []).map(p => p && p.providerId);
+  const temSenha = provs.includes('password');
+  const temGoogle = provs.includes('google.com');
   return new Promise((resolver) => {
     const ov = document.createElement('div');
     ov.className = 'gc-overlay';
     ov.innerHTML = `<form class="card" style="max-width:380px; width:100%; margin:0;" novalidate>
-      <h3>🔐 Confirme sua senha</h3>
-      <p class="gc-dica">Para proteger o seu dinheiro, mexer na conta que recebe o Pix pede a senha de novo.</p>
-      <label style="display:block; margin-top:8px;">Senha de ${esc(auth.currentUser?.email || 'acesso')}
-        <input name="senha" type="password" autocomplete="current-password" style="width:100%; padding:10px; margin-top:4px;" /></label>
+      <h3>🔐 ${temSenha ? 'Confirme sua senha' : 'Confirme que é você'}</h3>
+      <p class="gc-dica">Para proteger o seu dinheiro, mexer na conta que recebe o Pix pede ${temSenha ? 'a senha de novo' : 'para confirmar sua conta Google de novo'}.</p>
+      ${temSenha ? `<label style="display:block; margin-top:8px;">Senha de ${esc(u?.email || 'acesso')}
+        <input name="senha" type="password" autocomplete="current-password" style="width:100%; padding:10px; margin-top:4px;" /></label>` : ''}
       <p class="gc-dica" data-erro style="color:var(--dp-alerta);"></p>
-      <button class="btn-primary" type="submit" style="width:100%;">Confirmar</button>
+      ${temSenha ? '<button class="btn-primary" type="submit" style="width:100%;">Confirmar</button>' : ''}
+      ${temGoogle ? `<button class="${temSenha ? 'btn-outline' : 'btn-primary'}" type="button" data-google style="width:100%; margin-top:8px;">${temSenha ? 'Ou confirmar' : 'Confirmar'} com o Google (${esc(u?.email || '')})</button>` : ''}
       <button class="btn-outline-sm" type="button" data-cancelar style="width:100%; margin-top:8px;">Cancelar</button>
     </form>`;
     document.body.appendChild(ov);
     const f = ov.querySelector('form');
-    f.senha.focus();
+    const erro = (t) => { f.querySelector('[data-erro]').textContent = t; };
+    if (temSenha) f.senha.focus();
     const sair = (ok) => { ov.remove(); resolver(ok); };
     ov.querySelector('[data-cancelar]').onclick = () => sair(false);
+    const btnGoogle = ov.querySelector('[data-google]');
+    if (btnGoogle) btnGoogle.onclick = async () => {
+      btnGoogle.disabled = true; erro('');
+      try {
+        const prov = new GoogleAuthProvider();
+        prov.setCustomParameters({ prompt: 'select_account', login_hint: u?.email || '' });
+        auth.languageCode = 'pt-BR';
+        await reauthenticateWithPopup(auth.currentUser, prov);
+        await auth.currentUser.getIdToken(true); // token novo, com a hora do login atualizada
+        sair(true);
+      } catch (err) {
+        const c = (err && err.code) || '';
+        erro(/popup-closed|cancelled-popup|user-cancelled/.test(c) ? 'A janela do Google foi fechada. Toque de novo para confirmar.'
+          : /user-mismatch/.test(c) ? `Escolha a mesma conta Google que você usa no app (${u?.email || ''}).`
+          : /popup-blocked/.test(c) ? 'O navegador bloqueou a janela do Google. Libere as janelas (pop-ups) deste site e tente de novo.'
+          : /too-many/.test(c) ? 'Muitas tentativas. Espere alguns minutos.'
+          : /network/.test(c) ? 'Sem internet. Tente de novo.'
+          : 'Não foi possível confirmar com o Google. Tente de novo.');
+        btnGoogle.disabled = false;
+      }
+    };
     f.onsubmit = async (e) => {
       e.preventDefault();
+      if (!temSenha) return;
       const btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
       try {
@@ -34,7 +64,7 @@ export function confirmarSenha() {
         await auth.currentUser.getIdToken(true); // token novo, com a hora do login atualizada
         sair(true);
       } catch (err) {
-        f.querySelector('[data-erro]').textContent = /wrong-password|invalid-credential|invalid-login/.test(err.code || '') ? 'Senha errada.' : /too-many/.test(err.code || '') ? 'Muitas tentativas. Espere alguns minutos.' : 'Não foi possível confirmar. Tente de novo.';
+        erro(/wrong-password|invalid-credential|invalid-login/.test(err.code || '') ? 'Senha errada.' : /too-many/.test(err.code || '') ? 'Muitas tentativas. Espere alguns minutos.' : 'Não foi possível confirmar. Tente de novo.');
         f.senha.value = ''; btn.disabled = false;
       }
     };

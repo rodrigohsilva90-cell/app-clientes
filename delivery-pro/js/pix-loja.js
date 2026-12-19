@@ -158,7 +158,7 @@ export function abrirConfigPixLoja() {
         <label for="pixl-cidade">Cidade <small>(até 15 letras)</small></label>
         <input id="pixl-cidade" name="cidade" maxlength="15" autocomplete="off" value="${esc(atual.cidade || limpo(l.endereco && l.endereco.cidade, 15))}" />
         ${chaveCfg('cliente', atual.mostrarCliente !== false, 'Mostrar o QR também para o cliente', 'Para quem pediu pelo cardápio e escolheu Pix.')}
-        <p class="cfg-dica-box">🔒 A chave aparece para quem vai pagar (como em qualquer Pix). Se não quiser mostrar seu CPF, use <strong>CNPJ, e-mail ou chave aleatória</strong>.<br>🛡️ Para proteger o seu dinheiro, salvar pede a sua senha de novo.</p>
+        <p class="cfg-dica-box">🔒 A chave aparece para quem vai pagar (como em qualquer Pix). Se não quiser mostrar seu CPF, use <strong>CNPJ, e-mail ou chave aleatória</strong>.<br>🛡️ Para proteger o seu dinheiro, salvar pede a sua senha (ou a conta Google) de novo.</p>
         <div data-teste></div>
         <button class="btn-outline-sm" type="button" data-testar style="width:100%; min-height:42px; margin-top:10px;">🔳 Ver o QR de teste (R$ 1,00)</button>
       </div>

@@ -48,7 +48,7 @@ export async function abrirConfigFiscal() {
             <label>ID do CSC<input name="cscId" autocomplete="off" placeholder="Deixe em branco para manter" /></label>
             <label>Código CSC (token)<input name="cscToken" type="password" autocomplete="new-password" placeholder="Deixe em branco para manter" /></label>
             <label>Chave do serviço de notas<input name="apiKey" type="password" autocomplete="new-password" placeholder="Deixe em branco para manter" /></label>
-            <p class="cfg-ajuda">🛡️ Trocar uma chave pede a sua senha de novo.</p>
+            <p class="cfg-ajuda">🛡️ Trocar uma chave pede a sua senha (ou a conta Google) de novo.</p>
           </div>
         </section>
       </div>

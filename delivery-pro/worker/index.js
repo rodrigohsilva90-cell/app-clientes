@@ -2166,7 +2166,7 @@ async function configMercadoPago(request, env) {
     // Antigolpe: trocar ou desligar a conta que recebe o Pix só com a senha digitada há pouco (até 5 min).
     // Assim, quem pegar o celular já logado (ou uma sessão roubada) não consegue desviar o dinheiro.
     if ((corpo.acao === 'salvar' || corpo.acao === 'desligar') && Date.now() / 1000 - authTime > 300) {
-      throw new ErroPedido('Por segurança, digite sua senha de novo para mexer na conta que recebe o Pix.', 428);
+      throw new ErroPedido('Por segurança, confirme sua senha (ou sua conta Google) de novo para mexer na conta que recebe o Pix.', 428);
     }
     if (corpo.acao === 'status') {
       const [seg, loja] = await Promise.all([fs.ler(caminhoSeg), fs.ler(`lojas/${lojaId}`)]);
@@ -7862,7 +7862,7 @@ async function fiscalApi(request, env) {
     if (acao === 'statusConfig') return jsonResponse(resumoSeg(await fs.ler(caminhoSeg)));
     if (acao === 'config') {
       // Igual à conta do Pix: mexer nas chaves fiscais pede a senha digitada há pouco (até 5 min)
-      if (Date.now() / 1000 - authTime > 300) throw new ErroPedido('Por segurança, digite sua senha de novo para mexer nas chaves da nota fiscal.', 428);
+      if (Date.now() / 1000 - authTime > 300) throw new ErroPedido('Por segurança, confirme sua senha (ou sua conta Google) de novo para mexer nas chaves da nota fiscal.', 428);
       if (!env.MP_CHAVE) throw new ErroPedido('Cofre de chaves indisponível no momento.', 503);
       const atual = (await fs.ler(caminhoSeg)) || {};
       const dados = { atualizadoEm: new Date(), atualizadoPor: uid };
