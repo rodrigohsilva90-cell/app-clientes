@@ -152,7 +152,11 @@ export function abrirIndicadores(opcoes = {}) {
     const detalhesLonge = (x) => x.motivos.filter(m => m.tipo === 'longe').flatMap(m => m.itens || []).map(it =>
       `<small class="in-longe">#${esc(it.numero)} · ${esc(String(it.motoboy || '').split(/\s+/)[0])}${it.metros != null ? ` · a ${n(it.metros) >= 1000 ? `${(n(it.metros) / 1000).toFixed(1).replace('.', ',')} km` : `${n(it.metros)} m`}` : ''} · “${esc(it.motivo)}”</small>`).join('');
     const extraCancel = n(a.cancelados) ? `<div class="in-atencao-item in-atencao-info"><span><b>✖ ${n(a.cancelados)} pedido${n(a.cancelados) === 1 ? '' : 's'} cancelado${n(a.cancelados) === 1 ? '' : 's'} ${esc(quandoTxt)}</b><small>Confira os motivos no Relatório de vendas ou na Auditoria do caixa.</small></span></div>` : '';
-    if ((d.alertas || []).length || extraCancel) {
+    // Caixa que ficou aberto mais de um dia: as vendas de todos esses dias entram no dia em que ele foi ABERTO
+    const dataCurta = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    const longos = (d.turnos || []).filter(t => n(t.abertoEmMs) && n(t.fechadoEmMs) && dataCurta(t.abertoEmMs) !== dataCurta(t.fechadoEmMs));
+    const extraLongo = longos.length ? `<div class="in-atencao-item in-atencao-info"><span><b>🕒 ${longos.length === 1 ? '1 caixa ficou aberto' : `${longos.length} caixas ficaram abertos`} mais de um dia</b>${longos.slice(0, 5).map(t => `<small>${esc(t.terminalId || 'Caixa da loja')}${t.numeroTurno ? ` · turno ${String(t.numeroTurno).padStart(2, '0')}` : ''}: aberto ${dataCurta(t.abertoEmMs)}, fechado ${dataCurta(t.fechadoEmMs)} · ${reais(t.faturamentoCentavos)}</small>`).join('')}<small>As vendas de todos esses dias contam no dia em que o caixa foi <b>aberto</b> (igual no relatório 💵 Dinheiro). Para cada dia ficar certo, feche o caixa no fim de cada dia.</small></span></div>` : '';
+    if ((d.alertas || []).length || extraCancel || extraLongo) {
       $('[data-atencao]').innerHTML = `
         <div class="in-atencao" role="alert">
           <strong>⚠️ Precisa da sua atenção</strong>
@@ -161,7 +165,7 @@ export function abrirIndicadores(opcoes = {}) {
             <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b><small>${esc(x.terminalId || 'Caixa')} · caixa aberto agora${x.operador ? ` por ${esc(String(x.operador).split(/\s+/)[0])}` : ''}${x.abertoEmMs ? ` · abriu ${quando(x.abertoEmMs)}` : ''}</small></span></div>`
             : `<button type="button" class="in-atencao-item" data-snap="${esc(x.id)}">
             <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b>${detalhesLonge(x)}<small>${esc(x.terminalId || 'Caixa')} · fechado ${quando(x.fechadoEmMs)}</small></span><em>Ver ›</em></button>`).join('')}
-          ${extraCancel}
+          ${extraCancel}${extraLongo}
         </div>`;
     }
 

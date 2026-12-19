@@ -4499,14 +4499,14 @@ async function pdvApi(request, env) {
       const lista = (await fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', iniBusca, fimPer + 3 * 86400000, 5000))
         .filter(s => s.status !== 'reaberto');
       const n = (v) => Number(v) || 0;
-      const vazio = () => ({ pix: 0, cartao: 0, dinheiro: 0, apps: 0, outros: 0, total: 0, pedidos: 0, caixas: 0, despesas: 0, sangrias: 0, equipe: 0, diferenca: 0, taxaServico: 0, divergentes: 0, avisosPreco: 0 });
+      const vazio = () => ({ pix: 0, cartao: 0, dinheiro: 0, apps: 0, outros: 0, total: 0, pedidos: 0, caixas: 0, despesas: 0, sangrias: 0, equipe: 0, diferenca: 0, taxaServico: 0, divergentes: 0, avisosPreco: 0, retirada: 0 });
       const somar = (a, s) => {
         const cn = s.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
         a.pix += n(on.pix) + n(pr.pix); a.cartao += n(on.cartao) + n(pr.cartao); a.dinheiro += n(pr.dinheiro); a.outros += n(pr.outros);
         if (cn.apps && typeof cn.apps === 'object') for (const v of Object.values(cn.apps)) a.apps += n(v);
         a.total += n(s.faturamentoCentavos); a.pedidos += n(s.quantidade); a.caixas++;
         a.despesas += n(s.despesasCentavos); a.sangrias += n(s.sangriasCentavos); a.equipe += n(s.pagamentosEquipeCentavos);
-        a.diferenca += n(s.diferencaCentavos); a.taxaServico += n(s.taxaServicoCentavos);
+        a.diferenca += n(s.diferencaCentavos); a.taxaServico += n(s.taxaServicoCentavos); a.retirada += n(s.retiradaCentavos);
         // Fechamento em que a conta do servidor não bateu com a do app
         if (s.divergente) a.divergentes++;
         a.avisosPreco += n(s.conferenciaServidor && s.conferenciaServidor.avisosPreco);
@@ -4540,7 +4540,8 @@ async function pdvApi(request, env) {
           id: s.id, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null, abriu: s.abriu || null, fechou: s.fechou || s.fechadoPorNome || null,
           abertoEmMs: n(s.abertoEmMs) || null, fechadoEmMs: n(s.fechadoEmMs), total: n(s.faturamentoCentavos), diferenca: n(s.diferencaCentavos), pedidos: n(s.quantidade),
           divergente: Boolean(s.divergente), totalServidor: s.conferenciaServidor && s.conferenciaServidor.faturamentoCentavos != null ? n(s.conferenciaServidor.faturamentoCentavos) : null,
-          avisosPreco: n(s.conferenciaServidor && s.conferenciaServidor.avisosPreco) }));
+          avisosPreco: n(s.conferenciaServidor && s.conferenciaServidor.avisosPreco), retirada: n(s.retiradaCentavos),
+          diaFechou: s.fechadoEmMs ? diaDaLoja(loja, new Date(n(s.fechadoEmMs))) : null }));
       }
       return jsonResponse({ grupos, total, anterior, caixasDoDia, maisAntigoMs: maisAntigo === Infinity ? null : maisAntigo, hoje: diaDaLoja(loja) });
     }
@@ -4563,14 +4564,17 @@ async function pdvApi(request, env) {
       const [lista, loja, abertos] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
         fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => [])]);
       const validos = lista.filter(s => s.status !== 'reaberto');
-      const atual = validos.filter(s => Number(s.fechadoEmMs) >= desde);
+      // Dia do caixa = quando ele ABRIU (igual ao relatório 💵 Dinheiro): um caixa aberto ontem e fechado hoje conta ontem.
+      // Antes era pelo fechamento, e os dois relatórios davam totais diferentes para o mesmo dia.
+      const refMs = (s) => Number(s.abertoEmMs) || Number(s.fechadoEmMs) || 0;
+      const atual = validos.filter(s => refMs(s) >= desde);
       // "Hoje" pode comparar com a média dos mesmos dias da semana anteriores (até 4 semanas)
       const porSemana = corpo.comparar === 'semana';
       const janelasSemana = porSemana ? [1, 2, 3, 4].map(k => [desde - k * 7 * 86400000, desde - k * 7 * 86400000 + 86400000]) : [];
       const anterior = porSemana
-        ? validos.filter(s => janelasSemana.some(([i, f]) => Number(s.fechadoEmMs) >= i && Number(s.fechadoEmMs) < f))
-        : validos.filter(s => Number(s.fechadoEmMs) < desde);
-      const semanas = porSemana ? janelasSemana.filter(([i, f]) => anterior.some(s => Number(s.fechadoEmMs) >= i && Number(s.fechadoEmMs) < f)).length : 0;
+        ? validos.filter(s => janelasSemana.some(([i, f]) => refMs(s) >= i && refMs(s) < f))
+        : validos.filter(s => refMs(s) < desde && refMs(s) >= antes);
+      const semanas = porSemana ? janelasSemana.filter(([i, f]) => anterior.some(s => refMs(s) >= i && refMs(s) < f)).length : 0;
       const n = (v) => Number(v) || 0;
       const somar = (l) => {
         const a = { pagamentos: { pix: 0, cartao: 0, dinheiro: 0, outros: 0, apps: 0 }, turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0 };

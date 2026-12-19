@@ -50,10 +50,11 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
         ${emAndamento.length ? `
           <div class="fc-al fc-al-verm">
             <strong>📦 ${emAndamento.length === 1 ? '1 pedido ainda em aberto' : `${emAndamento.length} pedidos ainda em aberto`}</strong>
-            <p class="fc-al-sub">${emAndamento.slice(0, 12).map(p => `#${esc(p.numero)} · ${esc(p.status)}`).join(' &nbsp;·&nbsp; ')}${emAndamento.length > 12 ? ` … e mais ${emAndamento.length - 12}` : ''}</p>
+            <ul class="fc-abertos">${emAndamento.slice(0, 12).map(p => `<li><span>${p.entrega ? '🛵' : '🏪'} <b>#${esc(p.numero)}</b> · ${esc(p.status)}${p.motoboy ? ` · ${esc(p.motoboy)}` : ''}</span>${p.valorCentavos ? `<span class="${p.dinheiro ? 'fc-ab-din' : ''}">${p.dinheiro ? '💵 ' : ''}${reais(p.valorCentavos)}</span>` : ''}</li>`).join('')}${emAndamento.length > 12 ? `<li>… e mais ${emAndamento.length - 12}</li>` : ''}</ul>
+            ${(() => { const din = emAndamento.filter(p => p.dinheiro).reduce((a, p) => a + (p.valorCentavos || 0), 0); return din ? `<div class="fc-ab-aviso">💵 <b>${reais(din)} em dinheiro ainda não chegou.</b> Se fechar agora, a <b>venda</b> conta neste caixa, mas o <b>dinheiro</b> entra no caixa que estiver aberto quando o pedido for pago ou o motoboy fizer o acerto. <b>O melhor é esperar esses pedidos terminarem.</b></div>` : ''; })()}
             <div class="fc-escolhas">
-              <button type="button" class="fc-opc" data-finalizar><i aria-hidden="true"></i>✅ Finalizar pedidos agora</button>
-              <button type="button" class="fc-opc" data-passar aria-pressed="false"><i aria-hidden="true"></i>➡️ Passar para o próximo turno</button>
+              <button type="button" class="fc-opc" data-finalizar><i aria-hidden="true"></i>⏳ Esperar e finalizar os pedidos</button>
+              <button type="button" class="fc-opc" data-passar aria-pressed="false"><i aria-hidden="true"></i>➡️ Fechar mesmo assim (passar para o próximo turno)</button>
             </div>
           </div>` : ''}
         ${trocos.length ? `

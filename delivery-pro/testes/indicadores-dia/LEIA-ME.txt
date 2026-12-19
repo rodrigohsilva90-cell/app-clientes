@@ -1,0 +1,5 @@
+Indicadores e relatório 💵 Dinheiro contam cada caixa no MESMO dia: o dia em que ele ABRIU.
+Antes, os Indicadores usavam o dia do fechamento, e um caixa aberto 15/12 e fechado 19/12 aparecia em dias diferentes nos dois relatórios.
+Rodar desta pasta:
+  node ../mural/montar-worker.mjs ../../worker/index.js /tmp/w-ind.mjs && sed -i 's/export { muralApi };/export { muralApi, pdvApi };/' /tmp/w-ind.mjs && node teste-servidor.mjs /tmp/w-ind.mjs
+Resultado em 19/12/2026: 9 de 9 (o código da v229 dá 2 de 9: Indicadores "hoje" R$ 994,50 contra R$ 88,00 no relatório Dinheiro).

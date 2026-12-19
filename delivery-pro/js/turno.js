@@ -451,7 +451,9 @@ export async function fecharCaixa(estado, opcoes = {}) {
 
   // Passo 1: pendências (pedidos em andamento, troco na rua, motoboys sem acerto)
   const NOME_STATUS = { novo: 'Novo', preparo: 'Em preparo', entrega: 'Em rota' };
-  const emAndamento = pedidos.filter(p => NOME_STATUS[p.status]).map(p => ({ numero: p.numeroPedido || p.id.slice(0, 6), status: NOME_STATUS[p.status] }));
+  const emAndamento = pedidos.filter(p => NOME_STATUS[p.status]).map(p => ({ numero: p.numeroPedido || p.id.slice(0, 6), status: NOME_STATUS[p.status],
+    valorCentavos: Number(p.totalCentavos) || 0, entrega: p.tipoEntrega === 'entrega',
+    dinheiro: p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado', motoboy: p.motoboyNome ? String(p.motoboyNome).split(/\s+/)[0] : null }));
   const trocos = (estado.movimentos || []).filter(m => m.tipo === 'troco_motoboy' && m.status === 'em_transito').map(m => ({ motoboyId: m.motoboyId || null, nome: m.motoboyNome, valorCentavos: Number(m.valorCentavos) || 0 }));
   const semAcerto = new Set(pedidos.filter(p => p.motoboyId && p.status === 'concluido' && !p.acertoId).map(p => p.motoboyId)).size;
   const guarda = await guardaPendencias({ emAndamento, trocos, acertosPendentes: aoPendencias ? 0 : semAcerto, motoboysPendentes: (r.motoboys || []).filter(m => m.pendente) });

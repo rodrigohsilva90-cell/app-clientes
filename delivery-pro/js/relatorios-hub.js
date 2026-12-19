@@ -193,7 +193,8 @@ function abaDinheiro(box) {
       ${l(`<b>${titulo}</b>`, `${g.caixas} caixa${g.caixas === 1 ? '' : 's'} fechado${g.caixas === 1 ? '' : 's'} · ${g.pedidos} pedido${g.pedidos === 1 ? '' : 's'}`, reais(g.total), 'rh-cab')}
       ${l('💠 Pix', 'entra na conta da loja', reais(g.pix))}
       ${l('💳 Cartão', 'cai pela maquininha', reais(g.cartao))}
-      ${l('💵 Dinheiro', 'gaveta', reais(g.dinheiro))}
+      ${l('💵 Dinheiro', 'vendas pagas em dinheiro', reais(g.dinheiro))}
+      ${n(g.retirada) || n(g.dinheiro) ? l('💼 Levado das gavetas (malote)', 'contado no fechamento, sem o fundo de troco', reais(g.retirada)) : ''}
       ${n(g.apps) ? l('📱 Apps de entrega', 'repasse dos apps', reais(g.apps)) : ''}
       ${n(g.outros) ? l('Outros', 'vale-troca e outras formas', reais(g.outros)) : ''}
       ${n(g.taxaServico) ? l('🍽 10% dos garçons', 'vai para 💰 Equipe: a pagar', reais(g.taxaServico)) : ''}
@@ -201,8 +202,22 @@ function abaDinheiro(box) {
       ${l('Quebra / sobra no fechamento', '', n(g.diferenca) ? `${n(g.diferenca) > 0 ? '+' : '−'}${reais(Math.abs(n(g.diferenca)))}` : `${reais(0)} ✓`, n(g.diferenca) ? 'rh-neg' : 'rh-pos')}
       ${n(g.divergentes) ? l('⚠️ Conferência do servidor', `${g.divergentes} caixa${g.divergentes === 1 ? '' : 's'} com conta diferente da do app`, 'conferir', 'rh-neg') : ''}
       ${n(g.avisosPreco) ? l('⚠️ Preço abaixo do cardápio', 'itens vendidos no caixa por menos que o cardápio', String(n(g.avisosPreco)), 'rh-neg') : ''}
-      ${caixas.length ? `<p class="rh-sub">Caixas deste dia (toque para ver o fechamento)</p>${caixas.map(c => `<button type="button" class="rh-cx" data-fech="${esc(c.id)}"><span><b>${esc(c.terminalId || 'Painel')}${c.numeroTurno ? ` · turno #${dd(c.numeroTurno)}` : ''}</b><small>${c.abertoEmMs ? new Date(c.abertoEmMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}–${new Date(c.fechadoEmMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${c.fechou ? ` · fechou: ${esc(String(c.fechou).split(/\s+/)[0])}` : ''}${c.diferenca ? ` · <span class="rh-negt">${c.diferenca > 0 ? 'sobrou' : 'faltou'} ${reais(Math.abs(c.diferenca))}</span>` : ''}${c.divergente ? ` · <span class="rh-negt">⚠️ servidor: ${c.totalServidor != null ? reais(c.totalServidor) : 'não bateu'}</span>` : ''}${c.avisosPreco ? ` · <span class="rh-negt">${c.avisosPreco} preço${c.avisosPreco === 1 ? '' : 's'} abaixo</span>` : ''}</small></span><b>${reais(c.total)} ›</b></button>`).join('')}` : ''}
+      ${explicaMalote(g)}
+      ${caixas.length ? `<p class="rh-sub">Caixas deste dia (toque para ver o fechamento)</p>${caixas.map(c => `<button type="button" class="rh-cx" data-fech="${esc(c.id)}"><span><b>${esc(c.terminalId || 'Painel')}${c.numeroTurno ? ` · turno #${dd(c.numeroTurno)}` : ''}</b><small>${c.abertoEmMs ? new Date(c.abertoEmMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}–${new Date(c.fechadoEmMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${c.diaFechou && c.diaFechou !== k ? ` · <span class="rh-negt">🕒 fechado só em ${esc(c.diaFechou.slice(8, 10))}/${esc(c.diaFechou.slice(5, 7))}</span>` : ''}${c.fechou ? ` · fechou: ${esc(String(c.fechou).split(/\s+/)[0])}` : ''}${c.diferenca ? ` · <span class="rh-negt">${c.diferenca > 0 ? 'sobrou' : 'faltou'} ${reais(Math.abs(c.diferenca))}</span>` : ''}${c.divergente ? ` · <span class="rh-negt">⚠️ servidor: ${c.totalServidor != null ? reais(c.totalServidor) : 'não bateu'}</span>` : ''}${c.avisosPreco ? ` · <span class="rh-negt">${c.avisosPreco} preço${c.avisosPreco === 1 ? '' : 's'} abaixo</span>` : ''}</small></span><b>${reais(c.total)} ›</b></button>`).join('')}` : ''}
     </div>`;
+  }
+  // 💡 Malote ≠ dinheiro das vendas: explica em palavras simples (sem mudar nenhuma conta)
+  function explicaMalote(g) {
+    const din = n(g.dinheiro), mal = n(g.retirada);
+    const motivos = [];
+    if (mal > din) motivos.push('🛵 dinheiro de <b>entregas que os motoboys trouxeram no acerto</b> (a venda pode ter sido em outro caixa ou outro dia)');
+    if (n(g.despesas) + n(g.sangrias) + n(g.equipe)) motivos.push('🧾 o que saiu da gaveta em <b>despesas, sangrias e pagamentos da equipe</b>');
+    motivos.push('🪙 o <b>fundo de troco</b> que ficou na gaveta ou que veio do turno anterior');
+    if (n(g.taxaServico)) motivos.push('🍽 os <b>10% dos garçons</b>, que ficam na gaveta até você pagar');
+    if (din === mal || (!din && !mal)) return '';
+    return `<div class="rh-explica"><b>💡 Por que o malote (${reais(mal)}) é diferente do dinheiro das vendas (${reais(din)})?</b>
+      <p>O malote é o que foi <b>contado na gaveta</b>. Ele também tem:</p><ul>${motivos.map(m => `<li>${m}</li>`).join('')}</ul>
+      <p>Toque num caixa abaixo para ver a conta da gaveta com as cores. <b>✅ A diferença não quer dizer que sumiu dinheiro:</b> o que falta ou sobra de verdade aparece em “Quebra / sobra”.</p></div>`;
   }
   const ligarCaixas = (alvo) => alvo.querySelectorAll('[data-fech]').forEach(b => b.onclick = async () => (await import('./indicadores.js')).abrirFechamentoSelado(b.dataset.fech));
 
