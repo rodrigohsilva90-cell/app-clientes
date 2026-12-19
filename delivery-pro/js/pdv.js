@@ -590,7 +590,7 @@ async function irParaCaixaAberto(d) {
   }
 }
 async function fecharTurno() {
-  if (!(await pedirSupervisor('fechar o caixa'))) return;
+  // 🔐 Sem PIN do supervisor no começo: no fim, quem fecha digita o próprio PIN e, se a gaveta não bater, o supervisor também (o servidor confere)
   const turnoId = estado.turnoId;
   await fecharCaixa({ ...estado }, {
     dono: ehDono(),

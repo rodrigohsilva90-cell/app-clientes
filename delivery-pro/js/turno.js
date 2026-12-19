@@ -42,7 +42,7 @@ export async function apiCaixa(corpo) {
     resp = await fetch('/api/pdv', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
   } catch (_) { throw new Error('Sem internet agora. Tente de novo quando a conexão voltar.'); }
   const d = await resp.json().catch(() => ({}));
-  if (!resp.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = resp.status; throw e; }
+  if (!resp.ok) { const e = new Error(d.erro || 'Não foi possível concluir agora.'); e.status = resp.status; e.codigo = d.codigo || null; throw e; }
   return d;
 }
 
@@ -611,7 +611,8 @@ export async function fecharCaixa(estado, opcoes = {}) {
   }
 
   // Passo 2: contagem cega (com dupla checagem se der diferença)
-  const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos });
+  const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos,
+    registrar: (contado, tentativas) => apiCaixa({ acao: 'registrarContagem', turnoId: estado.turnoId, terminalId: estado.terminalId || undefined, contadoCentavos: contado, tentativas }) });
   if (!contagem) return false;
   const contado = contagem.contado;
   r.informadoDinheiroGavetaCentavos = contado;
@@ -653,14 +654,20 @@ export async function fecharCaixa(estado, opcoes = {}) {
     liberarGerencial: async () => (pedirPinGerencial ? Boolean(await pedirPinGerencial('ver o saldo do turno')) : (showToast('Só o dono vê o saldo do turno.'), false)),
     calcularLucro, media: () => mediaMesmoDia(estado, estado.turnoId),
     corrigirPagamento: () => corrigirPagamento({ pedidos, ehDono: dono, api: (c) => apiCaixa({ terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, ...c }) }),
-    aoSelar: async (snapshot, lucroVisto) => {
+    aoSelar: async (snapshot, lucroVisto, pins = {}) => {
       try {
+        // 🔐 Primeiro fechamento sem PIN: cria o PIN de quem está fechando (uma vez só; depois só o dono troca)
+        if (pins.criarPin) {
+          try { await apiCaixa({ acao: 'pinOperador', modo: 'definir', pin: pins.pinCaixa }); }
+          catch (err) { if (err.status !== 409) return { codigo: 'semPinCaixa', erro: err.message }; }
+        }
         // O servidor grava o snapshot imutável (fechamentos_caixa/{turno}_v{versão}) e fecha o turno.
         // Repetir o envio (clique duplo, internet caindo no meio) não cria outro fechamento.
         let lucro = lucroVisto;
         if (!lucro) { try { lucro = await calcularLucro(); } catch (_) { lucro = null; } }
         const financeiro = lucro ? { saldoLiquidoCentavos: lucro.saldo, corridasCentavos: lucro.corridas, diariasBonusCentavos: lucro.diariasBonus, despesasCentavos: lucro.despesas, taxasCentavos: lucro.taxas, taxaPct: lucro.taxaPct, semDiarias: Boolean(lucro.semDiarias) } : null;
-        await apiCaixa({ acao: 'selarFechamento', terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, snapshot, resumo: r, financeiro });
+        await apiCaixa({ acao: 'selarFechamento', terminalId: estado.terminalId || undefined, turnoId: estado.turnoId, snapshot, resumo: r, financeiro,
+          ...(pins.pinCaixa ? { pinCaixa: pins.pinCaixa } : {}), ...(pins.pinSupervisor ? { pinSupervisor: pins.pinSupervisor } : {}) });
         if (!opcoes.semBastao) {
           setDoc(refBastao(snapshot.terminalId), { bastao: true, fundoMantidoCentavos: snapshot.fundoMantidoCentavos, turnoId: estado.turnoId, snapshotId: snapshot.snapshotId, emMs: Date.now() })
             .catch(err => console.error('bastão', err));
@@ -672,6 +679,8 @@ export async function fecharCaixa(estado, opcoes = {}) {
         return true;
       } catch (err) {
         console.error(err);
+        // PIN faltando ou errado: a tela do fechamento mostra o campo certo (nada foi gravado)
+        if (err.codigo && ['pinCaixa', 'semPinCaixa', 'precisaSupervisor'].includes(err.codigo)) return { codigo: err.codigo, erro: err.message };
         showToast(`${err.message || 'Erro ao fechar o caixa.'} A contagem continua guardada neste aparelho.`, 7000);
         return false;
       }

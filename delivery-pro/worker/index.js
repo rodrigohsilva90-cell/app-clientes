@@ -3719,13 +3719,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -4084,6 +4084,32 @@ async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {})
   return 'pin';
 }
 
+// 🔐 Fechamento do turno: confere o PIN de quem fecha e, se a gaveta não bateu, o do supervisor.
+// Devolve o que fica gravado no fechamento e no turno. Erros vêm com `codigo` para a tela saber qual campo mostrar.
+async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSupervisor, naoBateu, quem = {}, turnoId = null, avisoSupervisor = null }) {
+  if (papel === 'dono') return { pinCaixa: 'dono', naoBateu: Boolean(naoBateu), diferencaAutorizadaPor: naoBateu ? 'dono' : null };
+  if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429, { codigo: 'pinBloqueado' });
+  const meu = await fs.ler(`lojas/${lojaId}/segredos/pinOp_${uid}`);
+  if (!meu) throw new ErroPedido('Você ainda não tem o seu PIN do caixa. Crie o seu PIN para fechar.', 409, { codigo: 'semPinCaixa' });
+  const pc = String(pinCaixa || '').trim();
+  if (!pc) throw new ErroPedido('Digite o seu PIN para fechar o caixa.', 403, { codigo: 'pinCaixa' });
+  const ok = /^\d{4}$/.test(pc) && (await hashPin(meu.sal, pc)) === meu.hash;
+  if (!ok) {
+    await anotarErroPinFs(fs, lojaId, uid);
+    try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...quem, turnoId, detalhes: { motivo: 'PIN do caixa no fechamento do turno', autorizado: false } }); } catch (_) {}
+    throw new ErroPedido('O seu PIN está errado.', 403, { codigo: 'pinCaixa' });
+  }
+  if (!naoBateu) return { pinCaixa: 'operador', naoBateu: false, diferencaAutorizadaPor: null };
+  if (!String(pinSupervisor || '').trim()) throw new ErroPedido(avisoSupervisor || 'A gaveta não bateu: o PIN do supervisor é obrigatório para fechar.', 403, { codigo: 'precisaSupervisor' });
+  try {
+    const por = await exigirSupervisor(fs, lojaId, uid, papel, String(pinSupervisor).trim(), 'fechar um caixa que não bateu', { ...quem, turnoId });
+    return { pinCaixa: 'operador', naoBateu: true, diferencaAutorizadaPor: por };
+  } catch (e) {
+    if (e instanceof ErroPedido && !e.extra) e.extra = { codigo: e.status === 429 ? 'pinBloqueado' : 'precisaSupervisor' };
+    throw e;
+  }
+}
+
 const TERMINAL_OK = /^CX\d{1,2}$/;
 function terminalPublico(t) {
   return { id: t.id, nome: t.nome, possuiGavetaDinheiro: Boolean(t.possuiGavetaDinheiro), principal: Boolean(t.principal), modoImpressao: t.modoImpressao || 'navegador_58mm',
@@ -4409,6 +4435,28 @@ async function pdvApi(request, env) {
       return jsonResponse({ ok: true });
     }
 
+    // ---------- Contagem cega blindada: grava a contagem confirmada ANTES de o app mostrar quanto deveria ter ----------
+    // Só o servidor grava (turno.contagensFechamento). O selarFechamento compara o valor final com a primeira contagem desta versão.
+    if (acao === 'registrarContagem') {
+      const turnoId = String(corpo.turnoId || '');
+      if (!/^[A-Za-z0-9]{6,40}$/.test(turnoId)) throw new ErroPedido('Turno inválido.');
+      const contado = Math.round(Number(corpo.contadoCentavos));
+      if (!Number.isInteger(contado) || contado < 0 || contado > 100000000) throw new ErroPedido('Valor contado inválido.');
+      const tu = await fs.ler(`${base}/turnos/${turnoId}`);
+      if (!tu || tu.status !== 'aberto') throw new ErroPedido('Este turno não está aberto.', 409);
+      const versao = (Number(tu.versao) || 0) + 1;
+      const lista = Array.isArray(tu.contagensFechamento) ? tu.contagensFechamento : [];
+      if (lista.length >= 40) throw new ErroPedido('Muitas contagens neste turno. Chame o supervisor.', 409);
+      const daVersao = lista.filter(c => c && Number(c.versao) === versao);
+      const item = { contadoCentavos: contado, versao, emMs: Date.now(), por: uid, porNome: textoLimpo(nome, 40) || null, tentativas: Math.min(9, Math.max(1, Math.round(Number(corpo.tentativas) || 1))) };
+      await fs.adicionarNaLista(`${base}/turnos/${turnoId}`, 'contagensFechamento', [item]);
+      if (daVersao.length && Math.round(Number(daVersao[0].contadoCentavos) || 0) !== contado) {
+        await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'CONTAGEM_REFEITA', detalhes: {
+          numeroTurno: tu.numeroTurno || null, primeira: Math.round(Number(daVersao[0].contadoCentavos) || 0), nova: contado, contagens: daVersao.length + 1 } });
+      }
+      return jsonResponse({ ok: true, primeira: daVersao.length === 0 });
+    }
+
     // ---------- Selar o fechamento: snapshot imutável em fechamentos_caixa/{turnoId}_v{versao} (repetir o envio não duplica) ----------
     if (acao === 'selarFechamento') {
       const turnoId = String(corpo.turnoId || '');
@@ -4441,22 +4489,44 @@ async function pdvApi(request, env) {
         if (semPin.length) diferencas.push({ campo: 'precoAbaixoSemPin', esperado: 0, servidor: semPin.length, pedidos: semPin.slice(0, 10) });
         conferenciaServidor = { ...srv, diferencas, divergente: diferencas.length > 0, avisosPreco: srv.avisos.length, precoSemPin: semPin.length, conferidoEmMs: Date.now() };
       } catch (e) { conferenciaServidor = { erro: textoLimpo(e && e.message, 120), divergente: null }; }
+      // 🔐 PIN no fechamento (pedido do dono, 19/12/2026): quem está fechando confirma com o PRÓPRIO PIN (o PIN rápido do caixa,
+      // segredos/pinOp_{uid}); se a gaveta não bateu (pela conta do app OU pela do servidor), o PIN do supervisor também é obrigatório.
+      // O dono logado não precisa de nenhum dos dois. Os dois PINs são conferidos ANTES de gravar qualquer coisa.
+      const contadoGaveta = Math.round(Number(s.contadoCentavos) || 0);
+      // Contagem cega blindada: vale a PRIMEIRA contagem confirmada desta versão (gravada pelo servidor antes de o app mostrar o esperado).
+      // Fechar com outro valor (ou sem contagem registrada) conta como "não bateu" e fica nas diferenças do fechamento.
+      const contagensVersao = (Array.isArray(tu.contagensFechamento) ? tu.contagensFechamento : []).filter(c => c && Number(c.versao) === versao);
+      const primeiraContagem = contagensVersao.length ? Math.round(Number(contagensVersao[0].contadoCentavos) || 0) : null;
+      const contagemMudou = primeiraContagem === null || primeiraContagem !== contadoGaveta;
+      if (contagemMudou) {
+        if (!conferenciaServidor || !Array.isArray(conferenciaServidor.diferencas)) conferenciaServidor = { ...(conferenciaServidor || {}), diferencas: [] };
+        conferenciaServidor.diferencas.push({ campo: 'contagemMudou', primeiraCentavos: primeiraContagem, finalCentavos: contadoGaveta, contagens: contagensVersao.length });
+        conferenciaServidor.divergente = true;
+        conferenciaServidor.contagemMudou = true;
+      }
+      const naoBateu = contagemMudou || Math.round(Number(s.diferencaCentavos) || 0) !== 0 || contadoGaveta !== Math.round(Number(s.esperadoCentavos) || 0)
+        || Boolean(conferenciaServidor && Number.isFinite(conferenciaServidor.esperadoCentavos) && conferenciaServidor.esperadoCentavos !== contadoGaveta);
+      const pinFechamento = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu, quem, turnoId,
+        avisoSupervisor: contagemMudou ? (primeiraContagem === null ? 'A contagem da gaveta não foi registrada: o PIN do supervisor é obrigatório para fechar.'
+          : `O valor é diferente da primeira contagem (${(primeiraContagem / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para fechar.`) : null });
+      if (contagemMudou) pinFechamento.contagemMudou = { primeiraCentavos: primeiraContagem, finalCentavos: contadoGaveta, contagens: contagensVersao.length };
       await fs.criarSeNaoExiste(`${base}/fechamentos_caixa/${chave}`, {
         ...publico, ...(financeiro ? { financeiro } : {}), conferenciaServidor, divergente: Boolean(conferenciaServidor && conferenciaServidor.divergente), turnoId, lojaId, status: 'selado',
         terminalId: publico.terminalId || tu.terminalId || null, numeroTurno: publico.numeroTurno || tu.numeroTurno || null,
-        fechadoEm: new Date(), fechadoEmMs: Date.now(), fechadoPor: uid, fechadoPorNome: nome, papel
+        fechadoEm: new Date(), fechadoEmMs: Date.now(), fechadoPor: uid, fechadoPorNome: nome, papel, ...pinFechamento
       });
       const resumo = semGerencial(snapshotLimpo(corpo.resumo || {}) || {});
       await fs.atualizar(`${base}/turnos/${turnoId}`, {
         status: 'fechado', fechadoEm: new Date(), fechadoPor: uid, resumo, resumoFechamento: publico,
         snapshotId: textoLimpo(s.snapshotId, 40) || chave, versao, chaveFechamento: chave,
-        fundoMantidoCentavos: Math.max(0, Math.round(Number(s.fundoMantidoCentavos) || 0)), logFechado: true
+        fundoMantidoCentavos: Math.max(0, Math.round(Number(s.fundoMantidoCentavos) || 0)), logFechado: true, ...pinFechamento
       });
       if (tu.terminalId && TERMINAL_OK.test(tu.terminalId)) {
         const t = await fs.ler(`${base}/terminais/${tu.terminalId}`);
         if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${tu.terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
       }
-      await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'FECHAMENTO_TURNO', detalhes: {
+      await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'FECHAMENTO_TURNO', autorizadoPor: pinFechamento.diferencaAutorizadaPor || null, detalhes: {
+        pinCaixa: pinFechamento.pinCaixa, naoBateu: pinFechamento.naoBateu,
         numeroTurno: tu.numeroTurno || null, versao, snapshotId: textoLimpo(s.snapshotId, 40), esperado: Number(s.esperadoCentavos) || 0,
         informado: Number(s.contadoCentavos) || 0, diferenca: Number(s.diferencaCentavos) || 0, total: Number(s.faturamentoCentavos) || 0,
         retirada: Number(s.retiradaCentavos) || 0, ...(s.justificativa ? { justificativa: textoLimpo(s.justificativa, 300) } : {}),

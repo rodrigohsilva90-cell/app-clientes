@@ -406,7 +406,8 @@ export async function iniciarBalcao(opcoes = {}) {
       chipStatus(status, 'ok', `Caixa aberto${desde ? ` desde ${desde}` : ''}`);
       status.title = `Fundo de troco: ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
       tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde');
-      btn.onclick = async () => { if (!ehDono && !(await pedirPinDono('fechar o caixa'))) return; fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); };
+      // 🔐 O PIN é pedido no fim do fechamento: o de quem fecha e, se a gaveta não bater, o do supervisor (o servidor confere)
+      btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono });
     } else {
       chipStatus(status, 'perigo', 'Caixa fechado · abra para começar o turno');
       status.title = '';
