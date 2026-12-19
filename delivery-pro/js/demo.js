@@ -110,7 +110,7 @@ export async function iniciarDemo(root) {
     </div>
     <div class="card hidden" id="demo-final"></div>
     ${publico ? `<div class="card demo-cta">
-      <strong>Gostou? Isso já vem pronto no Delivery Pro.</strong>
+      <strong>Gostou? Isso já vem pronto no RH Delivery.</strong>
       <p class="gc-dica">Cardápio online sem comissão, app do motoboy e cliente vendo a moto no mapa, em todos os planos.</p>
       <a class="btn-primary" href="/#planos" target="_top" data-ver-planos style="text-decoration:none; text-align:center; display:block;">🚀 Ver planos e testar grátis</a>
     </div>` : ''}`;
@@ -200,7 +200,7 @@ export async function iniciarDemo(root) {
       <strong>Como foi o seu pedido?</strong>
       <p class="gc-dica">Toque nas estrelas — leva 1 segundo.</p>
       <div class="av-estrelas grande">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}">☆</button>`).join('')}</div>
-      <p class="selo-organico">Tecnologia <strong>Delivery Pro</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>`;
+      <p class="selo-organico">Tecnologia <strong>RH Delivery</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>`;
     final.querySelectorAll('[data-n]').forEach(b => {
       b.onclick = () => final.querySelectorAll('[data-n]').forEach(x => { x.textContent = Number(x.dataset.n) <= Number(b.dataset.n) ? '★' : '☆'; });
     });

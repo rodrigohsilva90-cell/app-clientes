@@ -122,7 +122,7 @@ export function abrirEquipe() {
           <span>🛵 Motoboys: <strong>${nMoto} de ${lim.motoboys}</strong>${cheio(nMoto, lim.motoboys)}</span>
           <small>Plano ${temPro(AppState.lojaDados) ? 'Pro' : 'Essencial'}. O dono não conta no limite.${!temPro(AppState.lojaDados) ? ' Para cadastrar mais pessoas, mude para o plano Pro.' : ''}</small>
         </div>`;
-      const linhaSuporte = suporteAtivo ? `<div class="eq-pessoa"><div><strong>🆘 Suporte Delivery Pro</strong> <small>(temporário)</small><div class="gc-dica" style="margin:2px 0 0;">Acesso de suporte até ${new Date(Number(suporteAtivo.suporteAteMs)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Para encerrar: ⚙ Configurações → 🆘 Suporte remoto.</div></div></div>` : '';
+      const linhaSuporte = suporteAtivo ? `<div class="eq-pessoa"><div><strong>🆘 Suporte RH Delivery</strong> <small>(temporário)</small><div class="gc-dica" style="margin:2px 0 0;">Acesso de suporte até ${new Date(Number(suporteAtivo.suporteAteMs)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Para encerrar: ⚙ Configurações → 🆘 Suporte remoto.</div></div></div>` : '';
       lista.innerHTML = resumo + linhaSuporte + (pessoas.length ? pessoas.map(p => {
         const f = FUNCOES[p.papel] || FUNCOES.balcao;
         const souEu = p.uid === auth.currentUser?.uid;

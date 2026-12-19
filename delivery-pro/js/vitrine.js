@@ -252,7 +252,7 @@ export async function iniciarVitrine() {
     </div>
 
     <div id="lista-categorias"></div>
-    <p class="vt-rodape"><a href="/privacidade?loja=${esc(AppState.slug)}">Privacidade</a> · <a href="/termos?loja=${esc(AppState.slug)}">Termos</a> · Cardápio digital Delivery Pro</p>
+    <p class="vt-rodape"><a href="/privacidade?loja=${esc(AppState.slug)}">Privacidade</a> · <a href="/termos?loja=${esc(AppState.slug)}">Termos</a> · Cardápio digital RH Delivery</p>
 
     <!-- Barra Flutuante do Carrinho -->
     <div id="barra-carrinho" class="vt-carrinho hidden">

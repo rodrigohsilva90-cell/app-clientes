@@ -156,9 +156,9 @@ function lojasSimuladas() {
 
 export async function renderizarGuia(root) {
   const simulacao = new URLSearchParams(location.search).has('simulacao');
-  document.title = 'Lojas perto de você — Delivery Pro';
+  document.title = 'Lojas perto de você — RH Delivery';
   document.body.classList.add('gd-pagina');
-  if (simulacao) document.title = 'Simulação do Guia de Lojas — Delivery Pro';
+  if (simulacao) document.title = 'Simulação do Guia de Lojas — RH Delivery';
   let local = lerLocal();
   const salvo = lerEstado();
   let dados = null, filtroCat = salvo.cat || 'todos', busca = salvo.busca || '';
@@ -170,7 +170,7 @@ export async function renderizarGuia(root) {
     <div class="gd">
       <header class="gd-topo">
         <div class="gd-topo-in">
-          <div class="gd-marca"><span>🛵 Delivery Pro</span><a href="/" class="gd-lojista">Sou lojista</a></div>
+          <div class="gd-marca"><span>🛵 RH Delivery</span><a href="/" class="gd-lojista">Sou lojista</a></div>
           <div class="gd-topo-linha">
             <button class="gd-end" type="button" data-end aria-haspopup="dialog">Entregar em<br><b data-end-txt>📍 Escolher endereço ▾</b></button>
             <label class="gd-busca"><span aria-hidden="true">🔎</span><input type="search" placeholder="Buscar loja ou produto" aria-label="Buscar loja ou produto" data-busca autocomplete="off" /></label>
@@ -306,7 +306,7 @@ export async function renderizarGuia(root) {
         root.querySelector('[data-end]').classList.add('hidden');
         elLista.innerHTML = `<div class="gd-embreve"><div style="font-size:48px">🗺️</div><h2>Em breve</h2>
           <p>Aqui você vai encontrar todas as lojas da sua região num lugar só, com o cardápio de cada uma.</p>
-          <a class="btn-primary" href="/">Conhecer o Delivery Pro</a></div>`;
+          <a class="btn-primary" href="/">Conhecer o RH Delivery</a></div>`;
         return;
       }
       const aviso = $('[data-aviso]');

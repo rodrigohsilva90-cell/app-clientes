@@ -105,7 +105,7 @@ export function iniciarAcompanhamento(pedidoId) {
     <div class="card hidden acomp-fid" id="acomp-fidelidade"></div>
     <div class="card hidden" id="acomp-itens"></div>
     <div class="card hidden acomp-ajuda" id="acomp-ajuda"></div>
-    <p class="selo-organico hidden" id="acomp-selo">Tecnologia <strong>Delivery Pro</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>
+    <p class="selo-organico hidden" id="acomp-selo">Tecnologia <strong>RH Delivery</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>
   </div>`;
 
   if (!pedidoId) {

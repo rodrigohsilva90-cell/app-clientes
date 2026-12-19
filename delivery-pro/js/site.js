@@ -1,4 +1,4 @@
-// Site de vendas do Delivery Pro (página inicial, sem loja na URL).
+// Site de vendas do RH Delivery (página inicial, sem loja na URL).
 // Preços e WhatsApp vêm da configuração do Master (/api/saas).
 import { esc, formatarCentavos } from './config.js';
 import { LIMITES_PLANO, DIAS_TESTE } from './plano.js';
@@ -50,14 +50,14 @@ const RAMOS = ['🍕 Pizzarias', '🍔 Lanchonetes', '🍱 Restaurantes', '🍰 
 const FAQ = [
   ['Preciso de computador?', 'Não. Tudo funciona no celular: o painel da loja, a cozinha, o app do motoboy e o cardápio do cliente. Pode instalar como aplicativo direto pelo navegador.'],
   ['Vocês cobram comissão por pedido?', 'Não. Você paga só a mensalidade do plano. Pode vender 10 ou 10 mil pedidos no mês: o valor é o mesmo.'],
-  ['O dinheiro do Pix cai para quem?', 'Direto na conta da sua loja: pelo seu Mercado Pago (Pix automático) ou pela sua chave Pix (QR Code com o valor). O Delivery Pro não passa a mão no seu dinheiro.'],
+  ['O dinheiro do Pix cai para quem?', 'Direto na conta da sua loja: pelo seu Mercado Pago (Pix automático) ou pela sua chave Pix (QR Code com o valor). O RH Delivery não passa a mão no seu dinheiro.'],
   ['Funciona sem internet?', 'O caixa continua vendendo: a venda fica guardada no aparelho e sobe sozinha quando a internet voltar.'],
   ['Posso usar leitor de código de barras e impressora?', 'Pode. O caixa aceita leitor USB ou Bluetooth e imprime recibo e comanda em impressora térmica (58 mm), inclusive Bluetooth no Android.'],
   ['Funcionário pode cancelar pedido ou mexer no caixa escondido?', 'Não sem você saber. Cancelar e tirar item pedem o PIN do dono ou do supervisor, e tudo fica registrado num histórico que ninguém apaga.'],
   ['Meus motoboys precisam baixar algo?', 'Não. Eles entram pelo link que o app gera no cadastro da equipe, com e-mail e senha.'],
   ['Posso usar com motoboy de aplicativo ou avulso?', 'Pode. Dá para entregar com a sua equipe pelo app, ou mandar o resumo e o mapa para um motoboy avulso pelo WhatsApp.'],
   ['Quantas pessoas posso cadastrar?', `No Essencial: ${LIMITES_PLANO.essencial.equipe} funcionário, ${LIMITES_PLANO.essencial.motoboys} motoboys e ${LIMITES_PLANO.essencial.caixas} caixa. No Pro: ${LIMITES_PLANO.pro.equipe} funcionários, ${LIMITES_PLANO.pro.motoboys} motoboys e ${LIMITES_PLANO.pro.caixas} caixas. O dono não conta. Precisa de mais? Fale com a gente que liberamos um limite maior para a sua loja.`],
-  ['Dá para colocar CPF na nota e emitir Nota Fiscal Paulista?', 'O CPF na nota já dá, no plano Pro: você liga a pergunta "CPF ou CNPJ na nota?" e ela aparece no cardápio online e no caixa. O número sai no comprovante e no pedido, para você emitir a nota no sistema fiscal que já usa. A emissão da NFC-e direto pelo Delivery Pro chega em breve. Para usar, a loja vai precisar de Inscrição Estadual, certificado digital e o código CSC da Secretaria da Fazenda (o seu contador ajuda). O comprovante do sistema sozinho não é nota fiscal.'],
+  ['Dá para colocar CPF na nota e emitir Nota Fiscal Paulista?', 'O CPF na nota já dá, no plano Pro: você liga a pergunta "CPF ou CNPJ na nota?" e ela aparece no cardápio online e no caixa. O número sai no comprovante e no pedido, para você emitir a nota no sistema fiscal que já usa. A emissão da NFC-e direto pelo RH Delivery chega em breve. Para usar, a loja vai precisar de Inscrição Estadual, certificado digital e o código CSC da Secretaria da Fazenda (o seu contador ajuda). O comprovante do sistema sozinho não é nota fiscal.'],
   ['Posso mudar de plano depois?', 'Pode, quando quiser. Ao mudar, os dias que você já pagou não se perdem: eles são somados ao novo período.'],
   ['E se eu não gostar?', `Você testa grátis por ${DIAS_TESTE} dias, sem cartão. Se não fizer sentido, é só não assinar.`]
 ];
@@ -68,7 +68,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
     <div class="st st2">
       <div class="st-hero-fundo">
       <header class="st-topo">
-        <span class="st-marca"><i aria-hidden="true">🛵</i>Delivery Pro</span>
+        <span class="st-marca"><i aria-hidden="true">🛵</i>RH Delivery</span>
         <nav class="st-nav">
           <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a class="st-nav-sim" href="/demo" data-simular>🎬 Simular</a><a href="#duvidas">Dúvidas</a>
           <button class="st-btn-link" type="button" data-entrar>Entrar</button>
@@ -113,7 +113,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
         <p class="st-sub">No marketplace, uma parte de cada pedido vai embora em comissão. No seu delivery próprio, ela fica com você.</p>
         <div class="st-duo">
           <div class="st-tabela">
-            <div class="st-linha st-cab"><span></span><span>Marketplace</span><span>Delivery Pro</span></div>
+            <div class="st-linha st-cab"><span></span><span>Marketplace</span><span>RH Delivery</span></div>
             <div class="st-linha"><span>Comissão por pedido</span><span class="nao">✕ A cada venda</span><span class="sim">✓ Zero</span></div>
             <div class="st-linha"><span>O cliente é seu</span><span class="nao">✕ Não</span><span class="sim">✓ Com ficha e fidelidade</span></div>
             <div class="st-linha"><span>Sua marca e seu link</span><span class="nao">✕ No meio dos concorrentes</span><span class="sim">✓ Só a sua loja</span></div>
@@ -176,7 +176,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       <section class="st-protecao">
         <div class="st-sec">
           <h2>🛡️ Seu dinheiro protegido</h2>
-          <p class="st-sub">Golpe de comprovante falso, cancelamento escondido, troca da chave Pix… O Delivery Pro foi feito para fechar essas portas.</p>
+          <p class="st-sub">Golpe de comprovante falso, cancelamento escondido, troca da chave Pix… O RH Delivery foi feito para fechar essas portas.</p>
           <div class="st-grade st-grade-protecao">
             <div class="st-card"><span class="st-icone">🔐</span><h3>PIN do dono</h3><p>Cancelar pedido, tirar item ou dar desconto pede o PIN do dono ou do supervisor.</p></div>
             <div class="st-card"><span class="st-icone">🧾</span><h3>Histórico que ninguém apaga</h3><p>Quem vendeu, quem cancelou, quem abriu a gaveta. Fica gravado, nem o dono apaga.</p></div>
@@ -244,7 +244,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       </section>
 
       <footer class="st-rodape">
-        <span>🛵 Delivery Pro</span>
+        <span>🛵 RH Delivery</span>
         <a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade</a>
       </footer>
     </div>`;
@@ -300,7 +300,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   const nav = root.querySelector('.st-nav');
   if (cfg.guiaLancado === true && nav && !nav.querySelector('[data-guia]')) nav.insertAdjacentHTML('afterbegin', '<a href="/lojas" data-guia>🗺️ Lojas</a>');
   const zap = String(cfg.whatsappSuporte || '').replace(/\D/g, '');
-  const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o Delivery Pro.')}` : '';
+  const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o RH Delivery.')}` : '';
   const planos = [
     { nome: 'Essencial', ic: '🛵', subtitulo: 'Para começar ou operação enxuta', preco: cfg.precoEssencialCentavos, limites: LIMITES_PLANO.essencial, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'App do motoboy e cliente vendo a moto no mapa', 'Estoque, fidelidade e avaliações'], semItens: ['Relatórios, auditoria e acerto dos motoboys'] },
     { nome: 'Pro', ic: '🚀', subtitulo: 'Para crescer com equipe e entregas', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro, itens: ['Tudo do Essencial', 'Relatórios e indicadores da loja', 'Auditoria do caixa e fechamento geral', 'Acerto e repasse dos motoboys', 'CPF na nota (emissão de NFC-e em breve)'] }

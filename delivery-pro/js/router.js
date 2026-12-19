@@ -302,7 +302,7 @@ function renderizarPlaceholder(titulo, descricao) {
   `;
 }
 
-// A conta logada é do administrador do Delivery Pro? (o Worker confere a lista de Masters)
+// A conta logada é do administrador do RH Delivery? (o Worker confere a lista de Masters)
 async function ehMaster() {
   try {
     const u = auth.currentUser;

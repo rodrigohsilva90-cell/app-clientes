@@ -47,7 +47,7 @@ export default {
 
     // 2. Ícone e manifest (instalação do app) por loja
     if (url.pathname === '/icone.svg') {
-      return new Response(iconeSvg('Delivery Pro', '#ea1d2c'), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
+      return new Response(iconeSvg('RH Delivery', '#ea1d2c'), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
     }
     if (pathParts.length === 2 && (pathParts[1] === 'manifest.webmanifest' || pathParts[1] === 'icone.svg')) {
       const slug = pathParts[0].toLowerCase();
@@ -1618,7 +1618,7 @@ async function pagarAssinatura(request, env) {
       headers: { 'X-Idempotency-Key': ref },
       body: JSON.stringify({
         transaction_amount: valorCentavos / 100,
-        description: `Delivery Pro - plano ${plano === 'pro' ? 'Pro' : 'Essencial'} (30 dias) - ${String(loja.nome || lojaId).slice(0, 50)}`,
+        description: `RH Delivery - plano ${plano === 'pro' ? 'Pro' : 'Essencial'} (30 dias) - ${String(loja.nome || lojaId).slice(0, 50)}`,
         payment_method_id: 'pix',
         payer: { email: usuarioEmail || `loja-${lojaId.toLowerCase()}@pagamento.delivery-pro.app` },
         external_reference: ref,
@@ -4954,7 +4954,7 @@ async function avaliarPedido(request, env) {
 // =====================================================================
 const ABAS_SUPORTE = { resumo: 'Resumo da loja', pedidos: 'Pedidos', cardapio: 'Cardápio', caixa: 'Caixa e equipe' };
 const SUPORTE_ONLINE_MS = 40000;
-const NOME_SUPORTE = 'Suporte Delivery Pro';
+const NOME_SUPORTE = 'Suporte RH Delivery';
 // Dá ou tira o acesso temporário de dono (só no modo "mexer"). Nunca mexe em quem já é da equipe de verdade.
 async function acessoSuporte(fs, lojaId, masterUid, ateMs) {
   if (!masterUid) return;

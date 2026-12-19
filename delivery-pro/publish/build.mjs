@@ -10,7 +10,7 @@ worker = worker.replace(
 `    // 4. Arquivos estáticos do app (embutidos neste Worker pelo publish/build)
     if (url.pathname === '/manifest.webmanifest') {
       return new Response(JSON.stringify({
-        name: 'Delivery Pro', short_name: 'Delivery Pro', start_url: '/', display: 'standalone',
+        name: 'RH Delivery', short_name: 'RH Delivery', start_url: '/', display: 'standalone',
         background_color: '#ffffff', theme_color: '#ea1d2c',
         icons: [{ src: '/icone.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
       }), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'public, max-age=300' } });

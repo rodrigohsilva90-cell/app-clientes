@@ -25,13 +25,13 @@ function blocoContato(cfg) {
 }
 
 function termosHtml(cfg) {
-  const nome = esc(cfg.responsavelNome || 'o responsável pela plataforma Delivery Pro');
+  const nome = esc(cfg.responsavelNome || 'o responsável pela plataforma RH Delivery');
   return `
-    <h1>Termos de Uso — Delivery Pro</h1>
+    <h1>Termos de Uso — RH Delivery</h1>
     <p class="doc-versao">Versão ${VERSAO_TERMOS} · atualizado em ${DATA_TEXTO}</p>
 
-    <h2>1. O que é o Delivery Pro</h2>
-    <p>O Delivery Pro é uma ferramenta de tecnologia (software) que permite a comércios ("Lojista") ter um cardápio online com link próprio, receber pedidos, organizar a operação da loja e acompanhar entregas. A plataforma é mantida por ${nome} ("Plataforma").</p>
+    <h2>1. O que é o RH Delivery</h2>
+    <p>O RH Delivery é uma ferramenta de tecnologia (software) que permite a comércios ("Lojista") ter um cardápio online com link próprio, receber pedidos, organizar a operação da loja e acompanhar entregas. A plataforma é mantida por ${nome} ("Plataforma").</p>
     <p><strong>A Plataforma não vende, não prepara, não entrega e não intermedeia a venda dos produtos.</strong> Cada venda é feita diretamente entre o Lojista e o seu cliente.</p>
 
     <h2>2. Conta e acesso</h2>
@@ -91,16 +91,16 @@ function termosHtml(cfg) {
 }
 
 function privacidadeHtml(cfg) {
-  const nome = esc(cfg.responsavelNome || 'o responsável pela plataforma Delivery Pro');
+  const nome = esc(cfg.responsavelNome || 'o responsável pela plataforma RH Delivery');
   return `
-    <h1>Política de Privacidade — Delivery Pro</h1>
+    <h1>Política de Privacidade — RH Delivery</h1>
     <p class="doc-versao">Versão ${VERSAO_TERMOS} · atualizado em ${DATA_TEXTO}</p>
-    <p>Esta Política explica, em linguagem simples, quais dados pessoais são usados no Delivery Pro, para quê e quais são os seus direitos, conforme a Lei Geral de Proteção de Dados (Lei 13.709/2018 — LGPD).</p>
+    <p>Esta Política explica, em linguagem simples, quais dados pessoais são usados no RH Delivery, para quê e quais são os seus direitos, conforme a Lei Geral de Proteção de Dados (Lei 13.709/2018 — LGPD).</p>
 
     <h2>1. Quem cuida dos dados</h2>
     <ul>
-      <li><strong>Clientes que fazem pedidos:</strong> a <strong>loja</strong> onde você pediu é a controladora dos seus dados (é ela quem decide como atender o pedido). O Delivery Pro, mantido por ${nome}, é o <strong>operador</strong>: guarda e processa os dados só para o sistema funcionar.</li>
-      <li><strong>Lojistas e equipes das lojas:</strong> o Delivery Pro é o controlador dos dados de cadastro e uso da plataforma.</li>
+      <li><strong>Clientes que fazem pedidos:</strong> a <strong>loja</strong> onde você pediu é a controladora dos seus dados (é ela quem decide como atender o pedido). O RH Delivery, mantido por ${nome}, é o <strong>operador</strong>: guarda e processa os dados só para o sistema funcionar.</li>
+      <li><strong>Lojistas e equipes das lojas:</strong> o RH Delivery é o controlador dos dados de cadastro e uso da plataforma.</li>
     </ul>
 
     <h2>2. Quais dados usamos</h2>
@@ -133,7 +133,7 @@ function privacidadeHtml(cfg) {
     <h2>5. Com quem compartilhamos</h2>
     <ul>
       <li>Com a <strong>loja</strong> do pedido (e a equipe dela).</li>
-      <li>Com a <strong>equipe de suporte</strong> do Delivery Pro, só quando a loja passar o código do Suporte remoto e por tempo limitado: no modo “Só olhar” ela vê o pedido com o primeiro nome do cliente, sem telefone nem endereço; no modo “Pode mexer” vê o painel como a loja vê, para ajudar.</li>
+      <li>Com a <strong>equipe de suporte</strong> do RH Delivery, só quando a loja passar o código do Suporte remoto e por tempo limitado: no modo “Só olhar” ela vê o pedido com o primeiro nome do cliente, sem telefone nem endereço; no modo “Pode mexer” vê o painel como a loja vê, para ajudar.</li>
       <li>Com fornecedores que fazem o sistema funcionar: <strong>Google Firebase</strong> (banco de dados e login, com dados guardados em São Paulo), <strong>Cloudflare</strong> (hospedagem, fotos e proteção anti-trote), <strong>Mercado Pago</strong> (quando o pagamento é por Pix automático), <strong>OpenStreetMap</strong> (mapas e busca do endereço no mapa: só o endereço é enviado), <strong>ViaCEP</strong> (preencher o endereço pelo CEP) e os serviços de notificação do navegador (Google, Apple, Mozilla, Microsoft). Alguns desses fornecedores podem processar dados fora do Brasil, com as garantias previstas na LGPD.</li>
       <li>Com autoridades, quando a lei ou uma ordem judicial exigir.</li>
     </ul>
@@ -173,7 +173,7 @@ export async function renderizarDocumento(root, tipo) {
       ${tipo === 'privacidade' ? privacidadeHtml(cfg) : termosHtml(cfg)}
       <p class="doc-links"><a href="/termos">Termos de Uso</a> · <a href="/privacidade">Política de Privacidade</a></p>
     </article>`;
-  document.title = tipo === 'privacidade' ? 'Política de Privacidade — Delivery Pro' : 'Termos de Uso — Delivery Pro';
+  document.title = tipo === 'privacidade' ? 'Política de Privacidade — RH Delivery' : 'Termos de Uso — RH Delivery';
 }
 
 // Lojas que ainda não aceitaram a versão atual: o dono aceita uma vez (não dá para fechar sem aceitar)
@@ -185,7 +185,7 @@ export function pedirAceiteTermos() {
   overlay.innerHTML = `
     <div class="card" style="max-width:460px; width:100%; margin:0;">
       <h3>📄 Termos de Uso e Privacidade</h3>
-      <p class="gc-dica" style="margin:8px 0 12px;">Para continuar usando o Delivery Pro, leia e aceite os documentos abaixo. Eles explicam as regras da plataforma e como os dados dos seus clientes são protegidos (LGPD).</p>
+      <p class="gc-dica" style="margin:8px 0 12px;">Para continuar usando o RH Delivery, leia e aceite os documentos abaixo. Eles explicam as regras da plataforma e como os dados dos seus clientes são protegidos (LGPD).</p>
       <p><a href="/termos" target="_blank" rel="noopener">📘 Ler os Termos de Uso</a><br/><a href="/privacidade" target="_blank" rel="noopener">🔒 Ler a Política de Privacidade</a></p>
       <label class="gc-check"><input type="checkbox" id="aceite-ok" /> Li e aceito os Termos de Uso e a Política de Privacidade</label>
       <button class="btn-primary" type="button" id="aceite-btn" style="margin-top:12px;" disabled>Aceitar e continuar</button>

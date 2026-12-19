@@ -463,7 +463,7 @@ async function abrirConfig() {
         <p class="cfg-secao ce-passo"><b>2</b> Seus dados nos Termos e na Privacidade</p>
         <p class="cfg-ajuda">Aparecem nas páginas /termos e /privacidade como responsável e contato (LGPD).</p>
         <label>Seu nome ou razão social</label>
-        <input name="respNome" maxlength="100" value="${esc(cfg.responsavelNome || '')}" placeholder="Ex: Rodrigo Silva ou Delivery Pro Tecnologia Ltda" />
+        <input name="respNome" maxlength="100" value="${esc(cfg.responsavelNome || '')}" placeholder="Ex: Rodrigo Silva ou RH Delivery Tecnologia Ltda" />
         <div class="gc-linha">
           <div><label>CPF ou CNPJ (opcional)</label><input name="respDoc" maxlength="20" value="${esc(cfg.responsavelDoc || '')}" /></div>
           <div><label>E-mail de contato</label><input name="respEmail" type="email" maxlength="100" value="${esc(cfg.emailContato || '')}" /></div>

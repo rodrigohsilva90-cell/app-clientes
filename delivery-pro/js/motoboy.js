@@ -486,7 +486,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
   // Ao voltar do Google Maps/Waze o navegador pode ter pausado o GPS: lê uma posição nova na hora
   document.addEventListener('visibilitychange', () => {
     // Saiu do app (foi para o Google Maps/Waze, WhatsApp...): o navegador para o GPS. Avisa o mapa do dono
-    // que a última posição pode ficar parada até ele voltar para o Delivery Pro.
+    // que a última posição pode ficar parada até ele voltar para o RH Delivery.
     const aqui = ultimaLeitura || ultimaPosicao;
     if (document.visibilityState === 'hidden' && minhasEntregas.length && aqui && navigator.onLine) {
       const p0 = minhasEntregas[0];

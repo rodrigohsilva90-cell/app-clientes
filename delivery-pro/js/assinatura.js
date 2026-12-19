@@ -23,7 +23,7 @@ function linkAssinar(cfg, plano) {
   return `https://wa.me/${numero.startsWith('55') ? numero : '55' + numero}?text=${encodeURIComponent(texto)}`;
 }
 
-// ---- Pagamento da mensalidade por Pix (Mercado Pago do Delivery Pro) ----
+// ---- Pagamento da mensalidade por Pix (Mercado Pago do RH Delivery) ----
 const nomePlano = (p) => (p === 'pro' ? 'Pro' : 'Essencial');
 // O que cada plano tem: [texto, Essencial, Pro]. Os limites vêm de LIMITES_PLANO (plano.js).
 const RECURSOS_PLANO = [
@@ -57,7 +57,7 @@ export async function abrirPagamentoAssinatura(plano) {
   overlay.innerHTML = `<div class="lc-janela" role="dialog" aria-modal="true" aria-labelledby="pl-tit">
     <div class="lc-cab">
       <span class="lc-ic" aria-hidden="true" data-ic>💳</span>
-      <div><h3 id="pl-tit" data-tit>Assinar o Delivery Pro</h3><small data-sub>Pagamento por Pix · libera 30 dias</small></div>
+      <div><h3 id="pl-tit" data-tit>Assinar o RH Delivery</h3><small data-sub>Pagamento por Pix · libera 30 dias</small></div>
       <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
     </div>
     <div id="ass-pix"></div></div>`;
@@ -106,7 +106,7 @@ export async function abrirPagamentoAssinatura(plano) {
     box.innerHTML = '<p class="pl-esp"><i></i>Gerando o Pix...</p>';
     let cob;
     try { cob = await chamarAssinatura({ acao: 'pagar', plano: p }); }
-    catch (err) { box.innerHTML = `<p class="pl-erro">${esc(err.message)}</p><button class="lc-btn lc-btn-cl" type="button" data-voltar>← Voltar</button>`; box.querySelector('[data-voltar]').onclick = () => { cabecalho('💳', 'Assinar o Delivery Pro', 'Pagamento por Pix · libera 30 dias'); escolher(); }; return; }
+    catch (err) { box.innerHTML = `<p class="pl-erro">${esc(err.message)}</p><button class="lc-btn lc-btn-cl" type="button" data-voltar>← Voltar</button>`; box.querySelector('[data-voltar]').onclick = () => { cabecalho('💳', 'Assinar o RH Delivery', 'Pagamento por Pix · libera 30 dias'); escolher(); }; return; }
     box.innerHTML = `
       <div class="pl-pix">
         <p class="pl-valor"><small>Valor</small><strong>${formatarCentavos(cob.valorCentavos)}</strong></p>

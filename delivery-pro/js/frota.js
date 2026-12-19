@@ -175,7 +175,7 @@ export async function abrirMapaFrota({ concluidosHoje = () => [] } = {}) {
       } else if (lista.length) {
         status = `🛵 ${lista.length} na bag · próxima: <strong>#${esc(prox.numeroPedido || '')}</strong> ${esc(prox.enderecoPartes && prox.enderecoPartes.bairro ? prox.enderecoPartes.bairro : '')}${dist != null ? ` · faltam ${km(dist)}` : ''}${horaPrevista(prox) ? ` · chega ~${horaPrevista(prox)}` : ''}`;
         status += !pos ? '<small class="frota-velho">📡 Esperando o GPS do celular dele</small>'
-          : pos.foraDoApp ? `<small class="frota-velho">📱 Saiu do Delivery Pro ${haQuanto(pos.em)} (Google Maps/Waze?): posição parada até ele voltar ao app</small>`
+          : pos.foraDoApp ? `<small class="frota-velho">📱 Saiu do RH Delivery ${haQuanto(pos.em)} (Google Maps/Waze?): posição parada até ele voltar ao app</small>`
           : `<small class="${sinalVelho ? 'frota-velho' : ''}">📡 GPS ${haQuanto(pos.em)}${sinalVelho ? ' (sem sinal ou app fechado?)' : ''}</small>`;
       } else status = '🏪 Sem entrega na mão';
       return `<div class="frota-linha${lista.length ? '' : ' parado'}" data-uid="${esc(uid)}">
