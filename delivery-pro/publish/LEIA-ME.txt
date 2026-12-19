@@ -1172,3 +1172,13 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/página inicial/pizzacome/master/vitrine 200 nos dois endereços, sw.js v214,
   master.js/acompanhar.js/motoboy.js iguais ao repositório. Não testado excluindo uma loja de verdade.
   Regras do Firestore NÃO mudaram. Voltar: Worker versão 221 (490fa59e-cbcb-4d83-9e5a-2e37d79b9b17).
+- 19/12/2026: v215 publicada (a pedido do dono: "Publicar v215") = NOME NA TELA: "Delivery Pro" virou "RH Delivery" em tudo que o usuário vê
+  (título do site, site de vendas, rodapé do cardápio, selo do acompanhamento, guia de lojas, demonstração, Termos e Privacidade, assinatura e
+  descrição do Pix da mensalidade no Mercado Pago, "Suporte RH Delivery", avisos do motoboy/frota, nome do app instalado na página principal).
+  Nomes internos NÃO mudaram (Worker "delivery-pro", projeto Firebase, cache "delivery-pro-vNNN", banco do caixa, tipo do backup). Cache do app v215.
+  Teste antes (cópia local, celular simulado): site, loja, termos e guia sem nenhum "Delivery Pro" na tela e sem erro.
+  Antes de publicar: conferido no ar Worker 222 com sha 5496a19b… (= v214 anotada).
+  Worker versão 223 (c13b221f-e093-414d-9a7f-e0a3f64456e0, implantação a81d9dd3-e798-4c49-a742-4601185f0d8d), worker.js sha a32b9c19d64a463a…
+  Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/página inicial/pizzacome/master/termos 200 nos dois endereços, sw.js v215,
+  manifest "RH Delivery", site/termos/vitrine iguais ao repositório. Regras do Firestore NÃO mudaram.
+  Voltar: Worker versão 222 (76618feb-cafd-4d64-867c-570026d142a5).
