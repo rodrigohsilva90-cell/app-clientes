@@ -1526,6 +1526,30 @@ async function criarCobrancaPix(env, fs, lojaId, pedidoId, pedido, loja, origem)
 // na maioria das vezes), à vista (1x). Aprovado: o pedido vai para a cozinha já pago.
 // =====================================================================
 const RE_CHAVE_PUBLICA_MP = /^(APP_USR|TEST)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// 🔎 Conferência da Public Key (ao ligar o cartão): a chave tem que ser da MESMA aplicação do Access Token
+// da loja. Se for de outra, o formulário do cliente gera tokens que a conta da loja não reconhece e TODA
+// compra é recusada. Teste sem cobrar nada: cria um token de cartão de TESTE com a Public Key (só o token,
+// nenhum pagamento) e pede esse token de volta com o Access Token da loja.
+//   'ok' = confere · 'outra' = o MP diz "não encontrado" (chave de outra aplicação) · 'invalida' = o MP
+//   recusa a própria chave · 'nao_confirmada' = qualquer outra resposta/falha (não bloqueia, só avisa).
+const CARTAO_TESTE_MP = { card_number: '5031433215406351', security_code: '123', expiration_month: 11, expiration_year: 2030,
+  cardholder: { name: 'APRO', identification: { type: 'CPF', number: '12345678909' } } };
+async function conferirChavePublicaMP(accessToken, chave) {
+  let idToken;
+  try {
+    const r = await fetch(`${MP_API}/v1/card_tokens?public_key=${encodeURIComponent(chave)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(CARTAO_TESTE_MP), signal: AbortSignal.timeout(8000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return (r.status >= 400 && r.status < 500 && /public.?key/i.test(JSON.stringify(d))) ? 'invalida' : 'nao_confirmada';
+    idToken = String((d && d.id) || '');
+  } catch (_) { return 'nao_confirmada'; }
+  if (!/^[A-Za-z0-9]{10,64}$/.test(idToken)) return 'nao_confirmada';
+  try {
+    const r = await fetch(`${MP_API}/v1/card_tokens/${idToken}`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) });
+    if (r.ok) return 'ok';
+    return r.status === 404 ? 'outra' : 'nao_confirmada';
+  } catch (_) { return 'nao_confirmada'; }
+}
 function cartaoOnlineLigado(loja, env) {
   return Boolean(env && env.MP_CHAVE && loja && loja.pixOnline === true && loja.cartaoOnline === true && RE_CHAVE_PUBLICA_MP.test(String(loja.mpPublicKey || '')));
 }
@@ -1888,9 +1912,17 @@ async function configMercadoPago(request, env) {
       const ativo = corpo.ativo === true;
       const chave = String(corpo.chavePublica || '').trim();
       if (ativo && !RE_CHAVE_PUBLICA_MP.test(chave)) throw new ErroPedido('Chave pública inválida. Copie a "Public Key" da mesma aplicação do Access Token (começa com APP_USR-).');
+      // O Access Token conectado é sempre de PRODUÇÃO (APP_USR-), então uma chave TEST- nunca confere.
+      if (ativo && /^TEST-/.test(chave)) throw new ErroPedido('Essa é a Public Key de TESTE. Use a Public Key de PRODUÇÃO (começa com APP_USR-), da mesma aplicação do Access Token.');
+      let conferencia = null;
+      if (ativo) {
+        conferencia = await conferirChavePublicaMP(await decifrarTexto(env, seg.token), chave);
+        if (conferencia === 'outra') throw new ErroPedido('Essa Public Key é de outra aplicação do Mercado Pago, e com ela toda compra no cartão seria recusada. No Mercado Pago, abra a MESMA aplicação do Access Token conectado aqui e copie a Public Key de lá.', 409);
+        if (conferencia === 'invalida') throw new ErroPedido('O Mercado Pago não reconheceu essa Public Key. Copie de novo, inteira, das Credenciais de produção da mesma aplicação do Access Token.');
+      }
       await fs.atualizar(`lojas/${lojaId}`, ativo ? { cartaoOnline: true, mpPublicKey: chave } : { cartaoOnline: false });
       cacheLojas.clear();
-      return jsonResponse({ ok: true, cartaoOnline: ativo });
+      return jsonResponse({ ok: true, cartaoOnline: ativo, chaveConferida: ativo ? conferencia === 'ok' : null });
     }
     if (corpo.acao === 'desligar') {
       await fs.apagar([caminhoSeg]);

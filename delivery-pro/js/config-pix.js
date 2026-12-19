@@ -110,11 +110,13 @@ export async function abrirConfigPix() {
         if (ativo && !/^(APP_USR|TEST)-[0-9a-f-]{36}$/.test(chavePublica)) { showToast('Cole a Public Key (começa com APP_USR-).', 6000); return; }
         e.target.disabled = true;
         try {
-          await chamar({ acao: 'cartao', ativo, chavePublica });
+          const resp = await chamar({ acao: 'cartao', ativo, chavePublica });
           AppState.lojaDados.cartaoOnline = ativo;
           if (ativo) AppState.lojaDados.mpPublicKey = chavePublica;
           st.cartaoOnline = ativo; st.chavePublica = chavePublica;
-          showToast(ativo ? '💳 Cartão online ligado! Faça um pedido de teste.' : 'Cartão online desligado.');
+          showToast(!ativo ? 'Cartão online desligado.'
+            : resp.chaveConferida ? '💳 Cartão online ligado! A Public Key confere com a sua conta. Faça um pedido de teste.'
+            : '💳 Cartão online ligado, mas o Mercado Pago não respondeu à conferência da Public Key agora. Faça um pedido de teste antes de divulgar.', 8000);
         } catch (err) { showToast(err.message, 6000); }
         e.target.disabled = false;
       };
