@@ -6697,6 +6697,19 @@ async function firestore(env) {
       const r = await resp.json();
       return r.users && r.users[0] ? r.users[0].localId : null;
     },
+    // Apaga logins (e-mail e senha) de vez. Até 1000 por vez. Devolve quantos a Google não conseguiu apagar.
+    async apagarLogins(uids) {
+      let falhas = 0;
+      for (let i = 0; i < uids.length; i += 1000) {
+        const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts:batchDelete`, {
+          method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ localIds: uids.slice(i, i + 1000), force: true })
+        });
+        const r = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(`Auth delete: ${resp.status} ${JSON.stringify(r)}`);
+        falhas += (r.errors || []).length;
+      }
+      return falhas;
+    },
     async criarLogin(email, senha, nome) {
       const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts`, {
         method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ email, password: senha, displayName: nome })
@@ -8930,16 +8943,31 @@ async function painelMaster(request, env) {
       const { caminhos, completo } = await caminhosDaLoja(fs, lojaId, EXCLUIR_MAX_DOCS);
       const pessoas = new Set();
       for (const c of caminhos) { const m = /^lojas\/[^/]+\/(equipe|entregadores)\/([^/]+)$/.exec(c); if (m) pessoas.add(m[2]); }
+      if (loja.donoUid) pessoas.add(String(loja.donoUid));
+      // Login (e-mail e senha) de quem trabalhava SÓ nesta loja também é apagado (pedido do dono, 19/12/2026).
+      // Nunca o do Master nem o de quem está em outra loja. A lista fica guardada na loja, porque a equipe
+      // pode ser apagada numa parte e os logins só saem na última (loja grande apaga em partes).
+      const masters = new Set(String(env.MASTER_UIDS || '').split(',').map(x => x.trim()).filter(Boolean));
+      const logins = new Set(Array.isArray(loja.loginsParaApagar) ? loja.loginsParaApagar : []);
       // Perfil de quem trabalhava só nesta loja deixa de apontar para ela
       for (const uid of pessoas) {
-        if (uid === usuario.sub) continue;
+        if (uid === usuario.sub || masters.has(uid)) continue;
         const perfil = await fs.ler(`usuarios/${uid}`);
-        if (perfil && perfil.lojaId === lojaId) caminhos.push(`usuarios/${uid}`);
+        if (perfil && perfil.lojaId === lojaId) { caminhos.push(`usuarios/${uid}`); logins.add(uid); }
+        else if (!perfil && uid === String(loja.donoUid || '')) logins.add(uid);
       }
+      if (!completo && logins.size) await fs.atualizar(`lojas/${lojaId}`, { loginsParaApagar: [...logins].slice(0, 2000) });
       // Só na última parte: o endereço, o suporte, os avisos ao dono e a própria loja (assim dá para continuar se parar no meio)
       if (completo) {
         if (slug) caminhos.push(`slugs/${slug}`);
         caminhos.push(`suporte/${lojaId}`, `avisosDono/${lojaId}`, `lojas/${lojaId}`);
+      }
+      // Logins primeiro (se a Google falhar, a loja continua lá e dá para tentar de novo)
+      let loginsApagados = 0;
+      if (completo && logins.size) {
+        const lista = [...logins].filter(uid => uid !== usuario.sub && !masters.has(uid));
+        const falhas = await fs.apagarLogins(lista);
+        loginsApagados = lista.length - falhas;
       }
       for (let i = 0; i < caminhos.length; i += 450) await fs.apagar(caminhos.slice(i, i + 450));
       if (!completo) return jsonResponse({ ok: true, apagados: caminhos.length, terminou: false });
@@ -8963,7 +8991,7 @@ async function painelMaster(request, env) {
           await caches.default.delete(new Request(`https://cache-interno.delivery-pro/vitrine/${slug}`));
         } catch (_) {}
       }
-      return jsonResponse({ ok: true, apagados: caminhos.length, terminou: true });
+      return jsonResponse({ ok: true, apagados: caminhos.length, terminou: true, loginsApagados });
     }
 
     // Entrega a loja de demonstração ao cliente: cria (ou usa) o login dele, passa a ser o dono
