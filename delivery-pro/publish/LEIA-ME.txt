@@ -1262,7 +1262,10 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Desligada em todas as lojas. O lojista liga em Configurações › Pix automático e cartão online (InfiniteTag + senha/conta Google). Uma só: Mercado Pago OU InfinitePay.
   Antes de publicar: o Worker no ar tinha mudado para 230 (v222, confirmação pela conta Google); o ramo foi juntado com ele e todos os testes rodaram de novo.
   Testes: InfinitePay servidor 39/39, regras 6/6 (+ cartão 8/8 e antigo 56/56), telas 5+5+6+3+5; cartão online 37/37 e 14+3+2. NÃO testado na InfinitePay de verdade.
-  REGRAS DO FIRESTORE MUDAM (infinitePayOnline protegido; infinitePay em camposDinheiro/criação) e ainda não foram publicadas: texto entregue ao dono.
+  REGRAS DO FIRESTORE MUDAM (infinitePayOnline protegido; infinitePay em camposDinheiro/criação): PUBLICADAS em 19/12/2026 16:19 UTC pela sessão
+  app pizzaria (Rules API): ruleset 96de4d2c-f003-40e2-970e-f92d1c44f80d, sha256 900ac67dc5dcd939c12bb1a86e7c096b5a4246331e961e3cb370cb4beea2b2bb.
+  Antes conferido no ar: ruleset 8903f126-847d-4dc3-931e-55bf4f6de5c2 (sha 63949a49…, cartão online). Depois lido de novo no ar: sha igual ao arquivo.
+  Voltar as regras: release cloud.firestore → ruleset 8903f126-847d-4dc3-931e-55bf4f6de5c2.
   Worker versão 231 (544ff54c-1b7c-4b14-ad5c-7d7b2ba05d47, implantação 48731882-ed56-4a56-bf2c-eb811ed27855), worker.js sha da41366fbae9c8be…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v223, /pizzacome abre.
   Voltar: Worker versão 230 (9066ff78-338f-40f6-969b-0ee7268f868b).
