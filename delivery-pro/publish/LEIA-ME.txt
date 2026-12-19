@@ -1306,3 +1306,17 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v227, /pizzacome abre,
   pdv.js, ajuda.js, styles.css e mural.js iguais ao repositório.
   Voltar: Worker versão 234 (3fcd33db-5554-419a-b24e-2dcfad551b69).
+
+- 19/12/2026: v228 publicada (a pedido do dono: "Publicar o motoboy") = PAGAMENTO DO MOTOBOY: DIÁRIA SÓ NO DIA EM QUE VEIO TRABALHAR (Claude Duet, ramo claude/motoboy-quinzena-233).
+  1. Presença do motoboy (lojas/{id}/presencasMotoboy/{uid}_{dia}, só o servidor grava): entrega, troco dado pelo caixa, "Encerrar turno" no app,
+     ou o dono/balcão (PIN) em Motoboys › 📅 Presença (/api/acertos ação presenca, também para dia que já passou, até 45 dias; pode tirar).
+     A diária vale só nesses dias, igual para quem acerta todo dia e para quem acerta a cada 15 dias.
+  2. Turno que passa da meia-noite: entrega até 05:00 conta no dia anterior (uma diária e uma meta por turno).
+  3. Pagamento em parte/adiantado de "A pagar" não recomeça a contagem dos 15 dias (ultimoParcialEm).
+  Arquivos: worker/index.js, js/repasse.js, sw.js. Regras do Firestore: nada muda.
+  Testes: simulação de 15 dias (testes/motoboy-quinzena) 65/65 (Worker 235: 56/65); acerto-motoboy antigo 33/34 igual ao no ar; mural 44/44.
+  NÃO testado num celular.
+  Antes de publicar: conferido no ar Worker 235 (792af858…) com sha f41e1d86a3f9f041… = repositório.
+  Worker versão 236 (9ac345da-25b7-459d-a9fa-1c79ede896c0, implantação 51ea13d6-12e5-49d3-a769-e62b4915d42d), worker.js sha e8a7407ab295e06b…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v228, /pizzacome abre.
+  Voltar: Worker versão 235 (792af858-d526-41aa-b7eb-88ba7467cf89).

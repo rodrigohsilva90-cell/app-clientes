@@ -162,6 +162,19 @@ const FORMAS = [
 ];
 const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
 const dataHora = (t) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+// 📅 Dia digitado (dd/mm ou dd/mm/aaaa) → AAAA-MM-DD; vazio = hoje (null); inválido = false
+function diaDigitado(t) {
+  const txt = String(t || '').trim();
+  if (!txt) return null;
+  const m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(txt);
+  if (!m || Number(m[1]) < 1 || Number(m[1]) > 31 || Number(m[2]) < 1 || Number(m[2]) > 12) return false;
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: (AppState.lojaDados && AppState.lojaDados.fusoHorario) || 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const ano = m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : Number(hoje.slice(0, 4));
+  let d = `${ano}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  if (!m[3] && d > hoje) d = `${ano - 1}${d.slice(4)}`;
+  return d;
+}
+const diaBr = (d) => `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}`;
 const FREQ_NOME = { dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' };
 const NOME_FORMA = { online: 'pago no site', dinheiro: 'dinheiro', cartao: 'maquininha', pix_pendente: 'Pix pendente', cancelado: 'cancelado', ocorrencia: '↩️ cliente não recebeu', outro: 'outro' };
 
@@ -201,6 +214,26 @@ export function montarAcertos(raiz, ctx = null) {
         const v = prompt(`Quanto de troco você deu para ${e.nome} levar? (R$)\n\nEsse valor sai da gaveta do caixa e volta no acerto.`, reais(e.fundoTrocoCentavos || 5000));
         if (v === null) return;
         try { const r = await api({ acao: 'fundoTroco', uid: e.uid, centavos: centavos(v) }); showToast(r.noCaixa ? '💵 Troco registrado e tirado da gaveta do caixa.' : 'Troco registrado (caixa fechado: não mexeu na gaveta).', 5000); turnos(); } catch (err) { showToast(err.message, 5000); }
+      };
+    });
+    // 📅 Veio trabalhar e não teve entrega: marca a presença do dia (conta a diária no próximo acerto)
+    corpo.querySelectorAll('[data-presenca]').forEach(b => {
+      b.onclick = async () => {
+        const e = d.entregadores.find(x => x.uid === b.dataset.presenca);
+        const t = prompt(`Dia em que ${e.nome} veio trabalhar e não teve entrega (dd/mm).\nDeixe em branco para hoje.\n\nA diária desse dia entra no próximo acerto.`, '');
+        if (t === null) return;
+        const dia = diaDigitado(t);
+        if (dia === false) { showToast('Digite o dia assim: 09/12.', 4000); return; }
+        const ja = dia && (e.presencasSemEntrega || []).some(x => x.dia === dia);
+        if (ja && !confirm(`${e.nome} já tem presença em ${diaBr(dia)}. Tirar a presença desse dia?`)) return;
+        let pin = '';
+        if (!souDono()) { pin = prompt('PIN do supervisor:') || ''; if (!pin) return; }
+        b.disabled = true;
+        try {
+          const r = await api({ acao: 'presenca', uid: e.uid, dia: dia || null, remover: Boolean(ja), pin });
+          showToast(r.remover ? `Presença de ${diaBr(r.dia)} tirada.` : `📅 Presença marcada em ${diaBr(r.dia)}.`, 5000);
+          turnos();
+        } catch (err) { showToast(err.message, 5000); b.disabled = false; }
       };
     });
     corpo.querySelectorAll('[data-corridas]').forEach(b => {
@@ -244,7 +277,8 @@ export function montarAcertos(raiz, ctx = null) {
     const formas = FORMAS.filter(([f]) => pf[f] && pf[f].qtd).map(([f, nome, onde]) =>
       `<div class="mb-bag-total"><span>${nome} <small>· ${pf[f].qtd}x · ${onde}</small></span><strong>${formatarCentavos(pf[f].centavos)}</strong></div>`).join('');
     const ah = e.acertadoHoje || {};
-    const temAcerto = e.corridas.length || e.status === 'aguardando_acerto';
+    const temAcerto = e.corridas.length || e.status === 'aguardando_acerto' || e.diariaCentavos > 0;
+    const pres = Array.isArray(e.presencasSemEntrega) ? e.presencasSemEntrega : [];
     const an = e.antigas && e.antigas.qtd ? e.antigas : null;
     return `
       <div class="cl-item ac-motoboy">
@@ -252,6 +286,7 @@ export function montarAcertos(raiz, ctx = null) {
           <strong>${e.entregas} entrega(s)</strong></div>
         ${e.aPagarCentavos > 0 ? `<div class="ac-guardado"><span>💰 Guardado para pagar a ele: <strong>${formatarCentavos(e.aPagarCentavos)}</strong><small>Já acertado: falta a loja pagar${e.freqPagamento ? ` (recebe ${FREQ_NOME[e.freqPagamento] || ''})` : ''}.</small></span>
           <button class="btn-primary" type="button" data-pagar-guardado="${esc(e.uid)}">Pagar agora</button></div>` : ''}
+        ${pres.length ? `<p class="gc-dica">📅 Veio sem entrega (conta a diária): ${pres.map(x => diaBr(x.dia)).join(', ')}</p>` : ''}
         ${ah.acertos ? `<p class="gc-dica">Já acertado hoje: ${ah.entregas} entrega(s) · ganhou ${formatarCentavos(ah.receberCentavos)}</p>` : ''}
         ${e.disputas ? `<div class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) que o motoboy disse estar com valor/bairro errado. Confira antes de pagar:
           ${e.corridas.filter(c => c.disputa).map(c => `<div class="mb-bag-linha"><span>#${esc(c.numero || '')} ${esc(c.bairro || '')} · ${formatarCentavos(c.repasseCentavos)} · “${esc(c.divergencia || '')}”</span><button class="btn-outline-sm" type="button" data-resolver="${esc(c.id)}" data-uid="${esc(e.uid)}">Resolver</button></div>`).join('')}</div>` : ''}
@@ -270,6 +305,7 @@ export function montarAcertos(raiz, ctx = null) {
         ${e.emRota ? '<p class="gc-dica">O acerto libera quando ele terminar as entregas que estão na bag.</p>' : ''}` : ''}
         <div class="cl-acoes" style="margin-top:6px; flex-wrap:wrap;">
           <button class="btn-outline-sm" type="button" data-troco="${esc(e.uid)}">💵 Troco ${e.fundoTrocoCentavos ? `(${formatarCentavos(e.fundoTrocoCentavos)})` : 'para levar'}</button>
+          <button class="btn-outline-sm" type="button" data-presenca="${esc(e.uid)}">📅 Presença</button>
           ${e.corridas.length ? `<button class="btn-outline-sm" type="button" data-corridas="${esc(e.uid)}" aria-expanded="false">📋 Ver detalhes</button>` : ''}
         </div>
         ${e.corridas.length ? `
@@ -368,6 +404,7 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
   const desenhar = () => {
     $('[data-resumo]').innerHTML = `
       <p>${e.entregas} entrega(s)${e.ocorrencias ? ` + ${e.ocorrencias} ocorrência(s) (corrida paga)` : ''}${e.diasTrabalhados > 1 ? ` em ${e.diasTrabalhados} dias` : ''}</p>
+      ${(e.presencasSemEntrega || []).length ? `<p class="gc-dica">📅 Diária também de ${e.presencasSemEntrega.length} dia(s) em que veio sem entrega: ${e.presencasSemEntrega.map(x => diaBr(x.dia)).join(', ')}</p>` : ''}
       <div class="mb-bag-total"><span>Dinheiro dos clientes</span><strong>${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong></div>
       ${e.fundoTrocoCentavos ? `<div class="mb-bag-total"><span>+ Troco que ele levou</span><strong>${formatarCentavos(e.fundoTrocoCentavos)}</strong></div>` : ''}
       <div class="mb-saldo positivo">Ele devolve na gaveta: <strong>${formatarCentavos(e.devolverCentavos)}</strong></div>
