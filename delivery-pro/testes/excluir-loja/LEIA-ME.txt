@@ -1,0 +1,9 @@
+Teste do "Excluir loja" do Master (servidor). Firestore e logins de mentira, em memória; nada sai do computador.
+Rodar a partir desta pasta:
+  node montar-worker.mjs ../../worker/index.js /tmp/w.mjs && node teste-servidor.mjs /tmp/w.mjs
+  MAX=3 node montar-worker.mjs ../../worker/index.js /tmp/w3.mjs && PARTES=1 node teste-servidor.mjs /tmp/w3.mjs   (loja grande, em partes)
+Confere: confirmação errada e quem não é Master não apagam; logins do dono, balcão e motoboy apagados; quem está em outra loja,
+o Master que excluiu e outro Master continuam; perfis, loja, endereço e pedidos apagados; outra loja intacta; dono sem perfil;
+Google falhando ao apagar logins = a loja continua e dá para tentar de novo; loja grande apaga os logins no fim.
+(O "painelMaster Error: Auth delete: 500" que aparece na tela é de propósito: é o teste da Google falhando.)
+Resultado em 19/12/2026: 18 de 18; em partes 20 de 20.

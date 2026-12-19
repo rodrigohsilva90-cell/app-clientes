@@ -845,7 +845,7 @@ function abrirExcluir(loja) {
       ${cabecalhoCfg('🗑', 'Excluir loja', esc(loja.nome))}
       <div class="cfg-rolagem">
       <p>Isso apaga <strong>de vez</strong> tudo da loja: cardápio, pedidos, clientes, caixa e fechamentos, equipe, motoboys, mesas, contas, relatórios, fotos e o endereço <strong>/${esc(loja.slug || '')}</strong>. <strong>Não tem como desfazer.</strong></p>
-      <p style="font-size:.9em;color:var(--text-muted)">Os logins (e-mail e senha) das pessoas não são apagados: quem entrar de novo verá que a conta não tem loja.</p>
+      <p style="font-size:.9em;color:var(--text-muted)">Os <strong>logins (e-mail e senha)</strong> do dono e da equipe desta loja <strong>também são apagados</strong>. Quem também trabalha em outra loja e o seu login de Master continuam.</p>
       ${loja.demo ? '' : '<div class="pedido-aviso">⚠ Esta loja já pertence a um cliente. O dono perde o acesso ao cardápio e ao painel.</div>'}
       <label>Para confirmar, digite: <strong>${esc(alvo)}</strong></label>
       <input name="conf" autocomplete="off" autocapitalize="none" />
@@ -878,7 +878,7 @@ function abrirExcluir(loja) {
       }
       lojas = lojas.filter(l => l.id !== loja.id);
       overlay.remove();
-      showToast('Loja excluída.');
+      showToast(`Loja excluída.${r && r.loginsApagados ? ` ${r.loginsApagados} login(s) apagado(s).` : ''}`, 6000);
       render();
     } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = '🗑 Excluir de vez'; }
   };

@@ -1808,7 +1808,7 @@ form.fc-modal > label:not(.gc-check) select, form.fc-modal > label:not(.gc-check
 .in-seg-p button { font-size: 13px; padding: 6px 12px; min-height: 34px; }
 /* Relatórios em tela cheia (Indicadores e os relatórios abertos pelo botão 📊 Relatórios) */
 .in-overlay, .gc-overlay.dp-tela-cheia { padding: 0; align-items: stretch; justify-content: stretch; overflow-y: auto; }
-.in-overlay > .in-janela, .gc-overlay.dp-tela-cheia > .card { max-width: none !important; width: 100% !important; min-height: 100%; max-height: none !important; margin: 0 !important; border-radius: 0; box-sizing: border-box; padding-left: max(16px, calc((100% - 1100px) / 2)) !important; padding-right: max(16px, calc((100% - 1100px) / 2)) !important; }
+.in-overlay > .in-janela, .gc-overlay.dp-tela-cheia > .card { max-width: none !important; width: 100% !important; min-height: 100%; max-height: none !important; margin: 0 !important; border-radius: 0; box-sizing: border-box; padding-left: max(16px, calc((100% - var(--larg-max, 1100px)) / 2)) !important; padding-right: max(16px, calc((100% - var(--larg-max, 1100px)) / 2)) !important; }
 .in-grade { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 .in-card .in-chip { white-space: normal; }
 .in-pagamentos b { white-space: nowrap; }
@@ -4654,6 +4654,60 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 :root[data-theme="dark"] .cp-origem.ativo { background: #14532D; }
 :root[data-theme="dark"] .cp-efeito { background: #1E293B; }
 
+/* 🖥 Computador de tela grande: o painel e os relatórios usam mais da largura (antes paravam em 1100px no meio).
+   A vitrine do cliente continua estreita (fica melhor para ler e comprar). */
+:root { --larg-max: 1100px; }
+@media (min-width: 1300px) { :root { --larg-max: 1560px; } }
+.app-container:has(#bc-nav) { max-width: var(--larg-max); }
+
+/* 🔔 Avisos no celular */
+.av-lista { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+.av-caixa { background: #F1F5F9; border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+.av-caixa ol { margin: 6px 0 0; padding-left: 18px; }
+.av-alerta { background: #FEF3C7; color: #78350F; }
+.av-ok { background: #DCFCE7; color: #14532D; }
+.av-chave { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
+:root[data-theme="dark"] .av-caixa { background: #1E293B; }
+:root[data-theme="dark"] .av-alerta { background: #422006; color: #FDE68A; }
+:root[data-theme="dark"] .av-ok { background: #14532D; color: #DCFCE7; }
+
+/* 🧾 Vendas do caixa (v234) */
+.bc-vcx { background: var(--surface, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 14px; padding: 12px 14px; margin: 10px 0 12px; }
+.bc-vcx-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bc-vcx-topo span { color: var(--text-muted, #6b7280); font-size: .92rem; }
+.bc-vcx-topo b { color: var(--text, #111); }
+.bc-vcx-caixas { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; }
+.bc-vcx-cx { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; padding: 8px 10px; border-radius: 10px; background: var(--bg-soft, #f5f6f8); min-width: 150px; }
+.bc-vcx-cx b { font-size: 1rem; }
+.bc-vcx-cx span, .bc-vcx-cx small { color: var(--text-muted, #6b7280); font-size: .82rem; }
+.bc-vcx-cx strong { grid-column: 1 / -1; font-size: 1.05rem; }
+.bc-vcx-cx small { grid-column: 1 / -1; }
+.bc-vcx-ult { list-style: none; margin: 6px 0 4px; padding: 0; }
+.bc-vcx-ult li { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; padding: 5px 0; border-top: 1px dashed var(--border, #e5e7eb); font-size: .9rem; }
+.bc-vcx-ult li span:first-child { color: var(--text-muted, #6b7280); }
+.bc-vcx-dica { color: var(--text-muted, #6b7280); font-size: .78rem; }
+
+/* 📦 Estoque: Entrada / Baixa (v234) */
+.es2-atalhos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 6px; }
+.es2-at { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; text-align: left; padding: 12px 14px; border-radius: 14px; border: 2px solid; background: var(--surface, #fff); cursor: pointer; font: inherit; color: inherit; min-height: 64px; }
+.es2-at span { grid-row: 1 / 3; font-size: 1.6rem; }
+.es2-at b { font-size: 1.08rem; }
+.es2-at small { color: var(--text-muted, #6b7280); }
+.es2-at-ent { border-color: #16a34a; } .es2-at-ent b { color: #15803d; }
+.es2-at-bx { border-color: #dc2626; } .es2-at-bx b { color: #b91c1c; }
+.es2-mov-l { display: block; font-weight: 600; margin: 12px 0 6px; }
+.es2-mov-sel { width: 100%; padding: 8px; border-radius: 10px; border: 1px solid var(--border, #d1d5db); font: inherit; background: var(--surface, #fff); color: inherit; }
+.es2-mov-qtd { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; }
+.es2-mov-qtd input { text-align: center; font-size: 1.3rem; font-weight: 700; padding: 8px; border-radius: 10px; border: 1px solid var(--border, #d1d5db); }
+.es2-mov-qtd .es2-b { font-size: 1.4rem; min-height: 48px; }
+.es2-mov-mot { display: grid; gap: 6px; }
+.es2-mov-mot label { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border, #e5e7eb); cursor: pointer; }
+.es2-mov-efeito { margin: 12px 0; min-height: 1.4em; }
+.es2-mov-ok { width: 100%; min-height: 50px; font-size: 1.05rem; }
+.es2-atalhos[hidden], .bc-vcx[hidden] { display: none; }
+.es2-mov-mot input[type="radio"] { width: auto; margin: 0; flex: 0 0 auto; }
+.es2-mov-sel[size] { padding: 4px; }
+.es2-mov-mot label { margin: 0; }
 /* Abertura do caixa com valor diferente do esperado (js/turno.js telaDivergenciaAbertura) */
 .ab-overlay { z-index: 100000; }
 .ab-card { max-width: 480px; width: 100%; margin: 0; max-height: 92vh; overflow-y: auto; }

@@ -793,6 +793,7 @@ async function criarPedidoSeguro(request, env) {
     }
     const final = criado && !cartaoOnline ? pedido : await fs.ler(caminho);
     const esperando = final?.status === 'aguardando_pagamento';
+    if (criado && final) await avisarDonoPedido(env, fs, lojaId, token, final, loja);
     return jsonResponse({ id: token, chave: final?.chaveAcomp || null, numeroPedido: final?.numeroPedido, totalCentavos: final?.totalCentavos, duplicado: !criado,
       aguardandoPix: esperando && final?.formaPagamento === 'pix' && final?.pagamentoOnline !== 'infinitepay', aguardandoCartao: esperando && final?.pagamentoOnline === 'cartao',
       ...respostaInfinitePay(final),
@@ -1711,6 +1712,7 @@ async function sincronizarPagamento(env, fs, lojaId, mpId) {
     const depois = pedido.agendadoPara ? 'agendado' : 'novo';
     await fs.atualizar(caminho, { status: depois, pagoEm: new Date(), pagamentoStatus: 'aprovado', pagamentoMpId: String(mpId),
       ...(doCartao ? { cartao: { ...pedido.cartao, pendente: false } } : {}) });
+    await avisarDonoPedido(env, fs, lojaId, pedidoId, { ...pedido, status: depois, pagamentoStatus: 'aprovado' });
     return { pedidoId, status: depois, pago: true };
   }
   if (pag.status === 'approved' && !valorOk && doCartao) {
@@ -1871,6 +1873,7 @@ async function sincronizarInfinitePay(env, fs, lojaId, pedidoId, transacao) {
   if (pedido.status === 'aguardando_pagamento') {
     const depois = pedido.agendadoPara ? 'agendado' : 'novo';
     await fs.atualizar(caminho, { status: depois, pagoEm: new Date(), pagamentoStatus: 'aprovado', formaPagamento: metodo, infinitePay: { ...ip, ...transacaoOk } });
+    await avisarDonoPedido(env, fs, lojaId, pedidoId, { ...pedido, status: depois, pagamentoStatus: 'aprovado' });
     return { pedidoId, status: depois, pago: true };
   }
   if (pedido.pagamentoStatus === 'aprovado') {
@@ -2987,6 +2990,24 @@ async function acertosMotoboy(request, env) {
       return jsonResponse({ lancamentos: lanc.map(l => ({ em: l.em, valorCentavos: Number(l.valorCentavos) || 0, origem: l.origem || null, mesa: l.mesa || null, entregas: l.entregas || null })) });
     }
     // 🔔 Aviso no celular do dono quando chega o dia de pagar a equipe (v202)
+    // 🛎️ Aviso de pedido novo (v234): liga/desliga só os pedidos (os aparelhos continuam recebendo o aviso de pagamento) e teste
+    if (corpo.acao === 'avisoDonoPedidos' || corpo.acao === 'avisoDonoTeste') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono recebe esse aviso.', 403);
+      const caminho = `avisosDono/${lojaId}`;
+      const doc = await fs.ler(caminho);
+      const lista = (doc && Array.isArray(doc.inscricoes) ? doc.inscricoes : []).filter(x => x && x.endpoint);
+      if (corpo.acao === 'avisoDonoPedidos') {
+        if (!doc) throw new ErroPedido('Ligue o aviso no celular primeiro.', 409);
+        await fs.atualizar(caminho, { pedidos: corpo.ativo !== false, atualizadoEm: new Date() });
+        return jsonResponse({ ok: true, pedidos: corpo.ativo !== false });
+      }
+      if (!lista.length) throw new ErroPedido('Nenhum aparelho com o aviso ligado.', 409);
+      if (!env.VAPID_PRIVATE_JWK) throw new ErroPedido('Notificações indisponíveis.', 503);
+      const slug = String((loja && loja.slug) || '');
+      let ok = 0;
+      for (const ins of lista) { const st = await enviarPush(env, ins, { title: '🛎️ Teste: pedido novo #00 · R$ 0,00', body: 'É assim que o aviso de pedido chega no seu celular.', url: `/${slug}/painel`, tag: 'teste-pedido', icon: `/${slug}/icone.svg` }, new URL(request.url).origin).catch(() => 0); if (st >= 200 && st < 300) ok++; }
+      return jsonResponse({ ok: true, enviados: ok, aparelhos: lista.length });
+    }
     if (corpo.acao === 'avisoDonoInscrever' || corpo.acao === 'avisoDonoSair' || corpo.acao === 'avisoDonoStatus') {
       if (papel !== 'dono') throw new ErroPedido('Só o dono recebe esse aviso.', 403);
       const caminho = `avisosDono/${lojaId}`;
@@ -2994,7 +3015,7 @@ async function acertosMotoboy(request, env) {
       const lista = (doc && Array.isArray(doc.inscricoes) ? doc.inscricoes : []).filter(x => x && x.endpoint);
       const ins = corpo.inscricao || {};
       const nova = { endpoint: String(ins.endpoint || ''), p256dh: String((ins.keys && ins.keys.p256dh) || ''), auth: String((ins.keys && ins.keys.auth) || '') };
-      if (corpo.acao === 'avisoDonoStatus') return jsonResponse({ ativo: lista.some(x => x.endpoint === nova.endpoint), aparelhos: lista.length });
+      if (corpo.acao === 'avisoDonoStatus') return jsonResponse({ ativo: lista.some(x => x.endpoint === nova.endpoint), aparelhos: lista.length, pedidos: !doc || doc.pedidos !== false });
       let resto = lista.filter(x => x.endpoint !== nova.endpoint);
       if (corpo.acao === 'avisoDonoInscrever') {
         if (!env.VAPID_PRIVATE_JWK) throw new ErroPedido('Notificações indisponíveis.', 503);
@@ -3004,7 +3025,7 @@ async function acertosMotoboy(request, env) {
       const dados = { lojaId, slug: String((loja && loja.slug) || ''), inscricoes: resto, atualizadoEm: new Date() };
       if (doc) await fs.atualizar(caminho, dados); else await fs.criarSeNaoExiste(caminho, dados);
       if (corpo.acao === 'avisoDonoInscrever') {
-        const st = await enviarPush(env, nova, { title: '🔔 Avisos de pagamento ligados', body: 'Você vai receber um aviso no dia de pagar a equipe.', url: `/${dados.slug}/painel`, tag: 'pagar-equipe', icon: `/${dados.slug}/icone.svg` }, new URL(request.url).origin).catch(() => 0);
+        const st = await enviarPush(env, nova, { title: '🔔 Avisos ligados neste aparelho', body: 'Você vai receber aviso de pedido novo, das encomendas do dia e do dia de pagar a equipe.', url: `/${dados.slug}/painel`, tag: 'pagar-equipe', icon: `/${dados.slug}/icone.svg` }, new URL(request.url).origin).catch(() => 0);
         return jsonResponse({ ok: true, teste: st });
       }
       return jsonResponse({ ok: true });
@@ -6002,6 +6023,43 @@ async function fimSuporte(fs, lojaId, sup, quem, evento) {
   if (sup && sup.modo === 'mexer') { try { await acessoSuporte(fs, lojaId, sup.masterUid, 0); } catch (e) { console.error('suporte acesso', e && e.message); } }
   try { await gravarLogPdv(fs, lojaId, { ...quem, acao: 'SUPORTE', detalhes: { evento, modo: (sup && sup.modo) || 'ver', telas: trilhaSuporte(sup || {}) } }); } catch (e) { console.error('log suporte', e && e.message); }
 }
+// 🔔 Aviso de PEDIDO NOVO no celular do dono (v234): para quem não fica com o painel aberto
+// (ex.: quem faz salgado por encomenda e só olha o celular). Usa os mesmos aparelhos do aviso de pagamento
+// (avisosDono/{loja}.inscricoes); o dono pode desligar só os pedidos (avisosDono.pedidos = false).
+// Nunca atrapalha o pedido: qualquer erro aqui só vai para o log.
+async function avisarDonoPedido(env, fs, lojaId, pedidoId, pedido, loja) {
+  try {
+    if (!env.VAPID_PRIVATE_JWK || !pedido || !['novo', 'agendado'].includes(pedido.status)) return 0;
+    const d = await fs.ler(`avisosDono/${lojaId}`);
+    const lista = (d && Array.isArray(d.inscricoes) ? d.inscricoes : []).filter(x => x && x.endpoint);
+    if (!lista.length || d.pedidos === false) return 0;
+    const lj = loja || await fs.ler(`lojas/${lojaId}`) || {};
+    const slug = String(lj.slug || d.slug || '');
+    const reais = (c) => 'R$ ' + ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
+    const nome = String(pedido.clienteNome || '').trim().split(/\s+/)[0].slice(0, 20);
+    const itens = (Array.isArray(pedido.itens) ? pedido.itens : []).slice(0, 3).map(i => `${Number(i.quantidade) || 1}x ${String(i.nome || 'item').slice(0, 30)}`).join(', ');
+    const pago = pedido.pagamentoStatus === 'aprovado' ? ' · pago' : '';
+    let quando = '';
+    const ag = msDe(pedido.agendadoPara);
+    if (pedido.status === 'agendado' && ag) {
+      quando = new Intl.DateTimeFormat('pt-BR', { timeZone: lj.fusoHorario || 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(ag));
+    }
+    const msg = {
+      title: pedido.status === 'agendado' ? `📅 Nova encomenda #${pedido.numeroPedido || ''} · ${reais(pedido.totalCentavos)}` : `🛎️ Pedido novo #${pedido.numeroPedido || ''} · ${reais(pedido.totalCentavos)}`,
+      body: [quando ? `Para ${quando}` : '', nome ? `${nome}${pedido.tipoEntrega === 'retirada' ? ' (retira)' : ' (entrega)'}` : '', itens].filter(Boolean).join(' · ').slice(0, 160) + pago,
+      url: `/${slug}/painel`, tag: `pedido-${pedidoId}`, icon: `/${slug}/icone.svg`
+    };
+    let enviados = 0;
+    const vivas = [];
+    for (const ins of lista) {
+      const st = await Promise.race([enviarPush(env, ins, msg, ORIGEM_SITE).catch(() => 0), new Promise(r => setTimeout(() => r(0), 4000))]);
+      if (st !== 404 && st !== 410) vivas.push(ins); // aparelho que saiu: tira da lista
+      if (st >= 200 && st < 300) enviados++;
+    }
+    if (vivas.length !== lista.length) await fs.atualizar(`avisosDono/${lojaId}`, { inscricoes: vivas });
+    return enviados;
+  } catch (err) { console.error('aviso pedido dono', err && err.message); return 0; }
+}
 // 💰 Aviso de pagamento da equipe: roda todo dia às 9h07 (Brasília). Só olha as lojas cujo dono ligou o aviso.
 const CRON_AVISO_PAGAMENTO = '7 12 * * *';
 const ORIGEM_SITE = 'https://delivery-pro.rodrigo-h-silva90.workers.dev';
@@ -6017,6 +6075,20 @@ async function avisarPagamentosEquipe(env, agora = new Date()) {
       const loja = await fs.ler(`lojas/${d.id}`);
       if (!loja) continue;
       const hoje = diaDaLoja(loja, agora);
+      // 📅 Encomendas de hoje (v234): um aviso de manhã com quantas e a que horas (quem faz por encomenda e não abre o painel)
+      if (d.pedidos !== false && d.ultimoResumoDia !== hoje) {
+        try {
+          const ag = (await fs.consultarIgual(`lojas/${d.id}`, 'pedidos', 'status', 'agendado', 200)).filter(p => p.agendadoDia === hoje)
+            .sort((a, b) => String(a.agendadoHora || '').localeCompare(String(b.agendadoHora || '')));
+          if (ag.length) {
+            const horas = ag.slice(0, 6).map(p => `${p.agendadoHora || '?'} ${String(p.clienteNome || '').split(/\s+/)[0].slice(0, 15)}`.trim()).join(' · ');
+            const msgE = { title: `📅 Hoje: ${ag.length} encomenda${ag.length > 1 ? 's' : ''}`, body: horas + (ag.length > 6 ? ` · e mais ${ag.length - 6}` : ''),
+              url: `/${loja.slug || d.slug || ''}/painel`, tag: 'encomendas-hoje', icon: `/${loja.slug || d.slug || ''}/icone.svg` };
+            for (const ins of lista) { const st = await enviarPush(env, ins, msgE, ORIGEM_SITE).catch(() => 0); if (st >= 200 && st < 300) enviados++; }
+          }
+          await fs.atualizar(`avisosDono/${d.id}`, { ultimoResumoDia: hoje });
+        } catch (err) { console.error('resumo encomendas', d.id, err && err.message); }
+      }
       if (d.ultimoAvisoDia === hoje) continue; // já avisou hoje
       const contas = await fs.listar(`lojas/${d.id}/equipeConta`);
       const devidas = contas.map(c => ({ c, venc: vencimentoCombinado(loja, c, agora) }))
@@ -6736,6 +6808,19 @@ async function firestore(env) {
       if (!resp.ok) throw new Error(`Auth lookup: ${resp.status} ${await resp.text()}`);
       const r = await resp.json();
       return r.users && r.users[0] ? r.users[0].localId : null;
+    },
+    // Apaga logins (e-mail e senha) de vez. Até 1000 por vez. Devolve quantos a Google não conseguiu apagar.
+    async apagarLogins(uids) {
+      let falhas = 0;
+      for (let i = 0; i < uids.length; i += 1000) {
+        const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts:batchDelete`, {
+          method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ localIds: uids.slice(i, i + 1000), force: true })
+        });
+        const r = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(`Auth delete: ${resp.status} ${JSON.stringify(r)}`);
+        falhas += (r.errors || []).length;
+      }
+      return falhas;
     },
     async criarLogin(email, senha, nome) {
       const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts`, {
@@ -8970,16 +9055,31 @@ async function painelMaster(request, env) {
       const { caminhos, completo } = await caminhosDaLoja(fs, lojaId, EXCLUIR_MAX_DOCS);
       const pessoas = new Set();
       for (const c of caminhos) { const m = /^lojas\/[^/]+\/(equipe|entregadores)\/([^/]+)$/.exec(c); if (m) pessoas.add(m[2]); }
+      if (loja.donoUid) pessoas.add(String(loja.donoUid));
+      // Login (e-mail e senha) de quem trabalhava SÓ nesta loja também é apagado (pedido do dono, 19/12/2026).
+      // Nunca o do Master nem o de quem está em outra loja. A lista fica guardada na loja, porque a equipe
+      // pode ser apagada numa parte e os logins só saem na última (loja grande apaga em partes).
+      const masters = new Set(String(env.MASTER_UIDS || '').split(',').map(x => x.trim()).filter(Boolean));
+      const logins = new Set(Array.isArray(loja.loginsParaApagar) ? loja.loginsParaApagar : []);
       // Perfil de quem trabalhava só nesta loja deixa de apontar para ela
       for (const uid of pessoas) {
-        if (uid === usuario.sub) continue;
+        if (uid === usuario.sub || masters.has(uid)) continue;
         const perfil = await fs.ler(`usuarios/${uid}`);
-        if (perfil && perfil.lojaId === lojaId) caminhos.push(`usuarios/${uid}`);
+        if (perfil && perfil.lojaId === lojaId) { caminhos.push(`usuarios/${uid}`); logins.add(uid); }
+        else if (!perfil && uid === String(loja.donoUid || '')) logins.add(uid);
       }
+      if (!completo && logins.size) await fs.atualizar(`lojas/${lojaId}`, { loginsParaApagar: [...logins].slice(0, 2000) });
       // Só na última parte: o endereço, o suporte, os avisos ao dono e a própria loja (assim dá para continuar se parar no meio)
       if (completo) {
         if (slug) caminhos.push(`slugs/${slug}`);
         caminhos.push(`suporte/${lojaId}`, `avisosDono/${lojaId}`, `lojas/${lojaId}`);
+      }
+      // Logins primeiro (se a Google falhar, a loja continua lá e dá para tentar de novo)
+      let loginsApagados = 0;
+      if (completo && logins.size) {
+        const lista = [...logins].filter(uid => uid !== usuario.sub && !masters.has(uid));
+        const falhas = await fs.apagarLogins(lista);
+        loginsApagados = lista.length - falhas;
       }
       for (let i = 0; i < caminhos.length; i += 450) await fs.apagar(caminhos.slice(i, i + 450));
       if (!completo) return jsonResponse({ ok: true, apagados: caminhos.length, terminou: false });
@@ -9003,7 +9103,7 @@ async function painelMaster(request, env) {
           await caches.default.delete(new Request(`https://cache-interno.delivery-pro/vitrine/${slug}`));
         } catch (_) {}
       }
-      return jsonResponse({ ok: true, apagados: caminhos.length, terminou: true });
+      return jsonResponse({ ok: true, apagados: caminhos.length, terminou: true, loginsApagados });
     }
 
     // Entrega a loja de demonstração ao cliente: cria (ou usa) o login dele, passa a ser o dono
