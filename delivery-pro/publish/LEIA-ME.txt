@@ -1416,5 +1416,6 @@ v236 (19/12/2026 23:16 UTC, sessão "app pizzaria", o dono pediu "Publicar v236"
   Antes de publicar: conferido no ar Worker 243 (fc8201e6…) com sha b13a6a391130862a… = repositório.
   Worker versão 244 (55f2502a-2120-4c8b-b7fb-f3cb4020ccdb, implantação ba2c5024-d474-4dae-b58d-8853ceabaad1), worker.js sha b783af9bc625303c…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v236, master.js igual, /, /api/health e lojas abrem.
-  Pendente: 8 logins sem loja que sobraram da Pizzacome (excluída antes desta versão); só apagar com o "sim" e a senha do dono.
+  19/12/2026 23:2x UTC: os 8 logins sem loja que sobraram da Pizzacome foram apagados (o dono disse "Apagar os 8" e a senha conferiu;
+  antes conferido: nenhum tinha perfil nem estava em equipe/entregadores de loja, nenhum era Master).
   Voltar: Worker versão 243 (fc8201e6-3b26-4e10-80cd-981914aabefb).
