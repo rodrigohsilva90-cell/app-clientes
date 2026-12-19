@@ -1407,3 +1407,14 @@ v235 (19/12/2026 23:07 UTC, sessão "app pizzaria", o dono pediu "Publicar v235"
   endereço e fotos apagados; o dono confirmou que excluiu pelo Master, de propósito).
   Aviso no celular NÃO testado num celular de verdade.
   Voltar: Worker versão 242 (289686c3-74ba-47bf-9bac-b2aac86a658c).
+
+v236 (19/12/2026 23:16 UTC, sessão "app pizzaria", o dono pediu "Publicar v236"):
+  "Excluir loja" do Master apaga também os logins (e-mail e senha) do dono e da equipe que só trabalhavam naquela loja
+  (pedido do dono). Nunca o do Master (MASTER_UIDS) nem o de quem tem perfil em outra loja. Loja grande: a lista fica em
+  lojas/{id}.loginsParaApagar e os logins saem na última parte, antes de apagar a loja. Muda worker/index.js e js/master.js.
+  sw.js delivery-pro-v236. Regras do Firestore: nada muda. Teste: testes/excluir-loja 18/18 e em partes 20/20.
+  Antes de publicar: conferido no ar Worker 243 (fc8201e6…) com sha b13a6a391130862a… = repositório.
+  Worker versão 244 (55f2502a-2120-4c8b-b7fb-f3cb4020ccdb, implantação ba2c5024-d474-4dae-b58d-8853ceabaad1), worker.js sha b783af9bc625303c…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v236, master.js igual, /, /api/health e lojas abrem.
+  Pendente: 8 logins sem loja que sobraram da Pizzacome (excluída antes desta versão); só apagar com o "sim" e a senha do dono.
+  Voltar: Worker versão 243 (fc8201e6-3b26-4e10-80cd-981914aabefb).
