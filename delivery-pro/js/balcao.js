@@ -45,7 +45,7 @@ let trocoDepoisDeAbrir = 0; // pediu troco com o caixa fechado: abre a tela do t
 let papel = null;
 
 const MIN_ALERTA = 5;     // pedido novo sem aceite: alerta e campainha repetindo
-const MIN_CANCELAR = 15;  // pedido novo sem aceite: cancelado automaticamente
+const MIN_CANCELAR = 15;  // pedido novo sem aceite: aparece o botão grande de cancelar (não cancela sozinho)
 // Pedido pago por Pix só chega ao balcão depois de pago: o relógio conta a partir do pagamento
 const inicioDoPedido = (p) => (p.agendaLiberadaEm?.toMillis ? p.agendaLiberadaEm.toMillis() : p.pagoEm?.toMillis ? p.pagoEm.toMillis() : p.criadoEm?.toMillis ? p.criadoEm.toMillis() : null);
 const minutosDesde = (p) => (inicioDoPedido(p) ? (Date.now() - inicioDoPedido(p)) / 60000 : 0);
@@ -568,7 +568,7 @@ function avisarPedidoSemSom() {
 }
 function limparTituloPedido() { if (tituloSemAviso) { document.title = tituloSemAviso; tituloSemAviso = ''; } }
 
-// Cão de guarda: alerta com 5 min sem aceite e cancela com 15 min
+// Cão de guarda: alerta com 5 min sem aceite (bipe e aviso); com 15 min o cartão mostra "Cancelar pedido"
 function iniciarCaoDeGuarda() {
   let tique = 0;
   setInterval(async () => {
@@ -576,20 +576,7 @@ function iniciarCaoDeGuarda() {
     const novos = ultimosPedidos.filter(p => p.status === 'novo' && p.criadoEm?.toMillis);
     const atrasados = novos.filter(p => minutosDesde(p) >= MIN_ALERTA);
     if (atrasados.length && campainhaAtiva && tique % 2 === 0) tocarBipeCampainha(); // a cada ~30 s
-    // Pedido já PAGO (Pix) nunca é cancelado sozinho: o cliente perderia o dinheiro. Só alerta.
-    for (const p of novos.filter(p => minutosDesde(p) >= MIN_CANCELAR && p.pagamentoStatus !== 'aprovado')) {
-      try {
-        await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
-          status: 'cancelado',
-          motivoCancelamento: `Sem aceite em ${MIN_CANCELAR} minutos (cancelado automaticamente)`,
-          canceladoEm: serverTimestamp(),
-          atualizadoEm: serverTimestamp()
-        });
-        avisarCliente(p.id);
-        devolverEstoque(p.id);
-        showToast(`Pedido #${p.numeroPedido || ''} cancelado: ficou ${MIN_CANCELAR} min sem aceite.`, 6000);
-      } catch (err) { console.error(err); }
-    }
+    // Não cancela mais sozinho (o cliente pode já ter pago no Pix combinado): com 15 min o cartão mostra o botão de cancelar.
     renderizarColunas(); // atualiza os minutos nos cartões
     atualizarStatusLoja();
   }, 15000);
@@ -1038,6 +1025,54 @@ function renderizarConcluidos() {
 // Pedidos com "Ver detalhes" aberto (continuam abertos quando a lista atualiza)
 const cardsAbertos = new Set();
 
+// Janela para recusar/cancelar um pedido novo: motivos prontos (um toque) ou escrito. Devolve o motivo ou null.
+const MOTIVOS_RECUSA = [
+  ['🚫', 'Loja sem condições de atender agora'],
+  ['📍', 'Endereço fora da área de entrega'],
+  ['📦', 'Produto em falta'],
+  ['❓', 'Pedido suspeito ou trote'],
+  ['📵', 'Não conseguimos falar com o cliente']
+];
+function escolherMotivoRecusa(p, { pago = false, pixCombinado = false, atrasado = false } = {}) {
+  return new Promise((resolver) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <div class="card fc-modal rc-modal" role="dialog" aria-modal="true" aria-labelledby="rc-tit">
+        <div class="fc-cab">
+          <span class="fc-ic fc-ic-verm" aria-hidden="true">✕</span>
+          <div><h3 id="rc-tit">${atrasado ? 'Cancelar' : 'Recusar'} o pedido #${esc(p.numeroPedido || '')}?</h3>
+          <small>O cliente verá que o pedido foi cancelado e o motivo.</small></div>
+          <button type="button" class="fc-xr" data-rc-voltar aria-label="Voltar">✕</button>
+        </div>
+        ${pago ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU no Pix.</strong> Depois de cancelar, devolva o dinheiro pelo seu banco. O pedido fica em Relatórios → ⚠️ Exceções → "Pix a devolver" até você marcar como devolvido.</div>' : ''}
+        ${pixCombinado ? '<div class="pedido-aviso">🛡️ Pix combinado: confira no extrato da sua conta se o cliente já mandou o Pix. Se mandou, devolva o dinheiro a ele.</div>' : ''}
+        <p class="rc-sub">Escolha o motivo:</p>
+        <div class="rc-motivos">
+          ${MOTIVOS_RECUSA.map(([ic, t], i) => `<button type="button" class="btn-outline rc-motivo" data-rc="${i}">${ic} ${esc(t)}</button>`).join('')}
+          <button type="button" class="btn-outline rc-motivo" data-rc-outro>✏️ Outro motivo (escrever)</button>
+        </div>
+        <div class="rc-outro" hidden>
+          <input type="text" maxlength="120" placeholder="Escreva o motivo" data-rc-texto>
+          <button type="button" class="btn-danger" data-rc-ok>Cancelar o pedido</button>
+        </div>
+        <button type="button" class="btn-outline-sm rc-voltar" data-rc-voltar>Voltar (não cancelar)</button>
+      </div>`;
+    const fechar = (v) => { overlay.remove(); document.removeEventListener('keydown', tecla); resolver(v); };
+    const tecla = (ev) => { if (ev.key === 'Escape') fechar(null); };
+    document.addEventListener('keydown', tecla);
+    overlay.addEventListener('click', (ev) => { if (ev.target === overlay) fechar(null); });
+    overlay.querySelectorAll('[data-rc-voltar]').forEach(b => b.addEventListener('click', () => fechar(null)));
+    overlay.querySelectorAll('[data-rc]').forEach(b => b.addEventListener('click', () => fechar(MOTIVOS_RECUSA[Number(b.dataset.rc)][1])));
+    const caixaOutro = overlay.querySelector('.rc-outro'), txt = overlay.querySelector('[data-rc-texto]');
+    overlay.querySelector('[data-rc-outro]').addEventListener('click', () => { caixaOutro.hidden = false; txt.focus(); });
+    const confirmarOutro = () => { const v = txt.value.trim(); if (!v) { txt.focus(); showToast('Escreva o motivo.'); return; } fechar(v); };
+    overlay.querySelector('[data-rc-ok]').addEventListener('click', confirmarOutro);
+    txt.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') confirmarOutro(); });
+    document.body.appendChild(overlay);
+  });
+}
+
 function criarCardPedidoBalcao(p) {
   const div = document.createElement('div');
   const minutos = Math.floor(minutosDesde(p));
@@ -1058,7 +1093,9 @@ function criarCardPedidoBalcao(p) {
   let principal = '';
   let secundarios = '';
   if (p.status === 'novo') {
-    principal = `<div class="pc-acoes"><button class="btn-primary pc2-aceitar" data-next="preparo">✓ Aceitar</button><button class="btn-outline-sm gc-perigo" data-recusar="1">Recusar</button></div>`;
+    principal = minutos >= MIN_CANCELAR
+      ? `<div class="pc-acoes"><button class="btn-primary pc2-aceitar" data-next="preparo">✓ Aceitar</button><button class="btn-danger pc2-cancelar-atraso" data-recusar="1">✕ Cancelar pedido</button></div>`
+      : `<div class="pc-acoes"><button class="btn-primary pc2-aceitar" data-next="preparo">✓ Aceitar</button><button class="btn-outline-sm gc-perigo" data-recusar="1">Recusar</button></div>`;
   } else if (p.status === 'preparo') {
     if (p.tipoEntrega === 'retirada') principal = `<button class="btn-primary" data-next="concluido">✅ Cliente retirou</button>`;
     else if (p.liberadoEm) {
@@ -1083,8 +1120,9 @@ function criarCardPedidoBalcao(p) {
 
   // Situação em uma linha (só a que vale agora)
   const situacao = chegou ? '<div class="pedido-chegou">🙋 <strong>O cliente chegou no balcão!</strong> Entregue o pedido.</div>'
-    : p.status === 'novo' && minutos >= MIN_ALERTA && pagoOk ? `<div class="pedido-aviso">⚠️ Cliente JÁ PAGOU e espera aceite há ${minutos} min. Aceite agora (pedido pago não é cancelado sozinho).</div>`
-    : p.status === 'novo' && minutos >= MIN_ALERTA ? `<div class="pedido-aviso">⚠️ Aguardando aceite há ${minutos} min — cancela sozinho com ${MIN_CANCELAR} min</div>`
+    : p.status === 'novo' && minutos >= MIN_ALERTA && pagoOk ? `<div class="pedido-aviso">⚠️ Cliente JÁ PAGOU e espera aceite há ${minutos} min. Aceite agora.</div>`
+    : p.status === 'novo' && minutos >= MIN_CANCELAR ? `<div class="pedido-aviso">⏰ ${minutos} min sem resposta: o cliente está esperando. Aceite ou cancele o pedido.</div>`
+    : p.status === 'novo' && minutos >= MIN_ALERTA ? `<div class="pedido-aviso">⚠️ Aguardando aceite há ${minutos} min. Aceite o pedido ou recuse.</div>`
     : p.status === 'entrega' && p.tentativaAusente ? `<div class="pedido-aviso">📵 Cliente não atendeu o motoboy${Number.isFinite(p.tentativaAusente.esperaMin) ? ` (esperou ${p.tentativaAusente.esperaMin} min na porta)` : ''}. ${p.clienteWhatsapp ? `<a href="https://wa.me/55${esc(String(p.clienteWhatsapp).replace(/\D/g, '').replace(/^55/, ''))}" target="_blank" rel="noopener">📲 Chamar o cliente</a>` : 'Ligue para o cliente.'}</div>`
     : naBagNaLoja ? `<div class="pedido-na-cozinha">🏪 Com ${esc(p.motoboyNome || 'o motoboy')}, ainda na loja</div>`
     : p.status === 'entrega' ? `<div class="pc-linha">🛵 Com <strong>${esc(p.motoboyNome || (p.motoboyId ? 'entregador (app)' : 'sem entregador'))}</strong>${p.entregaPropria ? ' · entrega própria' : ''}</div>`
@@ -1181,18 +1219,23 @@ function criarCardPedidoBalcao(p) {
   div.querySelector('[data-cancelar-rota]')?.addEventListener('click', () => cancelarEmRota(p));
   div.querySelector('[data-cancelar-aceito]')?.addEventListener('click', () => cancelarAceito(p));
   div.querySelector('[data-avisar]')?.addEventListener('click', () => marcarAvisado(p));
-  div.querySelector('[data-recusar]')?.addEventListener('click', async () => {
-    const motivo = prompt('Motivo da recusa (o cliente verá que o pedido foi cancelado):', 'Loja sem condições de atender agora');
+  div.querySelector('[data-recusar]')?.addEventListener('click', async (e) => {
+    const pago = p.pagamentoStatus === 'aprovado';
+    const pixCombinado = p.formaPagamento === 'pix' && !pago;
+    const motivo = await escolherMotivoRecusa(p, { pago, pixCombinado, atrasado: minutosDesde(p) >= MIN_CANCELAR });
     if (motivo === null) return;
-    await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
-      status: 'cancelado',
-      motivoCancelamento: motivo.trim().slice(0, 120) || 'Recusado pela loja',
-      canceladoEm: serverTimestamp(),
-      atualizadoEm: serverTimestamp()
-    });
-    avisarCliente(p.id);
-    devolverEstoque(p.id);
-    showToast(`Pedido #${p.numeroPedido || ''} recusado.`);
+    e.target.disabled = true;
+    try {
+      await updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), {
+        status: 'cancelado',
+        motivoCancelamento: motivo.trim().slice(0, 120) || 'Recusado pela loja',
+        canceladoEm: serverTimestamp(),
+        atualizadoEm: serverTimestamp()
+      });
+      avisarCliente(p.id);
+      devolverEstoque(p.id);
+      showToast(pago ? `Pedido #${p.numeroPedido || ''} cancelado. Devolva o Pix ao cliente (Relatórios → ⚠️ Exceções → Pix a devolver).` : `Pedido #${p.numeroPedido || ''} cancelado.`, pago ? 8000 : 3000);
+    } catch (err) { console.error(err); e.target.disabled = false; showToast('Não foi possível cancelar agora. Tente de novo.'); }
   });
 
   // Liberar: o pedido vai para a lista dos motoboys e cada um escolhe se pega (o app sugere o que combina com a rota)

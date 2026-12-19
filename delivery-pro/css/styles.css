@@ -4457,3 +4457,15 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .rl-tabela { border-collapse: collapse; }
 .rl-tabela th, .rl-tabela td { padding: 6px 8px; border-bottom: 1px solid #e5e7eb; text-align: right; white-space: nowrap; }
 .rl-tabela th:first-child, .rl-tabela td:first-child { text-align: left; }
+
+/* Recusar/cancelar pedido novo (balcão) */
+.btn-danger { background: var(--danger); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 800; cursor: pointer; }
+.btn-danger:disabled { opacity: .6; }
+.pc2-cancelar-atraso { flex: 1; }
+.rc-modal .pedido-aviso { margin: 10px 0 0; }
+.rc-sub { margin: 12px 0 6px; font-weight: 700; }
+.rc-motivos { display: grid; gap: 8px; }
+.rc-motivo { text-align: left; padding: 12px; font-size: 15px; width: 100%; }
+.rc-outro { display: grid; gap: 8px; margin-top: 10px; }
+.rc-outro[hidden] { display: none; }
+.rc-voltar { margin-top: 12px; width: 100%; }
