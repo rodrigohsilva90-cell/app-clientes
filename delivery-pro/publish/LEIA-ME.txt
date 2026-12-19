@@ -1283,3 +1283,15 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v225, /pizzacome abre,
   banner-cupom.js, config-marketing.js, styles.css e importar-cardapio.js iguais ao repositório.
   Voltar: Worker versão 232 (b73b9638-d34b-4024-9fa1-d9df931c82ee).
+
+- 19/12/2026: v226 publicada (a pedido do dono: "Publicar v226") = MURAL DE AVISOS NO PAINEL (sessão app pizzaria).
+  Novo js/mural.js + rota /api/mural (ver, recado, tirar). No computador: coluna estreita à direita dos botões Caixa/Loja; no celular: uma linha que abre e fecha.
+  Dono e gerente veem os avisos do dia: motoboy encerrou o turno (falta acerto), acerto feito, caixas abertos, caixa fechado (bateu / faltou / sobrou /
+  sem contagem / conferência do servidor não bateu), garçom nas mesas, mesas abertas, contas a pagar vencendo (só dono), pagar a equipe (só dono).
+  Recados: só o dono escreve (até 200 letras, até 15 ativos, vale hoje / amanhã / 7 dias / até tirar); aparecem para toda a equipe (painel, cozinha, garçom).
+  "Tirar" só esconde (fica guardado). Recados em lojas/{l}/mural, só o servidor lê e grava. Regras do Firestore: nada muda.
+  Testes: mural servidor 44/44, cartão online 37/37. NÃO testado num celular de verdade.
+  Worker versão 234 (3fcd33db-5554-419a-b24e-2dcfad551b69, implantação 08f8623a-191b-4549-992c-dec8e7d4e7f7), worker.js sha 6e20eb2555b584d8…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v226, /pizzacome abre,
+  mural.js, balcao.js, kds.js, garcom.js e styles.css iguais ao repositório.
+  Voltar: Worker versão 233 (c220916a-1432-400b-bad3-0b10fc091b49).
