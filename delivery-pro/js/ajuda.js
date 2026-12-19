@@ -66,7 +66,7 @@ const SECOES = [
     <p>A tela de pedidos pode ficar aberta em vários aparelhos ao mesmo tempo; todos veem os mesmos pedidos na hora.</p>` },
   { id: 'caixa', icone: '💰', titulo: 'Caixa e PDV', html: `
     <p><b>Abrir o caixa:</b> toque em <b>Abrir caixa</b> e informe o dinheiro de troco na gaveta. O sistema sugere o valor que o último fechamento deixou; se for diferente, o dono recebe um aviso. Quando um funcionário do caixa entra com a senha e o caixa está fechado, ele abre sozinho com o valor que ficou na gaveta.</p>
-    <p><b>PDV (caixa do balcão):</b> busca por nome ou código de barras, pagamento misto, recibo e atalhos (F2 busca, F4 pagamento, F10 conclui a venda).</p>
+    <p><b>PDV (caixa do balcão):</b> busca por nome ou código de barras, pagamento misto, recibo e atalhos: segure Alt e aperte o número (Alt+2 busca, Alt+4 pagamento, Alt+Enter conclui a venda). As teclas F2, F4 e F10 também valem num teclado comum; no notebook elas costumam ser do Windows.</p>
     <p><b>Vários caixas:</b> cada aparelho que abre o PDV vira um caixa (CX1, CX2...), com operador, dinheiro e fechamento próprios. O Essencial tem 1 caixa; o Pro, até 8.</p>
     <ul>
       <li>A mesma pessoa não abre dois caixas ao mesmo tempo.</li>
