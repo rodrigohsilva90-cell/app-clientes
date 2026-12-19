@@ -1,4 +1,4 @@
-import { db, auth, formatarCentavos, showToast, esc, WORKER_API_URL } from './config.js';
+import { db, auth, formatarCentavos, showToast, esc, WORKER_API_URL, deDadosDoPacote } from './config.js';
 import { AppState } from './router.js';
 import { montarItem, ofertaDoDia, opcaoPausada, semOpcaoParaPedir } from './cardapio.js';
 import { avisoCompraSegura } from './ui.js';
@@ -143,7 +143,14 @@ export async function iniciarVitrine() {
   // Esqueleto enquanto o cardápio chega (no 4G fraco a tela não fica em branco)
   root.innerHTML = `<div class="sk-capa"></div><div class="sk-linha" style="width:60%"></div><div class="sk-linha" style="width:40%"></div>${'<div class="sk-card"><div class="sk-foto"></div><div style="flex:1"><div class="sk-linha"></div><div class="sk-linha" style="width:70%"></div></div></div>'.repeat(4)}`;
   // Cardápio (documento único) e aberto/fechado buscados ao mesmo tempo (abre mais rápido)
-  const [cardapioSnap, estadoLoja, extraLoja] = await Promise.all([
+  // ⚡ Se o servidor já mandou o pacote (loja + cardápio + aberto/fechado + marketing), usa ele direto
+  const pac = AppState.pacoteVitrine && AppState.pacoteVitrine.lojaId === AppState.lojaId ? AppState.pacoteVitrine : null;
+  AppState.pacoteVitrine = null;
+  const [cardapioSnap, estadoLoja, extraLoja] = pac ? [
+    { exists: () => Boolean(pac.cardapio), data: () => deDadosDoPacote(pac.cardapio) },
+    pac.estado ? deDadosDoPacote(pac.estado) : null,
+    pac.extra || {}
+  ] : await Promise.all([
     getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo')),
     getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'estado')).then(e => (e.exists() ? e.data() : null)).catch(() => null),
     buscarExtra(AppState.slug)

@@ -1,4 +1,4 @@
-import { auth, db, showToast, lerRapido, esc } from './config.js';
+import { auth, db, showToast, lerRapido, esc, pacoteVitrine, deDadosDoPacote } from './config.js';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 // Cada tela baixa só o código dela (o cliente não precisa baixar o painel do balcão, do motoboy ou do Master)
@@ -199,7 +199,11 @@ async function resolverRota() {
       AppState.lojaId = slugSnap.data().lojaId;
     }
     const equipeRapido = ['painel', 'cozinha', 'motoboy', 'pdv', 'garcom'].includes(subRota);
-    const lojaSnap = equipeRapido
+    // ⚡ Vitrine: usa o pacote que o servidor já mandou (loja + cardápio), sem abrir a conexão com o Firebase
+    const pacote = subRota === 'vitrine' ? await pacoteVitrine(slug) : null;
+    const lojaDoPacote = pacote && pacote.lojaId === AppState.lojaId ? deDadosDoPacote(pacote.loja) : null;
+    AppState.pacoteVitrine = lojaDoPacote ? pacote : null;
+    const lojaSnap = lojaDoPacote ? { exists: () => true, data: () => lojaDoPacote } : equipeRapido
       ? await lerRapido(doc(db, 'lojas', AppState.lojaId), (novo) => setTimeout(() => {
           if (!novo.exists() || !AppState.lojaDados || AppState.lojaDados.id !== AppState.lojaId) return;
           const antes = AppState.lojaDados;

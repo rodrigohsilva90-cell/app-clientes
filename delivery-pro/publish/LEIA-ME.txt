@@ -1119,3 +1119,33 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v210, motoboy.js novo servido em rhdelivery.com.br.
   Não testado num celular de verdade.
   Voltar: Worker versão 217 (84afd356-1fd6-4f48-ac08-99bb3ad8489b); as regras continuam as da v209.
+- 18/12/2026 ~23:30 UTC: v211 publicada (a pedido do dono "Publicar v211") = login com Google pelo próprio rhdelivery.com.br (no celular não entrava:
+  a janela do Google vinha de delivery-pro-38f75.firebaseapp.com e os celulares bloqueiam a conversa entre endereços diferentes).
+  worker/index.js: /__/auth/* e /__/firebase/* são repassados para delivery-pro-38f75.firebaseapp.com (repassarLoginFirebase, sem cookies).
+  js/config.js: authDomain = 'rhdelivery.com.br' quando o site é aberto no rhdelivery.com.br; nos outros endereços continua o do Firebase.
+  sw.js: não intercepta /__/; cache do app v211.
+  Feito pelo dono antes: Firebase > Domínios autorizados + rhdelivery.com.br; Google Cloud (projeto delivery-pro-38f75) > Clients > Web client:
+  origem https://rhdelivery.com.br e redirecionamento https://rhdelivery.com.br/__/auth/handler (conferido: o Google aceita).
+  Primeira tentativa (como "v210") barrada pela conferência: a outra sessão tinha publicado a v210 (mapa do motoboy, Worker 218). Juntei por cima dela.
+  Worker versão 219 (955f7a8c-5b25-494f-ac94-5af74bef013d, implantação 19dd6dc6-9bc6-4fed-b3d5-5f58f44d295b), worker.js sha accd6411f9b7c823…
+  Conferido: sha no ar = repositório, 9 bindings, crons iguais, health/pizzacome 200 nos dois endereços, /__/auth/handler e iframe 200,
+  sw.js v211, config.js igual; a janela do Google abre como "continuar em rhdelivery.com.br". Regras do Firestore NÃO mudaram.
+  Voltar: Worker versão 218 (ff9f7f3c-b587-490f-8c75-a491519a6197).
+- 19/12/2026 ~00:30 UTC: v212 publicada (a pedido do dono "Publicar v212") = loja abre mais rápido.
+  worker/index.js: GET /api/vitrine?slug= devolve num pacote só a loja, o cardápio (publico/cardapio_completo), o aberto/fechado (publico/estado)
+  e o resumo do marketing (extraDaLoja, o mesmo de /api/loja-extra), com as datas marcadas {__ts} e locais {__geo}. Guarda 15 s (memória + caches.default).
+  Só documentos que já eram públicos pelas regras (lojas get, publico read); o preço e o aberto/fechado continuam conferidos no servidor ao receber o pedido.
+  A página /<slug> (só a vitrine, não painel/motoboy/etc.) ganha um <script> no começo do <head> que já começa a buscar o pacote (comPacoteAdiantado).
+  js/config.js: pacoteVitrine(slug) (espera até 4 s) e deDadosDoPacote (volta para Timestamp/GeoPoint). js/router.js e js/vitrine.js usam o pacote;
+  sem pacote (erro, loja diferente), buscam no Firebase como antes. Cache do app v212.
+  Teste antes (cópia local do servidor lendo só o que é público, celular simulado): preços em 2,3 s (antes 7,1 s) no 4G bom e 2,5 s (antes 6,7 s) no fraco,
+  mesmo conteúdo na tela, sacola funciona, e com o pacote falhando a página abre do jeito antigo.
+  Worker versão 220 (7258582c-08df-4400-b32e-59703cf5ec48, implantação 27a0cda1-09fb-44af-849c-3210c9363640), worker.js sha 7db03b23298710d2…
+  Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/página inicial/pizzacome/painel 200 nos dois endereços, login /__/auth 200,
+  sw.js v212, config/router/vitrine iguais ao repositório, /api/vitrine com 19 produtos. Medido no ar: pizzacome em 2,3 s no 4G bom, 4,9 s no 4G fraco.
+  Regras do Firestore NÃO mudaram. Voltar: Worker versão 219 (955f7a8c-5b25-494f-ac94-5af74bef013d).
+- 19/12/2026 ~01:00 UTC: pedido pelo site rhdelivery.com.br travava em "aguarde a verificação de segurança": o anti-trote (Turnstile, widget "delivery-pro",
+  sitekey 0x4AAAAAAGStqKbAfuauNSkG) só aceitava delivery-pro.rodrigo-h-silva90.workers.dev (erro 110200 no endereço novo).
+  Corrigido na Cloudflare (Turnstile > delivery-pro > domínios): + rhdelivery.com.br (vale também para <loja>.rhdelivery.com.br). Código do Worker NÃO mudou.
+  Conferido: endereço fora da lista dá 110200 na hora; rhdelivery.com.br não dá mais. Ao trocar ou somar domínio no futuro: lembrar do Turnstile,
+  do Firebase (Domínios autorizados) e do Google Cloud (OAuth: origem + /__/auth/handler).
