@@ -112,23 +112,41 @@ function htmlRecados(recados, podeTirar) {
  * @param {HTMLElement} el
  * @param {{ dono: boolean, abrir: Record<string, () => void> }} opcoes
  */
-export function montarMural(el, { dono = false, abrir = {} } = {}) {
+export function montarMural(el, { dono = false, abrir = {}, modo = 'cartao' } = {}) {
   if (!el) return () => {};
   let todos = false;
+  // 'lado' (computador): coluna ao lado dos botões, mostra tudo com rolagem
+  // 'recolhivel' (celular): uma linha "📌 Mural de avisos (N) ▾" que abre ao tocar (lembra neste aparelho)
+  const chaveAberto = `dp_mural_aberto_${AppState.lojaId}`;
+  let aberto = modo !== 'recolhivel';
+  if (modo === 'recolhivel') { try { aberto = localStorage.getItem(chaveAberto) === '1'; } catch (_) {} }
   let dados = { recados: [], eventos: [] };
   let falhou = false;
   let parado = false;
 
   const desenhar = () => {
     const ev = dados.eventos || [];
-    const visiveis = todos ? ev : ev.slice(0, mostrar());
+    const visiveis = todos || modo === 'lado' ? ev : ev.slice(0, mostrar());
     const atencao = ev.filter(e => e.nivel === 'atencao').length;
     el.classList.remove('hidden');
+    marcarPai(el, true);
+    el.classList.toggle('mu-fechado', !aberto);
+    const titulo = `📌 Mural de avisos ${atencao ? `<b class="mu-badge" title="Pedem atenção">${atencao}</b>` : ''}`;
+    const nRecados = (dados.recados || []).length;
+    const previa = !aberto ? (dados.recados || [])[0]?.texto || (ev[0] && ev[0].nivel === 'atencao' ? ev[0].texto : '') : '';
     el.innerHTML = `
       <div class="mu-cab">
-        <h3 class="mu-tit">📌 Mural de avisos ${atencao ? `<b class="mu-badge" title="Pedem atenção">${atencao}</b>` : ''}</h3>
-        ${dono ? '<button type="button" class="btn-outline-sm mu-escrever" data-escrever>✍️ Recado</button>' : ''}
+        ${modo === 'recolhivel'
+          ? `<button type="button" class="mu-abrir" data-abrir aria-expanded="${aberto}"><span class="mu-tit">${titulo}${nRecados ? ' <span class="mu-pino" title="Recados">📌' + nRecados + '</span>' : ''}</span>${previa ? `<small class="mu-previa">${esc(previa)}</small>` : ''}<span class="mu-seta-abrir" aria-hidden="true">${aberto ? '▴' : '▾'}</span></button>`
+          : `<h3 class="mu-tit">${titulo}</h3>`}
+        ${dono && aberto ? '<button type="button" class="btn-outline-sm mu-escrever" data-escrever>✍️ Recado</button>' : ''}
       </div>
+      ${aberto ? corpo(visiveis, ev) : ''}`;
+    const ab = el.querySelector('[data-abrir]');
+    if (ab) ab.onclick = () => { aberto = !aberto; try { localStorage.setItem(chaveAberto, aberto ? '1' : '0'); } catch (_) {} desenhar(); };
+    if (aberto) ligar(visiveis);
+  };
+  const corpo = (visiveis, ev) => `
       ${htmlRecados(dados.recados || [], dono)}
       ${ev.length ? `<h4 class="mu-sub">Hoje</h4>
       <ul class="mu-lista">${visiveis.map((e, i) => {
@@ -136,8 +154,9 @@ export function montarMural(el, { dono = false, abrir = {} } = {}) {
         const corpo = `<span class="mu-ic" aria-hidden="true">${e.icone || '•'}</span><span class="mu-txt">${esc(e.texto)}</span>${e.emMs ? `<time class="mu-hora">${hora(e.emMs)}</time>` : ''}`;
         return `<li class="mu-item mu-${esc(e.nivel || 'info')}">${pode ? `<button type="button" class="mu-ir" data-ir="${i}">${corpo}<span class="mu-seta" aria-hidden="true">›</span></button>` : `<div class="mu-ir mu-sem-acao">${corpo}</div>`}</li>`;
       }).join('')}</ul>
-      ${ev.length > mostrar() ? `<button type="button" class="tm-link mu-mais" data-mais>${todos ? 'Mostrar menos' : `Ver todos (${ev.length})`}</button>` : ''}`
+      ${modo !== 'lado' && ev.length > mostrar() ? `<button type="button" class="tm-link mu-mais" data-mais>${todos ? 'Mostrar menos' : `Ver todos (${ev.length})`}</button>` : ''}`
       : `<p class="mu-vazio">${falhou ? '📵 Não deu para carregar os avisos agora. A tela tenta de novo sozinha.' : '😌 Tudo tranquilo por aqui. Quando um motoboy encerrar o turno, um caixa fechar ou tiver conta para pagar, aparece aqui.'}</p>`}`;
+  const ligar = (visiveis) => {
     const esc_ = el.querySelector('[data-escrever]');
     if (esc_) esc_.onclick = () => escreverRecado(atualizar);
     const mais = el.querySelector('[data-mais]');
@@ -166,6 +185,12 @@ export function montarMural(el, { dono = false, abrir = {} } = {}) {
   return () => { parado = true; clearInterval(t); document.removeEventListener('visibilitychange', vis); };
 }
 
+// No computador o mural é uma coluna dentro da área dos botões: o pai só abre a coluna quando há o que mostrar
+function marcarPai(el, visivel) {
+  const pai = el.parentElement;
+  if (pai && pai.classList.contains('pt-ferr-corpo')) pai.classList.toggle('com-mural', visivel);
+}
+
 function ligarTirar(el, depois) {
   el.querySelectorAll('[data-tirar]').forEach(b => {
     b.onclick = async () => {
@@ -189,6 +214,7 @@ export function montarRecados(el) {
     let recados = [];
     try { recados = (await api({ acao: 'ver' })).recados || []; } catch (err) { console.error('recados', err); return; }
     el.classList.toggle('hidden', !recados.length);
+    marcarPai(el, recados.length > 0);
     el.innerHTML = recados.length ? htmlRecados(recados, false) : '';
   }
   atualizar();

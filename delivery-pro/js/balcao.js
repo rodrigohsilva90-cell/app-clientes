@@ -105,6 +105,8 @@ export async function iniciarBalcao(opcoes = {}) {
   const ehDono = papel === 'dono';
   const veIndicadores = ehDono || souGerente;
 
+  // 📌 Mural: no computador fica numa coluna ao lado dos botões (Caixa / Loja); no celular, uma linha que abre ao tocar
+  const muralLado = !window.matchMedia('(max-width: 760px)').matches;
   root.innerHTML = `
     ${ehDono && !window.matchMedia('(max-width: 760px)').matches ? '<div id="dp-onboarding" class="card"></div>' : ''}
     <!-- Dono/gerente: divergências (passagem de caixa, entrega concluída longe do endereço) com o caminho para ver -->
@@ -128,6 +130,7 @@ export async function iniciarBalcao(opcoes = {}) {
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
       <details class="pt-ferramentas" ${window.matchMedia('(max-width: 760px)').matches ? '' : 'open'}>
       <summary class="pt-ferr-tit">🧰 Caixa e loja <small>fechar caixa, troco, pausar, estoque, motoboys</small></summary>
+      <div class="pt-ferr-corpo"><div class="pt-ferr-botoes">
       <div class="pt-grupo">Caixa</div>
       <div class="painel-botoes pt-grade">
         <button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>
@@ -146,11 +149,14 @@ export async function iniciarBalcao(opcoes = {}) {
         ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
         ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
       </div>
+      </div>
+      ${muralLado ? `<aside id="dp-mural" class="${veIndicadores ? 'mu-lado' : 'mu-lado mu-lado-recados'} hidden" aria-live="polite"></aside>` : ''}
+      </div>
       </details>
     </div>
 
     <!-- 📌 Mural de avisos: dono/gerente veem o dia (turnos, caixas, pagamentos) e os recados; o resto da equipe, só os recados -->
-    <div id="dp-mural" class="${veIndicadores ? 'card mu-card' : 'mu-faixa'} hidden" aria-live="polite"></div>
+    ${muralLado ? '' : `<div id="dp-mural" class="${veIndicadores ? 'card mu-card mu-recolhivel' : 'mu-faixa'} hidden" aria-live="polite"></div>`}
 
     <!-- Pix gerado e ainda não confirmado (o pedido só entra na fila depois de pago) -->
     <div id="pix-pendentes" class="card pix-pendentes hidden"></div>
@@ -291,7 +297,7 @@ export async function iniciarBalcao(opcoes = {}) {
   import('./mural.js').then(m => {
     const el = document.getElementById('dp-mural');
     if (!veIndicadores) return m.montarRecados(el);
-    m.montarMural(el, { dono: ehDono, abrir: {
+    m.montarMural(el, { dono: ehDono, modo: muralLado ? 'lado' : 'recolhivel', abrir: {
       acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
       caixas: () => abrirMenuRelatorios('caixas'),
       ...(ehDono ? { contas: () => abrirMenuRelatorios('contas'), equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar() } : {})

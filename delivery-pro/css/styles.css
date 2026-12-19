@@ -4537,8 +4537,32 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .mu-erro { color: var(--danger, #dc2626); font-weight: 600; margin: 8px 0 0; }
 .mu-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
 .mu-botoes button { min-height: 44px; }
-/* No computador: os avisos em duas colunas para aproveitar a largura */
-@media (min-width: 900px) { .mu-card .mu-lista { grid-template-columns: 1fr 1fr; } }
+/* Computador: o mural é uma coluna estreita à direita dos botões Caixa / Loja (com rolagem própria) */
+.pt-ferr-corpo.com-mural { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 16px; align-items: start; }
+.mu-lado { border-left: 1px solid var(--border); padding: 4px 0 0 16px; max-height: 330px; overflow-y: auto; overscroll-behavior: contain; }
+.mu-lado .mu-cab { position: sticky; top: 0; background: var(--surface); z-index: 1; padding-bottom: 4px; margin-bottom: 4px; }
+.mu-lado .mu-tit { font-size: 14px; }
+.mu-lado .mu-escrever { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.mu-lado .mu-sub { margin: 8px 0 4px; }
+.mu-lado .mu-lista, .mu-lado .mu-recados { gap: 5px; }
+.mu-lado .mu-item .mu-ir { min-height: 38px; padding: 6px 8px; gap: 8px; font-size: 13px; border-radius: 10px; }
+.mu-lado .mu-ic { font-size: 15px; }
+.mu-lado .mu-hora { font-size: 11px; }
+.mu-lado .mu-seta { font-size: 16px; }
+.mu-lado .mu-recado { padding: 8px 10px; gap: 8px; }
+.mu-lado .mu-recado-corpo p { font-size: 13px; }
+.mu-lado .mu-tirar { min-height: 30px; padding: 3px 8px; font-size: 12px; }
+.mu-lado .mu-vazio { font-size: 13px; }
+.mu-lado-recados { padding-top: 0; }
+/* Celular: uma linha que abre ao tocar */
+.mu-recolhivel { padding: 8px 12px; }
+.mu-recolhivel .mu-cab { margin-bottom: 0; }
+.mu-recolhivel:not(.mu-fechado) .mu-cab { margin-bottom: 6px; }
+.mu-abrir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: none; background: transparent; color: var(--text); font: inherit; text-align: left; padding: 4px 0; min-height: 40px; cursor: pointer; }
+.mu-abrir .mu-tit { font-size: 15px; flex: 0 0 auto; }
+.mu-pino { font-size: 12px; font-weight: 700; color: #a16207; }
+.mu-previa { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 13px; }
+.mu-seta-abrir { margin-left: auto; color: var(--text-muted); }
 @media (prefers-color-scheme: dark) {
   .mu-recado { background: #3a2f05; color: #fef08a; border-color: #854d0e; }
   .mu-recado-corpo small { color: #fde68a; }
