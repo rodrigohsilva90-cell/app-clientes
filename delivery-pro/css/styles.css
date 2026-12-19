@@ -4475,3 +4475,14 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .chk-cartao { margin: 8px 0 10px; }
 .chk-cartao-form { min-height: 140px; margin-top: 8px; }
 .chk-cartao-nota { margin-top: 6px; }
+
+/* 🖼️ Banner do cupom */
+.bc-janela { max-width: 520px; }
+.bc-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bc-cab h3 { margin: 0; font-size: 17px; }
+.bc-formatos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.bc-formatos button { width: 100%; min-height: 40px; font-size: 14px; }
+.bc-previa { background: var(--bg); border-radius: 12px; padding: 10px; display: flex; justify-content: center; }
+.bc-previa canvas { width: 100%; max-width: 340px; height: auto; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+.bc-acoes { display: grid; gap: 8px; margin-top: 12px; }
+.bc-acoes button { width: 100%; min-height: 44px; }

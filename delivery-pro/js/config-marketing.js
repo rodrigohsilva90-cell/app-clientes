@@ -34,6 +34,8 @@ async function carregar(overlay) {
 }
 const carregando = (ic, titulo) => `<div class="card gc-form cfg-janela">${cabecalhoCfg(ic, titulo)}<div class="cfg-rolagem"><p class="cfg-ajuda">Carregando...</p></div></div>`;
 
+const abrirBanner = (c) => { if (c) import('./banner-cupom.js').then(m => m.abrirBannerCupom(c)).catch(() => showToast('Não foi possível abrir o banner agora.')); };
+
 // ── 🏷️ Cupons ──────────────────────────────────────────────────────────────
 const textoCupom = (c) => (c.tipo === 'frete' ? 'Entrega grátis' : c.tipo === 'percentual'
   ? `${c.valor}% de desconto${c.maxDescontoCentavos ? ` (até ${formatarCentavos(c.maxDescontoCentavos)})` : ''}`
@@ -57,7 +59,7 @@ export async function abrirConfigCupons() {
       <div class="cfg-rolagem">
         <button type="button" class="btn-primary" data-novo style="width:100%;margin-top:4px;">➕ Criar cupom</button>
         <div data-lista class="mk-lista"></div>
-        <p class="cfg-dica-box">Divulgue o código no Instagram, no WhatsApp ou num panfleto. O desconto é conferido pelo sistema na hora do pedido: o cliente não consegue mudar o valor nem usar mais vezes do que você deixou.</p>
+        <p class="cfg-dica-box">Divulgue o código no Instagram, no WhatsApp ou num panfleto: toque em "🖼️ Banner" para baixar uma imagem pronta com o cupom. O desconto é conferido pelo sistema na hora do pedido: o cliente não consegue mudar o valor nem usar mais vezes do que você deixou.</p>
       </div>
     </div>`;
   overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
@@ -68,10 +70,12 @@ export async function abrirConfigCupons() {
         <div><strong class="mk-codigo">${esc(c.codigo)}</strong> <span class="mk-selo">${esc(textoCupom(c))}</span>
           <small>${esc(regrasCupom(c))}</small>
           <small>Usado ${Number(c.usos) || 0}${c.limiteUsos ? ` de ${c.limiteUsos}` : ''} vez(es)${c.ativo === false ? ' · desligado' : ''}</small></div>
-        <div class="mk-acoes"><button type="button" class="btn-secondary" data-editar="${esc(c.codigo)}">Editar</button>
+        <div class="mk-acoes"><button type="button" class="btn-secondary" data-banner="${esc(c.codigo)}" aria-label="Banner do cupom ${esc(c.codigo)}">🖼️ Banner</button>
+          <button type="button" class="btn-secondary" data-editar="${esc(c.codigo)}">Editar</button>
           <button type="button" class="btn-secondary" data-apagar="${esc(c.codigo)}" aria-label="Apagar cupom ${esc(c.codigo)}">🗑</button></div>
       </div>`).join('') : '<p class="cfg-ajuda" style="margin:16px 0;">Nenhum cupom ainda. Toque em "Criar cupom".</p>';
     lista.querySelectorAll('[data-editar]').forEach(b => { b.onclick = () => formCupom(cupons.find(c => c.codigo === b.dataset.editar)); });
+    lista.querySelectorAll('[data-banner]').forEach(b => { b.onclick = () => abrirBanner(cupons.find(c => c.codigo === b.dataset.banner)); });
     lista.querySelectorAll('[data-apagar]').forEach(b => {
       b.onclick = async () => {
         if (!confirm(`Apagar o cupom ${b.dataset.apagar}? Quem tiver o código não consegue mais usar.`)) return;
@@ -145,8 +149,9 @@ export async function abrirConfigCupons() {
       btn.disabled = true; btn.textContent = 'Salvando...';
       try {
         cupons = (await api({ acao: 'salvarCupom', novo, cupom: montar() })).cupons;
-        showToast(novo ? '🏷️ Cupom criado!' : 'Cupom salvo.');
+        showToast(novo ? '🏷️ Cupom criado! Já pode baixar o banner para divulgar.' : 'Cupom salvo.');
         cfg.fechar(true); desenhar();
+        if (novo) abrirBanner(cupons.find(x => x.codigo === montar().codigo));
       } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = '💾 Salvar'; }
     };
   }
