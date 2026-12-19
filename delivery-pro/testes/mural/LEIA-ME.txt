@@ -1,0 +1,8 @@
+Teste do mural de avisos (servidor /api/mural). Firestore de mentira, em memória; nada sai do computador.
+Rodar a partir desta pasta:
+  node montar-worker.mjs ../../worker/index.js /tmp/w-mural.mjs && node teste-servidor.mjs /tmp/w-mural.mjs
+Confere: motoboy que encerrou o turno, acerto de hoje, caixa aberto/fechado (falta, bateu, conferência do servidor,
+reaberto e de ontem não aparecem), garçom nas mesas, mesas abertas, contas (vencida/hoje/amanhã; paga e longe não),
+gerente sem contas, balcão/cozinha/garçom só recados, motoboy e quem não é da loja sem acesso,
+recados (só o dono escreve e tira, data, limite de 15, tirado fica guardado e some do mural).
+Resultado em 19/12/2026: 44 de 44.

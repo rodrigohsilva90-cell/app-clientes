@@ -131,9 +131,12 @@ export async function iniciarGarcom(nome = '', { voltar = false, papel = 'garcom
         ${voltar ? `<a class="gm-btn-topo" href="/${encodeURIComponent(AppState.slug)}/painel" title="Voltar ao painel" aria-label="Voltar ao painel">←</a>` : ''}
         <button type="button" id="gm-sair" class="gm-btn-topo">Sair</button>
       </header>
+      <div id="gm-recados" class="mu-faixa hidden" aria-live="polite"></div>
       <div class="gm-resumo" id="gm-resumo" aria-live="polite"></div>
       <div class="gm-mapa" id="gm-mapa"><p class="gc-dica">Carregando as mesas...</p></div>
     </div>`;
+  // 📌 Recados do dono (mural)
+  import('./mural.js').then(m => m.montarRecados(document.getElementById('gm-recados'))).catch(err => console.error('recados', err));
   document.getElementById('gm-sair').onclick = () => { if (confirm('Sair da conta neste aparelho?')) document.getElementById('btn-auth-action')?.click(); };
   window.addEventListener('online', () => { desenharRede(); enviarFila(); });
   window.addEventListener('offline', desenharRede);

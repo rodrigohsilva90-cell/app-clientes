@@ -149,6 +149,9 @@ export async function iniciarBalcao(opcoes = {}) {
       </details>
     </div>
 
+    <!-- 📌 Mural de avisos: dono/gerente veem o dia (turnos, caixas, pagamentos) e os recados; o resto da equipe, só os recados -->
+    <div id="dp-mural" class="${veIndicadores ? 'card mu-card' : 'mu-faixa'} hidden" aria-live="polite"></div>
+
     <!-- Pix gerado e ainda não confirmado (o pedido só entra na fila depois de pago) -->
     <div id="pix-pendentes" class="card pix-pendentes hidden"></div>
 
@@ -284,6 +287,16 @@ export async function iniciarBalcao(opcoes = {}) {
     document.getElementById('btn-relatorios').onclick = () => abrirMenuRelatorios();
     document.getElementById('btn-central-caixa').onclick = abrirCentral;
   }
+  // 📌 Mural de avisos (cada aviso com caminho leva para a tela certa)
+  import('./mural.js').then(m => {
+    const el = document.getElementById('dp-mural');
+    if (!veIndicadores) return m.montarRecados(el);
+    m.montarMural(el, { dono: ehDono, abrir: {
+      acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
+      caixas: () => abrirMenuRelatorios('caixas'),
+      ...(ehDono ? { contas: () => abrirMenuRelatorios('contas'), equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar() } : {})
+    } });
+  }).catch(err => console.error('mural', err));
   document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => (veIndicadores ? abrirCentral() : document.getElementById('btn-caixa').click());
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
     endereco: () => abrirConfigEntrega(), horario: () => abrirConfigHorarios(), pix: () => abrirConfigPixLoja(),
