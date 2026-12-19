@@ -1295,3 +1295,14 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v226, /pizzacome abre,
   mural.js, balcao.js, kds.js, garcom.js e styles.css iguais ao repositório.
   Voltar: Worker versão 233 (c220916a-1432-400b-bad3-0b10fc091b49).
+
+- 19/12/2026: v227 publicada (a pedido do dono: "Publicar v227") = ATALHOS DO CAIXA COM ALT+NÚMERO EM DESTAQUE (sessão app pizzaria).
+  O dono avisou que no notebook F4 e as outras F-teclas abrem coisas do Windows (som, brilho, tela): o navegador nem recebe a tecla.
+  js/pdv.js: os botões mostram "Alt+4" grande e "F4" pequeno; dica "Segure Alt e aperte o número"; textos das janelas trocados para Alt+N.
+  As F-teclas continuam valendo. Alt + teclado numérico da direita deixou de valer (no Windows escreve símbolos na busca); só a fileira de cima.
+  js/ajuda.js e css/styles.css (classes .pdv-f e .pdv-dica-teclas). Regras do Firestore e servidor: nada muda.
+  Teste: lógica das teclas extraída do arquivo 7/7. NÃO testado num notebook de verdade.
+  Worker versão 235 (792af858-d526-41aa-b7eb-88ba7467cf89, implantação aabe2e04-23d0-4010-8d2c-5e811293058b), worker.js sha f41e1d86a3f9f041…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, sw.js v227, /pizzacome abre,
+  pdv.js, ajuda.js, styles.css e mural.js iguais ao repositório.
+  Voltar: Worker versão 234 (3fcd33db-5554-419a-b24e-2dcfad551b69).
