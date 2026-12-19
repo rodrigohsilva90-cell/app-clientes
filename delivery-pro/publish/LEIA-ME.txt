@@ -1203,3 +1203,12 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Worker versão 225 (740b07a5-c206-42f3-966b-fe5103ade3d8, implantação 55e5f437-4c88-454d-80c3-7a1258343b26), worker.js sha 00dc02b09ee2585f…
   Conferido no ar: sha = repositório, 9 bindings, crons iguais, health/página inicial/pizzacome/master 200, sw.js v217, pdv.js igual ao repositório.
   Regras do Firestore NÃO mudaram. Voltar: Worker versão 224 (83463c2c-3eb0-4b44-83ee-11e79e7816d7).
+- 19/12/2026: v218 publicada (a pedido do dono: "Publicar o caixa") = ABRIR O CAIXA COM R$ 0,00 (Claude Duet, ramo claude/caixa-fundo-zero-223).
+  PDV: a pergunta do troco e a tela "Abrir turno" trazem o que ficou na gaveta no último fechamento (ou o fundo padrão da loja), não mais 0,00/vazio.
+  PDV e painel: abrir com R$ 0,00 num caixa com gaveta pergunta "Abrir o caixa com a gaveta vazia (R$ 0,00 de troco)?"; Cancelar não abre.
+  Não pergunta na abertura automática, em caixa sem gaveta nem quando o PDV sem internet passa o valor já digitado. Servidor e regras do Firestore NÃO mudaram. Cache do app v218.
+  Teste antes: testes/teste-fundo-caixa.mjs 23 de 23 (código real extraído, com jsdom); build importa; /js/pdv.js, /js/turno.js e /sw.js servidos com a mudança.
+  Antes de publicar: conferido no ar Worker 225 com sha 00dc02b0… (= v217 anotada). Ramo juntado com delivery-pro-no-ar (d8778d5) antes do build.
+  Worker versão 226 (ed77fc96-4801-453e-ba6e-82848a089a68, implantação 02d9603b-87ab-40ad-9467-9738635be23d), worker.js sha ea3a5102a9b52451…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais; rhdelivery.com.br serve sw.js v218 e pdv.js novo.
+  Não testado num caixa de verdade. Voltar: Worker versão 225 (740b07a5-c206-42f3-966b-fe5103ade3d8).
