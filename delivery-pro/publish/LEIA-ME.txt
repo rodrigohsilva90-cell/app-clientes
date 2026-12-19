@@ -1222,3 +1222,16 @@ v208 (NÃO publicada ainda) — domínio próprio rhdelivery.com.br, "jeito A" e
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais; sw.js v219 e /pizzacome abrem.
   Regras do Firestore (firestore.rules sha 63949a49…): AINDA NÃO publicadas (Firebase não conectado nesta sessão); o dono cola no Console ou entra no Firebase.
   Voltar: Worker versão 226 (ed77fc96-4801-453e-ba6e-82848a089a68).
+- 19/12/2026: v220 publicada (a pedido do dono: "Publicar v220") = PEDIDO NOVO NÃO CANCELA MAIS SOZINHO + MOTIVOS NA RECUSA (sessão app pizzaria).
+  O balcão cancelava sozinho com 15 min sem aceite todo pedido que não tinha Pix confirmado pelo sistema; um "Pix combinado" já pago pelo cliente
+  era cancelado. Agora (js/balcao.js): nada é cancelado sozinho; com 5 min continua o bipe/aviso; com 15 min o cartão mostra "⏰ N min sem resposta"
+  e um botão vermelho "✕ Cancelar pedido". "Recusar" (e o Cancelar) abre uma janela com motivos prontos (loja sem condições, fora da área,
+  produto em falta, suspeito/trote, sem contato com o cliente, outro escrito); pedido pago avisa para devolver o Pix (Exceções → Pix a devolver);
+  Pix combinado lembra de olhar o extrato. Cache do app v220. Servidor e regras do Firestore NÃO mudaram.
+  O número v218 da primeira pergunta foi usado pelo Claude Duet (v218 e v219 publicadas antes); o ramo foi juntado com a v219 antes do build.
+  Teste antes: janela no navegador (motivo pronto, escrito, vazio recusado, voltar); teste-fundo-caixa 23/23; cartão servidor 30/30 e tela 14/14.
+  Não testado num balcão de verdade.
+  Antes de publicar: conferido no ar Worker 227 com sha eb995ed5… (= v219 anotada).
+  Worker versão 228 (ca0e41d7-745f-4241-ad4b-23926290f1a8, implantação ce185f3d-5fbb-4355-ab9e-b35dcc4b1fd6), worker.js sha c9c6bdb1a6e6b3ee…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, página inicial/pizzacome/health 200, sw.js v220,
+  balcao.js e styles.css iguais ao repositório. Voltar: Worker versão 227 (e461a7de-f2ca-4820-9149-88fdf4bf4a74).
