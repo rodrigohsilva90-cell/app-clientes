@@ -2467,6 +2467,10 @@ async function saldoGaveta(fs, lojaId, turnoId) {
 // ou o pedido foi cancelado com ele já na rua e a loja manteve o pagamento.
 const corridaDevida = (p) => Boolean(p) && (p.status === 'concluido' || (p.status === 'ocorrencia' && Boolean(p.motoboyId)) || (p.status === 'cancelado' && p.manterRepasse));
 const DIAS_EXTRATO = 45;
+// Dia de TRABALHO do motoboy (diária e meta): entrega até as 5h da manhã conta no dia anterior.
+// O turno da noite que passa da meia-noite é um turno só: uma diária e uma meta (antes contava 2 diárias e dividia a meta).
+const VIRADA_DIA_TRABALHO_MS = 5 * 60 * 60 * 1000;
+const diaTrabalho = (loja, ms) => diaDaLoja(loja, new Date((Number(ms) || 0) - VIRADA_DIA_TRABALHO_MS));
 
 // periodo: 'semana' (tudo que está pendente nos últimos 7 dias) ou 'dia' (só as corridas de hoje)
 // incluirAntigas: soma também as corridas sem acerto com mais de 45 dias (o dono decide no acerto, com PIN)
@@ -2482,6 +2486,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   // As mais antigas não somem: voltam em "antigas" para o dono incluir no acerto ou marcar como pagas por fora.
   const limite = incluirAntigas ? 0 : Date.now() - DIAS_EXTRATO * 24 * 60 * 60 * 1000;
   const hoje = diaDaLoja(loja);
+  const hojeTrab = diaTrabalho(loja, Date.now()); // "Só hoje" e diária do dia sem entrega: dia de trabalho
   const quando = (p) => Date.parse(p.entregueEm || p.canceladoEm || p.criadoEm) || 0;
   // Já pago online, ou desconto (cupom/cashback) cobriu tudo: R$ 0,00 não tem nada para cobrar
   const pago = (p) => p.pagamentoStatus === 'aprovado' || (p.totalCentavos != null && Number(p.totalCentavos) <= 0);
@@ -2502,7 +2507,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   }
   const valorParada = (p) => (Number(rep.adicionalParadaCentavos) || 0) + (p.adicionalChuva ? Number(rep.adicionalChuvaCentavos) || 0 : 0);
   const corridas = pendentes
-    .filter(p => periodo !== 'dia' || diaDaLoja(loja, new Date(quando(p))) === hoje)
+    .filter(p => periodo !== 'dia' || diaTrabalho(loja, quando(p)) === hojeTrab)
     .map(p => {
       const concluido = p.status === 'concluido';
       const ocorrencia = p.status === 'ocorrencia';
@@ -2520,7 +2525,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
         parada: paradas.has(p.id),
         subsidio: !(Number(p.freteCentavos) > 0), chuva: Boolean(p.adicionalChuva), dinheiroCentavos: dinheiro, cartaoCentavos: cartao,
         forma, valorCentavos: concluido ? valor : 0, freteCentavos: Number(p.freteCentavos) || 0,
-        dia: diaDaLoja(loja, new Date(quando(p))),
+        dia: diaTrabalho(loja, quando(p)),
         disputa: p.repasseMotoboyStatus === 'disputa', divergencia: (p.divergenciaRepasse && p.divergenciaRepasse.motivo) || null
       };
     })
@@ -2530,13 +2535,13 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   // Diária e bônus da meta valem por dia trabalhado (quitação da semana paga cada dia).
   // Acerto parcial (dois acertos no mesmo dia): o dia que já recebeu diária num acerto anterior não recebe de novo,
   // e a meta conta todas as entregas do dia (as já acertadas também) — o bônus sai uma vez, no acerto que bate a meta.
-  const diaDe = (p) => diaDaLoja(loja, new Date(quando(p)));
+  const diaDe = (p) => diaTrabalho(loja, quando(p));
   const acertadas = pedidos.filter(p => p.acertoId && corridaDevida(p) && quando(p) >= limite - 7 * 24 * 60 * 60 * 1000);
   const diariaPaga = new Set(acertadas.map(diaDe));
   for (const a of (Array.isArray(acertosAnt) ? acertosAnt : [])) for (const d of (Array.isArray(a.diasDiaria) ? a.diasDiaria : [])) diariaPaga.add(String(d));
   const entregasAcertadas = (d) => acertadas.filter(p => p.status === 'concluido' && diaDe(p) === d).length;
   const dias = [...new Set(corridas.map(c => c.dia))];
-  if (!dias.length && turno && periodo === 'semana') dias.push(hoje);
+  if (!dias.length && turno && periodo === 'semana') dias.push(hojeTrab);
   const diasDiaria = dias.filter(d => !diariaPaga.has(d));
   const diaria = diasDiaria.length * (Number(rep.diariaCentavos) || 0);
   const meta = Number(rep.metaEntregas) || 0;
@@ -2546,7 +2551,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   }) : [];
   const bonus = diasBonus.length * (Number(rep.bonusMetaCentavos) || 0);
   // Barra da meta no app: todas as entregas de hoje, inclusive as que já entraram num acerto
-  const entregasHoje = corridas.filter(c => c.dia === hoje && !c.cancelado && !c.ocorrencia).length + entregasAcertadas(hoje);
+  const entregasHoje = corridas.filter(c => c.dia === hojeTrab && !c.cancelado && !c.ocorrencia).length + entregasAcertadas(hojeTrab);
   const fundoTroco = Number(turno && turno.fundoTrocoCentavos) || 0;
   const dinheiroRecebido = corridas.reduce((a, c) => a + c.dinheiroCentavos, 0);
   const receber = diaria + somaCorridas + bonus;
@@ -2861,9 +2866,12 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   const pagamentoId = idAleatorio('p_');
   const agora = new Date();
   const nome = String(c.nome || 'Equipe');
+  // Pagamento em parte (a gaveta não tinha tudo): o ciclo continua contando desde o último pagamento COMPLETO
+  // (lista do que está guardado, dia do próximo aviso e entregas cobertas ficam certos); só a quitação fecha o ciclo.
+  const quita = saldo - valor === 0;
   // Motoboy: quantas entregas este pagamento cobre (acertos guardados desde o último pagamento), para o "Já recebido" dele
   let entregas = 0;
-  if (c.tipo === 'motoboy') {
+  if (c.tipo === 'motoboy' && quita) {
     try {
       const corte = c.ultimoPagamentoEm ? String(c.ultimoPagamentoEm) : '';
       entregas = (await fs.consultarIgual(`lojas/${lojaId}`, 'equipeLanc', 'pessoaId', pessoaId, 300))
@@ -2874,7 +2882,7 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
     pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null, terminalId: terminalId || null,
     desdeEm: c.ultimoPagamentoEm || c.cicloDesdeEm || null, ...(partes ? { partes } : {}), ...(origem || {}) };
   const ok = await fs.gravarJuntos([
-    { caminho, dados: { aPagarCentavos: saldo - valor, ultimoPagamentoEm: agora, ultimoPagamentoCentavos: valor }, mascara: true, versao: lido.versao },
+    { caminho, dados: quita ? { aPagarCentavos: 0, ultimoPagamentoEm: agora, ultimoPagamentoCentavos: valor } : { aPagarCentavos: saldo - valor, ultimoParcialEm: agora, ultimoParcialCentavos: valor }, mascara: true, versao: lido.versao },
     { caminho: `lojas/${lojaId}/equipePagamentos/${pagamentoId}`, novo: true, dados: pagamento }]);
   if (!ok) throw new ErroPedido('Alguém mexeu nesta conta agora. Abra de novo e confira.', 409);
   let noCaixa = false;
