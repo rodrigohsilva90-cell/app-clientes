@@ -70,6 +70,16 @@ export function botaoGoogle(texto = 'Entrar com Google', id = '') {
   return `<button type="button" class="cc-google"${id ? ` id="${id}"` : ''}>${ICONE_GOOGLE}<span>${esc(texto)}</span></button>`;
 }
 
+// Desenho do botão da conta no topo da loja: "Entrar" (sem conta) ou foto/inicial + primeiro nome
+const ICONE_PESSOA = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2.2c-3.6 0-8 1.8-8 4.6V21h16v-2.2c0-2.8-4.4-4.6-8-4.6z"/></svg>';
+export function desenhoBotaoConta(u) {
+  if (!u) return `${ICONE_PESSOA}<span>Entrar</span>`;
+  const nome = String(u.displayName || '').trim().split(/\s+/)[0] || 'Minha conta';
+  const foto = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(u.photoURL || '')) ? u.photoURL : '';
+  const av = foto ? `<img class="cc-av" src="${esc(foto)}" alt="" referrerpolicy="no-referrer" />` : `<i class="cc-av">${esc(nome.charAt(0).toUpperCase())}</i>`;
+  return `${av}<span>${esc(nome.slice(0, 14))}</span>`;
+}
+
 // Entra e avisa; devolve true se entrou
 export async function entrarComAviso() {
   try {

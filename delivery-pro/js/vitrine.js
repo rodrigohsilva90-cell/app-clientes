@@ -14,7 +14,7 @@ let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
 import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js';
 import { iniciarRastreio, rastrear, rastreioLigado } from './rastreio.js';
-import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle } from './conta-cliente.js';
+import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta } from './conta-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let carrinho = [];
@@ -190,6 +190,7 @@ export async function iniciarVitrine() {
     ${loja.avisoTopo ? `<div class="vt-aviso-topo">${esc(String(loja.avisoTopo).slice(0, 80))}</div>` : ''}
     <section class="vt-capa" style="${banner ? `background-image:url('${banner}');` : ''}"></section>
     <div class="vt-loja vt2-loja">
+      ${mesaQr ? '' : '<button type="button" class="cc-btn" id="vt-conta" aria-label="Entrar com a conta Google"></button>'}
       <div class="vt-logo">${logo ? `<img src="${logo}" alt="" />` : `<span>${iniciais}</span>`}</div>
       <div class="vt-loja-info">
         <h1>${esc(loja.nome)}</h1>
@@ -199,7 +200,6 @@ export async function iniciarVitrine() {
           ${seloEstrelas(loja)}
           ${fidelidadeTexto ? `<span class="vt2-fid">${fidelidadeTexto}</span>` : ''}
           ${cashbackAtivo() ? `<span class="vt2-fid">💸 ${esc(extra.cashback.percentual)}% de volta em cashback</span>` : ''}
-          ${mesaQr ? '' : '<button type="button" class="vt2-fid cc-btn" id="vt-conta">👤 Entrar</button>'}
         </div>
         ${infos.length ? `<div class="vt2-infos">${infos.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('')}</div>` : ''}
         ${(loja.mostrarEndereco && loja.enderecoTexto) || loja.instagram ? `<div class="vt2-links">
@@ -280,8 +280,10 @@ export async function iniciarVitrine() {
   if (btnConta) {
     if (pararConta) pararConta();
     pararConta = onConta((u) => {
-      btnConta.textContent = u ? `👤 ${String(u.displayName || 'Minha conta').split(' ')[0]}` : '👤 Entrar';
+      btnConta.innerHTML = desenhoBotaoConta(u);
+      btnConta.classList.toggle('cc-logado', Boolean(u));
       btnConta.title = u ? 'Minha conta: pedidos, endereços e cashback' : 'Entrar com a conta Google';
+      btnConta.setAttribute('aria-label', u ? 'Minha conta' : 'Entrar com a conta Google');
     });
     btnConta.onclick = async () => {
       if (contaAtual()) abrirMinhaConta(AppState.slug);

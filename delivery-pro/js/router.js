@@ -319,6 +319,9 @@ onAuthStateChanged(auth, async (user) => {
   const authBtn = document.getElementById('btn-auth-action');
 
   authBtn.onclick = () => (user ? signOut(auth).then(() => window.location.reload()) : abrirModalLogin());
+  // Na página da loja (cliente) o "Entrar" da equipe não aparece: o cliente tem o botão próprio (conta Google).
+  // A equipe entra pelo endereço do painel (/loja/painel). Quem da equipe já entrou continua vendo "Sair".
+  authBtn.classList.toggle('hidden', !user && AppState.modoAtual === 'cliente');
 
   if (user) {
     authBtn.textContent = 'Sair';
