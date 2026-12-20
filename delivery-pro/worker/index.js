@@ -1457,6 +1457,10 @@ async function contaClienteApi(request, env) {
     const conta = await contaDoCliente(request, env);
     if (!conta) throw new ErroPedido('Entre com a sua conta Google.', 401);
     const fs = await firestore(env);
+    // 📍 Endereços da conta Google (20/12/2026): valem em todas as lojas e em qualquer aparelho
+    if (['enderecos', 'salvarEndereco', 'apagarEndereco', 'principalEndereco'].includes(corpo.acao)) {
+      return jsonResponse(await enderecosDaConta(fs, conta.uid, corpo));
+    }
     const lojaId = await lojaPeloSlug(fs, corpo.slug);
     const caminho = `lojas/${lojaId}/contasClientes/${conta.uid}`;
     const cad = (await fs.ler(caminho)) || {};
@@ -1494,6 +1498,51 @@ async function contaClienteApi(request, env) {
     console.error('contaClienteApi', err && err.stack || err);
     return jsonResponse({ erro: 'Não foi possível carregar agora.' }, 500);
   }
+}
+
+// 📍 Endereços na conta Google do cliente (20/12/2026). contasGoogle/{uid}.enderecos: até 3 (Casa, Trabalho, Outro),
+// um deles "principal" (o que a loja já mostra ao abrir). Só o servidor lê e grava (as regras não liberam nada ao app).
+// Não guarda quem recebe (nome e WhatsApp de outra pessoa) nem nada do pedido: só o endereço e o pino.
+const APELIDOS_END = ['Casa', 'Trabalho', 'Outro'];
+function limparEnderecoConta(e) {
+  if (!e || typeof e !== 'object' || !APELIDOS_END.includes(e.apelido)) return null;
+  const c = e.campos && typeof e.campos === 'object' ? e.campos : {};
+  const campos = Object.fromEntries(['cep', 'rua', 'numero', 'bairro', 'compl', 'cidade', 'uf'].map(k => [k, String(c[k] || '').trim().slice(0, k === 'uf' ? 2 : 120)]));
+  campos.cep = campos.cep.replace(/\D/g, '').slice(0, 8);
+  campos.tipoLocal = ['casa', 'condominio', 'rural'].includes(c.tipoLocal) ? c.tipoLocal : 'casa';
+  if (campos.rua.length < 2) return null;
+  const d = e.destino && typeof e.destino === 'object' ? { lat: Number(e.destino.lat), lng: Number(e.destino.lng) } : null;
+  const texto = String(e.endereco || '').trim().slice(0, 240) || [campos.rua, campos.numero, campos.bairro].filter(Boolean).join(', ');
+  return { apelido: e.apelido, campos, endereco: texto, destino: coordsValidas(d) ? d : null, principal: e.principal === true };
+}
+async function enderecosDaConta(fs, uid, corpo) {
+  const caminho = `contasGoogle/${uid}`;
+  const doc = (await fs.ler(caminho)) || {};
+  let lista = (Array.isArray(doc.enderecos) ? doc.enderecos : []).map(limparEnderecoConta).filter(Boolean);
+  const arrumar = (l) => {
+    const unicos = APELIDOS_END.map(a => l.find(x => x.apelido === a)).filter(Boolean);
+    const p = unicos.find(x => x.principal) || unicos[0];
+    return unicos.map(x => ({ ...x, principal: x === p }));
+  };
+  if (corpo.acao === 'enderecos') return { enderecos: arrumar(lista) };
+  const apelido = String(corpo.apelido || (corpo.endereco && corpo.endereco.apelido) || '');
+  if (!APELIDOS_END.includes(apelido)) throw new ErroPedido('Escolha Casa, Trabalho ou Outro.');
+  if (corpo.acao === 'salvarEndereco') {
+    const novo = limparEnderecoConta({ ...(corpo.endereco || {}), apelido });
+    if (!novo) throw new ErroPedido('Endereço incompleto: falta a rua.');
+    const eraPrincipal = lista.some(x => x.apelido === apelido && x.principal);
+    novo.principal = corpo.principal === true || eraPrincipal || !lista.some(x => x.apelido !== apelido);
+    lista = lista.filter(x => x.apelido !== apelido).map(x => (novo.principal ? { ...x, principal: false } : x));
+    lista.unshift(novo);
+  } else if (corpo.acao === 'apagarEndereco') {
+    lista = lista.filter(x => x.apelido !== apelido);
+  } else if (corpo.acao === 'principalEndereco') {
+    if (!lista.some(x => x.apelido === apelido)) throw new ErroPedido('Esse endereço não está na sua conta.', 404);
+    lista = lista.map(x => ({ ...x, principal: x.apelido === apelido }));
+  }
+  lista = arrumar(lista);
+  await fs.gravarJuntos([{ caminho, dados: { enderecos: lista, atualizadoEm: new Date() } }]);
+  return { ok: true, enderecos: lista };
 }
 
 async function consultarCashback(request, env, url) {

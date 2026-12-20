@@ -14,7 +14,7 @@ let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
 import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js';
 import { iniciarRastreio, rastrear, rastreioLigado } from './rastreio.js';
-import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta } from './conta-cliente.js';
+import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta, enderecosConta } from './conta-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let carrinho = [];
@@ -224,6 +224,7 @@ export async function iniciarVitrine() {
         <small id="vt-simular-res" class="hidden"></small>
       </details>` : ''}
 
+    ${soRetirada || mesaQr ? '' : '<div class="vt-entregar hidden" id="vt-entregar-em" aria-live="polite"></div>'}
     ${situacao.aberta ? '' : `
       <div class="vt-fechado-aviso">🔒 <strong>${situacao.pausada ? 'A loja pausou os pedidos por alguns minutos.' : 'A loja está fechada agora.'}</strong>
         ${situacao.pausada ? '' : `<span>${esc(situacao.texto.replace('Fechado · ', '').replace(/^./, c => c.toUpperCase()))}.</span>`}
@@ -288,7 +289,11 @@ export async function iniciarVitrine() {
       btnConta.classList.toggle('cc-logado', Boolean(u));
       btnConta.title = u ? 'Minha conta: pedidos, endereços e cashback' : 'Entrar com a conta Google';
       btnConta.setAttribute('aria-label', u ? 'Minha conta' : 'Entrar com a conta Google');
+      if (u) carregarEnderecosDaConta(loja); else { enderecosDaConta = null; desenharEntregarEm(loja); }
     });
+    window.removeEventListener('enderecos-conta', aoMudarEnderecos);
+    aoMudarEnderecos = (ev) => { enderecosDaConta = Array.isArray(ev.detail) ? ev.detail : enderecosDaConta; desenharEntregarEm(loja); };
+    window.addEventListener('enderecos-conta', aoMudarEnderecos);
     btnConta.onclick = async () => {
       if (contaAtual()) abrirMinhaConta(AppState.slug);
       else if (await entrarComAviso()) abrirMinhaConta(AppState.slug);
@@ -967,6 +972,93 @@ function guardarEndereco(e) {
 function removerEndereco(apelido) {
   try { localStorage.setItem(CHAVE_ENDERECOS, JSON.stringify(lerEnderecos().filter(x => x.apelido !== apelido))); } catch (_) {}
 }
+
+// 📍 Endereços da conta Google (20/12/2026): o cliente que entrou com o Google vê o endereço principal
+// ("Entregar em") assim que abre a loja, com a entrega desta loja já calculada, e troca por outro em
+// "Não é nesse endereço?": só neste pedido (fica nesta aba) ou como principal (vale em todas as lojas).
+let enderecosDaConta = null; // null = sem conta (ou ainda carregando)
+let aoMudarEnderecos = () => {};
+const CHAVE_END_TEMP = 'dp_end_temp';
+function enderecoTemporario() { try { return sessionStorage.getItem(CHAVE_END_TEMP) || ''; } catch (_) { return ''; } }
+function marcarTemporario(apelido) { try { if (apelido) sessionStorage.setItem(CHAVE_END_TEMP, apelido); else sessionStorage.removeItem(CHAVE_END_TEMP); } catch (_) {} }
+function enderecoEscolhidoDaConta() {
+  const l = enderecosDaConta || [];
+  const t = enderecoTemporario();
+  if (!l.length || t === '_novo') return null;
+  return l.find(e => e.apelido === t) || l.find(e => e.principal) || l[0];
+}
+// Conta primeiro (é a mesma em todo aparelho); do aparelho entram só os apelidos que a conta não tem
+function mesclarEnderecos(doAparelho, daConta) {
+  const out = (daConta || []).map(e => ({ ...e, conta: true }));
+  (doAparelho || []).forEach(e => { if (!out.some(x => x.apelido === e.apelido)) out.push(e); });
+  return out.slice(0, APELIDOS.length);
+}
+// Como fica a entrega desta loja nesse endereço (texto curto)
+function entregaNoEndereco(loja, e) {
+  const campos = e.campos || {};
+  const km = (v) => String(v).replace('.', ',');
+  const f = calcularFrete(loja, { ...(coordsValidas(e.destino) ? e.destino : {}), bairro: campos.bairro || '' });
+  if (!f.configurado || f.semLoja) return { ok: true, html: '' };
+  if (f.foraBairro) return { ok: false, html: `⚠️ <strong>Esta loja não entrega no bairro ${esc(campos.bairro || '')}.</strong> Você pode retirar na loja.` };
+  if (f.fora) return { ok: false, html: `⚠️ <strong>Fora da área de entrega desta loja</strong>${f.distanciaKm != null ? ` (${km(f.distanciaKm)} km)` : ''}. Você pode retirar na loja.` };
+  if (f.bloqueado) return { ok: false, html: `⚠️ A loja não entrega nessa região ${f.area.sempre ? 'no momento' : `das ${esc(f.area.inicio)} às ${esc(f.area.fim)}`}. Você pode retirar na loja.` };
+  if (f.precisaLocal) return { ok: true, html: 'A entrega é calculada ao finalizar o pedido.' };
+  return { ok: true, html: `🛵 Entrega <strong>${f.freteCentavos ? formatarCentavos(f.freteCentavos) : 'grátis'}</strong>${f.distanciaKm != null ? ` (${km(f.distanciaKm)} km)` : ''}` };
+}
+// O endereço escolhido em "Entregar em" vale também no carrinho já começado (só a parte do endereço)
+function aplicarEscolhaNoRascunho() {
+  if (!rascunho) return;
+  const e = enderecoEscolhidoDaConta();
+  Object.assign(rascunho, e
+    ? { campos: { ...(e.campos || {}) }, destino: coordsValidas(e.destino) ? e.destino : null, pinoConfirmado: coordsValidas(e.destino), pinoManual: false, apelido: e.apelido }
+    : { campos: {}, destino: null, pinoConfirmado: false, pinoManual: false });
+}
+function desenharEntregarEm(loja) {
+  const box = document.getElementById('vt-entregar-em');
+  if (!box) return;
+  const lista = enderecosDaConta || [];
+  const temp = enderecoTemporario();
+  if (!lista.length || ehAparelhoDaLoja()) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  const e = enderecoEscolhidoDaConta();
+  if (!e) {
+    box.innerHTML = `<div class="vt-ent-linha">📍 <span>Você vai digitar <strong>outro endereço</strong> ao finalizar o pedido.</span></div>
+      <div class="vt-ent-acoes"><button type="button" class="btn-outline-sm" data-ent-voltar>Usar meu endereço principal</button></div>`;
+    box.querySelector('[data-ent-voltar]').onclick = () => { marcarTemporario(''); desenharEntregarEm(loja); };
+    return;
+  }
+  const situ = entregaNoEndereco(loja, e);
+  const soAgora = temp && temp === e.apelido && !e.principal;
+  box.classList.toggle('vt-ent-fora', !situ.ok);
+  box.innerHTML = `
+    <div class="vt-ent-linha">📍 <span>Entregar em <strong>${esc(e.apelido)}</strong>${soAgora ? ' <i class="vt-ent-tag">só neste pedido</i>' : ''} · ${esc(e.endereco)}${situ.html ? `<small>${situ.html}</small>` : ''}</span></div>
+    <div class="vt-ent-acoes"><button type="button" class="btn-outline-sm" data-ent-trocar>Não é nesse endereço?</button></div>
+    <div class="vt-ent-lista hidden" data-ent-lista>
+      ${lista.filter(x => x.apelido !== e.apelido).map(x => {
+        const sx = entregaNoEndereco(loja, x);
+        return `<div class="vt-ent-op"><span><strong>${esc(x.apelido)}</strong> · ${esc(x.endereco)}${sx.html ? `<small>${sx.html}</small>` : ''}</span>
+          <span class="vt-ent-bts"><button type="button" class="btn-outline-sm" data-ent-temp="${esc(x.apelido)}">Só neste pedido</button><button type="button" class="btn-outline-sm" data-ent-princ="${esc(x.apelido)}">Tornar principal</button></span></div>`;
+      }).join('')}
+      ${soAgora ? '<div class="vt-ent-op"><span>Voltar para o endereço principal</span><span class="vt-ent-bts"><button type="button" class="btn-outline-sm" data-ent-voltar>Voltar</button></span></div>' : ''}
+      <div class="vt-ent-op"><span>Outro endereço <small>Você digita ao finalizar o pedido.</small></span><span class="vt-ent-bts"><button type="button" class="btn-outline-sm" data-ent-temp="_novo">Digitar outro</button></span></div>
+    </div>`;
+  box.querySelector('[data-ent-trocar]').onclick = () => box.querySelector('[data-ent-lista]').classList.toggle('hidden');
+  box.querySelectorAll('[data-ent-temp]').forEach(b => { b.onclick = () => { marcarTemporario(b.dataset.entTemp); aplicarEscolhaNoRascunho(); desenharEntregarEm(loja); }; });
+  box.querySelectorAll('[data-ent-voltar]').forEach(b => { b.onclick = () => { marcarTemporario(''); aplicarEscolhaNoRascunho(); desenharEntregarEm(loja); }; });
+  box.querySelectorAll('[data-ent-princ]').forEach(b => { b.onclick = async () => {
+    b.disabled = true;
+    const l = await enderecosConta('principalEndereco', { apelido: b.dataset.entPrinc });
+    if (l) { enderecosDaConta = l; marcarTemporario(''); aplicarEscolhaNoRascunho(); showToast(`📍 ${b.dataset.entPrinc} agora é o seu endereço principal.`); }
+    desenharEntregarEm(loja);
+  }; });
+}
+async function carregarEnderecosDaConta(loja) {
+  if (!contaAtual() || ehAparelhoDaLoja()) { enderecosDaConta = null; desenharEntregarEm(loja); return; }
+  const l = await enderecosConta();
+  if (!contaAtual()) return;
+  enderecosDaConta = l;
+  desenharEntregarEm(loja);
+}
 // WhatsApp com máscara (11) 98765-4321
 function mascaraWhats(t) {
   const d = String(t || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').slice(0, 11);
@@ -1169,12 +1261,18 @@ function abrirModalCheckout() {
   const enderecosGuardados = daLoja ? [] : lerEnderecos();
   const temGuardado = Boolean(guardado.nome || guardado.whatsapp || enderecosGuardados.length);
   // Os campos começam VAZIOS. Dados salvos só entram quando a pessoa toca em "Sou eu".
-  if (!rascunho) rascunho = { campos: {}, lembrar: !daLoja, confirmado: false };
+  // 📍 Exceção: quem entrou com o Google começa no endereço escolhido em "Entregar em" (é da conta, não do aparelho)
+  const daConta = !daLoja && contaAtual() ? (enderecosDaConta || []) : [];
+  if (!rascunho) {
+    rascunho = { campos: {}, lembrar: !daLoja, confirmado: false };
+    const e = daLoja ? null : enderecoEscolhidoDaConta();
+    if (e && contaAtual()) Object.assign(rascunho, { campos: { ...(e.campos || {}) }, destino: coordsValidas(e.destino) ? e.destino : null, pinoConfirmado: coordsValidas(e.destino), apelido: e.apelido });
+  }
   const salvo = rascunho.confirmado ? { ...guardado, ...rascunho } : { ...rascunho };
   const c0 = salvo.campos || {};
   const temFrete = calcularFrete(loja, null).configurado;
   let destino = coordsValidas(salvo.destino) ? salvo.destino : null;
-  const enderecos = rascunho.confirmado ? enderecosGuardados : [];
+  const enderecos = mesclarEnderecos(rascunho.confirmado ? enderecosGuardados : [], daConta);
   let apelido = salvo.apelido && APELIDOS.includes(salvo.apelido) ? salvo.apelido : (enderecos[0] ? enderecos[0].apelido : 'Casa');
   let mapa = null;
   let pinoConfirmado = Boolean(destino && salvo.pinoConfirmado); // o cliente tocou em "Confirmar este local"
@@ -1286,7 +1384,7 @@ function abrirModalCheckout() {
       ${enderecos.length ? `
         <label style="${rotulo}">Seus endereços</label>
         <div class="chk-enderecos">
-          ${enderecos.map(e => `<div class="chk-end-wrap"><button type="button" class="chk-end" data-end="${esc(e.apelido)}"><strong>${e.apelido === 'Casa' ? '🏠' : e.apelido === 'Trabalho' ? '💼' : '📍'} ${esc(e.apelido)}</strong><small>${esc(e.endereco)}</small>${e.gpsVerificado ? '<span class="chk-selo-gps">📍 Pino GPS confirmado</span>' : ''}</button><button type="button" class="chk-end-del" data-del="${esc(e.apelido)}" aria-label="Apagar endereço ${esc(e.apelido)}">✕</button></div>`).join('')}
+          ${enderecos.map(e => `<div class="chk-end-wrap"><button type="button" class="chk-end" data-end="${esc(e.apelido)}"><strong>${e.apelido === 'Casa' ? '🏠' : e.apelido === 'Trabalho' ? '💼' : '📍'} ${esc(e.apelido)}${e.conta ? ' <i class="chk-na-conta">☁️ na conta</i>' : ''}</strong><small>${esc(e.endereco)}</small>${e.gpsVerificado ? '<span class="chk-selo-gps">📍 Pino GPS confirmado</span>' : ''}</button><button type="button" class="chk-end-del" data-del="${esc(e.apelido)}" aria-label="Apagar endereço ${esc(e.apelido)}">✕</button></div>`).join('')}
           <button type="button" class="chk-end" data-end="_novo"><strong>＋ Novo</strong><small>outro endereço</small></button>
         </div>` : ''}
       <div class="chk-end-grade">
@@ -1326,6 +1424,7 @@ function abrirModalCheckout() {
       <div class="chk-tipo ck2-seg" id="chk-apelidos">
         ${APELIDOS.map(a => `<label><input type="radio" name="chk-apelido" value="${a}" ${a === apelido ? 'checked' : ''} /> ${a}</label>`).join('')}
       </div>
+      ${!daLoja && contaAtual() ? `<label class="chk-lembrar"><input type="checkbox" id="chk-salvar-conta" ${rascunho.salvarNaConta === false ? '' : 'checked'} /> <span>Guardar este endereço na minha conta Google <small>Assim ele aparece em qualquer aparelho e nas outras lojas. Quem recebe não fica guardado.</small></span></label>` : ''}
     </div>
 
     </div>
@@ -1472,7 +1571,8 @@ function abrirModalCheckout() {
       optInMarketing: Boolean(document.getElementById('chk-optin')?.checked),
       destino
     };
-    rascunho = { ...rascunho, ...dados, lembrar: lembrar(),
+    const boxConta = document.getElementById('chk-salvar-conta');
+    rascunho = { ...rascunho, ...dados, lembrar: lembrar(), salvarNaConta: boxConta ? boxConta.checked : rascunho.salvarNaConta,
       observacao: document.getElementById('chk-obs').value, pagamento: selPag.value, troco: document.getElementById('chk-troco').value,
       emailCartao: document.getElementById('chk-cartao-email') ? document.getElementById('chk-cartao-email').value.trim() : '' };
     return dados;
@@ -1524,6 +1624,18 @@ function abrirModalCheckout() {
 
   content.querySelectorAll('[data-del]').forEach(b => {
     b.onclick = () => {
+      const daContaE = enderecos.find(x => x.apelido === b.dataset.del && x.conta);
+      if (daContaE) {
+        // 📍 Endereço da conta Google: sai da conta (de todas as lojas e aparelhos)
+        if (!confirm(`Apagar o endereço "${b.dataset.del}" da sua conta Google? Ele sai de todas as lojas.`)) return;
+        guardarCampos();
+        enderecosConta('apagarEndereco', { apelido: b.dataset.del }).then(l => {
+          if (l) { enderecosDaConta = l; desenharEntregarEm(loja); }
+          if (mapa) { mapa.remove(); mapa = null; }
+          abrirModalCheckout();
+        });
+        return;
+      }
       if (!confirm(`Apagar o endereço "${b.dataset.del}" deste aparelho?`)) return;
       guardarCampos();
       removerEndereco(b.dataset.del);
@@ -2239,6 +2351,14 @@ function abrirModalCheckout() {
       if (tipoEntrega === 'entrega' && lembrar()) {
         guardarEndereco({ apelido: content.querySelector('input[name="chk-apelido"]:checked')?.value || 'Casa', endereco, campos, destino: destino || null });
       }
+      // 📍 Conta Google: guarda o endereço na conta (sem quem recebe). Vira principal se a conta ainda não tem nenhum.
+      if (tipoEntrega === 'entrega' && contaAtual() && document.getElementById('chk-salvar-conta')?.checked) {
+        const ap = content.querySelector('input[name="chk-apelido"]:checked')?.value || 'Casa';
+        const { recebedorNome, recebedorWhats, ...semRecebedor } = campos || {};
+        enderecosConta('salvarEndereco', { endereco: { apelido: ap, campos: semRecebedor, endereco, destino: destino || null } })
+          .then(l => { if (l) { enderecosDaConta = l; desenharEntregarEm(loja); } });
+      }
+      marcarTemporario(''); // "só neste pedido" vale até o pedido sair
       if (!lembrar()) esquecerCliente();
       rascunho = null; // próximo pedido começa limpo
       rastrear('Purchase', { valorCentavos: resultado.totalCentavos, pedidoId: resultado.id, itens: carrinho.map(i => ({ id: i.produtoId, nome: i.nome, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos })) });
