@@ -4922,3 +4922,29 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
   details.vt-simular[open] > summary { flex: 0 0 auto; flex-basis: auto; margin-right: 8px; }
   details.vt-simular[open] .vt-simular-form { flex: 0 1 380px; }
 }
+
+/* 📈 Fluxo de caixa do dia (js/fluxo-caixa.js) */
+.fx-janela .rh-nav { margin: 4px 0 8px; }
+.fx-mes { margin: 0 0 8px; }
+.fx-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.fx-resumo > div { background: var(--surface-2, #f8fafc); border: 1px solid var(--border, #e2e8f0); border-radius: 10px; padding: 8px 10px; }
+.fx-resumo small { display: block; color: var(--text-muted); font-size: .78rem; }
+.fx-resumo b { font-size: 1.05rem; }
+.fx-resumo .fx-saldo { border-width: 2px; }
+.fx-meios { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .85rem; color: var(--text-muted); margin-bottom: 8px; }
+.fx-nota { margin: 4px 0; }
+.fx-filtros { margin: 10px 0 6px; flex-wrap: wrap; }
+.fx-linha { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 9px 4px; border-top: 1px solid var(--border, #e2e8f0); }
+.fx-linha:first-child { border-top: 0; }
+.fx-hora { color: var(--text-muted); font-size: .8rem; padding-top: 2px; }
+.fx-meio-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.fx-meio-txt > span { overflow-wrap: anywhere; }
+.fx-meio-txt small { color: var(--text-muted); font-size: .78rem; }
+.fx-motivo { font-style: italic; }
+.fx-aviso { color: #B45309 !important; }
+.fx-dobro { background: #fffbeb; }
+.fx-valor { white-space: nowrap; }
+.fx-pos { color: #166534; } .fx-neg { color: #B91C1C; } .fx-atencao { color: #B45309; } .fx-neutro { color: var(--text-muted); }
+.fx-rodape { margin-top: 12px; }
+:root[data-theme="dark"] .fx-pos { color: #86EFAC; } :root[data-theme="dark"] .fx-neg { color: #FCA5A5; } :root[data-theme="dark"] .fx-atencao, :root[data-theme="dark"] .fx-aviso { color: #FCD34D !important; }
+:root[data-theme="dark"] .fx-dobro { background: rgba(245, 158, 11, .12); }

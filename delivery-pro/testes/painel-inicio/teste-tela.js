@@ -41,6 +41,22 @@ export const writeBatch = () => ({ set() {}, update() {}, delete() {}, commit: n
 export const serverTimestamp = () => ts(Date.now()); export const arrayUnion = (...x) => x; export const arrayRemove = (...x) => x; export const increment = (n) => n; export const deleteField = () => null;
 ${['createUserWithEmailAndPassword', 'reauthenticateWithCredential', 'reauthenticateWithPopup', 'sendPasswordResetEmail', 'signInWithEmailAndPassword', 'signInWithPopup', 'signInWithRedirect', 'signOut', 'updateCurrentUser', 'setPersistence'].map(n => `export const ${n} = nada;`).join('\n')}
 `;
+// Resposta de mentira do servidor para o 📈 Fluxo de caixa (fotos)
+const FLUXO = { dia: '2026-12-20', hoje: '2026-12-20', caixasAbertos: 1, soDonoOcultos: 0, possiveisDobros: 0, caixasFechados: 1,
+  totais: { entradas: 73000, saidas: 29000, sobras: 0, faltas: 1500, saldo: 42500, porMeio: { pix: { entradas: 15000, saidas: 5000 }, cartao: { entradas: 20000, saidas: 0 }, dinheiro: { entradas: 31000, saidas: 24000 }, app: { entradas: 7000, saidas: 0 } } },
+  linhas: [
+    { tipo: 'interno', categoria: 'Suprimento (reforço de troco)', oque: 'Troco trazido pelo dono', meio: 'dinheiro', valorCentavos: 5000, emMs: Date.UTC(2026, 11, 20, 14, 5), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'saida', categoria: 'Despesa do caixa', oque: 'Botijão de gás', meio: 'dinheiro', valorCentavos: 12000, emMs: Date.UTC(2026, 11, 20, 15), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'saida', categoria: 'Despesa do caixa', oque: 'Gelo (Pix da loja)', meio: 'pix', valorCentavos: 5000, emMs: Date.UTC(2026, 11, 20, 15, 30), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'interno', categoria: 'Sangria (gaveta → cofre)', oque: 'Levado ao cofre', meio: 'dinheiro', valorCentavos: 20000, emMs: Date.UTC(2026, 11, 20, 17), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'interno', categoria: 'Troco ao motoboy', oque: 'Troco Rui', meio: 'dinheiro', valorCentavos: 3000, emMs: Date.UTC(2026, 11, 20, 21), caixa: 'Caixa 1 (turno 4)', quem: 'Rui', situacao: 'na rua' },
+    { tipo: 'saida', categoria: 'Pagamento do motoboy', oque: 'Pagamento motoboy Téo', meio: 'dinheiro', valorCentavos: 12000, emMs: Date.UTC(2026, 11, 21, 1, 10), caixa: 'Caixa 1 (turno 4)', quem: 'Téo' },
+    { tipo: 'entrada', categoria: 'Vendas', oque: 'Vendas no Pix · Caixa 1 (turno 4)', meio: 'pix', valorCentavos: 15000, emMs: Date.UTC(2026, 11, 21, 2), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'entrada', categoria: 'Vendas', oque: 'Vendas no cartão · Caixa 1 (turno 4)', meio: 'cartao', valorCentavos: 20000, emMs: Date.UTC(2026, 11, 21, 2), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'entrada', categoria: 'Vendas', oque: 'Vendas em dinheiro · Caixa 1 (turno 4)', meio: 'dinheiro', valorCentavos: 31000, emMs: Date.UTC(2026, 11, 21, 2), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'entrada', categoria: 'Vendas', oque: 'Vendas pelo iFood · Caixa 1 (turno 4)', meio: 'app', valorCentavos: 7000, emMs: Date.UTC(2026, 11, 21, 2), caixa: 'Caixa 1 (turno 4)' },
+    { tipo: 'ajuste', sinal: -1, categoria: 'Falta no caixa', oque: 'Faltou na gaveta ao fechar · Caixa 1 (turno 4)', meio: 'dinheiro', valorCentavos: 1500, emMs: Date.UTC(2026, 11, 21, 2), motivo: 'Troco errado para cliente', autorizou: 'PIN do gerente Gil' }
+  ] };
 const ROUTER_FALSO = `export const AppState = window.__APPSTATE;`;
 
 const PAGINA = (antes) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -78,6 +94,7 @@ async function abrir(nav, pessoa, { largura = 390, altura = 844 } = {}) {
     }
     // Servidor da loja (mural, avisos...) e qualquer outra coisa: resposta vazia
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    if (u.pathname === '/api/pdv' && /fluxoDia/.test(route.request().postData() || '')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(FLUXO) });
     return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' });
   });
   await p.goto(HOST + '/forno/painel');
@@ -98,6 +115,11 @@ const botoesDoGrupo = (p, i) => p.$$eval('.pt-ferr-botoes .pt-grade', (gs, i) =>
         fs.mkdirSync(FOTOS, { recursive: true });
         const alvo = await p.$('.painel-topo');
         if (alvo) await alvo.screenshot({ path: path.join(FOTOS, `${pessoa}-${tela}.png`) });
+      }
+      if (FOTOS && pessoa === 'dono' && !process.env.SO_FOTOS) {
+        await p.click('#btn-fluxo'); await espera(600);
+        await p.screenshot({ path: path.join(FOTOS, `fluxo-${tela}.png`), fullPage: tela === 'celular' });
+        await p.evaluate(() => document.querySelectorAll('.gc-overlay').forEach(o => o.remove()));
       }
       if (process.env.SO_FOTOS) { await ctx.close(); continue; }
       const grupos = await textos(p, '.pt-ferr-botoes .pt-grupo');
@@ -120,7 +142,9 @@ const botoesDoGrupo = (p, i) => p.$$eval('.pt-ferr-botoes .pt-grade', (gs, i) =>
           ok(op.includes('Equipe') && op.includes('Configurações'), `${nome}: Equipe e Configurações na Operação`);
           ok(fin.length <= 6, `${nome}: até 6 botões no Financeiro (${fin.length})`);
           await p.click('#btn-fluxo'); await espera(500);
-          ok(await p.$eval('[data-sub="fluxo"]', b => b.classList.contains('ativo')).catch(() => false), `${nome}: 📈 Fluxo de caixa abre Relatórios já no fluxo`);
+          ok(await p.$('.fx-janela [data-mes]'), `${nome}: 📈 Fluxo de caixa abre o fluxo do dia, com o botão do mês`);
+          await p.click('.fx-janela [data-mes]'); await espera(600);
+          ok(await p.$eval('[data-sub="fluxo"]', b => b.classList.contains('ativo')).catch(() => false), `${nome}: "Ver o mês" abre Relatórios já no fluxo do mês`);
           await p.keyboard.press('Escape'); await espera(200);
           await p.click('#btn-contas'); await espera(500);
           ok(await p.$eval('[data-sub="contas"]', b => b.classList.contains('ativo')).catch(() => false), `${nome}: 🧾 Contas a pagar continua abrindo nas contas`);
@@ -128,7 +152,10 @@ const botoesDoGrupo = (p, i) => p.$$eval('.pt-ferr-botoes .pt-grade', (gs, i) =>
           await p.click('#btn-equipe'); await espera(500);
           ok(await p.$('.gc-overlay'), `${nome}: 👥 Equipe abre a tela da equipe`);
         } else {
-          ok(!(await p.$('#btn-fluxo')) && !(await p.$('#btn-contas')) && !(await p.$('#btn-equipe')), `${nome}: gerente ainda sem Fluxo, Contas a pagar e Equipe (só o dono)`);
+          ok(fin.includes('Fluxo de caixa'), `${nome}: gerente vê o Fluxo de caixa`);
+          ok(!(await p.$('#btn-contas')) && !(await p.$('#btn-equipe')), `${nome}: gerente sem Contas a pagar e Equipe (só o dono)`);
+          await p.click('#btn-fluxo'); await espera(500);
+          ok(await p.$('.fx-janela') && !(await p.$('.fx-janela [data-mes]')), `${nome}: gerente abre o fluxo do dia, sem o mês (que tem as contas do dono)`);
         }
         await p.evaluate(() => document.querySelectorAll('.gc-overlay').forEach(o => o.remove()));
         await p.click('#btn-acertos'); await espera(600);

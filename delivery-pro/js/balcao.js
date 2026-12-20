@@ -137,7 +137,7 @@ export async function iniciarBalcao(opcoes = {}) {
       <div class="pt-grupo">${veIndicadores ? '💰 Financeiro e fluxo' : '💰 Caixa'}</div>
       <div class="painel-botoes pt-grade">
         <button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>
-        ${ehDono ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa</span><small class="pt-tile-sub">o que entrou e saiu, dia a dia</small></button>' : ''}
+        ${veIndicadores ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa</span><small class="pt-tile-sub">o que entrou e saiu, e como</small></button>' : ''}
         ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
         ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
         ${veIndicadores ? '' : '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>'}
@@ -305,9 +305,13 @@ export async function iniciarBalcao(opcoes = {}) {
     // 🧾 Contas a pagar (só o dono): abre direto na tela de lançar; no dia do vencimento a conta aparece no 📌 Mural
     const btnContas = document.getElementById('btn-contas');
     if (btnContas) btnContas.onclick = () => abrirMenuRelatorios('contas');
-    // 📈 Fluxo de caixa (só o dono): abre Relatórios › Contas e fluxo já na parte do fluxo
-    const btnFluxo = document.getElementById('btn-fluxo');
-    if (btnFluxo) btnFluxo.onclick = () => abrirMenuRelatorios('contas', { subContas: 'fluxo' });
+    // 📈 Fluxo de caixa do dia (dono e gerente; o servidor confere): cada entrada e saída, sem editar nem apagar.
+    // O dono também abre o fluxo do mês (Relatórios › Contas e fluxo), com as contas a vencer.
+    document.getElementById('btn-fluxo').onclick = () => {
+      if (!exigirPro('O fluxo de caixa')) return;
+      import('./fluxo-caixa.js').then(m => m.abrirFluxoCaixa({ dono: ehDono, abrirMes: ehDono ? () => abrirMenuRelatorios('contas', { subContas: 'fluxo' }) : null }))
+        .catch(err => { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); });
+    };
     // 🤝 Acertos dos motoboys (dono e gerente): o mesmo da Central do caixa, sem passar por ela
     document.getElementById('btn-acertos').onclick = () => exigirPro('O acerto dos motoboys') && abrirAcertos();
   }

@@ -60,6 +60,7 @@ const STATIC_ASSETS = [
   '/js/relatorios.js',
   '/js/relatorios-hub.js',
   '/js/contas-pagar.js',
+  '/js/fluxo-caixa.js',
   '/js/avisos-celular.js',
   '/js/conta-cliente.js',
   '/js/mesa-cliente.js',
