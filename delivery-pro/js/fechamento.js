@@ -791,7 +791,7 @@ export function telaRevisao(dados) {
       mostrarEncerrar();
       if (codigo === 'pinCaixa') { const i = $('[data-pin-meu]'); i.value = ''; i.focus(); }
       else if (codigo === 'semPinCaixa') { criandoPin = true; $('[data-bloco-criar]').classList.remove('hidden'); $('[data-pin-meu]').value = ''; $('[data-pin-meu]').focus(); }
-      else if (codigo === 'precisaSupervisor') { $('[data-bloco-sup]').classList.remove('hidden'); const i = $('[data-pin-sup]'); i.value = ''; i.focus(); }
+      else if (codigo === 'precisaSupervisor' || codigo === 'precisaDono') { $('[data-bloco-sup]').classList.remove('hidden'); const i = $('[data-pin-sup]'); i.value = ''; i.focus(); }
     };
   });
 }

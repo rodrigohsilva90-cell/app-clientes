@@ -4637,7 +4637,10 @@ async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {},
 const toleranciaCaixa = (loja) => { const n = Math.round(Number(loja && loja.toleranciaCaixaCentavos)); return Number.isInteger(n) && n > 0 ? Math.min(n, 5000) : 0; };
 // 🔐 Fechamento do turno: confere o PIN de quem fecha e, se a gaveta não bateu, o do supervisor.
 // Devolve o que fica gravado no fechamento e no turno. Erros vêm com `codigo` para a tela saber qual campo mostrar.
-async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSupervisor, naoBateu, quem = {}, turnoId = null, avisoSupervisor = null, abrir = false }) {
+// 🔐 Diferença grande no caixa (pedido do dono, 20/12/2026): acima de R$ 50 o PIN do gerente só vale se o dono liberou
+// aquele gerente na tela da Equipe (equipe/{uid}.aprovaDiferencaGrande). Sem isso, só o PIN do dono fecha (ou abre) o caixa.
+const LIMITE_DIFERENCA_GERENTE_CENTAVOS = 5000;
+async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSupervisor, naoBateu, quem = {}, turnoId = null, avisoSupervisor = null, abrir = false, diferencaCentavos = 0 }) {
   const verbo = abrir ? 'abrir' : 'fechar';
   if (papel === 'dono') return { pinCaixa: 'dono', naoBateu: Boolean(naoBateu), diferencaAutorizadaPor: naoBateu ? 'dono' : null };
   if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429, { codigo: 'pinBloqueado' });
@@ -4656,7 +4659,15 @@ async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSup
   try {
     const saida = {};
     const por = await exigirSupervisor(fs, lojaId, uid, papel, String(pinSupervisor).trim(), abrir ? 'abrir um caixa com valor diferente do esperado' : 'fechar um caixa que não bateu', { ...quem, turnoId }, saida);
-    return { pinCaixa: 'operador', naoBateu: true, diferencaAutorizadaPor: por, ...(saida.supervisorPor === 'gerente' ? { supervisorGerenteId: saida.supervisorId, supervisorGerenteNome: saida.supervisorNome } : {}) };
+    const grande = Math.abs(Math.round(Number(diferencaCentavos) || 0)) > LIMITE_DIFERENCA_GERENTE_CENTAVOS;
+    if (grande && saida.supervisorPor === 'gerente') {
+      const ger = saida.supervisorId ? await fs.ler(`lojas/${lojaId}/equipe/${saida.supervisorId}`).catch(() => null) : null;
+      if (!(ger && ger.aprovaDiferencaGrande === true)) {
+        try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...quem, turnoId, detalhes: { motivo: `diferença acima de R$ 50 (${abrir ? 'abertura' : 'fechamento'})`, autorizado: false, supervisor: 'gerente', supervisorId: saida.supervisorId, supervisorNome: saida.supervisorNome, semLiberacao: true, diferenca: Math.round(Number(diferencaCentavos) || 0) } }); } catch (_) {}
+        throw new ErroPedido(`A diferença passa de R$ 50,00: o PIN do gerente${saida.supervisorNome ? ` ${saida.supervisorNome}` : ''} não vale aqui. Chame o dono para digitar o PIN dele.`, 403, { codigo: 'precisaDono' });
+      }
+    }
+    return { pinCaixa: 'operador', naoBateu: true, diferencaAutorizadaPor: por, ...(saida.supervisorPor === 'gerente' ? { supervisorGerenteId: saida.supervisorId, supervisorGerenteNome: saida.supervisorNome, ...(grande ? { gerenteLiberadoAcima50: true } : {}) } : {}) };
   } catch (e) {
     if (e instanceof ErroPedido && !e.extra) e.extra = { codigo: e.status === 429 ? 'pinBloqueado' : 'precisaSupervisor' };
     throw e;
@@ -5055,7 +5066,7 @@ async function pdvApi(request, env) {
       const g = await gavetasDoCaixa(fs, base, tid);
       const a = g.semGaveta ? null : await analisarAbertura(fs, base, lojaPlano, g.ids, informado);
       const divergente = Boolean(a && a.origem && a.diferencaCentavos);
-      const r = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu: divergente, quem, abrir: true,
+      const r = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu: divergente, quem, abrir: true, diferencaCentavos: divergente ? a.diferencaCentavos : 0,
         avisoSupervisor: divergente ? `O valor da abertura é diferente do esperado (${(a.esperadoCentavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para abrir.` : null });
       const autorizacaoId = await criarAutorizacao(fs, lojaId, { tipo: 'abertura', uid, papel, valorCentavos: informado, via: divergente ? 'pin+supervisor' : 'pin',
         motivo: divergente ? 'abertura com valor diferente do esperado' : 'abertura do caixa' });
@@ -5343,7 +5354,9 @@ async function pdvApi(request, env) {
         ? { toleranciaCentavos: tolerancia, dinheiroCentavos: difDinheiro, ...(conferidos.cartao ? { cartaoCentavos: conferidos.cartao.diferencaCentavos } : {}), ...(conferidos.pix ? { pixCentavos: conferidos.pix.diferencaCentavos } : {}) } : null;
       const avisoCartaoPix = !contagemMudou && !dinheiroFora && cartaoPixFora
         ? `${Object.entries(conferidos).filter(([, c]) => c.fora).map(([k]) => (k === 'cartao' ? 'O cartão' : 'O Pix')).join(' e ')} não bateu com o sistema: o PIN do supervisor é obrigatório para fechar.` : null;
-      const pinFechamento = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu, quem, turnoId,
+      const maiorDiferenca = Math.max(Math.abs(difDinheiro), ...Object.values(conferidos).map(c => Math.abs(c.diferencaCentavos)),
+        contagemMudou && primeiraContagem !== null ? Math.abs(contadoGaveta - primeiraContagem) : 0);
+      const pinFechamento = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu, quem, turnoId, diferencaCentavos: maiorDiferenca,
         avisoSupervisor: contagemMudou ? (primeiraContagem === null ? 'A contagem da gaveta não foi registrada: o PIN do supervisor é obrigatório para fechar.'
           : `O valor é diferente da primeira contagem (${(primeiraContagem / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para fechar.`) : avisoCartaoPix });
       if (contagemMudou) pinFechamento.contagemMudou = { primeiraCentavos: primeiraContagem, finalCentavos: contadoGaveta, contagens: contagensVersao.length };
@@ -8083,7 +8096,17 @@ async function gerenciarEquipe(request, env) {
       const alvo = await fs.ler(`lojas/${lojaId}/equipe/${uid}`);
       if (!alvo) throw new ErroPedido('Essa pessoa não está na equipe.', 404);
       if ((alvo.papel || 'balcao') !== 'balcao') throw new ErroPedido('Só contas do balcão podem ser gerente.');
-      await fs.atualizar(`lojas/${lojaId}/equipe/${uid}`, { gerente: corpo.ativo === true });
+      await fs.atualizar(`lojas/${lojaId}/equipe/${uid}`, { gerente: corpo.ativo === true, ...(corpo.ativo === true ? {} : { aprovaDiferencaGrande: false }) });
+      return jsonResponse({ ok: true });
+    }
+    // Gerente liberado para aprovar diferença de caixa acima de R$ 50 (só o dono liga; deixar de ser gerente desliga)
+    if (corpo.acao === 'gerenteDiferencaGrande') {
+      const uid = String(corpo.uid || '');
+      if (!/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Pessoa inválida.');
+      const alvo = await fs.ler(`lojas/${lojaId}/equipe/${uid}`);
+      if (!alvo) throw new ErroPedido('Essa pessoa não está na equipe.', 404);
+      if ((alvo.papel || 'balcao') !== 'balcao' || alvo.gerente !== true) throw new ErroPedido('Primeiro marque essa pessoa como gerente.');
+      await fs.atualizar(`lojas/${lojaId}/equipe/${uid}`, { aprovaDiferencaGrande: corpo.ativo === true });
       return jsonResponse({ ok: true });
     }
 

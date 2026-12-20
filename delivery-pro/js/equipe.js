@@ -141,6 +141,7 @@ export function abrirEquipe() {
               <span>💰 ${c.freq ? `Paga ${esc(textoCombinado(c))}${v ? `<small>Próximo: ${esc(dataComDia(v))}</small>` : ''}` : '<strong>Sem pagamento combinado</strong><small>Combine para receber o aviso no dia.</small>'}</span>
               <button type="button" class="btn-outline-sm" data-combinar="${esc(p.uid)}" data-nome="${esc(p.nome || '')}">${c.freq ? '💰 Mudar' : '💰 Combinar'}</button></div>`; })() : ''}
             ${p.tipo === 'equipe' && p.papel === 'balcao' ? chaveCfg('', p.gerente, '📈 Gerente', 'Vê os Indicadores da operação, sem saldo e lucro.', `data-gerente="${esc(p.uid)}"`) : ''}
+            ${p.tipo === 'equipe' && p.papel === 'balcao' && p.gerente ? chaveCfg('', p.aprovaDiferencaGrande === true, '💵 Aprova diferença de caixa acima de R$ 50', 'Desligado: acima de R$ 50 só o seu PIN fecha ou abre o caixa que não bateu.', `data-dif-grande="${esc(p.uid)}"`) : ''}
           </div>`;
       }).join('') : '<p class="cfg-dica-box">Ninguém cadastrado ainda. Toque em ➕ Adicionar pessoa.</p>');
 
@@ -153,6 +154,16 @@ export function abrirEquipe() {
           try {
             await chamarApi({ acao: 'gerente', uid: chk.dataset.gerente, ativo: chk.checked });
             showToast(chk.checked ? 'Agora é gerente. Ela vê a aba Indicadores (sem saldo e lucro) ao entrar de novo.' : 'Deixou de ser gerente.');
+            carregarLista();
+          } catch (err) { showToast(err.message); chk.checked = !chk.checked; chk.disabled = false; }
+        };
+      });
+      lista.querySelectorAll('[data-dif-grande]').forEach(chk => {
+        chk.onchange = async () => {
+          chk.disabled = true;
+          try {
+            await chamarApi({ acao: 'gerenteDiferencaGrande', uid: chk.dataset.difGrande, ativo: chk.checked });
+            showToast(chk.checked ? 'Liberado: o PIN deste gerente vale também para diferença acima de R$ 50.' : 'Acima de R$ 50 de diferença, agora só o seu PIN vale.');
             carregarLista();
           } catch (err) { showToast(err.message); chk.checked = !chk.checked; chk.disabled = false; }
         };

@@ -535,11 +535,11 @@ export async function pinsAbertura({ api = apiCaixa, terminalId = null, informad
         aviso = pedirSup ? 'Sem internet: com diferença na gaveta, o PIN do supervisor precisa ser conferido online.' : 'Sem internet: não deu para conferir o seu PIN agora.';
       } else {
         aviso = err.message;
-        if (err.codigo === 'precisaSupervisor') pedirSup = true;
+        if (err.codigo === 'precisaSupervisor' || err.codigo === 'precisaDono') pedirSup = true;
         if (err.codigo === 'semPinCaixa') criar = true;
       }
       if (err.codigo !== 'pinCaixa' && err.codigo !== 'semPinCaixa') pinCaixa = String(pinCaixa); else pinCaixa = '';
-      if (err.codigo === 'precisaSupervisor') pinSupervisor = '';
+      if (err.codigo === 'precisaSupervisor' || err.codigo === 'precisaDono') pinSupervisor = '';
     }
   }
   return new Promise((resolver) => {
@@ -584,8 +584,8 @@ export async function pinsAbertura({ api = apiCaixa, terminalId = null, informad
           }
           aviso = err.message;
           pinCaixa = err.codigo === 'pinCaixa' || err.codigo === 'semPinCaixa' ? '' : pc;
-          pinSupervisor = err.codigo === 'precisaSupervisor' ? '' : ps;
-          if (err.codigo === 'precisaSupervisor') pedirSup = true;
+          pinSupervisor = err.codigo === 'precisaSupervisor' || err.codigo === 'precisaDono' ? '' : ps;
+          if (err.codigo === 'precisaSupervisor' || err.codigo === 'precisaDono') pedirSup = true;
           if (err.codigo === 'semPinCaixa') criar = true;
           desenhar();
         }
@@ -790,7 +790,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
       } catch (err) {
         console.error(err);
         // PIN faltando ou errado: a tela do fechamento mostra o campo certo (nada foi gravado)
-        if (err.codigo && ['pinCaixa', 'semPinCaixa', 'precisaSupervisor'].includes(err.codigo)) return { codigo: err.codigo, erro: err.message };
+        if (err.codigo && ['pinCaixa', 'semPinCaixa', 'precisaSupervisor', 'precisaDono'].includes(err.codigo)) return { codigo: err.codigo, erro: err.message };
         showToast(`${err.message || 'Erro ao fechar o caixa.'} A contagem continua guardada neste aparelho.`, 7000);
         return false;
       }
