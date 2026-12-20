@@ -109,6 +109,32 @@ const dataCurta = (iso) => {
   return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 };
 
+// 🪪 Carteirinha (20/12/2026): o que a conta tem em TODAS as lojas onde já pediu (cashback, carimbos e agendados)
+const diaMes = (iso) => (iso ? `${String(iso).slice(8, 10)}/${String(iso).slice(5, 7)}` : '');
+export function htmlCarteirinha(lojas, slugAtual) {
+  const comAlgo = (Array.isArray(lojas) ? lojas : []).filter(l => l && /^[a-z0-9-]{2,40}$/.test(String(l.slug || '')) && (l.cashback || l.fidelidade || (l.agendados && l.agendados.length)));
+  if (!comAlgo.length) return '';
+  const total = comAlgo.reduce((a, l) => a + (l.cashback ? Number(l.cashback.saldoCentavos) || 0 : 0), 0);
+  return `<h4>🪪 Minha carteirinha <small>(todas as lojas)</small></h4>
+    ${total > 0 ? `<p class="cc-cart-total">💸 Cashback somado: <strong>${formatarCentavos(total)}</strong> <small>Cada saldo só vale na loja dele.</small></p>` : ''}
+    <ul class="cc-cart">${comAlgo.map(l => `<li>
+      <a class="cc-cart-loja" href="/${encodeURIComponent(l.slug)}">${esc(l.nome)}${l.slug === slugAtual ? ' <small>(esta loja)</small>' : ''}</a>
+      ${l.cashback ? `<span>💸 Cashback <b>${formatarCentavos(l.cashback.saldoCentavos)}</b>${l.cashback.validoAte ? ` <small>vale até ${esc(diaMes(l.cashback.validoAte))}</small>` : ' <small>não expira</small>'}${l.cashback.lojaDesligou ? ' <small>(a loja não dá mais cashback, mas o saldo vale)</small>' : ''}</span>` : ''}
+      ${l.fidelidade ? `<span>🎁 Fidelidade <b>${esc(l.fidelidade.carimbos)} de ${esc(l.fidelidade.meta)}</b> carimbos${l.fidelidade.premios > 0 ? ` · <b>${esc(l.fidelidade.premios)} prêmio${l.fidelidade.premios > 1 ? 's' : ''}</b> de ${formatarCentavos(l.fidelidade.premioCentavos)} para usar` : ''}</span>` : ''}
+      ${(l.agendados || []).map(p => `<a class="cc-cart-ag" href="/${encodeURIComponent(l.slug)}/pedido/${encodeURIComponent(p.id)}${p.chave ? `#k=${encodeURIComponent(p.chave)}` : ''}">📅 Agendado ${p.numero ? `#${esc(p.numero)} ` : ''}para ${esc(dataCurta(p.quando))} · ${formatarCentavos(p.totalCentavos || 0)}</a>`).join('')}
+    </li>`).join('')}</ul>`;
+}
+async function carregarCarteirinha(box, slugAtual) {
+  if (!box) return;
+  let lojas = null;
+  try {
+    const resp = await fetch('/api/conta', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await cabecalhoConta()) }, body: JSON.stringify({ acao: 'carteirinha' }) });
+    const r = await resp.json().catch(() => ({}));
+    if (resp.ok) lojas = r.lojas;
+  } catch (_) {}
+  box.innerHTML = lojas === null ? '<p class="gc-dica">🪪 Não deu para carregar a carteirinha agora.</p>' : htmlCarteirinha(lojas, slugAtual);
+}
+
 // Tela "Minha conta": saldo do cashback, pedidos (com o link de acompanhar) e endereços
 export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
   const ov = document.createElement('div');
@@ -150,6 +176,7 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
   corpo.innerHTML = `
     <div class="cc-quem"><b>${esc(r.nome || u.displayName || '')}</b><small>${esc(r.email || u.email || '')}</small></div>
     ${saldoHtml}
+    <div id="cc-carteirinha"><p class="gc-dica">🪪 Carregando a sua carteirinha…</p></div>
     <h4>🧾 Meus pedidos</h4>
     ${pedidos.length ? `<ul class="cc-lista">${pedidos.map(p => `<li>
         <a href="/${encodeURIComponent(slug)}/pedido/${encodeURIComponent(p.id)}${p.chave ? `#k=${encodeURIComponent(p.chave)}` : ''}">
@@ -159,5 +186,6 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
     ${enderecos.length ? `<h4>📍 Meus endereços</h4><ul class="cc-end">${enderecos.map(e => `<li>${e.apelido ? `<b>${esc(e.apelido)}</b> · ` : ''}${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</li>`).join('')}</ul>` : ''}
     ${r.equipe ? `<a class="btn-outline-sm cc-painel" href="/${encodeURIComponent(slug)}/painel">📋 Ir para o painel da loja</a><small class="gc-dica">Você é da equipe desta loja: aqui seus pedidos são de teste e não ganham cashback.</small>` : ''}
     <button type="button" class="btn-outline-sm cc-sair" id="cc-sair">Sair da conta</button>`;
+  carregarCarteirinha(corpo.querySelector('#cc-carteirinha'), slug);
   corpo.querySelector('#cc-sair').onclick = async () => { await sair(); fechar(); showToast('Você saiu da conta.', 3000); if (aoSair) aoSair(); };
 }

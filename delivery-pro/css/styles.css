@@ -4779,3 +4779,11 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .pdv-pronto-linha button { min-height: 40px; padding: 6px 14px; border-radius: 10px; border: 0; background: #10B981; color: #fff; font-weight: 800; cursor: pointer; }
 .gc-cat-coz { font-size: .8rem; white-space: nowrap; }
 .gc-cat-coz-nao { opacity: .8; text-decoration: none; background: #FEF3C7 !important; }
+
+/* 🪪 Carteirinha do cliente (20/12/2026) */
+.cc-cart { list-style: none; padding: 0; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 8px; }
+.cc-cart li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+.cc-cart-loja { font-weight: 800; color: var(--text); text-decoration: none; }
+.cc-cart small, .cc-cart-total small { color: var(--text-muted, #64748B); }
+.cc-cart-ag { color: inherit; font-size: 13.5px; }
+.cc-cart-total { margin: 4px 0; font-size: 14px; }
