@@ -1567,3 +1567,34 @@ v246 (20/12/2026 ~02:05 UTC, Claude Duet, o dono pediu "Publicar a cozinha"; ram
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 254,
   sw.js v246, /api/health ok, /la-dolce-massa abre, js/kds.js com o aviso CANCELADO.
   Voltar: Worker versão 253 (v245).
+
+v247 (20/12/2026 ~02:05 UTC, Claude Duet, o dono pediu "Publicar a escolha"; ramo claude/escolher-loja-245 juntado com a v246 no ar):
+  BLOCO 3, ESCOLHER A LOJA. Quem trabalha em mais de uma loja vê "Escolha qual loja acessar" ao entrar (última usada
+  primeiro, papel e tela de cada uma) e "🏪 Trocar de loja" no seletor de cima; uma loja só vai direto. Novo
+  POST /api/minhas-lojas e coleção acessosEquipe/{uid} (só o servidor; cada loja é conferida sempre). Tirar da equipe ou
+  excluir loja não deixa sem loja (nem sem login) quem trabalha em outra. Muda worker/index.js, js/router.js e
+  css/styles.css. sw.js delivery-pro-v247. Regras do Firestore: nada muda.
+  Antes de publicar: o Worker no ar tinha mudado para 254 (v246, outra frente: cozinha do balcão); o ramo foi juntado com
+  ele (só o CLAUDE.md teve conflito, as duas anotações ficaram) e os testes rodaram de novo. Conferido no ar o Worker 254
+  com sha 64e6bf027b8485cf… = repositório.
+  Testes: escolher-loja 23/23 + 11/11, excluir-loja 27/27, travas 20/20, cashback-validade 23/23, cashback 19/19,
+  cozinha-balcao 16/16, login-google 4/4, imports conferidos. NÃO testado num celular.
+  Publicado por PUT do script com keep_bindings, aplicando 21 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 255 (387c1190-16dc-4f43-8adf-e255a74c35de, implantação 9d114db4-f17d-489d-b206-bdafd4569ccb), worker.js sha 35560343da00fd1e…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 255.
+  Voltar: Worker versão 254 (v246).
+
+v248 (20/12/2026 ~02:07 UTC, Claude Duet, o dono pediu "Publicar o fechamento"; ramo claude/caixa-fechamento-254, base = v247 no ar):
+  BLOCO 2 DO CAIXA, FECHAMENTO. PIN de um gerente também vale como PIN do supervisor (nunca o de quem pede), em todo
+  lugar que pede o supervisor; auditoria e Exceções mostram qual gerente autorizou. Cartão e Pix às cegas na contagem
+  (ligado por padrão em ⚙ Caixa e taxas): vale a 1ª contagem contra a conta do servidor; fora da tolerância pede o
+  supervisor. Tolerância de diferença em ⚙ Caixa e taxas (0 a R$ 50,00, padrão 0); contagem trocada sempre pede o supervisor.
+  Muda worker/index.js, js/fechamento.js, js/turno.js, js/config-caixa.js, js/pdv-admin.js, css/styles.css. sw.js delivery-pro-v248.
+  Regras do Firestore: nada muda.
+  Antes de publicar: conferido no ar o Worker 255 com sha 35560343da00fd1e… = repositório (v247 da outra sessão, juntada).
+  Testes: testes/caixa-fechamento servidor 28/28, tela 20/20, config 5/5; demais servidores e telas iguais. NÃO testado num caixa.
+  Publicado por PUT do script com keep_bindings, aplicando 40 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 256 (5af5c1dc-19d4-4162-824c-1e1c5058e095, implantação f2b6e301-2adf-43be-a2a6-6450b94a4473), worker.js sha 1938dc43550fd29c…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 256,
+  sw.js v248, /api/health ok, /la-dolce-massa abre, js/config-caixa.js com a tolerância.
+  Voltar: Worker versão 255 (v247).

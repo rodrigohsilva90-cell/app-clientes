@@ -715,8 +715,13 @@ export async function fecharCaixa(estado, opcoes = {}) {
   }
 
   // Passo 2: contagem cega (com dupla checagem se der diferença)
-  const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos,
-    registrar: (contado, tentativas) => apiCaixa({ acao: 'registrarContagem', turnoId: estado.turnoId, terminalId: estado.terminalId || undefined, contadoCentavos: contado, tentativas }) });
+  // ⚖️ Tolerância do dono (0 a R$ 50,00) e 💳 cartão/💠 Pix às cegas (ligado por padrão; o dono desliga em ⚙ Caixa e taxas)
+  const lojaCfg = AppState.lojaDados || {};
+  const tolerancia = Math.min(5000, Math.max(0, Math.round(Number(lojaCfg.toleranciaCaixaCentavos) || 0)));
+  const cartaoPix = lojaCfg.contagemCartaoPix === false ? null : { cartao: Number(r.canais.presencial.cartao) || 0, pix: Number(r.canais.presencial.pix) || 0 };
+  const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos, cartaoPix, tolerancia,
+    registrar: (contado, tentativas, cp) => apiCaixa({ acao: 'registrarContagem', turnoId: estado.turnoId, terminalId: estado.terminalId || undefined, contadoCentavos: contado, tentativas,
+      ...(cp ? { cartaoCentavos: cp.cartao, pixCentavos: cp.pix } : {}) }) });
   if (!contagem) return false;
   const contado = contagem.contado;
   r.informadoDinheiroGavetaCentavos = contado;
@@ -752,7 +757,8 @@ export async function fecharCaixa(estado, opcoes = {}) {
   const operadorFechou = operadorNome || auth.currentUser?.displayName || null;
   const ref = doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId);
   const fechou = await telaRevisao({
-    r, estado, contado, cedulas: contagem.cedulas, tentativas: contagem.tentativas, ocorrencias, acertosPendentes: guarda.acertosPendentes || semAcerto > 0,
+    r, estado, contado, cedulas: contagem.cedulas, tentativas: contagem.tentativas, ocorrencias, tolerancia,
+    cartaoPix: cartaoPix && contagem.cartao != null ? { cartao: { contado: contagem.cartao, esperado: cartaoPix.cartao }, pix: { contado: contagem.pix, esperado: cartaoPix.pix } } : null, acertosPendentes: guarda.acertosPendentes || semAcerto > 0,
     pedidosTransferidos: guarda.pedidosTransferidos || [], pendenciasTroco: guarda.pendenciasTroco || [],
     operadorFechou, podeVerGerencial: dono,
     liberarGerencial: async () => (pedirPinGerencial ? Boolean(await pedirPinGerencial('ver o saldo do turno')) : (showToast('Só o dono vê o saldo do turno.'), false)),

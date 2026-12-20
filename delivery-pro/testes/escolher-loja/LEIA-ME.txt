@@ -1,0 +1,14 @@
+Bloco 3: escolher a loja (20/12/2026, Claude Duet) - testes
+
+1) Servidor (Firestore de mentira, nada sai do computador): 23 casos
+   cd testes/escolher-loja
+   node montar-worker.mjs ../../worker/index.js ./w.mjs && node teste-servidor.mjs ./w.mjs
+2) Tela "Escolha qual loja acessar" (bloco de js/router.js): node teste-tela.mjs ../../js/router.js (11 casos)
+
+O que é testado: /api/minhas-lojas sem login (401); dona de uma loja e balcão de outra vê as duas, a do perfil primeiro;
+varredura única de quem não tem a lista e, depois, sem varrer; motoboy em duas lojas abre o app do motoboy; conta só de
+cliente não ganha nada; suporte vencido não conta; saiu de uma loja por fora (lista e perfil se corrigem); adicionar na
+equipe junta a loja na lista sem trocar o perfil de quem já tem loja; remover quem trabalha em outra loja passa o perfil
+para ela; quem só tinha aquela loja perde o perfil como antes; balcão e motoboy na mesma loja: tirar de um não mexe no
+perfil. Tela: endereço e tela estranhos são tirados, lista guardada só para a mesma conta, última usada primeiro, nome
+da loja não vira código, servidor fora = segue como antes.
