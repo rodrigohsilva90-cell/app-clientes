@@ -16,6 +16,8 @@ import { abrirAcertos } from './repasse.js';
 import { abrirEquipeAPagar } from './equipe-pagar.js';
 import { exigirPro, cadeadoPro, recursoLoja } from './assinatura.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
+import { ligarAvisosEntrega, abrirHistoricoPagamentos } from './entrega-motoboy.js';
+import { somLigado, contextoSom, botaoSom } from './som.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
 import { lojaPedeCpf, lojaEmiteNfce, lerDocumento, ligarMascaraDocumento, mascaraDigitando, blocoFiscal, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
@@ -142,8 +144,10 @@ export function abrirPdv(opcoes) {
         <button type="button" class="pdv-btn-delivery" data-delivery>🔔 Delivery <b class="pdv2-cont" data-qtd-delivery>0</b></button>
         <button type="button" class="pdv-btn-mesas" data-mesas hidden>🍽 Mesas <b class="pdv2-cont" data-qtd-mesas>0</b><span class="pdv2-sub"> abertas</span></button>
         <span class="pdv-rede" data-rede>● Online</span>
+        <span data-som-lugar></span>
         <button type="button" class="pdv2-tema" data-tema title="Trocar entre tela escura e clara"></button>
-        <button type="button" class="pdv-sair" data-sair title="Sair do Modo Caixa">✕ <span>Sair do Modo Caixa</span></button>
+        <button type="button" class="pdv-btn-hist" data-historico title="Histórico de pagamentos (PIN do supervisor)">📜 <span>Histórico</span></button>
+        <button type="button" class="pdv-sair" data-sair title="Fechar o turno do caixa">🔒 <span>Fechar turno</span></button>
       </div>
     </header>
     <nav class="pdv-atalhos">
@@ -194,6 +198,7 @@ export function abrirPdv(opcoes) {
   document.body.classList.add('pdv-aberto');
   aplicarTemaPdv(temaPdv());
   ligarEventos();
+  { const l = raiz.querySelector('[data-som-lugar]'); if (l) l.replaceWith(botaoSom('caixa', { classe: 'pdv2-tema' })); }
   renderFormCliente();
   renderRecibo();
 
@@ -227,6 +232,8 @@ export function abrirPdv(opcoes) {
   enviarLogs();
   try { ligarMesasPdv(); } catch (err) { console.error('mesas', err); }
   try { ligarProntosCozinha(); } catch (err) { console.error('prontos da cozinha', err); }
+  // 🛵 Motoboy que encerrou e vai entregar neste caixa: "o valor confere?"
+  try { desligar.push(ligarAvisosEntrega({ turnoId: () => (estado.caixaAberto ? estado.turnoId : null), caixaNome: () => (terminal ? nomeCurto(terminal) : '') })); } catch (err) { console.error('avisos do motoboy', err); }
   focarBusca();
 }
 
@@ -252,7 +259,9 @@ const focarBusca = () => { const b = raiz && $('#pdv-busca'); if (b && !modais.l
 
 // ===================== Eventos e atalhos =====================
 function ligarEventos() {
-  $('[data-sair]').onclick = sair;
+  // Pedido do dono (20/12/2026): no lugar de "Sair do Modo Caixa", o botão do topo fecha o turno. Com o caixa fechado, sai.
+  $('[data-sair]').onclick = () => (estado.caixaAberto ? fecharTurno() : sair());
+  $('[data-historico]').onclick = () => abrirHistoricoPagamentos({ turnoId: estado.caixaAberto ? estado.turnoId : null, terminalId: terminal ? terminal.id : null, dono: ehDono() });
   $('[data-tema]').onclick = () => { const novo = temaPdv() === 'claro' ? 'escuro' : 'claro'; try { localStorage.setItem('pdv_tema', novo); } catch (_) {} aplicarTemaPdv(novo); focarBusca(); };
   $('[data-nova]').onclick = async () => { if (venda.itens.length && !(await descartarVenda('Começar uma venda nova? A venda atual será descartada.'))) return; venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); };
   $('[data-delivery]').onclick = abrirDelivery;
@@ -473,7 +482,9 @@ function renderTurno() {
     el.textContent = `● Caixa aberto${n ? ` · Turno #${String(n).padStart(2, '0')}` : ''}${outro ? ` · turno de ${String(outro).split(/\s+/)[0]}` : ''}`;
     el.classList.remove('fechado');
     $('[data-turno]').textContent = '🔒 Fechar caixa';
+    $('[data-sair]').innerHTML = '🔒 <span>Fechar turno</span>'; $('[data-sair]').title = 'Fechar o turno do caixa';
   } else {
+    $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa';
     el.textContent = '● Caixa fechado';
     el.classList.add('fechado');
     $('[data-turno]').textContent = '🔓 Abrir caixa';
@@ -2859,8 +2870,10 @@ function ligarMesasPdv() {
   }, (err) => console.error('pdv mesas', err)));
 }
 function bipeMesa() {
+  if (!somLigado('caixa')) return; // 🔊 ligado por padrão; o caixa só desliga/liga no botão do topo
   try {
-    const a = new (window.AudioContext || window.webkitAudioContext)();
+    const a = contextoSom();
+    if (a.state !== 'running') a.resume();
     [0, 0.25].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 784; g.gain.setValueAtTime(0.25, a.currentTime + t); g.gain.exponentialRampToValueAtTime(0.01, a.currentTime + t + 0.2); o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.2); });
   } catch (_) {}
 }

@@ -6,6 +6,7 @@ import { calcularRepasse, coordsValidas } from './frete.js';
 import { recursoLiberado } from './plano.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
+import { somLigado, contextoSom, botaoSom } from './som.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao, reguaDistancia, carregarDistanciasRuas, buscarTemposParadas, temposEmLinhaReta, previsaoDasParadas, faixaPrevisao } from './geo.js';
@@ -110,6 +111,7 @@ function iniciarTelaMotoboy() {
         <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
         <span id="mb-ao-vivo" class="mb-ao-vivo amarelo" role="status" title="Conectando à loja">🟡 Conectando…</span>
         <span class="mb2-troco" title="Troco para os clientes da rota">💵 Troco <strong id="carteira-troco-valor">R$ 0,00</strong></span>
+        <span id="mb-som"></span>
         <span class="mb2-troco mb2-recebido" id="mb-recebido-box" title="Dinheiro que você recebeu dos clientes neste turno (entrega no acerto com o caixa)">💰 Recebido <strong id="mb-recebido-valor">…</strong></span>
       </div>
     </div>
@@ -183,6 +185,7 @@ function iniciarTelaMotoboy() {
   avisarBaixasGuardadas();
   setInterval(sincronizarFilaOffline, 30000); // o "online" do celular nem sempre avisa quando o sinal volta
 
+  { const lugar = document.getElementById('mb-som'); if (lugar) lugar.replaceWith(botaoSom('motoboy', { classe: 'mb2-troco mb2-som' })); }
   carregarExtrato();
   setInterval(carregarExtrato, 3 * 60 * 1000);
   escutarTrocoLevado(user.uid);
@@ -2001,8 +2004,11 @@ function registrarNaViagem(p, tipoAcao) {
 }
 
 function bipe(vezes = 2) {
+  // 🔊 Som ligado por padrão (20/12/2026): o motoboy só desliga/liga de novo no botão do topo
+  if (!somLigado('motoboy')) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (_) {} return; }
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = contextoSom();
+    if (ctx.state !== 'running') ctx.resume();
     for (let i = 0; i < vezes; i++) {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.frequency.value = 880 + i * 220; o.connect(g); g.connect(ctx.destination);
@@ -2088,6 +2094,51 @@ function escolherCaixa(caixas, titulo = 'Em qual caixa você vai entregar o dinh
     document.body.appendChild(ov);
     const fim = (v) => { ov.remove(); resolve(v); };
     ov.querySelectorAll('[data-turno]').forEach(b => { b.onclick = () => fim(b.dataset.turno); });
+    ov.querySelector('[data-cancelar]').onclick = () => fim(null);
+    ov.onclick = (ev) => { if (ev.target === ov) fim(null); };
+  });
+}
+
+// 🧾 Encerrar o turno (20/12/2026): ele escolhe o caixa aberto pelo nome ("CX2 · Clea") e diz quanto vai entregar
+// em dinheiro e em comprovantes da maquininha. O caixa escolhido recebe o aviso e responde se confere.
+// Devolve { turnoId, dinheiroCentavos, cartaoCentavos } ou null se ele cancelou.
+const lerReais = (v) => { const t = String(v || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); const n = Math.round(Number(t) * 100); return Number.isFinite(n) && n >= 0 ? n : null; };
+const reaisCampo = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
+export function janelaEntregaCaixa(caixas, e) {
+  return new Promise((resolve) => {
+    const din = (Number(e && e.dinheiroRecebidoCentavos) || 0) + (Number(e && e.fundoTrocoCentavos) || 0);
+    const cart = Number(e && e.cartaoCentavos) || 0;
+    let escolhido = caixas.length === 1 ? caixas[0].turnoId : null;
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.innerHTML = `<div class="card gc-form mb-cx-janela" role="dialog" aria-modal="true" aria-labelledby="mb-ent-tit">
+      <h3 id="mb-ent-tit">🧾 Encerrar e entregar no caixa</h3>
+      <p class="gc-dica">${caixas.length > 1 ? 'Toque no caixa onde você vai entregar.' : 'Caixa aberto agora:'}</p>
+      <div class="mb-cx-lista">${caixas.map(c => `<button type="button" class="mb-cx-op ac-cx-op${c.turnoId === escolhido ? ' ativo' : ''}" data-turno="${esc(c.turnoId)}" aria-pressed="${c.turnoId === escolhido}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>${esc(c.operadorNome)}</small>` : ''}</button>`).join('')}</div>
+      <label class="mb-ent-campo">💵 Entregar em dinheiro (R$)
+        <input data-din inputmode="decimal" autocomplete="off" value="${reaisCampo(din)}" /></label>
+      <small class="gc-dica">Dinheiro dos clientes ${formatarCentavos(Number(e && e.dinheiroRecebidoCentavos) || 0)}${Number(e && e.fundoTrocoCentavos) ? ` + troco levado ${formatarCentavos(e.fundoTrocoCentavos)}` : ''}.</small>
+      <label class="mb-ent-campo">💳 Entregar em comprovantes da maquininha (R$)
+        <input data-cart inputmode="decimal" autocomplete="off" value="${reaisCampo(cart)}" /></label>
+      <small class="gc-dica">Soma dos comprovantes de cartão das entregas.</small>
+      <p class="mb-ent-erro" data-erro role="alert" hidden></p>
+      <button type="button" class="btn-primary" data-ok style="width:100%;">🧾 Encerrar e avisar o caixa</button>
+      <button type="button" class="btn-outline-sm" data-cancelar style="width:100%; margin-top:6px;">Cancelar</button>
+    </div>`;
+    document.body.appendChild(ov);
+    const fim = (v) => { ov.remove(); resolve(v); };
+    const erro = (t) => { const el = ov.querySelector('[data-erro]'); el.textContent = t; el.hidden = !t; };
+    ov.querySelectorAll('[data-turno]').forEach(b => { b.onclick = () => {
+      escolhido = b.dataset.turno;
+      ov.querySelectorAll('[data-turno]').forEach(x => { x.classList.toggle('ativo', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+      erro('');
+    }; });
+    ov.querySelector('[data-ok]').onclick = () => {
+      if (!escolhido) return erro('Toque no caixa onde você vai entregar.');
+      const d = lerReais(ov.querySelector('[data-din]').value), c = lerReais(ov.querySelector('[data-cart]').value || '0');
+      if (d === null || c === null) return erro('Confira os valores (ex.: 132,00).');
+      fim({ turnoId: escolhido, dinheiroCentavos: d, cartaoCentavos: c });
+    };
     ov.querySelector('[data-cancelar]').onclick = () => fim(null);
     ov.onclick = (ev) => { if (ev.target === ov) fim(null); };
   });
@@ -2233,9 +2284,12 @@ function desenharPlacar() {
       <div style="display:flex; gap:6px;"><input data-chave-pix maxlength="80" placeholder="CPF, celular, e-mail ou chave aleatória" value="${esc(e.chavePix || '')}" style="flex:1;" /><button class="btn-outline-sm" type="button" data-salvar-pix>Salvar</button></div>
     </details>
     ${turnoEncerrado
-      ? `<div class="mb-encerrado">🧾 <strong>Turno encerrado.</strong> Aguardando o balcão conferir o acerto.
-          ${e.caixaEscolhido ? `<div class="mb-cx-escolhido"><span>🏧 Entregar o dinheiro no <strong>${esc(e.caixaEscolhido.nome || 'caixa')}</strong>${e.caixaEscolhido.operadorNome ? ` (com ${esc(e.caixaEscolhido.operadorNome)})` : ''}</span><button type="button" class="mb-link" data-trocar-caixa>Trocar</button></div>` : ''}
-          ${comprovanteHtml(e)}</div>`
+      ? `<div class="mb-encerrado">🧾 <strong>Turno encerrado.</strong> ${e.entregaCaixa ? '' : 'Aguardando o balcão conferir o acerto.'}
+          ${htmlEntregaCaixa(e)}
+          ${e.caixaEscolhido ? `<div class="mb-cx-escolhido"><span>🏧 Entregar no <strong>${esc(e.caixaEscolhido.nome || 'caixa')}</strong>${e.caixaEscolhido.operadorNome ? ` (com ${esc(e.caixaEscolhido.operadorNome)})` : ''}</span><button type="button" class="mb-link" data-trocar-caixa>Trocar ou corrigir</button></div>` : ''}
+          ${comprovanteHtml(e)}
+          <button class="btn-primary" type="button" data-reabrir style="width:100%; margin-top:10px;">▶️ Iniciar turno de novo</button>
+          <small class="gc-dica">Voltou a trabalhar? Toque acima para pegar entregas. O acerto que falta continua guardado e o caixa acerta tudo junto depois.</small></div>`
       : '<button class="btn-outline-sm" type="button" data-encerrar style="width:100%; margin-top:8px;">🧾 Encerrar meu turno</button>'}`;
   box.querySelector('[data-olho]').onclick = () => { try { localStorage.setItem(CHAVE_OLHO, ocultar() ? '0' : '1'); } catch (_) {} desenharPlacar(); };
   box.querySelectorAll('[data-divergencia]').forEach(b => b.onclick = async () => {
@@ -2255,9 +2309,21 @@ function desenharPlacar() {
   const enc = box.querySelector('[data-encerrar]');
   if (enc) enc.onclick = async () => {
     if (minhasEntregas.length) { showToast('Conclua as entregas em rota antes de encerrar o turno.', 5000); return; }
-    if (!confirm('Encerrar o turno? Você não pega mais entregas até o balcão conferir o acerto.')) return;
     enc.disabled = true;
     try {
+      // App novo: escolhe o caixa aberto pelo nome e diz quanto entrega em dinheiro e em comprovantes
+      let caixas = [];
+      try { caixas = (await chamarTurno('caixas')).caixas || []; } catch (_) { caixas = []; }
+      if (caixas.length) {
+        const r = await janelaEntregaCaixa(caixas, e);
+        if (!r) { enc.disabled = false; return; }
+        extratoAtual = await chamarTurno('encerrar', { caixaTurnoId: r.turnoId, dinheiroCentavos: r.dinheiroCentavos, cartaoCentavos: r.cartaoCentavos });
+        desenharPlacar();
+        const cx = extratoAtual.caixaEscolhido;
+        showToast(`Turno encerrado. O ${cx ? cx.nome : 'caixa'} recebeu o aviso: entregue o dinheiro e os comprovantes lá.`, 7000);
+        return;
+      }
+      if (!confirm('Encerrar o turno? Nenhum caixa está aberto agora: passe no balcão para o acerto.')) { enc.disabled = false; return; }
       try { extratoAtual = await chamarTurno('encerrar'); }
       catch (err) {
         // 2 ou mais caixas abertos: ele escolhe em qual vai entregar o dinheiro
@@ -2272,20 +2338,41 @@ function desenharPlacar() {
     }
     catch (err) { showToast(err.message, 5000); enc.disabled = false; }
   };
+  const reab = box.querySelector('[data-reabrir]');
+  if (reab) reab.onclick = async () => {
+    reab.disabled = true;
+    try {
+      extratoAtual = await chamarTurno('reabrir');
+      desenharPlacar();
+      showToast('▶️ Turno iniciado. Você já pode pegar entregas.', 5000);
+    } catch (err) { showToast(err.message, 5000); reab.disabled = false; }
+  };
   const trocarCx = box.querySelector('[data-trocar-caixa]');
   if (trocarCx) trocarCx.onclick = async () => {
     trocarCx.disabled = true;
     try {
       const { caixas } = await chamarTurno('caixas');
       if (!caixas.length) { showToast('Nenhum caixa aberto agora. Fale com o balcão.', 5000); return; }
-      const turno = await escolherCaixa(caixas, 'Trocar o caixa');
-      if (!turno) return;
-      extratoAtual = await chamarTurno('caixa', { caixaTurnoId: turno });
+      // Trocar o caixa ou corrigir os valores: manda o aviso de novo
+      const r = await janelaEntregaCaixa(caixas, e);
+      if (!r) return;
+      extratoAtual = await chamarTurno('encerrar', { caixaTurnoId: r.turnoId, dinheiroCentavos: r.dinheiroCentavos, cartaoCentavos: r.cartaoCentavos });
       desenharPlacar();
-      showToast(`Combinado: entregue o dinheiro no ${extratoAtual.caixaEscolhido.nome}.`, 5000);
+      showToast(`Aviso enviado ao ${extratoAtual.caixaEscolhido ? extratoAtual.caixaEscolhido.nome : 'caixa'}.`, 5000);
     } catch (err) { showToast(err.message, 5000); }
     finally { trocarCx.disabled = false; }
   };
+}
+
+// Situação do aviso no caixa: esperando conferir, ou o caixa disse que não confere
+function htmlEntregaCaixa(e) {
+  const en = e && e.entregaCaixa;
+  if (!en) return '';
+  const valores = `${formatarCentavos(en.dinheiroCentavos)} em dinheiro${Number(en.cartaoCentavos) ? ` + ${formatarCentavos(en.cartaoCentavos)} em comprovantes` : ''}`;
+  if (en.status === 'recusado') return `<div class="mb-ent-st recusado">❌ <strong>O ${esc(en.nome || 'caixa')} disse que o valor não confere.</strong>
+    <small>Você informou ${valores}.${en.recusa && en.recusa.motivo ? ` Motivo: “${esc(en.recusa.motivo)}”.` : ''} Vá até o balcão para conferir com o supervisor.</small></div>`;
+  return `<div class="mb-ent-st">⏳ <strong>Esperando o ${esc(en.nome || 'caixa')}${en.operadorNome ? ` (${esc(en.operadorNome)})` : ''} conferir</strong>
+    <small>Entregue ${valores}. O caixa confirma no aparelho dele.</small></div>`;
 }
 
 // No acerto: ele devolve todo o dinheiro dos clientes + o troco; o ganho fica guardado até o dia combinado (ou a loja paga na hora)

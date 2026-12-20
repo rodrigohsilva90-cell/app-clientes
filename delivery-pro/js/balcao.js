@@ -5,6 +5,7 @@ import { abrirGestaoCardapio } from './gestao-cardapio.js';
 import { abrirConfigEntrega } from './config-entrega.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento, baixaLonge } from './turno.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
+import { ligarAvisosEntrega } from './entrega-motoboy.js';
 import { iniciarKds } from './kds.js';
 import { abrirPdv } from './pdv.js';
 import { abrirEquipe } from './equipe.js';
@@ -386,6 +387,10 @@ export async function iniciarBalcao(opcoes = {}) {
   // Caixa (balcão/gerente) que acabou de entrar com a senha: se o caixa estiver fechado, abre sozinho
   let loginRecente = false;
   try { loginRecente = papel === 'balcao' && sessionStorage.getItem('dp_login_recente') === '1'; sessionStorage.removeItem('dp_login_recente'); } catch (_) {}
+  // 🛵 Motoboy que encerrou e vai entregar no caixa da loja: "o valor confere?" (com o PDV aberto, o aviso aparece lá)
+  if (!window.__avisosEntregaPainel) {
+    try { window.__avisosEntregaPainel = ligarAvisosEntrega({ turnoId: () => (estadoCaixa && estadoCaixa.caixaAberto && !document.body.classList.contains('pdv-aberto') && document.getElementById('status-caixa') ? estadoCaixa.turnoId : null), caixaNome: () => 'Caixa da loja' }); } catch (err) { console.error('avisos do motoboy', err); }
+  }
   escutarEstadoCaixa((estado) => {
     estadoCaixa = estado;
     if (loginRecente && !estado.erro) {

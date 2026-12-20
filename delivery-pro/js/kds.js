@@ -5,14 +5,19 @@
 import { db, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { avisarCliente } from './notificar.js';
+import { somLigado as somDaTela, definirSom, contextoSom, destravarSom, prepararSom } from './som.js';
 import { collection, query, where, onSnapshot, doc, updateDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let audio = null;
-let somLigado = false;
+// 🔊 Som vem ligado (20/12/2026); a cozinha só desliga e liga de novo no botão. Destrava no primeiro toque na tela.
+let somLigado = somDaTela('kds');
 const conhecidos = new Set();
 
 function bipe() {
-  if (!audio || !somLigado) return;
+  if (!somLigado) return;
+  audio = audio || contextoSom();
+  if (!audio) return;
+  try { if (audio.state !== 'running') audio.resume(); } catch (_) {}
   const osc = audio.createOscillator();
   const gain = audio.createGain();
   osc.frequency.setValueAtTime(880, audio.currentTime);
@@ -117,6 +122,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   document.addEventListener('visibilitychange', manterAcesa);
 
   // Som: verde quando ligado; âmbar piscando quando desligado
+  somLigado = somDaTela('kds');
   const btnSom = document.getElementById('kds-som');
   const desenharSom = () => {
     btnSom.className = `kds-som ${somLigado ? 'kds-som-on' : 'kds-som-off'}`;
@@ -126,17 +132,20 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     btnSom.setAttribute('aria-pressed', String(somLigado));
   };
   btnSom.onclick = async () => {
-    if (somLigado) { somLigado = false; desenharSom(); return; }
+    if (somLigado) { somLigado = false; definirSom('kds', false); desenharSom(); return; }
     try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      if (audio.state === 'suspended') await audio.resume();
+      audio = audio || contextoSom();
+      if (audio && audio.state === 'suspended') await audio.resume();
     } catch (_) {}
     somLigado = true;
+    definirSom('kds', true);
+    destravarSom();
     desenharSom();
     bipe();
     manterAcesa();
   };
   desenharSom();
+  prepararSom();
 
   // Abas (celular)
   let abaAtiva = 'novo';

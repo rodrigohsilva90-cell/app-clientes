@@ -2144,16 +2144,9 @@ function abrirModalCheckout() {
     agendarRuaDetectada();
   }
   if (campoWhats.value) atualizarWhats();
-  // 🎁 Conta Google com WhatsApp já ligado nesta loja: o número vem preenchido e o cashback e o cartão fidelidade aparecem sozinhos
-  else if (!daLoja && contaAtual()) {
-    const pegar = (b) => {
-      if (!b || !b.whatsapp || campoWhats.value || !document.body.contains(campoWhats)) return;
-      campoWhats.value = mascaraWhats(b.whatsapp);
-      atualizarWhats();
-    };
-    if (beneficios) pegar(beneficios);
-    else beneficiosConta(AppState.slug).then(b => { if (b && !beneficios) beneficios = b; pegar(b); });
-  }
+  // 👤 Conta Google (20/12/2026): nome e WhatsApp da conta já vêm preenchidos, com a escolha "usar os dados da conta"
+  // ou "preencher manualmente" (pedido para outra pessoa). O cashback e o cartão fidelidade aparecem sozinhos.
+  if (!daLoja && contaAtual()) ligarDadosDaConta(contaAtual(), campoWhats, atualizarWhats);
 
   // 💸 Cashback: saldo do cliente (só o "quero usar" vai no pedido; o Worker tira o valor do saldo)
   async function consultarCb(digitos) {
@@ -2688,4 +2681,49 @@ function abrirJanelaEntrar(loja) {
       btn.disabled = false; btn.textContent = 'Entrar com e-mail';
     }
   };
+}
+
+// 👤 Dados da conta Google no checkout: preenche o que está vazio e mostra "Usar dados da conta" / "Preencher manualmente"
+export function ligarDadosDaConta(u, campoWhats, aoMudarWhats) {
+  const campoNome = document.getElementById('chk-nome');
+  if (!campoNome || !campoWhats || document.getElementById('chk-dados-conta')) return;
+  const nomeConta = String((u && u.displayName) || '').trim().slice(0, 60);
+  const box = document.createElement('div');
+  box.id = 'chk-dados-conta';
+  box.className = 'chk-dados-conta';
+  campoNome.parentNode.insertBefore(box, campoNome.previousElementSibling && campoNome.previousElementSibling.tagName === 'LABEL' ? campoNome.previousElementSibling : campoNome);
+  let whatsConta = '';
+  let modo = 'conta';
+  const desenhar = () => {
+    const dados = [nomeConta, whatsConta ? mascaraWhats(whatsConta) : ''].filter(Boolean).map(esc).join(' · ');
+    if (!dados) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = `<span>👤 ${modo === 'conta' ? 'Usando os dados da sua conta Google' : 'Dados da conta Google'}: <strong>${dados}</strong></span>
+      <div class="chk-dados-bts">
+        <button type="button" class="${modo === 'conta' ? 'ativo' : ''}" data-dc="conta" aria-pressed="${modo === 'conta'}">✓ Usar dados da conta</button>
+        <button type="button" class="${modo === 'manual' ? 'ativo' : ''}" data-dc="manual" aria-pressed="${modo === 'manual'}">✏️ Preencher manualmente</button>
+      </div>`;
+    box.querySelector('[data-dc="conta"]').onclick = () => {
+      modo = 'conta';
+      if (nomeConta) campoNome.value = nomeConta;
+      if (whatsConta) { campoWhats.value = mascaraWhats(whatsConta); aoMudarWhats && aoMudarWhats(); }
+      desenhar();
+    };
+    box.querySelector('[data-dc="manual"]').onclick = () => {
+      modo = 'manual';
+      campoNome.value = ''; campoWhats.value = '';
+      aoMudarWhats && aoMudarWhats();
+      desenhar(); campoNome.focus();
+    };
+  };
+  if (nomeConta && !campoNome.value) campoNome.value = nomeConta;
+  desenhar();
+  const pegar = (b) => {
+    if (!b || !b.whatsapp || !document.body.contains(campoWhats)) return;
+    whatsConta = String(b.whatsapp);
+    if (!campoWhats.value && modo === 'conta') { campoWhats.value = mascaraWhats(whatsConta); aoMudarWhats && aoMudarWhats(); }
+    desenhar();
+  };
+  if (beneficios) pegar(beneficios);
+  else beneficiosConta(AppState.slug).then(b => { if (b && !beneficios) beneficios = b; pegar(b); }).catch(() => {});
 }

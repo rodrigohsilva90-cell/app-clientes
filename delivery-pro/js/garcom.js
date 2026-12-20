@@ -9,6 +9,7 @@ import { AppState } from './router.js';
 import { montarItem, opcaoPausada } from './cardapio.js';
 import { esgotadoAgora } from './frete.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
+import { somLigado, contextoSom, botaoSom } from './som.js';
 import { collection, query, where, onSnapshot, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const nn = (n) => String(n).padStart(2, '0');
@@ -93,8 +94,10 @@ function desenharRede() {
 }
 
 function bipe() {
+  if (!somLigado('garcom')) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (_) {} return; }
   try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio = audio || contextoSom();
+    if (audio.state !== 'running') audio.resume();
     const o = audio.createOscillator(), g = audio.createGain();
     o.frequency.setValueAtTime(660, audio.currentTime); o.frequency.setValueAtTime(990, audio.currentTime + 0.12);
     g.gain.setValueAtTime(0.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.01, audio.currentTime + 0.45);
@@ -128,6 +131,7 @@ export async function iniciarGarcom(nome = '', { voltar = false, papel = 'garcom
         <span class="gm-espaco"></span>
         <button type="button" id="gm-quem" class="gm-quem" hidden></button>
         <span id="gm-rede" class="gm-rede" role="status">●</span>
+        <span id="gm-som"></span>
         ${voltar ? `<a class="gm-btn-topo" href="/${encodeURIComponent(AppState.slug)}/painel" title="Voltar ao painel" aria-label="Voltar ao painel">←</a>` : ''}
         <button type="button" id="gm-sair" class="gm-btn-topo">Sair</button>
       </header>
@@ -138,6 +142,8 @@ export async function iniciarGarcom(nome = '', { voltar = false, papel = 'garcom
   // 📌 Recados do dono (mural)
   import('./mural.js').then(m => m.montarRecados(document.getElementById('gm-recados'))).catch(err => console.error('recados', err));
   document.getElementById('gm-sair').onclick = () => { if (confirm('Sair da conta neste aparelho?')) document.getElementById('btn-auth-action')?.click(); };
+  // 🔊 Som ligado por padrão; o garçom só desliga/liga de novo
+  { const lugar = document.getElementById('gm-som'); if (lugar) lugar.replaceWith(botaoSom('garcom', { classe: 'gm-btn-topo' })); }
   window.addEventListener('online', () => { desenharRede(); enviarFila(); });
   window.addEventListener('offline', desenharRede);
   setInterval(() => { if (lerFila().length) enviarFila(); }, 15000);
