@@ -14,7 +14,7 @@ import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao
 import { carimbarPedido, avisarCliente } from './notificar.js';
 import { abrirAcertos } from './repasse.js';
 import { abrirEquipeAPagar } from './equipe-pagar.js';
-import { exigirPro, cadeadoPro } from './assinatura.js';
+import { exigirPro, cadeadoPro, recursoLoja } from './assinatura.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
@@ -226,6 +226,7 @@ export function abrirPdv(opcoes) {
   carregarFila().then(() => { renderRede(); processarFila(); });
   enviarLogs();
   try { ligarMesasPdv(); } catch (err) { console.error('mesas', err); }
+  try { ligarProntosCozinha(); } catch (err) { console.error('prontos da cozinha', err); }
   focarBusca();
 }
 
@@ -237,6 +238,7 @@ function fecharPdv() {
   if (raiz) raiz.remove();
   raiz = null;
   terminal = null; turnoTerminal = null; rascunhoLido = false; travado = false; portao = null; clearTimeout(timerPortao);
+  prontosCozinha = []; conhecidosProntos = new Set(); primeiraProntos = true;
   filaMem = null; filaSemIdb = false;
   document.body.classList.remove('pdv-aberto');
   document.body.classList.remove('pdv-tema-claro');
@@ -1058,6 +1060,54 @@ async function lancarTelefone() {
   await registrar({ status: 'preparo', trocoParaCentavos: troco, docNota });
 }
 
+// 🍳 Vai para a cozinha? Exceção do produto (vaiParaKds true/false) ou o padrão da categoria (vaiParaKds:false = não vai).
+export function vaiParaCozinha(prod, cats) {
+  if (!prod) return true;
+  if (prod.vaiParaKds === false) return false;
+  if (prod.vaiParaKds === true) return true;
+  const c = (cats || []).find(x => x && x.id === prod.categoriaId);
+  return !(c && c.vaiParaKds === false);
+}
+// Manda o ticket da venda para a cozinha (tenta de novo algumas vezes: a venda pode estar subindo da fila do aparelho)
+async function mandarParaCozinha(pedidoId, numero, tentativa = 0) {
+  try {
+    const r = await apiPdv({ acao: 'ticketCozinha', pedidoId, numeroPedido: numero || null });
+    if (r.ticketId) showToast(`🍳 Mandado para a cozinha${numero ? ` (#${numero})` : ''}.`, 3500);
+  } catch (err) {
+    if (tentativa < 4 && (err instanceof TypeError || err.status === 409)) { setTimeout(() => mandarParaCozinha(pedidoId, numero, tentativa + 1), 4000 * (tentativa + 1)); return; }
+    showToast(`⚠️ A cozinha não foi avisada${numero ? ` do #${numero}` : ''} (${err.message}). Avise a cozinha.`, 9000);
+  }
+}
+// 🔔 Pedido do balcão pronto na cozinha: aparece no caixa com som até tocar em "Entregue"
+let prontosCozinha = [], conhecidosProntos = new Set(), primeiraProntos = true;
+function ligarProntosCozinha() {
+  if (!recursoLoja('kds')) return;
+  desligar.push(onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'cozinha'), where('status', 'in', ['novo', 'preparo'])), (snap) => {
+    prontosCozinha = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .filter(t => t.tipo === 'balcao' && t.pronto && !t.cancelado && (!terminal || !t.terminalId || t.terminalId === terminal.id))
+      .sort((a, b) => (Number(a.criadoEmMs) || 0) - (Number(b.criadoEmMs) || 0));
+    let novo = false;
+    prontosCozinha.forEach(t => { if (!conhecidosProntos.has(t.id)) { conhecidosProntos.add(t.id); if (!primeiraProntos) novo = true; } });
+    primeiraProntos = false;
+    if (novo) bipeMesa();
+    renderProntosCozinha();
+  }, (err) => console.error('pdv prontos da cozinha', err)));
+}
+function renderProntosCozinha() {
+  if (!raiz) return;
+  let caixa = raiz.querySelector('.pdv-prontos-cozinha');
+  if (!prontosCozinha.length) { if (caixa) caixa.remove(); return; }
+  if (!caixa) { caixa = document.createElement('div'); caixa.className = 'pdv-prontos-cozinha'; caixa.setAttribute('role', 'status'); raiz.appendChild(caixa); }
+  caixa.innerHTML = `<strong>🔔 Pronto na cozinha</strong>${prontosCozinha.slice(0, 6).map(t => `
+    <div class="pdv-pronto-linha"><span>#${esc(t.numeroPedido || t.pedidoId.slice(0, 5))} · ${esc((t.itens || []).map(i => `${i.quantidade}x ${i.nome}`).join(', ').slice(0, 60))}</span>
+      <button type="button" class="btn-primary" data-entregue="${esc(t.id)}">Entregue</button></div>`).join('')}`;
+  caixa.querySelectorAll('[data-entregue]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await updateDoc(doc(db, 'lojas', AppState.lojaId, 'cozinha', b.dataset.entregue), { status: 'servido', servidoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }); }
+    catch (err) { console.error(err); b.disabled = false; showToast('Não foi possível marcar. Tente de novo.'); }
+  });
+}
+
 // Grava a venda (pela fila: funciona igual com ou sem internet)
 async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, autorizadoConsumo = null, autorizacaoConsumoId = null, docNota = null, levarMesa = null }) {
   const ref = doc(db, 'lojas', AppState.lojaId, 'pedidos', idDaVenda());
@@ -1128,6 +1178,11 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
   const salvo = lerFila().find(x => x.id === ref.id);
   recibo.numeroPedido = salvo ? salvo.numero : (entradaNumeros.get(ref.id) || null);
   recibo.pendente = Boolean(salvo);
+  // 🍳 Venda do balcão com item que vai para a cozinha (categoria/produto): só esses itens aparecem na tela da cozinha.
+  // Venda só de bebida etc. não vai. O servidor lê o pedido gravado e cria o ticket uma vez só.
+  if (!levarMesa && status === 'concluido' && !telefone && recursoLoja('kds') && itens.some(i => vaiParaCozinha(produtos.find(x => x.id === i.produtoId), categorias))) {
+    mandarParaCozinha(ref.id, recibo.numeroPedido);
+  }
   // 💵 Pago agora e levar na mesa: a cozinha recebe como "levar na mesa NN · já pago" (não entra na conta da mesa)
   if (levarMesa) {
     apiMesa({ acao: 'levarMesa', mesa: levarMesa, pedidoId: ref.id, numeroPedido: recibo.numeroPedido, itens: itens.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {}, ...(i.escolhas ? { escolhas: i.escolhas } : {}), obs: i.obs || '' })) })
@@ -1740,6 +1795,8 @@ async function estornar(p) {
         ...(autorizacaoId && !ehDono() ? { autorizacaoId } : {}), ...(estornoNoTurnoId ? { estornoNoTurnoId } : {})
       });
       registrarLog('ESTORNO', { pedidoId: p.id, codigoRecibo: p.codigoRecibo || null, totalCentavos: Number(p.totalCentavos) || 0, motivo, reintegrado: reintegrar }, por);
+      // 🍳 A cozinha vê "CANCELADO — NÃO PREPARAR" no ticket desta venda (se tiver)
+      apiPdv({ acao: 'cancelarTicketCozinha', pedidoId: p.id }).catch(err => console.error('avisar cozinha', err));
       if (reintegrar) await ctx.apiEstoque({ acao: 'devolver', pedidoId: p.id }).catch(err => showToast('⚠️ Estornado, mas o estoque não voltou: ' + err.message, 6000));
       m.fechar();
       showToast(`Venda #${p.numeroPedido || ''} estornada.${reintegrar ? ' Itens de volta ao estoque.' : ''}`, 5000);
