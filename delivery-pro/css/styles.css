@@ -4948,3 +4948,6 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .fx-rodape { margin-top: 12px; }
 :root[data-theme="dark"] .fx-pos { color: #86EFAC; } :root[data-theme="dark"] .fx-neg { color: #FCA5A5; } :root[data-theme="dark"] .fx-atencao, :root[data-theme="dark"] .fx-aviso { color: #FCD34D !important; }
 :root[data-theme="dark"] .fx-dobro { background: rgba(245, 158, 11, .12); }
+/* Motivos rápidos da diferença no fechamento (js/fechamento.js) */
+.fc-motivos { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.fc-motivos .rl-chip { font-size: 12px; }
