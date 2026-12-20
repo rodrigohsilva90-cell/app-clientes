@@ -10,7 +10,7 @@ const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https
 const w = dom.window;
 for (const k of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'location', 'Blob', 'localStorage', 'sessionStorage', 'CustomEvent'])
   try { globalThis[k] = w[k]; } catch (_) { Object.defineProperty(globalThis, k, { value: w[k], configurable: true }); }
-for (const n of ['taxa', 'fundo', 'meta', 'consumo', 'tolerancia', 'cartaoPix']) Object.defineProperty(w.HTMLFormElement.prototype, n, { configurable: true, get() { return this.elements.namedItem(n); } });
+for (const n of ['taxa', 'fundo', 'meta', 'consumo', 'tolerancia', 'cartaoPix', 'limiteVale', 'balcaoCaixa']) Object.defineProperty(w.HTMLFormElement.prototype, n, { configurable: true, get() { return this.elements.namedItem(n); } });
 globalThis.__avisos = [];
 globalThis.__AppState = { lojaId: 'L1', lojaDados: { nome: 'Loja', taxaPagamentoPct: 0, fundoTrocoPadraoCentavos: 10000, metaTempoEntregaMin: 45 } };
 const gravados = [];

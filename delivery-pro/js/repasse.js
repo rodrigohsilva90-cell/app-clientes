@@ -311,6 +311,7 @@ export function montarAcertos(raiz, ctx = null) {
         ${e.corridas.length ? `
         <div data-lista="${esc(e.uid)}" class="hidden ac-detalhes">
           ${e.aPagarCentavos ? `<p class="gc-dica">💰 Já guardado para pagar a ele: <strong>${formatarCentavos(e.aPagarCentavos)}</strong>${e.freqPagamento ? ` · recebe ${FREQ_NOME[e.freqPagamento] || ''}` : ''}</p>` : ''}
+          ${e.valeCentavos > 0 ? `<p class="mb-alerta-pino">💸 Ele deve ${formatarCentavos(e.valeCentavos)} de vale: guarde o ganho em "A pagar" (o vale é descontado lá). Pagar na hora fica bloqueado.</p>` : ''}
           <div class="ac-bloco"><b>Como os clientes pagaram</b> <small>(vendido: ${formatarCentavos(e.vendidoCentavos)})</small>
             ${formas || '<p class="gc-dica">—</p>'}
             ${e.cancelados ? `<p class="gc-dica">${e.cancelados} cancelado(s) com corrida paga ao motoboy.</p>` : ''}

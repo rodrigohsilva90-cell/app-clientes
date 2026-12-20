@@ -4810,3 +4810,8 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .cc-cart small, .cc-cart-total small { color: var(--text-muted, #64748B); }
 .cc-cart-ag { color: inherit; font-size: 13.5px; }
 .cc-cart-total { margin: 4px 0; font-size: 14px; }
+
+/* 💸 Vale da equipe (v249) */
+.ep-vale-linha { margin: 4px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
+.ep-tag.ep-vale { background: #FEF3C7; color: #92400E; }
+.mb-vale-box { border-color: #F59E0B; background: #FFFBEB; }

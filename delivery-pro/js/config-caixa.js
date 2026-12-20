@@ -33,6 +33,11 @@ export function abrirConfigCaixa(foco = null) {
         <p class="cfg-ajuda">Diferença até esse valor (para mais ou para menos) fecha só com o PIN de quem fecha e fica anotada nas Exceções. Acima disso, precisa do PIN do supervisor (dono ou gerente). Padrão 0,00: qualquer diferença pede o supervisor. Máximo R$ 50,00.</p>
         <label class="cfg-check"><input name="cartaoPix" type="checkbox" ${l.contagemCartaoPix === false ? '' : 'checked'} /> Conferir cartão e Pix às cegas no fechamento</label>
         <p class="cfg-ajuda">Além do dinheiro da gaveta, quem fecha digita o total dos comprovantes de cartão e o Pix recebido antes de ver quanto deveria ter.</p>
+        <p class="cfg-secao">👥 Equipe</p>
+        <label class="cfg-check"><input name="balcaoCaixa" type="checkbox" ${l.balcaoAbreNoCaixa === false ? '' : 'checked'} /> Balcão entra direto no Modo Caixa</label>
+        <p class="cfg-ajuda">Quem é do balcão (sem ser gerente) cai direto na tela do caixa ao entrar. Pedidos do site continuam no botão 🔔 Delivery do caixa. Ao sair do caixa, fica no painel.</p>
+        <label>Limite de vale por pessoa (R$)<input name="limiteVale" type="text" inputmode="decimal" value="${paraTexto(l.limiteValeCentavos == null ? 30000 : l.limiteValeCentavos)}" placeholder="300,00" /></label>
+        <p class="cfg-ajuda">Vale é pagar a alguém da equipe além do que ele já ganhou: fica devendo e é descontado sozinho dos próximos pagamentos. Só o dono dá vale (logado ou com o PIN do dono). Padrão R$ 300,00; 0,00 = não dá vale. Máximo R$ 5.000,00.</p>
         <p class="cfg-secao">🎯 Metas e limites</p>
         <label>Meta de tempo de entrega (minutos)<input name="meta" type="number" min="5" max="240" step="1" inputmode="numeric" value="${Number(l.metaTempoEntregaMin) || 45}" /></label>
         <label>Limite de consumo interno por turno (R$)<input name="consumo" type="text" inputmode="decimal" value="${paraTexto(l.limiteConsumoInternoCentavos)}" placeholder="0,00" /></label>
@@ -55,9 +60,11 @@ export function abrirConfigCaixa(foco = null) {
     if (fundo === null || consumo === null) return showToast('Valor inválido. Use o formato 100,00.');
     const tolerancia = paraCentavos(f.tolerancia.value);
     if (tolerancia === null || tolerancia > 5000) return showToast('Tolerância entre 0,00 e 50,00.');
+    const limiteVale = paraCentavos(f.limiteVale.value);
+    if (limiteVale === null || limiteVale > 500000) return showToast('Limite de vale entre 0,00 e 5.000,00.');
     const meta = Math.round(Number(f.meta.value) || 0);
     if (meta < 5 || meta > 240) return showToast('Meta de entrega entre 5 e 240 minutos.');
-    const dados = { taxaPagamentoPct: Math.round(taxa * 100) / 100, fundoTrocoPadraoCentavos: fundo, metaTempoEntregaMin: meta, limiteConsumoInternoCentavos: consumo, toleranciaCaixaCentavos: tolerancia, contagemCartaoPix: f.cartaoPix.checked };
+    const dados = { taxaPagamentoPct: Math.round(taxa * 100) / 100, fundoTrocoPadraoCentavos: fundo, metaTempoEntregaMin: meta, limiteConsumoInternoCentavos: consumo, toleranciaCaixaCentavos: tolerancia, contagemCartaoPix: f.cartaoPix.checked, limiteValeCentavos: limiteVale, balcaoAbreNoCaixa: f.balcaoCaixa.checked };
     const btn = f.querySelector('button[type="submit"]');
     btn.disabled = true;
     try {

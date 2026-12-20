@@ -2168,6 +2168,10 @@ function desenharPlacar() {
       <small>${e.freqPagamento ? `A loja paga ${textoCombinado(comb)}.` : 'Combine com a loja o dia do pagamento.'} Essas corridas saíram da lista porque o dinheiro dos clientes já foi devolvido.</small>
       ${(e.guardadoLista || []).length ? (e.guardadoLista || []).map(l => `<div class="mb-bag-linha"><span>Acerto de ${quando(l.em)}${l.entregas ? ` · ${l.entregas} entrega${l.entregas > 1 ? 's' : ''}` : ''}</span><strong>${val(l.valorCentavos)}</strong></div>`).join('') : ''}
     </div>` : '';
+  // 💸 Vale (adiantamento) que ele ainda deve: a loja desconta do próximo pagamento
+  const vale = Math.max(0, Number(e.valeCentavos) || 0);
+  const avisoVale = vale > 0 ? `<div class="mb-guardado-box mb-vale-box">💸 <strong>Vale a descontar: ${val(vale)}</strong>
+      <small>A loja te adiantou esse valor. Ele sai sozinho do próximo pagamento${guardado > 0 ? `: do guardado de ${val(guardado)}, você recebe ${val(Math.max(0, guardado - vale))}` : ''}.</small></div>` : '';
   // 📅 Próximo pagamento combinado com a loja (forma e dia)
   const proxPag = e.freqPagamento && (e.ultimoPagamentoEm || e.cicloDesdeEm) ? proximoVencimento(comb) : null;
   const hojeMN = new Date(); hojeMN.setHours(0, 0, 0, 0);
@@ -2176,10 +2180,11 @@ function desenharPlacar() {
   box.innerHTML = `
     ${avisoProximo}
     ${avisoGuardado}
+    ${avisoVale}
     ${avisoAntigas}
     ${avisoAcerto}
     <div class="mb-placar-topo">
-      <div><small>A receber agora</small><strong>${val((Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0))}</strong>${e.aPagarCentavos ? `<small class="mb-guardado">${val(e.aPagarCentavos)} já acertado, guardado para o dia do pagamento${e.freqPagamento ? ` (${({ dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' })[e.freqPagamento] || ''})` : ''}</small>` : ''}</div>
+      <div><small>A receber agora</small><strong>${val(Math.max(0, (Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0) - vale))}</strong>${vale ? `<small class="mb-guardado">já descontado o vale de ${val(vale)}</small>` : ''}${e.aPagarCentavos ? `<small class="mb-guardado">${val(e.aPagarCentavos)} já acertado, guardado para o dia do pagamento${e.freqPagamento ? ` (${({ dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' })[e.freqPagamento] || ''})` : ''}</small>` : ''}</div>
       <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar' : '🙈 Esconder'}</button>
     </div>
     <div class="mb-ganhos mb-ganhos-3">

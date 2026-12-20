@@ -3096,7 +3096,7 @@ async function turnoMotoboy(request, env) {
     const doMes = recebidos.filter(a => diaDaLoja(loja, new Date(a.em)).slice(0, 7) === mes);
     ext = { ...ext, recebidoMesCentavos: doMes.reduce((a, x) => a + x.receberCentavos, 0), acertosMes: doMes.length, chavePix: entregador.chavePix || null,
       // Guardado para o próximo pagamento (já acertou o dinheiro, falta a loja pagar o ganho)
-      aPagarCentavos: Number(contaAPagar && contaAPagar.aPagarCentavos) || 0, freqPagamento: (contaAPagar && contaAPagar.freq) || null, ultimoPagamentoEm: (contaAPagar && contaAPagar.ultimoPagamentoEm) || null,
+      aPagarCentavos: Number(contaAPagar && contaAPagar.aPagarCentavos) || 0, valeCentavos: Math.max(0, Number(contaAPagar && contaAPagar.valeCentavos) || 0), freqPagamento: (contaAPagar && contaAPagar.freq) || null, ultimoPagamentoEm: (contaAPagar && contaAPagar.ultimoPagamentoEm) || null,
       cicloDesdeEm: (contaAPagar && contaAPagar.cicloDesdeEm) || null, ...(contaAPagar ? combinadoDaConta(contaAPagar) : {}),
       // Histórico do que já foi pago (aba Acerto)
       acertosRecentes: recebidos.slice(0, 10) };
@@ -3237,16 +3237,56 @@ function vencimentoCombinado(loja, c, agora = new Date()) {
 }
 const NOME_TIPO_EQUIPE = { garcom: 'garçom', caixinha: 'caixinha dos garçons', motoboy: 'motoboy' };
 const idAleatorio = (pre) => pre + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+// 💸 Vale (adiantamento além do que a pessoa já ganhou), pedido do dono em 20/12/2026: fica em equipeConta.valeCentavos e é
+// descontado sozinho dos próximos pagamentos. Limite por pessoa: lojas/{id}.limiteValeCentavos (padrão R$ 300; 0 = sem vale; máx R$ 5.000).
+const LIMITE_VALE_PADRAO = 30000;
+const limiteValeEquipe = (loja) => { const v = loja && loja.limiteValeCentavos; if (v === undefined || v === null || v === '') return LIMITE_VALE_PADRAO; const n = Math.round(Number(v)); return Number.isInteger(n) && n > 0 ? Math.min(n, 500000) : 0; };
+// O que falta pagar de fato (guardado menos o vale que a pessoa ainda deve)
+const liquidoEquipe = (c) => Math.max(0, (Number(c && c.aPagarCentavos) || 0) - Math.max(0, Number(c && c.valeCentavos) || 0));
+const brl = (c) => ((Number(c) || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// Só o dono dá vale: logado como dono ou com o PIN do DONO (o PIN do gerente não vale aqui)
+async function exigirDonoParaVale(fs, lojaId, uid, papel, pin, extra = {}) {
+  if (papel === 'dono') return 'dono';
+  if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
+  if (!String(pin || '').trim()) throw new ErroPedido('Vale além do que a pessoa ganhou: digite o PIN do dono.', 403);
+  const r = await conferirPinSupervisorFs(fs, lojaId, uid, pin);
+  if (r.semPin) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
+  const ok = r.ok && r.por === 'dono';
+  try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...extra, detalhes: { motivo: 'dar vale além do que a pessoa ganhou', autorizado: ok, ...(r.por === 'gerente' ? { recusado: 'PIN de gerente não vale para vale' } : {}) } }); } catch (_) {}
+  if (!ok) { await anotarErroPinFs(fs, lojaId, uid); throw new ErroPedido(r.por === 'gerente' ? 'Vale além do que a pessoa ganhou só com o PIN do dono (o do gerente não vale aqui).' : 'PIN do dono errado.', 403); }
+  return 'pin';
+}
+
 // Paga (no todo ou em parte) o que a pessoa tem em "A pagar". Grava o pagamento e, se for em dinheiro, a saída na gaveta.
-async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turnoId, terminalId, quem, nomeQuem, autorizado, dividirEntre, origem }) {
+// Vale que a pessoa deve é descontado primeiro. `vale` (o dono autorizou) deixa pagar além do que ela ganhou, até o limite da loja.
+async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turnoId, terminalId, quem, nomeQuem, autorizado, dividirEntre, origem, vale = null, loja = null }) {
   const caminho = `lojas/${lojaId}/equipeConta/${pessoaId}`;
-  const lido = await fs.lerComVersao(caminho);
+  let lido = await fs.lerComVersao(caminho);
+  if (!lido && vale && vale.nova) {
+    // Primeira vez (ninguém nunca recebeu nada guardado): cria a conta só para o vale
+    await fs.criarSeNaoExiste(caminho, { nome: vale.nova.nome, tipo: vale.nova.tipo, aPagarCentavos: 0, lancamentos: 0, criadoEm: new Date() });
+    lido = await fs.lerComVersao(caminho);
+  }
   if (!lido) throw new ErroPedido('Não há nada a pagar para esta pessoa.', 404);
   const c = lido.dados;
   const saldo = Number(c.aPagarCentavos) || 0;
-  const valor = valorCentavos == null ? saldo : Math.round(Number(valorCentavos));
-  if (!Number.isInteger(valor) || valor < 1) throw new ErroPedido('Valor inválido.');
-  if (valor > saldo) throw new ErroPedido(`O saldo a pagar é ${(saldo / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`, 409);
+  const devia = Math.max(0, Number(c.valeCentavos) || 0);
+  const liquido = Math.max(0, saldo - devia);
+  const valor = valorCentavos == null ? liquido : Math.round(Number(valorCentavos));
+  if (!Number.isInteger(valor) || valor < 1) throw new ErroPedido(devia && !liquido && valorCentavos == null ? `Nada a pagar: o vale de ${brl(devia)} ainda está sendo descontado.` : 'Valor inválido.');
+  // O vale que ela deve sai primeiro do que ela ganhou; pagar além do que sobra é vale novo (precisa do dono)
+  const valeAbatido = Math.min(devia, saldo);
+  const valeNovo = Math.max(0, valor - liquido);
+  const saldoDepois = Math.max(0, liquido - valor);
+  const valeDepois = devia - valeAbatido + valeNovo;
+  if (valeNovo > 0) {
+    if (!vale) throw new ErroPedido(`O saldo a pagar é ${brl(liquido)}${devia ? ` (já descontado o vale de ${brl(devia)})` : ''}. Para pagar mais, use 💸 Dar vale (só o dono).`, 409);
+    if (c.tipo === 'caixinha') throw new ErroPedido('A caixinha dos garçons não recebe vale. Dê o vale para o garçom.', 409);
+    const limite = limiteValeEquipe(loja);
+    if (!limite) throw new ErroPedido('A loja não dá vale além do que a pessoa ganhou (⚙ Caixa e taxas → limite de vale = 0).', 409);
+    if (valeDepois > limite) throw new ErroPedido(`O vale passaria do limite de ${brl(limite)} por pessoa${devia ? ` (já deve ${brl(devia)})` : ''}. O máximo agora é ${brl(liquido + Math.max(0, limite - (devia - valeAbatido)))}.`, 409);
+  }
+
   let partes = null;
   if (c.tipo === 'caixinha') {
     const lista = (Array.isArray(dividirEntre) ? dividirEntre : []).slice(0, 30)
@@ -3262,7 +3302,8 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   const nome = String(c.nome || 'Equipe');
   // Pagamento em parte (a gaveta não tinha tudo): o ciclo continua contando desde o último pagamento COMPLETO
   // (lista do que está guardado, dia do próximo aviso e entregas cobertas ficam certos); só a quitação fecha o ciclo.
-  const quita = saldo - valor === 0;
+  // Só vale (nada guardado): não fecha ciclo nenhum.
+  const quita = saldo > 0 && saldoDepois === 0;
   // Motoboy: quantas entregas este pagamento cobre (acertos guardados desde o último pagamento), para o "Já recebido" dele
   let entregas = 0;
   if (c.tipo === 'motoboy' && quita) {
@@ -3272,20 +3313,22 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
         .filter(l => l.em && String(l.em) > corte).reduce((a, l) => a + (Number(l.entregas) || 0), 0);
     } catch (err) { console.error('entregas do pagamento', err && err.message); }
   }
-  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: valor, ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldo - valor,
+  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: valor, ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldoDepois,
+    ...(devia || valeDepois ? { valeAntesCentavos: devia, valeDepoisCentavos: valeDepois } : {}), ...(valeAbatido ? { valeAbatidoCentavos: valeAbatido } : {}), ...(valeNovo ? { vale: true, valeCentavos: valeNovo, ...(vale && vale.motivo ? { motivoVale: vale.motivo } : {}) } : {}),
     pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null, terminalId: terminalId || null,
     desdeEm: c.ultimoPagamentoEm || c.cicloDesdeEm || null, ...(partes ? { partes } : {}), ...(origem || {}) };
   const ok = await fs.gravarJuntos([
-    { caminho, dados: quita ? { aPagarCentavos: 0, ultimoPagamentoEm: agora, ultimoPagamentoCentavos: valor } : { aPagarCentavos: saldo - valor, ultimoParcialEm: agora, ultimoParcialCentavos: valor }, mascara: true, versao: lido.versao },
+    { caminho, dados: { ...(quita ? { aPagarCentavos: 0, ultimoPagamentoEm: agora, ultimoPagamentoCentavos: valor } : { aPagarCentavos: saldoDepois, ultimoParcialEm: agora, ultimoParcialCentavos: valor }),
+      ...(devia || valeDepois ? { valeCentavos: valeDepois } : {}), ...(valeNovo ? { ultimoValeEm: agora, ultimoValeCentavos: valeNovo } : {}) }, mascara: true, versao: lido.versao },
     { caminho: `lojas/${lojaId}/equipePagamentos/${pagamentoId}`, novo: true, dados: pagamento }]);
   if (!ok) throw new ErroPedido('Alguém mexeu nesta conta agora. Abra de novo e confira.', 409);
   let noCaixa = false;
   if (pagoComo === 'dinheiro') {
-    noCaixa = await lancarNoCaixa(fs, lojaId, { tipo: 'pagamento_equipe', valorCentavos: valor, descricao: `Pagamento ${NOME_TIPO_EQUIPE[c.tipo] || 'equipe'} ${nome}${partes ? ` (${partes.length} garçons)` : ''}`,
+    noCaixa = await lancarNoCaixa(fs, lojaId, { tipo: 'pagamento_equipe', valorCentavos: valor, descricao: `${valeNovo ? 'Vale/pagamento' : 'Pagamento'} ${NOME_TIPO_EQUIPE[c.tipo] || 'equipe'} ${nome}${partes ? ` (${partes.length} garçons)` : ''}`,
       por: quem, pagamentoId, pessoaId, tipoPessoa: c.tipo || null, autorizadoPor: pagamento.autorizadoPor }, turnoId);
   }
   // Motoboy quitado por inteiro: as corridas guardadas viram "pagas"
-  if (c.tipo === 'motoboy' && saldo - valor === 0) {
+  if (c.tipo === 'motoboy' && quita) {
     try {
       const ped = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'repasseMotoboyStatus', 'a_pagar', 2000);
       const meus = ped.filter(p => p.motoboyId === pessoaId);
@@ -3293,7 +3336,7 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
     } catch (err) { console.error('corridas pagas', err && err.message); }
   }
   await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, terminalId, turnoId, acao: 'PAGAMENTO_EQUIPE', autorizadoPor: autorizado,
-    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: valor, pagoComo } });
+    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: valor, pagoComo, ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}) } });
   return { pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa };
 }
 
@@ -3331,15 +3374,16 @@ async function acertosMotoboy(request, env) {
       garcons.forEach(g => pessoa(g.id, g.nome, 'garcom'));
       entregadores.forEach(e => pessoa(e.id, e.nome || 'Entregador', 'motoboy'));
       contas.forEach(c => Object.assign(pessoa(c.id, c.nome || 'Equipe', c.tipo || 'garcom'), {
-        nome: c.nome || 'Equipe', tipo: c.tipo || 'garcom', aPagarCentavos: Number(c.aPagarCentavos) || 0, freq: FREQ_PAGAMENTO.includes(c.freq) ? c.freq : null,
+        nome: c.nome || 'Equipe', tipo: c.tipo || 'garcom', aPagarCentavos: Number(c.aPagarCentavos) || 0, valeCentavos: Math.max(0, Number(c.valeCentavos) || 0), freq: FREQ_PAGAMENTO.includes(c.freq) ? c.freq : null,
         ultimoPagamentoEm: c.ultimoPagamentoEm || null, cicloDesdeEm: c.cicloDesdeEm || null, lancamentos: Number(c.lancamentos) || 0, ...combinadoDaConta(c) }));
       // Chave Pix que o motoboy cadastrou no app (quando o dono não anotou outra)
       entregadores.forEach(e => { const p = pessoas.get(e.id); if (p && e.chavePix && !p.chavePixCombinada) p.chavePix = textoLimpo(e.chavePix, 80); });
       if (salaoDaLoja(loja).divisaoTaxa === 'caixinha') pessoa('caixinha', 'Caixinha dos garçons', 'caixinha');
       return jsonResponse({
-        pessoas: [...pessoas.values()], garcons, divisaoTaxa: salaoDaLoja(loja).divisaoTaxa, caixaAberto: Boolean(await caixaAberto(fs, lojaId)),
+        pessoas: [...pessoas.values()], garcons, divisaoTaxa: salaoDaLoja(loja).divisaoTaxa, caixaAberto: Boolean(await caixaAberto(fs, lojaId)), limiteValeCentavos: limiteValeEquipe(loja),
         pagamentos: pagamentos.sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 200)
-          .map(x => ({ id: x.id, pessoaId: x.pessoaId, nome: x.nome, tipo: x.tipo, valorCentavos: Number(x.valorCentavos) || 0, pagoComo: x.pagoComo, em: x.em, porNome: x.porNome || '', desdeEm: x.desdeEm || null, partes: x.partes || null, entregas: x.entregas || null }))
+          .map(x => ({ id: x.id, pessoaId: x.pessoaId, nome: x.nome, tipo: x.tipo, valorCentavos: Number(x.valorCentavos) || 0, pagoComo: x.pagoComo, em: x.em, porNome: x.porNome || '', desdeEm: x.desdeEm || null, partes: x.partes || null, entregas: x.entregas || null,
+            valeCentavos: Number(x.valeCentavos) || 0, valeAbatidoCentavos: Number(x.valeAbatidoCentavos) || 0, motivoVale: x.motivoVale || null }))
       });
     }
     if (corpo.acao === 'equipeLancamentos') {
@@ -3411,10 +3455,29 @@ async function acertosMotoboy(request, env) {
       const id = idPessoa(corpo.pessoaId);
       if (!id) throw new ErroPedido('Pessoa inválida.');
       const pagoComo = corpo.pagoComo === 'pix' ? 'pix' : 'dinheiro';
-      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar a equipe', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      // 💸 Vale além do que a pessoa ganhou: só o dono (logado ou o PIN do dono)
+      const comVale = corpo.vale === true;
+      const autorizado = comVale
+        ? await exigirDonoParaVale(fs, lojaId, quem, papel, corpo.pin, { terminalId: corpo.terminalId, turnoId: corpo.turnoId })
+        : await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar a equipe', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      let vale = null;
+      if (comVale) {
+        const motivo = textoLimpo(corpo.motivo, 120);
+        if (motivo.length < 3) throw new ErroPedido('Escreva o motivo do vale.');
+        // Pessoa que ainda não tem conta (nunca teve nada guardado): só garçom ou motoboy da loja
+        let nova = null;
+        if (!(await fs.ler(`lojas/${lojaId}/equipeConta/${id}`))) {
+          const [ent, membro] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${id}`).catch(() => null), fs.ler(`lojas/${lojaId}/equipe/${id}`).catch(() => null)]);
+          if (ent) nova = { nome: textoLimpo(ent.nome, 40) || 'Entregador', tipo: 'motoboy' };
+          else if (membro && membro.papel === 'garcom') nova = { nome: textoLimpo(membro.nome, 40) || 'Garçom', tipo: 'garcom' };
+          else if (/^g_/.test(id)) nova = { nome: textoLimpo(corpo.nome, 40) || 'Garçom', tipo: 'garcom' };
+          else throw new ErroPedido('Pessoa não encontrada na equipe.', 404);
+        }
+        vale = { motivo, nova };
+      }
       const { turnoId, terminalId } = await caixaDoAcerto(fs, lojaId, corpo, pagoComo === 'dinheiro');
       const r = await pagarEquipe(fs, lojaId, { pessoaId: id, valorCentavos: corpo.valorCentavos == null ? null : corpo.valorCentavos, pagoComo, turnoId, terminalId,
-        quem, nomeQuem, autorizado, dividirEntre: corpo.dividirEntre });
+        quem, nomeQuem, autorizado, dividirEntre: corpo.dividirEntre, vale, loja });
       return jsonResponse({ ok: true, ...r });
     }
     const uid = String(corpo.uid || '');
@@ -3557,6 +3620,12 @@ async function acertosMotoboy(request, env) {
     if (corpo.acao === 'confirmar') {
       // App antigo (até a v172) não tinha "A pagar": o acerto pagava o motoboy na hora. Recusa: nada é gravado nem pago.
       if (!('pagarAgora' in corpo)) throw new ErroPedido('Seu app está desatualizado: feche e abra o app de novo para fazer o acerto. Nada foi gravado.', 409);
+      // 💸 Motoboy com vale em aberto: o ganho vai para "A pagar", onde o vale é descontado (pagar na hora pularia o desconto)
+      if (corpo.pagarAgora === 'dinheiro' || corpo.pagarAgora === 'pix') {
+        const contaVale = await fs.ler(`lojas/${lojaId}/equipeConta/${uid}`).catch(() => null);
+        const deve = Math.max(0, Number(contaVale && contaVale.valeCentavos) || 0);
+        if (deve > 0) throw new ErroPedido(`Este motoboy deve um vale de ${brl(deve)}. Guarde o ganho em "A pagar" (o vale é descontado lá) e pague pela 💰 Equipe: a pagar. Nada foi gravado.`, 409);
+      }
       const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar o motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
       // 🔒 Um acerto por motoboy de cada vez: se outro aparelho confirmar junto, só o primeiro paga
       const trava = `lojas/${lojaId}/acertosTrava/${uid}`;
@@ -3597,6 +3666,7 @@ async function acertosMotoboy(request, env) {
       const prestacao = 'pagarAgora' in corpo;
       const pagarAgora = corpo.pagarAgora === 'dinheiro' || corpo.pagarAgora === 'pix' ? corpo.pagarAgora : null;
       const pagoComo = prestacao ? (pagarAgora || 'a_pagar') : corpo.pagoComo === 'pix' ? 'pix' : 'dinheiro';
+
       const caixa = await caixaDoAcerto(fs, lojaId, corpo, prestacao ? (ext.devolverCentavos > 0 || pagarAgora === 'dinheiro') : pagoComo === 'dinheiro');
       const terminalId = caixa.terminalId;
       const turnoId = caixa.turnoId || await caixaAberto(fs, lojaId);
@@ -3713,7 +3783,7 @@ async function acertosMotoboy(request, env) {
       const doMes = acertos.filter(a => a.uid === e.id && a.confirmadoEm && diaDaLoja(loja, new Date(a.confirmadoEm)).slice(0, 7) === mes);
       const conta = contasEquipe.find(c => c.id === e.id);
       return { uid: e.id, nome: e.nome || 'Entregador', chavePix: e.chavePix || null, ...ext,
-        aPagarCentavos: Number(conta && conta.aPagarCentavos) || 0, freqPagamento: (conta && conta.freq) || null,
+        aPagarCentavos: Number(conta && conta.aPagarCentavos) || 0, valeCentavos: Math.max(0, Number(conta && conta.valeCentavos) || 0), freqPagamento: (conta && conta.freq) || null,
         acertadoMes: { acertos: doMes.length, entregas: doMes.reduce((x, a) => x + (Number(a.entregas) || 0), 0), receberCentavos: doMes.reduce((x, a) => x + (Number(a.receberCentavos) || 0), 0) },
         acertadoHoje: { acertos: meus.length, entregas: meus.reduce((x, a) => x + (Number(a.entregas) || 0), 0), receberCentavos: meus.reduce((x, a) => x + (Number(a.receberCentavos) || 0), 0), vendidoCentavos: meus.reduce((x, a) => x + (Number(a.vendidoCentavos) || 0), 0) } };
     }));
@@ -6560,13 +6630,13 @@ async function avisarPagamentosEquipe(env, agora = new Date()) {
       if (d.ultimoAvisoDia === hoje) continue; // já avisou hoje
       const contas = await fs.listar(`lojas/${d.id}/equipeConta`);
       const devidas = contas.map(c => ({ c, venc: vencimentoCombinado(loja, c, agora) }))
-        .filter(x => x.venc && x.venc <= hoje && (Number(x.c.aPagarCentavos) || 0) > 0)
+        .filter(x => x.venc && x.venc <= hoje && liquidoEquipe(x.c) > 0)
         .sort((a, b) => a.venc.localeCompare(b.venc));
       if (!devidas.length) continue;
       const reais = (c) => 'R$ ' + ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
       const dias = (v) => Math.round((Date.parse(hoje) - Date.parse(v)) / 86400000);
-      const partes = devidas.slice(0, 4).map(({ c, venc }) => `${String(c.nome || 'Equipe').split(/\s+/)[0]} ${reais(c.aPagarCentavos)}${c.formaPagamento === 'pix' ? ' (Pix)' : c.formaPagamento === 'dinheiro' ? ' (dinheiro)' : ''}${dias(venc) > 0 ? ` · atrasado ${dias(venc)} dia${dias(venc) > 1 ? 's' : ''}` : ''}`);
-      const total = devidas.reduce((a, x) => a + (Number(x.c.aPagarCentavos) || 0), 0);
+      const partes = devidas.slice(0, 4).map(({ c, venc }) => `${String(c.nome || 'Equipe').split(/\s+/)[0]} ${reais(liquidoEquipe(c))}${c.formaPagamento === 'pix' ? ' (Pix)' : c.formaPagamento === 'dinheiro' ? ' (dinheiro)' : ''}${dias(venc) > 0 ? ` · atrasado ${dias(venc)} dia${dias(venc) > 1 ? 's' : ''}` : ''}`);
+      const total = devidas.reduce((a, x) => a + liquidoEquipe(x.c), 0);
       const msg = { title: `💰 Dia de pagar: ${reais(total)}`, body: partes.join(' · ') + (devidas.length > 4 ? ` · e mais ${devidas.length - 4}` : ''),
         url: `/${loja.slug || d.slug || ''}/painel?pagar=1`, tag: 'pagar-equipe', icon: `/${loja.slug || d.slug || ''}/icone.svg` };
       const vivas = [];
