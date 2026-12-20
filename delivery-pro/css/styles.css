@@ -4992,3 +4992,8 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 @media (prefers-reduced-motion: reduce) { .st-faq summary::after, .st-faq details { transition: none; } }
 /* 4. Página inicial no celular: os 4 assuntos (Vender, Caixa, Entrega, Controle) aparecem todos, 2 por linha */
 @media (max-width: 560px) { .st-abas { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; } .st-abas button { flex-shrink: 1; } }
+/* ⏸ Caixa parado há mais de 1 hora (dono e gerente) */
+.dp-caixas-parados { margin: 0 0 12px; }
+.dp-parado { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border-radius: 12px; background: #fff7ed; border: 1px solid #fdba74; margin-bottom: 8px; }
+.dp-parado .btn-primary { width: auto; min-height: 44px; }
+:root[data-theme="dark"] .dp-parado { background: rgba(249, 115, 22, .12); border-color: rgba(249, 115, 22, .5); }
