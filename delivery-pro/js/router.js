@@ -266,6 +266,19 @@ async function renderizarLandingSaaS(root) {
   // Já logado e com loja: atalho para o painel
   if (auth.currentUser) {
     try {
+      // 🏪 Trabalha em mais de uma loja: escolhe qual abrir
+      const lojas = await minhasLojas();
+      if (lojas && lojas.length > 1) {
+        document.getElementById('st-acoes').innerHTML = `
+          <button class="st-btn" id="btn-landing-lojas">🏪 Escolher a loja (${lojas.length})</button>
+          <button class="st-btn st-btn-sec" id="btn-landing-sair">Sair</button>
+        `;
+        document.getElementById('btn-landing-lojas').onclick = () => escolherLoja(lojas);
+        document.getElementById('btn-landing-sair').onclick = () => sairDeTudo();
+        const topo = document.querySelector('.st-btn-link[data-entrar]');
+        if (topo) { topo.textContent = 'Sair'; topo.onclick = () => sairDeTudo(); }
+        return;
+      }
       const perfil = await getDoc(doc(db, 'usuarios', auth.currentUser.uid));
       const slug = perfil.exists() ? perfil.data().slug : null;
       const entregador = perfil.exists() && perfil.data().inicio === 'motoboy';
@@ -359,9 +372,12 @@ function configurarAlternadorPerfil(selectEl, profile) {
   const slugLoja = AppState.slug || (partes[0] && !['master', 'demo', 'termos', 'privacidade', 'lojas'].includes(partes[0]) ? partes[0].toLowerCase() : null);
   if (!slugLoja) return; // fora de uma loja não há para onde trocar
   if (!papeis.includes(AppState.modoAtual) && NOMES_MODO[AppState.modoAtual]) papeis.push(AppState.modoAtual);
-  if (papeis.length <= 1) return;
+  // 🏪 Quem trabalha em mais de uma loja também troca de loja por aqui (lista guardada ao entrar)
+  const outrasLojas = (lojasGuardadas() || []).length > 1;
+  if (papeis.length <= 1 && !outrasLojas) return;
 
-  selectEl.innerHTML = papeis.map(r => `<option value="${r}">${NOMES_MODO[r] || r}</option>`).join('');
+  selectEl.innerHTML = papeis.map(r => `<option value="${r}">${NOMES_MODO[r] || r}</option>`).join('')
+    + (outrasLojas ? '<option value="trocar-loja">🏪 Trocar de loja</option>' : '');
   selectEl.value = AppState.modoAtual;
   selectEl.classList.remove('hidden');
   // Página da loja: a faixa de cima só aparece para quem tem outras telas (o vitrine.js reajusta a barra de categorias)
@@ -379,6 +395,7 @@ function configurarAlternadorPerfil(selectEl, profile) {
       return;
     }
     const novoModo = e.target.value;
+    if (novoModo === 'trocar-loja') { e.target.value = AppState.modoAtual; escolherLoja(lojasGuardadas() || []); return; }
     if (novoModo === 'balcao') window.location.pathname = `/${slugLoja}/painel`;
     if (novoModo === 'motoboy') window.location.pathname = `/${slugLoja}/motoboy`;
     if (novoModo === 'cozinha') window.location.pathname = `/${slugLoja}/cozinha`;
@@ -403,6 +420,63 @@ function mostrarAtalhoPainel(perfil, authBtn) {
   a.href = `/${slug}/${destino}`;
   a.textContent = destino === 'motoboy' ? '🛵 App do motoboy' : destino === 'garcom' ? '🍽 Mesas' : '📋 Ir para o painel';
   a.title = 'Você entrou como equipe: abre a sua tela de trabalho';
+}
+
+// 🏪 Escolher a loja (20/12/2026): quem trabalha em mais de uma loja escolhe qual abrir ao entrar.
+// O servidor confere em cada loja se a pessoa ainda é da equipe ou motoboy (a lista fica guardada nesta aba).
+const NOME_PAPEL = { dono: 'Dono', balcao: 'Balcão', cozinha: 'Cozinha', garcom: 'Garçom', entregador: 'Motoboy' };
+const NOME_TELA = { painel: 'Painel', motoboy: 'App do motoboy', garcom: 'Mesas' };
+const urlDaLoja = (l) => `/${l.slug}/${l.tela}`;
+async function minhasLojas() {
+  try {
+    const u = auth.currentUser;
+    if (!u) return null;
+    const r = await fetch('/api/minhas-lojas', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: '{}' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const lojas = (Array.isArray(d.lojas) ? d.lojas : []).filter(l => l && /^[a-z0-9-]{2,40}$/.test(String(l.slug || '')) && NOME_TELA[l.tela]);
+    try { sessionStorage.setItem('dp_minhas_lojas', JSON.stringify({ uid: u.uid, lojas })); } catch (_) {}
+    return lojas;
+  } catch (_) { return null; }
+}
+function lojasGuardadas() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem('dp_minhas_lojas') || 'null');
+    return d && auth.currentUser && d.uid === auth.currentUser.uid && Array.isArray(d.lojas) ? d.lojas : null;
+  } catch (_) { return null; }
+}
+function escolherLoja(lojas) {
+  let ultima = '';
+  try { ultima = localStorage.getItem('dp_ultima_loja') || ''; } catch (_) {}
+  const atual = (window.location.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
+  const ordem = [...lojas].sort((a, b) => (b.slug === ultima) - (a.slug === ultima));
+  const modal = document.createElement('div');
+  modal.className = 'gc-overlay lc-overlay';
+  modal.innerHTML = `
+    <div class="lc-janela" role="dialog" aria-modal="true" aria-labelledby="lc-tit-lojas">
+      <div class="lc-cab">
+        <span class="lc-ic" aria-hidden="true">🏪</span>
+        <div><h3 id="lc-tit-lojas">Escolha qual loja acessar</h3><small>Você trabalha em ${ordem.length} lojas com esta conta</small></div>
+        <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
+      </div>
+      <div class="lc-lojas">
+        ${ordem.map(l => `
+          <a class="lc-loja" href="${esc(urlDaLoja(l))}" data-slug="${esc(l.slug)}">
+            <strong>${esc(l.nome)}</strong>
+            <small>${esc(NOME_PAPEL[l.papel] || 'Equipe')} · abre ${esc(NOME_TELA[l.tela])}${l.slug === atual ? ' · aberta agora' : l.slug === ultima ? ' · última usada' : ''}${l.ativo === false ? ' · loja desativada' : ''}</small>
+          </a>`).join('')}
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  modal.querySelector('[data-fechar]').onclick = fechar;
+  modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
+  modal.querySelectorAll('[data-slug]').forEach(a => a.addEventListener('click', () => {
+    try { localStorage.setItem('dp_ultima_loja', a.dataset.slug); } catch (_) {}
+  }));
+  const primeiro = modal.querySelector('[data-slug]');
+  if (primeiro) primeiro.focus();
 }
 
 // Login da equipe da loja e dos entregadores: conta Google ou e-mail e senha
@@ -451,7 +525,11 @@ function abrirModalLogin() {
     try { sessionStorage.setItem('dp_login_recente', '1'); } catch (_) {} // abre o caixa sozinho no painel
     let perfil = null;
     try { const p = await getDoc(doc(db, 'usuarios', user.uid)); perfil = p.exists() ? p.data() : null; } catch (_) {}
+    // 🏪 Em quais lojas a pessoa trabalha (se não der para saber agora, segue como antes, pelo perfil)
+    const lojas = window.location.pathname === '/' || (google && !perfil) ? await minhasLojas() : null;
     if (window.location.pathname === '/') {
+      if (lojas && lojas.length > 1) { fechar(); escolherLoja(lojas); return; }
+      if (lojas && lojas.length === 1) { window.location.href = urlDaLoja(lojas[0]); return; }
       if (perfil && perfil.slug) {
         window.location.href = `/${perfil.slug}/${['motoboy', 'garcom'].includes(perfil.inicio) ? perfil.inicio : 'painel'}`;
         return;
@@ -460,7 +538,7 @@ function abrirModalLogin() {
       if (await ehMaster()) { window.location.href = '/master'; return; }
     }
     // Conta Google nova, sem loja: já abre o cadastro da loja com essa conta
-    if (google && !perfil && !(await ehMaster())) {
+    if (google && !perfil && !(lojas && lojas.length) && !(await ehMaster())) {
       fechar();
       showToast('Essa conta Google ainda não tem loja. Vamos criar a sua?', 5000);
       abrirCadastroLoja();
