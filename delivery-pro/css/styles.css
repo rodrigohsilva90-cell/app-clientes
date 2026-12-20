@@ -4791,3 +4791,10 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .fc-cp-res .fc-cp-tol b { color: #B45309; }
 .cfg-check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .cfg-check input { width: 20px; height: 20px; }
+/* 🌙 Fechar o dia (20/12/2026) */
+.fd-caixa { border: 1px solid var(--borda, #e5e7eb); border-radius: 12px; padding: 10px 12px; margin: 10px 0 14px; }
+.fd-caixa label { display: block; margin: 8px 0; }
+.fd-lista { list-style: none; padding: 0; margin: 6px 0 10px; }
+.fd-lista li { padding: 6px 8px; border-radius: 8px; margin-bottom: 4px; font-size: 14px; }
+.fd-lista .fd-bloqueia { background: #fee2e2; color: #991b1b; }
+.fd-lista .fd-pend { background: #fef3c7; color: #92400e; }
