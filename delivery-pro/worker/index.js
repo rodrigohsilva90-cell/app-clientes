@@ -3899,12 +3899,14 @@ async function pinDono(request, env) {
     if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
     // PIN em branco não conta como tentativa errada (M5)
     if (!pin) throw new ErroPedido('Digite o PIN do supervisor.', 400);
-    const sec = await fs.ler(caminho);
-    if (!sec) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
-    const ok = /^\d{4,6}$/.test(pin) && (await hashPin(sec.sal, pin)) === sec.hash;
+    // Vale o PIN do dono ou o PIN de um gerente (nunca o de quem pede)
+    const conf = await conferirPinSupervisorFs(fs, lojaId, uid, pin);
+    if (conf.semPin) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
+    const ok = Boolean(conf.ok);
+    if (conf.por === 'gerente') pedidoAut.via = `PIN do gerente ${conf.supNome}`.slice(0, 60);
     // Registro de auditoria: quem pediu, para quê e se o PIN estava certo (o dono confere em lojas/{id}/auditoria)
     const motivo = String(corpo.motivo || corpo.acaoAutorizada || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 120) || null;
-    try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, detalhes: { motivo, autorizado: ok, ...(pedidoAut.tipo ? { tipo: pedidoAut.tipo } : {}), ...(pedidoAut.pedidoId ? { pedido: pedidoAut.pedidoId } : {}), ...(Number.isFinite(Number(corpo.valorCentavos)) ? { valor: Math.round(Number(corpo.valorCentavos)) } : {}) } }); } catch (err) { console.error('auditoria', err && err.message); }
+    try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, detalhes: { motivo, autorizado: ok, ...(conf.por === 'gerente' ? { supervisor: 'gerente', supervisorId: conf.supUid, supervisorNome: conf.supNome } : {}), ...(pedidoAut.tipo ? { tipo: pedidoAut.tipo } : {}), ...(pedidoAut.pedidoId ? { pedido: pedidoAut.pedidoId } : {}), ...(Number.isFinite(Number(corpo.valorCentavos)) ? { valor: Math.round(Number(corpo.valorCentavos)) } : {}) } }); } catch (err) { console.error('auditoria', err && err.message); }
     if (!ok) { await anotarErroPinFs(fs, lojaId, uid); throw new ErroPedido('PIN errado.', 403); }
     const autorizacaoId = await criarAutorizacao(fs, lojaId, pedidoAut);
     return jsonResponse({ ok: true, autorizado: true, ...(autorizacaoId ? { autorizacaoId } : {}) });
@@ -4276,19 +4278,40 @@ async function limparAuditoriaVencida(env, agora = new Date()) {
 }
 
 // PIN do supervisor (o mesmo PIN do dono) conferido NO SERVIDOR. O dono logado não precisa digitar.
-async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {}) {
+// 🔐 PIN do supervisor (pedido do dono, 20/12/2026): vale o PIN do dono (segredos/pinDono) OU o PIN rápido de um GERENTE
+// (segredos/pinOp_{uid} de quem tem gerente: true na equipe). Nunca o de quem está pedindo: ninguém autoriza a si mesmo.
+// Devolve { ok, por: 'dono'|'gerente', supUid, supNome } ou { semPin: true } quando a loja não tem nenhum PIN de supervisor.
+async function conferirPinSupervisorFs(fs, lojaId, uid, pin) {
+  const p = String(pin || '').trim();
+  const sec = await fs.ler(`lojas/${lojaId}/segredos/pinDono`);
+  let gerentes = [];
+  try { gerentes = (await fs.consultarIgual(`lojas/${lojaId}`, 'equipe', 'gerente', true, 30)).filter(g => g && g.id !== uid && (g.papel || 'balcao') === 'balcao' && g.foraDoLimite !== true); } catch (_) {}
+  const comPin = [];
+  for (const g of gerentes) { const sg = await fs.ler(`lojas/${lojaId}/segredos/pinOp_${g.id}`).catch(() => null); if (sg && sg.sal && sg.hash) comPin.push({ g, sg }); }
+  if (!sec && !comPin.length) return { semPin: true };
+  if (!/^\d{4,6}$/.test(p)) return { ok: false };
+  if (sec && (await hashPin(sec.sal, p)) === sec.hash) return { ok: true, por: 'dono', supUid: null, supNome: null };
+  if (/^\d{4}$/.test(p)) for (const { g, sg } of comPin) {
+    if ((await hashPin(sg.sal, p)) === sg.hash) return { ok: true, por: 'gerente', supUid: g.id, supNome: textoLimpo(g.nome, 40) || 'Gerente' };
+  }
+  return { ok: false };
+}
+// Confere o PIN do supervisor para uma ação do caixa. `saida` (opcional) recebe quem autorizou (dono ou o gerente, com o nome).
+async function exigirSupervisor(fs, lojaId, uid, papel, pin, motivo, extra = {}, saida = null) {
   if (papel === 'dono') return 'dono';
   if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
-  const sec = await fs.ler(`lojas/${lojaId}/segredos/pinDono`);
-  if (!sec) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
   // PIN em branco: só avisa (não conta como tentativa errada)
   if (!String(pin || '').trim()) throw new ErroPedido('Digite o PIN do supervisor.', 403);
-  const ok = /^\d{4,6}$/.test(String(pin || '')) && (await hashPin(sec.sal, String(pin))) === sec.hash;
-  try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...extra, detalhes: { motivo: textoLimpo(motivo), autorizado: ok } }); } catch (_) {}
-  if (!ok) { await anotarErroPinFs(fs, lojaId, uid); throw new ErroPedido('PIN do supervisor errado.', 403); }
+  const r = await conferirPinSupervisorFs(fs, lojaId, uid, pin);
+  if (r.semPin) throw new ErroPedido('O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).', 409);
+  try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...extra, detalhes: { motivo: textoLimpo(motivo), autorizado: Boolean(r.ok), ...(r.por === 'gerente' ? { supervisor: 'gerente', supervisorId: r.supUid, supervisorNome: r.supNome } : {}) } }); } catch (_) {}
+  if (!r.ok) { await anotarErroPinFs(fs, lojaId, uid); throw new ErroPedido('PIN do supervisor errado.', 403); }
+  if (saida) Object.assign(saida, { supervisorPor: r.por, supervisorId: r.supUid || null, supervisorNome: r.supNome || null });
   return 'pin';
 }
 
+// ⚖️ Tolerância de diferença no fechamento (o dono escolhe em ⚙ Caixa e taxas): 0 a R$ 50,00, padrão 0 (qualquer diferença pede o supervisor)
+const toleranciaCaixa = (loja) => { const n = Math.round(Number(loja && loja.toleranciaCaixaCentavos)); return Number.isInteger(n) && n > 0 ? Math.min(n, 5000) : 0; };
 // 🔐 Fechamento do turno: confere o PIN de quem fecha e, se a gaveta não bateu, o do supervisor.
 // Devolve o que fica gravado no fechamento e no turno. Erros vêm com `codigo` para a tela saber qual campo mostrar.
 async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSupervisor, naoBateu, quem = {}, turnoId = null, avisoSupervisor = null, abrir = false }) {
@@ -4308,8 +4331,9 @@ async function conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa, pinSup
   if (!naoBateu) return { pinCaixa: 'operador', naoBateu: false, diferencaAutorizadaPor: null };
   if (!String(pinSupervisor || '').trim()) throw new ErroPedido(avisoSupervisor || 'A gaveta não bateu: o PIN do supervisor é obrigatório para fechar.', 403, { codigo: 'precisaSupervisor' });
   try {
-    const por = await exigirSupervisor(fs, lojaId, uid, papel, String(pinSupervisor).trim(), abrir ? 'abrir um caixa com valor diferente do esperado' : 'fechar um caixa que não bateu', { ...quem, turnoId });
-    return { pinCaixa: 'operador', naoBateu: true, diferencaAutorizadaPor: por };
+    const saida = {};
+    const por = await exigirSupervisor(fs, lojaId, uid, papel, String(pinSupervisor).trim(), abrir ? 'abrir um caixa com valor diferente do esperado' : 'fechar um caixa que não bateu', { ...quem, turnoId }, saida);
+    return { pinCaixa: 'operador', naoBateu: true, diferencaAutorizadaPor: por, ...(saida.supervisorPor === 'gerente' ? { supervisorGerenteId: saida.supervisorId, supervisorGerenteNome: saida.supervisorNome } : {}) };
   } catch (e) {
     if (e instanceof ErroPedido && !e.extra) e.extra = { codigo: e.status === 429 ? 'pinBloqueado' : 'precisaSupervisor' };
     throw e;
@@ -4736,7 +4760,11 @@ async function pdvApi(request, env) {
       const lista = Array.isArray(tu.contagensFechamento) ? tu.contagensFechamento : [];
       if (lista.length >= 40) throw new ErroPedido('Muitas contagens neste turno. Chame o supervisor.', 409);
       const daVersao = lista.filter(c => c && Number(c.versao) === versao);
-      const item = { contadoCentavos: contado, versao, emMs: Date.now(), por: uid, porNome: textoLimpo(nome, 40) || null, tentativas: Math.min(9, Math.max(1, Math.round(Number(corpo.tentativas) || 1))) };
+      // 💳 Cartão e Pix contados às cegas (soma das maquininhas e Pix recebido), quando a loja pede
+      const opc = (v) => { if (v === undefined || v === null || v === '') return null; const n = Math.round(Number(v)); if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new ErroPedido('Valor contado inválido.'); return n; };
+      const cartao = opc(corpo.cartaoCentavos), pix = opc(corpo.pixCentavos);
+      const item = { contadoCentavos: contado, versao, emMs: Date.now(), por: uid, porNome: textoLimpo(nome, 40) || null, tentativas: Math.min(9, Math.max(1, Math.round(Number(corpo.tentativas) || 1))),
+        ...(cartao !== null ? { cartaoCentavos: cartao } : {}), ...(pix !== null ? { pixCentavos: pix } : {}) };
       await fs.adicionarNaLista(`${base}/turnos/${turnoId}`, 'contagensFechamento', [item]);
       if (daVersao.length && Math.round(Number(daVersao[0].contadoCentavos) || 0) !== contado) {
         await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'CONTAGEM_REFEITA', detalhes: {
@@ -4792,12 +4820,40 @@ async function pdvApi(request, env) {
         conferenciaServidor.divergente = true;
         conferenciaServidor.contagemMudou = true;
       }
-      const naoBateu = contagemMudou || Math.round(Number(s.diferencaCentavos) || 0) !== 0 || contadoGaveta !== Math.round(Number(s.esperadoCentavos) || 0)
-        || Boolean(conferenciaServidor && Number.isFinite(conferenciaServidor.esperadoCentavos) && conferenciaServidor.esperadoCentavos !== contadoGaveta);
+      // ⚖️ Tolerância do dono (⚙ Caixa e taxas, 0 a R$ 50,00; padrão 0): diferença até esse valor fecha só com o PIN de quem fecha
+      // (fica anotada). Não vale para a contagem trocada: isso sempre pede o supervisor.
+      const tolerancia = toleranciaCaixa(lojaPlano);
+      const fora = (a, b) => Math.abs(Math.round(Number(a) || 0) - Math.round(Number(b) || 0)) > tolerancia;
+      const srvEsperado = conferenciaServidor && Number.isFinite(conferenciaServidor.esperadoCentavos) ? conferenciaServidor.esperadoCentavos : null;
+      const dinheiroFora = Math.abs(Math.round(Number(s.diferencaCentavos) || 0)) > tolerancia || fora(contadoGaveta, s.esperadoCentavos) || (srvEsperado !== null && fora(contadoGaveta, srvEsperado));
+      // 💳 Cartão e Pix: a 1ª contagem desta versão (às cegas) contra a conta do servidor (cartão na maquininha e Pix do balcão)
+      const primeira = contagensVersao[0] || null;
+      const canaisSrv = conferenciaServidor && conferenciaServidor.canais && conferenciaServidor.canais.presencial;
+      const conferidos = {};
+      for (const [k, campo] of [['cartao', 'cartaoCentavos'], ['pix', 'pixCentavos']]) {
+        if (!primeira || !Number.isInteger(primeira[campo])) continue;
+        const esperadoK = canaisSrv ? Math.round(Number(canaisSrv[k]) || 0) : Math.round(Number(s.canais && s.canais.presencial && s.canais.presencial[k]) || 0);
+        const dif = primeira[campo] - esperadoK;
+        conferidos[k] = { contadoCentavos: primeira[campo], esperadoCentavos: esperadoK, diferencaCentavos: dif, fora: Math.abs(dif) > tolerancia };
+        if (dif !== 0) {
+          if (!conferenciaServidor || !Array.isArray(conferenciaServidor.diferencas)) conferenciaServidor = { ...(conferenciaServidor || {}), diferencas: [] };
+          conferenciaServidor.diferencas.push({ campo: k === 'cartao' ? 'cartaoContado' : 'pixContado', contadoCentavos: primeira[campo], servidorCentavos: esperadoK, dentroTolerancia: Math.abs(dif) <= tolerancia });
+          if (Math.abs(dif) > tolerancia) conferenciaServidor.divergente = true;
+        }
+      }
+      const cartaoPixFora = Object.values(conferidos).some(c => c.fora);
+      const naoBateu = contagemMudou || dinheiroFora || cartaoPixFora;
+      const difDinheiro = srvEsperado !== null ? contadoGaveta - srvEsperado : Math.round(Number(s.diferencaCentavos) || 0);
+      const dentroTolerancia = !naoBateu && (difDinheiro !== 0 || Object.values(conferidos).some(c => c.diferencaCentavos !== 0))
+        ? { toleranciaCentavos: tolerancia, dinheiroCentavos: difDinheiro, ...(conferidos.cartao ? { cartaoCentavos: conferidos.cartao.diferencaCentavos } : {}), ...(conferidos.pix ? { pixCentavos: conferidos.pix.diferencaCentavos } : {}) } : null;
+      const avisoCartaoPix = !contagemMudou && !dinheiroFora && cartaoPixFora
+        ? `${Object.entries(conferidos).filter(([, c]) => c.fora).map(([k]) => (k === 'cartao' ? 'O cartão' : 'O Pix')).join(' e ')} não bateu com o sistema: o PIN do supervisor é obrigatório para fechar.` : null;
       const pinFechamento = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu, quem, turnoId,
         avisoSupervisor: contagemMudou ? (primeiraContagem === null ? 'A contagem da gaveta não foi registrada: o PIN do supervisor é obrigatório para fechar.'
-          : `O valor é diferente da primeira contagem (${(primeiraContagem / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para fechar.`) : null });
+          : `O valor é diferente da primeira contagem (${(primeiraContagem / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para fechar.`) : avisoCartaoPix });
       if (contagemMudou) pinFechamento.contagemMudou = { primeiraCentavos: primeiraContagem, finalCentavos: contadoGaveta, contagens: contagensVersao.length };
+      if (Object.keys(conferidos).length) pinFechamento.contagemCartaoPix = conferidos;
+      if (dentroTolerancia) pinFechamento.dentroTolerancia = dentroTolerancia;
       await fs.criarSeNaoExiste(`${base}/fechamentos_caixa/${chave}`, {
         ...publico, ...(financeiro ? { financeiro } : {}), conferenciaServidor, divergente: Boolean(conferenciaServidor && conferenciaServidor.divergente), turnoId, lojaId, status: 'selado',
         terminalId: publico.terminalId || tu.terminalId || null, numeroTurno: publico.numeroTurno || tu.numeroTurno || null,
@@ -4815,6 +4871,8 @@ async function pdvApi(request, env) {
       }
       await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'FECHAMENTO_TURNO', autorizadoPor: pinFechamento.diferencaAutorizadaPor || null, detalhes: {
         pinCaixa: pinFechamento.pinCaixa, naoBateu: pinFechamento.naoBateu,
+        ...(pinFechamento.supervisorGerenteNome ? { supervisorGerente: pinFechamento.supervisorGerenteNome } : {}),
+        ...(pinFechamento.dentroTolerancia ? { dentroTolerancia: pinFechamento.dentroTolerancia } : {}),
         numeroTurno: tu.numeroTurno || null, versao, snapshotId: textoLimpo(s.snapshotId, 40), esperado: Number(s.esperadoCentavos) || 0,
         informado: Number(s.contadoCentavos) || 0, diferenca: Number(s.diferencaCentavos) || 0, total: Number(s.faturamentoCentavos) || 0,
         retirada: Number(s.retiradaCentavos) || 0, ...(s.justificativa ? { justificativa: textoLimpo(s.justificativa, 300) } : {}),
@@ -4941,7 +4999,11 @@ async function pdvApi(request, env) {
         if (s.status === 'reaberto') continue;
         const cs = s.conferenciaServidor || {};
         const base1 = { chave: s.id, emMs: n(s.fechadoEmMs), operador: s.operadorNome || s.fechadoPorNome || null, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null };
-        if (s.divergente || n(s.diferencaCentavos) !== 0) out.fechamentosDivergentes.push({ ...base1, diferencaCentavos: n(s.diferencaCentavos), divergenteServidor: Boolean(s.divergente),
+        const cp = s.contagemCartaoPix && typeof s.contagemCartaoPix === 'object' ? s.contagemCartaoPix : null;
+        const cpDif = cp ? Object.values(cp).some(c => c && n(c.diferencaCentavos) !== 0) : false;
+        if (s.divergente || n(s.diferencaCentavos) !== 0 || cpDif) out.fechamentosDivergentes.push({ ...base1, diferencaCentavos: n(s.diferencaCentavos), divergenteServidor: Boolean(s.divergente),
+          supervisorGerente: s.supervisorGerenteNome || null, dentroTolerancia: s.dentroTolerancia && typeof s.dentroTolerancia === 'object' ? { toleranciaCentavos: n(s.dentroTolerancia.toleranciaCentavos) } : null,
+          cartaoPix: cp ? Object.fromEntries(Object.entries(cp).filter(([k]) => k === 'cartao' || k === 'pix').map(([k, c]) => [k, { contadoCentavos: n(c && c.contadoCentavos), esperadoCentavos: n(c && c.esperadoCentavos), diferencaCentavos: n(c && c.diferencaCentavos) }])) : null,
           diferencas: Array.isArray(cs.diferencas) ? cs.diferencas.slice(0, 6) : [],
           // 🔐 PIN no fechamento: quem autorizou a diferença e se o valor final era diferente da 1ª contagem
           supervisor: s.diferencaAutorizadaPor || null, contagemMudou: s.contagemMudou && typeof s.contagemMudou === 'object'

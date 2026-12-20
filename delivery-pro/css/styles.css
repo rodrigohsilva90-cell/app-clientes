@@ -4773,3 +4773,15 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .pdv-pronto-linha button { min-height: 40px; padding: 6px 14px; border-radius: 10px; border: 0; background: #10B981; color: #fff; font-weight: 800; cursor: pointer; }
 .gc-cat-coz { font-size: .8rem; white-space: nowrap; }
 .gc-cat-coz-nao { opacity: .8; text-decoration: none; background: #FEF3C7 !important; }
+
+/* ⚖️ Fechamento: cartão e Pix às cegas, tolerância (v247) */
+.fc-cp { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.fc-cp-l { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
+.fc-cp-campo { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.fc-cp-campo input { flex: 1; min-height: 44px; font-size: 1.15rem; padding: 6px 10px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+.fc-tol { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #FEF3C7; color: #78350F; font-size: .9rem; }
+.fc-cp-res { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+.fc-cp-res .fc-cp-erro b { color: #B91C1C; }
+.fc-cp-res .fc-cp-tol b { color: #B45309; }
+.cfg-check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.cfg-check input { width: 20px; height: 20px; }

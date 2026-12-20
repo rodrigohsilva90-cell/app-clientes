@@ -183,7 +183,9 @@ export function corrigirPagamento({ pedidos = [], ehDono = false, api }) {
 // ---------- Passo 2: contagem cega com dupla checagem ----------
 // Devolve { contado, cedulas, tentativas } ou null (cancelou; o rascunho fica guardado).
 // registrar(contado, tentativas): grava a contagem confirmada no servidor ANTES de a tela mostrar o esperado (contagem blindada)
-export function contagemCega({ turnoId, esperado, registrar = null }) {
+// cartaoPix: { cartao, pix } esperados (centavos) quando a loja confere cartão e Pix às cegas; null = só a gaveta.
+// tolerancia: diferença (centavos) que não pede recontagem. registrar(contado, tentativas, { cartao, pix }).
+export function contagemCega({ turnoId, esperado, registrar = null, cartaoPix = null, tolerancia = 0 }) {
   return new Promise((resolver) => {
     const rasc = lerRascunho(turnoId);
     // A recontagem obrigatória vale para o mesmo valor esperado; se ele mudou (pagamento corrigido), pede de novo
@@ -207,6 +209,14 @@ export function contagemCega({ turnoId, esperado, registrar = null }) {
           <div class="fc-ced"><span class="fc-nota fc-nota-moeda" aria-hidden="true">🪙</span><input type="text" inputmode="decimal" data-moedas placeholder="0,00" aria-label="Moedas (R$)" class="fc-moedas" /></div>
         </div>
         <p class="fc-cedulas-total"><span>Soma das notas e moedas</span><strong data-total-ced>R$ 0,00</strong></p>
+        ${cartaoPix ? `<div class="fc-cp" data-cartao-pix>
+          <div class="fc-rot">💳 Cartão e 💠 Pix também às cegas</div>
+          <label class="fc-cp-l" for="fc-cartao"><span>Cartão: soma dos comprovantes de cartão deste turno (maquininha do caixa e dos motoboys)</span>
+            <span class="fc-cp-campo">R$ <input id="fc-cartao" data-cp="cartao" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" /></span></label>
+          <label class="fc-cp-l" for="fc-pix"><span>Pix: quanto entrou de Pix neste turno pelo extrato da loja (balcão e entregas, sem o Pix do site)</span>
+            <span class="fc-cp-campo">R$ <input id="fc-pix" data-cp="pix" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" /></span></label>
+          <p class="fc-dica2">Não teve? Digite 0,00. O sistema só mostra quanto deveria ter depois.</p>
+        </div>` : ''}
         <div class="fc-bloco-alerta fc-amarelo hidden" data-aviso></div>
         <button class="fc-btn fc-btn-verde" type="submit">Conferir ➜</button>
         <button class="fc-btn fc-btn-cl" type="button" data-fechar>Cancelar (a contagem fica guardada)</button>
@@ -250,6 +260,12 @@ export function contagemCega({ turnoId, esperado, registrar = null }) {
       salvarRascunho(turnoId, { valor: f.valor.value, cedulas: o });
     });
     f.valor.addEventListener('input', () => salvarRascunho(turnoId, { valor: f.valor.value }));
+    const campoCp = (k) => overlay.querySelector(`[data-cp="${k}"]`);
+    if (cartaoPix) for (const k of ['cartao', 'pix']) {
+      const i = campoCp(k);
+      if (rasc[`cp_${k}`] != null) i.value = rasc[`cp_${k}`];
+      i.addEventListener('input', () => salvarRascunho(turnoId, { [`cp_${k}`]: i.value }));
+    }
     f.valor.focus();
     const fim = (v) => { overlay.remove(); resolver(v); };
     overlay.querySelector('[data-fechar]').onclick = () => fim(null);
@@ -264,22 +280,35 @@ export function contagemCega({ turnoId, esperado, registrar = null }) {
       if (!f.valor.value.trim()) { showToast('Digite quanto contou (pode ser 0,00).'); return; }
       const contado = paraCentavos(f.valor.value);
       if (contado === null) { showToast('Valor inválido. Use o formato 150,00.'); return; }
-      const diferenca = contado - esperado;
-      if (diferenca !== 0 && tentativas < 1) {
+      const cp = {};
+      if (cartaoPix) for (const k of ['cartao', 'pix']) {
+        const i = campoCp(k);
+        if (!i.value.trim()) { showToast(k === 'cartao' ? 'Digite o total do cartão nas maquininhas (pode ser 0,00).' : 'Digite o total do Pix recebido (pode ser 0,00).'); i.focus(); return; }
+        const v = paraCentavos(i.value);
+        if (v === null) { showToast('Valor inválido. Use o formato 150,00.'); i.focus(); return; }
+        cp[k] = v;
+      }
+      const tol = Math.max(0, Number(tolerancia) || 0);
+      const naoBateram = [];
+      if (Math.abs(contado - esperado) > tol) naoBateram.push('a gaveta');
+      if (cartaoPix && Math.abs(cp.cartao - (Number(cartaoPix.cartao) || 0)) > tol) naoBateram.push('o cartão');
+      if (cartaoPix && Math.abs(cp.pix - (Number(cartaoPix.pix) || 0)) > tol) naoBateram.push('o Pix');
+      if (naoBateram.length && tentativas < 1) {
         tentativas = 1;
         salvarRascunho(turnoId, { tentativas, esperadoTentativa: esperado });
         aviso.classList.remove('hidden');
         // Blindado: não mostra o valor nem se faltou ou sobrou (senão dá para "acertar" o número sem contar)
-        aviso.innerHTML = '<strong>A contagem não bateu.</strong><br/>Conte a gaveta de novo com calma, nota por nota. Se der o mesmo valor, toque em Conferir de novo.';
+        const oQue = naoBateram.join(' e ');
+        aviso.innerHTML = `<strong>A contagem não bateu (${esc(oQue)}).</strong><br/>Confira de novo com calma${naoBateram.includes('a gaveta') ? ', nota por nota' : ''}${naoBateram.some(x => x !== 'a gaveta') ? ' (comprovantes da maquininha e extrato do Pix)' : ''}. Se der o mesmo valor, toque em Conferir de novo.`;
         f.valor.select();
         return;
       }
-      const resultado = { contado, cedulas: cedulasAtuais(), tentativas: tentativas + 1 };
+      const resultado = { contado, cedulas: cedulasAtuais(), tentativas: tentativas + 1, ...(cartaoPix ? { cartao: cp.cartao, pix: cp.pix } : {}) };
       if (!registrar) { fim(resultado); return; }
       // A contagem confirmada vai para o servidor antes de aparecer o esperado. Sem internet, não segue (não dá para blindar).
       const btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
-      Promise.resolve().then(() => registrar(contado, resultado.tentativas)).then(() => fim(resultado)).catch((err) => {
+      Promise.resolve().then(() => registrar(contado, resultado.tentativas, cartaoPix ? { cartao: cp.cartao, pix: cp.pix } : null)).then(() => fim(resultado)).catch((err) => {
         btn.disabled = false;
         aviso.classList.remove('hidden');
         aviso.innerHTML = `<strong>Não deu para registrar a contagem.</strong><br/>${esc(err && err.message ? err.message : 'Confira a internet e toque em Conferir de novo.')}`;
@@ -397,6 +426,13 @@ export function telaRevisao(dados) {
   const turnoId = estado.turnoId;
   const rasc = lerRascunho(turnoId);
   const diferenca = contado - r.dinheiroEsperadoCentavos;
+  // ⚖️ Tolerância do dono e 💳 cartão/💠 Pix contados às cegas ({ cartao: { contado, esperado }, pix: {...} } ou null)
+  const tol = Math.max(0, Number(dados.tolerancia) || 0);
+  const cpLista = dados.cartaoPix ? ['cartao', 'pix'].filter(k => dados.cartaoPix[k]).map(k => ({ k, nome: k === 'cartao' ? '💳 Cartão' : '💠 Pix', ...dados.cartaoPix[k], dif: dados.cartaoPix[k].contado - dados.cartaoPix[k].esperado })) : [];
+  const cpFora = cpLista.filter(x => Math.abs(x.dif) > tol);
+  const precisaSup = Math.abs(diferenca) > tol || cpFora.length > 0;
+  const temDiferenca = diferenca !== 0 || cpLista.some(x => x.dif !== 0);
+  const motivoSup = Math.abs(diferenca) > tol ? 'a gaveta não bateu' : cpFora.length ? `${cpFora.map(x => (x.k === 'cartao' ? 'o cartão' : 'o Pix')).join(' e ')} não bateu` : 'o fechamento não bateu com o que o sistema registrou';
   const terminal = estado.terminalId || 'Painel';
   const abertoEm = estado.abertoEm?.toDate ? estado.abertoEm.toDate() : null;
   const fechadoEm = new Date();
@@ -438,6 +474,8 @@ export function telaRevisao(dados) {
             <div><small>CONTADO</small><b>${reais(contado)}</b></div>
             <div class="${diferenca === 0 ? 'fc-tri-ok' : 'fc-tri-erro'}"><small>DIFERENÇA</small><b>${diferenca === 0 ? 'R$ 0,00' : sinal(diferenca)}</b></div>
           </div>
+          ${diferenca !== 0 && Math.abs(diferenca) <= tol ? `<p class="fc-tol">⚖️ Dentro da tolerância da loja (${reais(tol)}): fecha só com o seu PIN e fica anotado.</p>` : ''}
+          ${cpLista.length ? `<div class="fc-cp-res">${cpLista.map(x => `<div class="fc-linha ${x.dif === 0 ? '' : Math.abs(x.dif) > tol ? 'fc-cp-erro' : 'fc-cp-tol'}"><span>${x.nome}: contado ${reais(x.contado)} · sistema ${reais(x.esperado)}</span><b>${x.dif === 0 ? '✅ bateu' : sinal(x.dif)}</b></div>`).join('')}</div>` : ''}
 
           <section class="fc-hero">
             <small>💰 RETIRAR DA GAVETA (MALOTE)</small>
@@ -510,7 +548,7 @@ export function telaRevisao(dados) {
 
           <section class="fc-card no-print" data-encerrar>
             <h4><span class="fc-n">5</span>Encerrar</h4>
-            ${diferenca !== 0 ? `<label class="fc-just"><span>Por que ${diferenca < 0 ? 'faltou' : 'sobrou'}? (obrigatório)</span><textarea data-just maxlength="300" rows="2" placeholder="Ex.: troco dado a mais para um cliente">${esc(rasc.justificativa || '')}</textarea></label>` : ''}
+            ${temDiferenca ? `<label class="fc-just"><span>${diferenca !== 0 ? `Por que ${diferenca < 0 ? 'faltou' : 'sobrou'}?` : `Por que ${cpLista.filter(x => x.dif !== 0).map(x => (x.k === 'cartao' ? 'o cartão' : 'o Pix')).join(' e ')} não bateu?`} (obrigatório)</span><textarea data-just maxlength="300" rows="2" placeholder="Ex.: troco dado a mais para um cliente">${esc(rasc.justificativa || '')}</textarea></label>` : ''}
             <div class="fc-checks">
               <label class="fc-chk"><input type="checkbox" data-chk="filipetas" ${rasc.chk?.filipetas ? 'checked' : ''} /><i aria-hidden="true"></i>Conferi as filipetas da maquininha</label>
               <label class="fc-chk"><input type="checkbox" data-chk="fundo" ${rasc.chk?.fundo ? 'checked' : ''} /><i aria-hidden="true"></i>Separei o fundo de troco na gaveta</label>
@@ -521,7 +559,7 @@ export function telaRevisao(dados) {
                 <input data-pin-meu type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="Seu PIN" /></label>
               <div class="fc-pin hidden" data-bloco-criar><span>🔑 Você ainda não tem PIN. Crie um de 4 números só seu</span>
                 <input data-pin-novo2 type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" class="pin-campo" placeholder="Repita o PIN" aria-label="Repita o PIN" /></div>
-              <label class="fc-pin ${diferenca !== 0 ? '' : 'hidden'}" data-bloco-sup><span>🔐 PIN do supervisor (obrigatório: <span data-motivo-sup>${diferenca !== 0 ? 'a gaveta não bateu' : 'o fechamento não bateu com o que o sistema registrou'}</span>)</span>
+              <label class="fc-pin ${precisaSup ? '' : 'hidden'}" data-bloco-sup><span>🔐 PIN do supervisor, do dono ou de um gerente (obrigatório: <span data-motivo-sup>${motivoSup}</span>)</span>
                 <input data-pin-sup type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do supervisor" /></label>
             </div>` : ''}
           </section>
@@ -551,7 +589,8 @@ export function telaRevisao(dados) {
     };
     const alertas = () => {
       const a = [];
-      if (diferenca !== 0) a.push(`Diferença na gaveta: ${sinal(diferenca)}`);
+      if (diferenca !== 0) a.push(`Diferença na gaveta: ${sinal(diferenca)}${Math.abs(diferenca) <= tol ? ' (dentro da tolerância)' : ''}`);
+      cpLista.filter(x => x.dif !== 0).forEach(x => a.push(`${x.k === 'cartao' ? 'Cartão' : 'Pix'} contado ${reais(x.contado)}, sistema ${reais(x.esperado)} (${sinal(x.dif)})`));
       if (r.consumoInternoCentavos) a.push(`Consumo interno: ${reais(r.consumoInternoCentavos)}`);
       if (r.taxaServicoCentavos) a.push(`10% dos garçons guardado em "A pagar": ${reais(r.taxaServicoCentavos)}`);
       if (r.pagamentosEquipeCentavos) a.push(`Pago à equipe nesta gaveta: ${reais(r.pagamentosEquipeCentavos)}`);
@@ -645,6 +684,7 @@ export function telaRevisao(dados) {
         ${r.pagamentosEquipeCentavos ? l('- Pagamentos equipe', reais(r.pagamentosEquipeCentavos)) : ''}
         ${r.trocoTransitoCentavos ? l('- Troco c/ motoboys', reais(r.trocoTransitoCentavos)) : ''}
         ${l('= Esperado', reais(r.dinheiroEsperadoCentavos))}${l('Diferença', diferenca === 0 ? 'R$ 0,00 OK' : sinal(diferenca))}
+        ${cpLista.map(x => l(`${x.k === 'cartao' ? 'Cartão' : 'Pix'} contado / sistema`, `${reais(x.contado)} / ${reais(x.esperado)}`)).join('')}
         <div class="pr-sep"></div>
         ${l('Faturamento', reais(r.totalCentavos))}${lucro ? l('Saldo líquido', reais(lucro.saldo)) : ''}
         ${l('Pix online', reais(c.online.pix))}${l('Cartão online', reais(c.online.cartao))}
@@ -681,7 +721,7 @@ export function telaRevisao(dados) {
       const mostrarEncerrar = () => { const s = $('[data-encerrar]'); if (s && s.scrollIntoView) s.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
       if (faltando.length) { erro.textContent = 'Marque os 3 itens do checklist antes de selar.'; mostrarEncerrar(); return; }
       const justificativa = just ? just.value.trim().slice(0, 300) : '';
-      if (diferenca !== 0 && justificativa.length < 5) { erro.textContent = `Explique por que ${diferenca < 0 ? 'faltou' : 'sobrou'} dinheiro na gaveta.`; mostrarEncerrar(); just.focus(); return; }
+      if (temDiferenca && justificativa.length < 5) { erro.textContent = diferenca !== 0 ? `Explique por que ${diferenca < 0 ? 'faltou' : 'sobrou'} dinheiro na gaveta.` : 'Explique a diferença do cartão ou do Pix.'; mostrarEncerrar(); just.focus(); return; }
       const pins = {};
       if (pedirPins) {
         const meu = $('[data-pin-meu]').value.trim();
@@ -691,7 +731,7 @@ export function telaRevisao(dados) {
         if (criandoPin) pins.criarPin = true;
         if (!$('[data-bloco-sup]').classList.contains('hidden')) {
           const sup = $('[data-pin-sup]').value.trim();
-          if (!/^\d{4,6}$/.test(sup)) { erro.textContent = 'A gaveta não bateu: peça ao supervisor digitar o PIN.'; mostrarEncerrar(); $('[data-pin-sup]').focus(); return; }
+          if (!/^\d{4,6}$/.test(sup)) { erro.textContent = 'Não bateu: peça ao supervisor (dono ou gerente) para digitar o PIN.'; mostrarEncerrar(); $('[data-pin-sup]').focus(); return; }
           pins.pinSupervisor = sup;
         }
       }
@@ -711,6 +751,8 @@ export function telaRevisao(dados) {
         despesasCentavos: r.despesasCentavos || 0, sangriasCentavos: r.sangriasCentavos || 0, suprimentosCentavos: r.suprimentosCentavos || 0, pagamentosEquipeCentavos: r.pagamentosEquipeCentavos || 0,
         acertosPendentes: Boolean(dados.acertosPendentes), ocorrencias: dados.ocorrencias, justificativa: justificativa || null,
         tentativasContagem: dados.tentativas || 1, cedulas: dados.cedulas || null, checklist: true,
+        ...(cpLista.length ? { cartaoPixContado: Object.fromEntries(cpLista.map(x => [x.k, { contadoCentavos: x.contado, esperadoCentavos: x.esperado }])) } : {}),
+        ...(tol ? { toleranciaCentavos: tol } : {}),
         // Operação (alimenta a aba Indicadores sem reler os pedidos)
         quantidade: r.quantidade, ticketMedioCentavos: r.ticketMedioCentavos, cancelados: r.cancelados, pedidosComOcorrencia: r.ocorrencias,
         baixasLonge: r.baixasLonge || [],
