@@ -227,7 +227,9 @@ async function resolverRota() {
     aplicarTema({ ...AppState.lojaDados, modoEscuro: telaDoCliente && AppState.lojaDados.modoEscuro }, telaDoCliente ? slug : null);
     document.getElementById('page-title').textContent = AppState.lojaDados.nome;
     document.getElementById('topbar-store-name').textContent = AppState.lojaDados.nome;
-    document.getElementById('global-topbar').classList.remove('hidden');
+    // Na página da loja o cliente não vê a faixa de cima (nome + "Modo Cliente"): ela aparece só para quem
+    // da equipe tem outras telas para trocar (dono, gerente, balcão), em configurarAlternadorPerfil.
+    if (AppState.modoAtual !== 'cliente') document.getElementById('global-topbar').classList.remove('hidden');
 
     if (subRota === 'painel' || subRota === 'pdv') {
       AppState.modoAtual = 'balcao';
@@ -352,6 +354,11 @@ function configurarAlternadorPerfil(selectEl, profile) {
   selectEl.innerHTML = papeis.map(r => `<option value="${r}">${NOMES_MODO[r] || r}</option>`).join('');
   selectEl.value = AppState.modoAtual;
   selectEl.classList.remove('hidden');
+  // Página da loja: a faixa de cima só aparece para quem tem outras telas (o vitrine.js reajusta a barra de categorias)
+  if (AppState.modoAtual === 'cliente') {
+    const topo = document.getElementById('global-topbar');
+    if (topo && topo.classList.contains('hidden')) { topo.classList.remove('hidden'); window.dispatchEvent(new Event('topo-mudou')); }
+  }
 
   selectEl.onchange = (e) => {
     // Entregador não larga a rota no meio; o dono pode sair (as entregas continuam com ele)
