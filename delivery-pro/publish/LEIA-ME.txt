@@ -1672,3 +1672,18 @@ v253 — 20/12/2026 ~13:34 UTC (sessão "app pizzaria", o dono pediu "Publicar v
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v253, motoboy.js, repasse.js e
   styles.css iguais ao repositório; páginas das lojas abrem sem erro no navegador.
   Voltar: Worker versão 260 (8076b63d-5090-4fb3-8d0f-7f4fff96fa05).
+
+v254 — 20/12/2026 ~13:58 UTC (sessão "app pizzaria", o dono pediu "Publicar v254")
+  Conta Google com acesso de trabalho ganha atalho para o painel (pedido do dono: entrou com o Google sendo Master e não tinha link):
+  - /api/conta acao 'acessos' → { master (MASTER_UIDS), lojas [{slug, nome, papel, tela}] } (lojasDaPessoa; conta só de cliente,
+    sem usuarios/{uid} nem acessosEquipe/{uid}, não varre as lojas).
+  - Página da loja: botão "🛡️ Master" / "📋 Ir para o painel" / "🛵 App do motoboy" em cima da capa (acima do botão da conta).
+  - Minha conta: "🧑‍💼 Seus acessos de trabalho" com cada painel. O atalho passa o login Google do cliente para o login da equipe
+    (updateCurrentUser), sem pedir o Google de novo.
+  - Regras do Firestore: nada muda. sw.js delivery-pro-v254. Teste testes/acessos-conta 10/10; conta do cliente, carteirinha,
+    endereços, login, travas, cashback e escolher loja iguais.
+  Antes de publicar: conferido no ar Worker 261 com sha 25aa054b4aa46899… = repositório (v253).
+  Worker versão 262 (06ce87c6-01d1-4df5-a6ba-dca6538fe630, implantação b88846c8-00f8-4086-a11c-7e30cbe008e8), worker.js sha 2c9984b537652be9…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v254, conta-cliente.js, vitrine.js e
+  styles.css iguais ao repositório; páginas das lojas abrem sem erro no navegador.
+  Voltar: Worker versão 261 (19738545-bc34-429a-b2f2-d78d0ef0340e).
