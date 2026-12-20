@@ -140,9 +140,22 @@ conferir('caixa parado há 4 h: pode fechar', de(tParado).podeFechar === true);
 conferir('lançamento há 10 min: ainda não pode fechar', de(tMov).podeFechar === false && de(tMov).paradoMin === 10, JSON.stringify(de(tMov)));
 conferir('venda concluída há 20 min conta como movimento', de(tPed).podeFechar === false && de(tPed).paradoMin === 20, JSON.stringify(de(tPed)));
 
-contados.add(tMov);
-r = await pdv({ acao: 'selarFechamento', turnoId: tMov, snapshot: snap(10000), resumo: {} }, 'dono1');
-conferir('dono não fecha o caixa de outra pessoa com movimento há 10 min (caixaAtivo)', r.st === 409 && r.codigo === 'caixaAtivo' && /há 10 min/.test(r.erro) && !fechado(tMov), JSON.stringify(r));
+// Pedido do dono (20/12/2026): dono e gerente fecham a qualquer hora pelo Caixa ao vivo; a Auditoria marca quem fechou no lugar de quem
+const logFech = (id) => [...DB.keys()].filter(k => k.startsWith('lojas/L1/auditoria/')).map(k => get(k)).filter(v => v && v.acao === 'FECHAMENTO_TURNO' && v.turnoId === id).pop();
+const tAtivo = novoTurno('balc02');
+mexer(tAtivo, { operadorNome: 'Clea Lima', movimentos: [{ tipo: 'despesa', valorCentavos: 500, descricao: 'gelo', em: new Date(Date.now() - 10 * M) }] });
+r = await selar(tAtivo, 9500, {}, 'dono1', 9500);
+const lA = logFech(tAtivo) || {};
+conferir('dono fecha o caixa de outra pessoa mesmo com movimento há 10 min', r.st === 200 && fechado(tAtivo), JSON.stringify(r));
+conferir('Auditoria: fechou no lugar da Clea, sem movimento havia 10 min', lA.detalhes && lA.detalhes.fechouPorOutro === true && lA.detalhes.operadorDoCaixa === 'Clea Lima' && lA.detalhes.paradoMin === 10 && lA.operadorId === 'dono1', JSON.stringify(lA));
+const tAtivo2 = novoTurno('balc02');
+mexer(tAtivo2, { movimentos: [{ tipo: 'sangria', valorCentavos: 100, descricao: 'x', em: new Date(Date.now() - 1 * M) }] });
+r = await selar(tAtivo2, 9900, { pinCaixa: '4444' }, 'ger01', 9900);
+conferir('gerente fecha caixa ativo de outra pessoa com o próprio PIN (gaveta bateu)', r.st === 200 && fechado(tAtivo2) && (logFech(tAtivo2) || {}).detalhes?.fechouPorOutro === true, JSON.stringify(r));
+const tAtivo3 = novoTurno('balc02');
+mexer(tAtivo3, { movimentos: [{ tipo: 'sangria', valorCentavos: 100, descricao: 'x', em: new Date(Date.now() - 1 * M) }] });
+r = await selar(tAtivo3, 9000, { pinCaixa: '4444', pinSupervisor: '4444' }, 'ger01', 9900);
+conferir('gerente fechando caixa ativo que não bateu: o próprio PIN não vale como supervisor', r.st === 403 && !fechado(tAtivo3), JSON.stringify(r));
 r = await selar(tParado, 10000, {}, 'dono1');
 conferir('dono fecha o caixa parado há 4 h', r.st === 200 && fechado(tParado), JSON.stringify(r));
 
@@ -154,9 +167,9 @@ r = await selar(tParado3, 9000, { pinCaixa: '4444', pinSupervisor: '4444' }, 'ge
 conferir('gerente fechando caixa parado que não bateu: o próprio PIN não vale como supervisor', r.st === 403 && !fechado(tParado3), JSON.stringify(r));
 
 // O operador fecha o próprio caixa a qualquer hora
-contados.delete(tMov);
 r = await selar(tMov, 9500, { pinCaixa: '2222' }, 'balc02', 9500);
 conferir('o operador fecha o próprio caixa mesmo com movimento recente', r.st === 200 && fechado(tMov), JSON.stringify(r));
+conferir('operador fechando o próprio caixa não fica marcado como fechado por outro', !((logFech(tMov) || {}).detalhes || {}).fechouPorOutro, JSON.stringify(logFech(tMov)));
 const tGer = novoTurno('ger01');
 mexer(tGer, { movimentos: [{ tipo: 'sangria', valorCentavos: 100, descricao: 'x', em: new Date(Date.now() - 2 * M) }] });
 r = await selar(tGer, 9900, { pinCaixa: '4444' }, 'ger01', 9900);

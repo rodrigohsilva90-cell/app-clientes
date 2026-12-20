@@ -4997,3 +4997,6 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .dp-parado { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border-radius: 12px; background: #fff7ed; border: 1px solid #fdba74; margin-bottom: 8px; }
 .dp-parado .btn-primary { width: auto; min-height: 44px; }
 :root[data-theme="dark"] .dp-parado { background: rgba(249, 115, 22, .12); border-color: rgba(249, 115, 22, .5); }
+
+/* 🔒 Caixa ao vivo: fechar o caixa de outra pessoa a qualquer hora (dono e gerente) */
+.pa-turno-acoes { display: flex; justify-content: flex-end; margin-top: 8px; }

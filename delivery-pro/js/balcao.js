@@ -252,7 +252,7 @@ export async function iniciarBalcao(opcoes = {}) {
     const mais = [
       { icone: '📈', nome: comPro(cadeadoPro('Como está a loja')), dica: 'Indicadores: tempo de entrega, alertas, mais vendidos', abrir: () => { if (!exigirPro('Indicadores da loja')) return; telaCheiaNaProxima(); abrirTelaIndicadores(); } },
       ...(ehDono ? [
-        { icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora', abrir: () => abrirPainelPdv('aovivo') },
+        { icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora', abrir: () => abrirPainelPdv('aovivo', { meuNome }) },
         { icone: '📥', nome: esc('Planilhas do mês (CSV)'), dica: 'Vendas e auditoria para o contador', abrir: () => abrirPainelPdv('csv') },
         { icone: '📇', nome: esc('Clientes'), dica: 'Quem compra mais e quem sumiu', abrir: () => abrirClientes() },
         { icone: '⭐', nome: esc('Avaliações'), dica: 'O que os clientes acharam dos pedidos', abrir: () => abrirAvaliacoes() }
@@ -294,7 +294,7 @@ export async function iniciarBalcao(opcoes = {}) {
         equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar(),
         semPro: !lojaTemPro(),
         // Histórico e auditoria abrem em 📊 Relatórios (na aba certa); o resto continua no painel dos caixas
-        painelCaixas: (aba) => (aba === 'geral' ? abrirMenuRelatorios('caixas') : aba === 'auditoria' ? abrirMenuRelatorios('auditoria') : abrirPainelPdv(aba, { gerente: !ehDono }))
+        painelCaixas: (aba) => (aba === 'geral' ? abrirMenuRelatorios('caixas') : aba === 'auditoria' ? abrirMenuRelatorios('auditoria') : abrirPainelPdv(aba, { gerente: !ehDono, meuNome, ...(ehDono ? {} : { pedirPinGerencial: pedirPinDono }) }))
       });
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };

@@ -333,7 +333,7 @@ export function abrirCentralCaixa(opcoes = {}) {
       ...(opcoes.equipe ? [{ icone: '💰', nome: pro('Equipe: a pagar'), dica: '10% dos garçons e ganho dos motoboys guardados até o dia de pagar', abrir: opcoes.equipe }] : [])
     ] },
     { titulo: 'Acompanhar', cor: 'azul', itens: [
-      ...(dono ? [{ icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora: vendas, Pix, dinheiro na gaveta', abrir: () => opcoes.painelCaixas('aovivo') }] : []),
+      { icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora, com o botão para fechar', abrir: () => opcoes.painelCaixas('aovivo') },
       { icone: '📊', nome: esc('Histórico e consolidado do dia'), dica: 'Caixas do dia, quebra/sobra, retirado, reabrir e CSV', abrir: () => opcoes.painelCaixas('geral') }
     ] },
     { titulo: 'Para o contador', cor: 'roxo', itens: dono ? [

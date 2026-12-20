@@ -5341,13 +5341,12 @@ async function pdvApi(request, env) {
         throw new ErroPedido('Este turno já foi fechado.', 409);
       }
       if (Number(s.versao) !== versao) throw new ErroPedido('O fechamento mudou em outro aparelho. Feche esta tela e comece de novo.', 409);
-      // ⏸ Dono e gerente só fecham o caixa de outra pessoa quando ele está parado há mais de 1 hora (o operador fecha o seu)
-      if ((papel === 'dono' || gerente) && operadorDoTurno(tu) !== uid && tu.reaberto !== true) {
-        const a = await atividadeDoTurno(fs, base, tu, turnoId);
-        if (a.paradoMs === null || a.paradoMs < CAIXA_PARADO_MS) {
-          const min = a.paradoMs === null ? 0 : Math.floor(a.paradoMs / 60000);
-          throw new ErroPedido(`Este caixa teve movimento há ${min} min. Quem fecha é o operador do caixa; o botão para você fechar aparece depois de 1 hora parado.`, 409, { codigo: 'caixaAtivo' });
-        }
+      // 🔒 Dono e gerente podem fechar o caixa de outra pessoa a qualquer hora (pedido do dono, 20/12/2026: não travar a operação).
+      // Fica marcado na Auditoria quem fechou no lugar do operador e há quanto tempo o caixa estava sem movimento.
+      let porOutro = null;
+      if ((papel === 'dono' || gerente) && operadorDoTurno(tu) && operadorDoTurno(tu) !== uid && tu.reaberto !== true) {
+        const a = await atividadeDoTurno(fs, base, tu, turnoId).catch(() => ({ paradoMs: null }));
+        porOutro = { fechouPorOutro: true, operadorDoCaixa: textoLimpo(tu.operadorNome || '', 40) || null, paradoMin: a.paradoMs === null ? null : Math.floor(a.paradoMs / 60000) };
       }
       const financeiro = snapshotLimpo(corpo.financeiro || null);
       const publico = semGerencial({ ...s, chave, versao });
@@ -5434,7 +5433,7 @@ async function pdvApi(request, env) {
         if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${tu.terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
       }
       await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'FECHAMENTO_TURNO', autorizadoPor: pinFechamento.diferencaAutorizadaPor || null, detalhes: {
-        pinCaixa: pinFechamento.pinCaixa, naoBateu: pinFechamento.naoBateu,
+        pinCaixa: pinFechamento.pinCaixa, naoBateu: pinFechamento.naoBateu, ...(porOutro || {}),
         ...(pinFechamento.supervisorGerenteNome ? { supervisorGerente: pinFechamento.supervisorGerenteNome } : {}),
         ...(pinFechamento.dentroTolerancia ? { dentroTolerancia: pinFechamento.dentroTolerancia } : {}),
         numeroTurno: tu.numeroTurno || null, versao, snapshotId: textoLimpo(s.snapshotId, 40), esperado: Number(s.esperadoCentavos) || 0,
