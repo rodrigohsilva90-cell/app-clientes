@@ -1687,3 +1687,18 @@ v254 — 20/12/2026 ~13:58 UTC (sessão "app pizzaria", o dono pediu "Publicar v
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v254, conta-cliente.js, vitrine.js e
   styles.css iguais ao repositório; páginas das lojas abrem sem erro no navegador.
   Voltar: Worker versão 261 (19738545-bc34-429a-b2f2-d78d0ef0340e).
+
+v255 — 20/12/2026 19:53 UTC (Claude Duet, o dono pediu "Publicar a aparência")
+  Aparência da página da loja (ramo claude/vitrine-aparencia-254):
+  - Produto sem foto (cardápio de comida): cartão só com texto e o "+" no canto, sem o quadrado 🍽️ vazio.
+  - Produto sem foto (varejo): fundo na cor da loja com as iniciais do produto.
+  - Varejo: categoria com 1 produto vira cartão deitado (foto ao lado), sem meia linha vazia.
+  - Modo escuro: "Aberto"/"Fechado" legíveis. Aviso do topo inteiro (não corta mais com "..."). Computador: "Quanto fica a entrega?" numa linha.
+  - Só js/vitrine.js, css/styles.css e sw.js. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v255.
+  - Testes: testes/vitrine-aparencia 14/14, t-vitrine (v212) 21/21, guia-tela 56/57 igual ao código no ar; build importa.
+  Antes de publicar: conferido no ar Worker 262 com sha 2c9984b537652be9… = repositório (v254).
+  Publicado por PUT do script com keep_bindings, aplicando 5 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 263 (4d3e9348-3500-401c-b534-27cb4be8dcd9, implantação 6d06d308-b27d-4030-b64c-b88f76080013), worker.js sha fa5447d231e7a262…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v255; páginas la-dolce-massa e
+  lachonete-da-ge abrem no navegador com o visual novo.
+  Voltar: Worker versão 262 (06ce87c6-01d1-4df5-a6ba-dca6538fe630).
