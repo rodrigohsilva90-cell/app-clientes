@@ -526,6 +526,8 @@ async function criarPedidoSeguro(request, env) {
     const fichaCliente = await fs.ler(caminhoCliente);
     // 👤 Conta Google do cliente (opcional para pedir; obrigatória para o cashback)
     const contaCliente = await contaDoCliente(request, env);
+    // 🛡️ Conta da própria equipe/dono comprando aqui (modo teste): sem cashback e sem cupom de 1ª compra
+    const pedidoInterno = contaCliente ? await ehEquipeDaLoja(fs, lojaId, loja, contaCliente.uid) : false;
     // Cliente com 2 ausências seguidas (confirmadas pelo balcão): só com Pix antecipado, se a loja tiver Pix automático
     const restrito = Boolean(fichaCliente && Number(fichaCliente.ausenciasSeguidas) >= 2);
     if (restrito && tipoEntrega === 'entrega' && temPagaAntes && !pagandoAntes) {
@@ -537,6 +539,12 @@ async function criarPedidoSeguro(request, env) {
     if (at && at.ativo && tipoEntrega === 'entrega' && temPagaAntes && !pagandoAntes
       && !(fichaCliente && Number(fichaCliente.totalPedidos) > 0) && subtotalCentavos >= (Number(at.limiteCentavos) || 8000)) {
       throw new ErroPedido(`Na primeira compra acima de ${reais(Number(at.limiteCentavos) || 8000)}, a loja pede o pagamento ${infinitePayLigado(loja, env) ? 'online' : 'pelo Pix'} antes da entrega. ${escolhaPagaAntes}`, 409);
+    }
+
+    if (pedidoInterno) {
+      if (usarCashback && cfgCashback(mkt).ativo) throw new ErroPedido(MSG_INTERNO_CB, 409);
+      const cIn = codigoCupom && (mkt.cupons || {})[codigoCupom];
+      if (cIn && cIn.primeiraCompra) throw new ErroPedido(MSG_INTERNO_CUPOM, 409);
     }
 
     // 🛡️ Anti-prejuízo (20/12/2026): cupom, prêmio do cartão fidelidade e cashback NÃO se somam no mesmo pedido.
@@ -733,6 +741,7 @@ async function criarPedidoSeguro(request, env) {
       ...(cupomAplicado ? { cupom: cupomAplicado, descontoCupomCentavos } : {}),
       ...(cashbackUsadoCentavos ? { cashbackUsadoCentavos } : {}),
       ...(contaCliente ? { clienteUid: contaCliente.uid } : {}),
+      ...(pedidoInterno ? { pedidoInterno: true } : {}),
       ...(agenda ? { agendadoPara: new Date(agenda.ms), agendadoDia: agenda.dia, agendadoHora: agenda.hora, agendaContada: true } : {}),
       adicionalChuva: Boolean(loja.repasse && loja.repasse.chuvaAtiva),
       itens,
@@ -1166,6 +1175,10 @@ async function validarCupomPublico(request, env) {
     const subtotalCentavos = inteiroEntre(corpo.subtotalCentavos, 0, 100000000, 0);
     const erro = conferirCupom(c, diaDaLoja(loja), subtotalCentavos);
     if (erro) throw new ErroPedido(erro, c ? 409 : 404);
+    if (c.primeiraCompra) {
+      const contaC = await contaDoCliente(request, env);
+      if (contaC && await ehEquipeDaLoja(fs, lojaId, loja, contaC.uid)) throw new ErroPedido(MSG_INTERNO_CUPOM, 409);
+    }
     const campo = `c_${codigo}`;
     if (Number(c.limiteUsos) > 0) {
       const uso = await fs.ler(`lojas/${lojaId}/segredos/cuponsUso`);
@@ -1322,6 +1335,19 @@ async function contaDoCliente(request, env) {
 }
 // A ficha do WhatsApp é desta conta? (vazia = ainda não é de ninguém)
 const fichaDaConta = (ficha, uid) => !ficha || !ficha.contaUid || ficha.contaUid === uid;
+// 🛡️ Trava (20/12/2026): a conta Google é do dono, da equipe ou um motoboy DESTA loja? Então o pedido é "interno":
+// não ganha nem usa cashback e não usa cupom de 1ª compra aqui. Em outra loja a mesma conta é cliente normal.
+async function ehEquipeDaLoja(fs, lojaId, loja, uid) {
+  if (!uid) return false;
+  if (loja && String(loja.donoUid || '') === String(uid)) return true;
+  const [e, m] = await Promise.all([
+    fs.ler(`lojas/${lojaId}/equipe/${uid}`).catch(() => null),
+    fs.ler(`lojas/${lojaId}/entregadores/${uid}`).catch(() => null)
+  ]);
+  return Boolean(e || m);
+}
+const MSG_INTERNO_CB = 'Você é da equipe desta loja: pedido feito com a sua conta aqui não ganha nem usa cashback. Desmarque "usar cashback". Em outras lojas vale normal.';
+const MSG_INTERNO_CUPOM = 'O cupom de primeira compra não vale para o dono e a equipe da própria loja.';
 
 async function contaClienteApi(request, env) {
   try {
@@ -1384,6 +1410,7 @@ async function consultarCashback(request, env, url) {
     if (cb.ativo) {
       const conta = await contaDoCliente(request, env);
       if (!conta) return jsonResponse({ ativo: true, percentual: cb.percentual, precisaConta: true });
+      if (await ehEquipeDaLoja(fs, lojaId, await fs.ler(`lojas/${lojaId}`), conta.uid)) return jsonResponse({ ativo: true, percentual: cb.percentual, saldoCentavos: 0, equipe: true });
       if (!fichaDaConta(f, conta.uid)) return jsonResponse({ ativo: true, percentual: cb.percentual, saldoCentavos: 0, outraConta: true });
     }
     // Código ligado: o saldo só aparece para quem confirmou o número neste aparelho
@@ -2475,7 +2502,9 @@ async function carimbarPedido(request, env) {
     }
     // Cashback dos pedidos feitos pelo link: % do que o cliente pagou pelos itens (sem a entrega e sem descontos)
     let cashbackGanhoCentavos = 0;
-    if (p.canal === 'vitrine' && p.clienteUid) {
+    // 🛡️ Pedido da própria equipe/dono (marcado na criação ou conferido agora): não ganha cashback nesta loja
+    const interno = p.canal === 'vitrine' && p.clienteUid ? (p.pedidoInterno === true || await ehEquipeDaLoja(fs, lojaId, loja, p.clienteUid)) : false;
+    if (p.canal === 'vitrine' && p.clienteUid && !interno) {
       try {
         const cb = cfgCashback(await fs.ler(`lojas/${lojaId}/segredos/marketing`));
         const fichaAntes = cb.ativo ? await fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`) : null;
@@ -6922,6 +6951,19 @@ async function firestore(env) {
       const r = await resp.json();
       return r.users && r.users[0] ? r.users[0].localId : null;
     },
+    // Quais destes logins entram com Google (conta de cliente também). Até 100 por consulta. Erro = joga (não apaga nada).
+    async loginsComGoogle(uids) {
+      const comGoogle = new Set();
+      for (let i = 0; i < uids.length; i += 100) {
+        const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts:lookup`, {
+          method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ localId: uids.slice(i, i + 100) })
+        });
+        if (!resp.ok) throw new Error(`Auth lookup: ${resp.status} ${await resp.text()}`);
+        const r = await resp.json();
+        for (const u of r.users || []) if ((u.providerUserInfo || []).some(p => p && p.providerId === 'google.com')) comGoogle.add(String(u.localId));
+      }
+      return comGoogle;
+    },
     // Apaga logins (e-mail e senha) de vez. Até 1000 por vez. Devolve quantos a Google não conseguiu apagar.
     async apagarLogins(uids) {
       let falhas = 0;
@@ -9189,9 +9231,15 @@ async function painelMaster(request, env) {
       }
       // Logins primeiro (se a Google falhar, a loja continua lá e dá para tentar de novo)
       let loginsApagados = 0;
+      let loginsMantidos = 0;
       if (completo && logins.size) {
-        const lista = [...logins].filter(uid => uid !== usuario.sub && !masters.has(uid));
-        const falhas = await fs.apagarLogins(lista);
+        let lista = [...logins].filter(uid => uid !== usuario.sub && !masters.has(uid));
+        // 🛡️ Trava (20/12/2026): login que entra com Google também é a conta de CLIENTE da pessoa (cashback e pedidos
+        // em todas as lojas). Esse nunca é apagado: só os de e-mail e senha. Se não der para conferir, não apaga nada.
+        const google = await fs.loginsComGoogle(lista);
+        loginsMantidos = lista.filter(uid => google.has(uid)).length;
+        lista = lista.filter(uid => !google.has(uid));
+        const falhas = lista.length ? await fs.apagarLogins(lista) : 0;
         loginsApagados = lista.length - falhas;
       }
       for (let i = 0; i < caminhos.length; i += 450) await fs.apagar(caminhos.slice(i, i + 450));
@@ -9216,7 +9264,7 @@ async function painelMaster(request, env) {
           await caches.default.delete(new Request(`https://cache-interno.delivery-pro/vitrine/${slug}`));
         } catch (_) {}
       }
-      return jsonResponse({ ok: true, apagados: caminhos.length, terminou: true, loginsApagados });
+      return jsonResponse({ ok: true, apagados: caminhos.length, terminou: true, loginsApagados, loginsMantidos });
     }
 
     // Entrega a loja de demonstração ao cliente: cria (ou usa) o login dele, passa a ser o dono

@@ -1933,6 +1933,13 @@ function abrirModalCheckout() {
       atualizarTotais();
       return;
     }
+    // 🛡️ Conta do dono/equipe desta loja: modo teste, sem cashback aqui (o Worker confere de novo)
+    if (r && r.equipe) {
+      saldoCb = 0; usarCb = false;
+      box.innerHTML = `🧑‍🍳 <span><strong>Modo equipe:</strong> você é da equipe desta loja, então os pedidos com a sua conta aqui não ganham nem usam cashback. Em outras lojas vale normal.</span>`;
+      atualizarTotais();
+      return;
+    }
     if (r && r.outraConta) {
       saldoCb = 0; usarCb = false;
       box.innerHTML = `💸 <span>O cashback deste WhatsApp está em <strong>outra conta Google</strong>. Para usar o saldo, saia e entre com a conta certa. Este pedido não ganha cashback nesta conta.</span>`;
@@ -1983,7 +1990,7 @@ function abrirModalCheckout() {
       try {
         const retirada = tipoAtual() === 'retirada';
         const resp = await fetch('/api/cupom/validar', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...(await cabecalhoConta()) },
           body: JSON.stringify({ slug: AppState.slug, codigo, subtotalCentavos, descontoFidelidadeCentavos: usarPremio ? descontoPremio : 0, freteCentavos: retirada ? 0 : (freteAtual.freteCentavos || 0), tipoEntrega: retirada ? 'retirada' : 'entrega', whatsapp: campoWhats.value.replace(/\D/g, '') })
         });
         const r = await resp.json().catch(() => ({}));
