@@ -6006,7 +6006,9 @@ const CAMPOS_PESSOAIS = ['clienteNome', 'clienteWhatsapp', 'enderecoTexto', 'end
   'recebedorNome', 'recebedorWhats', 'observacao', 'gpsAtualizadoEm', 'tentativaAusente', 'chegouLocal', 'fiscal'];
 const CAMPOS_INTERNOS = ['chaveAcomp', 'clienteUid', 'operadorId', 'operadorNome', 'canceladoPor', 'autorizacaoId', 'autorizacaoDescontoId', 'autorizacaoConsumoId',
   'autorizacaoPrecoId', 'trocasPagamento', 'formaPagamentoAntes', 'repasseMotoboyCentavos', 'repasseCalc', 'acertoId', 'pixConferidoPor',
-  'devolvidoLojaPor', 'devolucaoPix', 'chatClienteQtd', 'chatClienteEm', 'reservadoPor', 'reservadoEm', 'turnoId', 'estornoNoTurnoId'];
+  'devolvidoLojaPor', 'devolucaoPix', 'chatClienteQtd', 'chatClienteEm', 'reservadoPor', 'reservadoEm', 'turnoId', 'estornoNoTurnoId',
+  // marcas da loja sobre o cliente e dados do entregador: só a equipe vê (o cliente via "clienteRestrito" no link do pedido)
+  'clienteRestrito', 'clienteVip', 'clientePedidosAntes', 'reservadoNome', 'repasseMotoboyStatus'];
 function igualSeguro(a, b) {
   a = String(a || ''); b = String(b || '');
   if (!a || a.length !== b.length) return false;

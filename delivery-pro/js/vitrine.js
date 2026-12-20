@@ -603,6 +603,9 @@ function renderizarProdutos(dados, modoLayout) {
         if (mostra) visiveis++;
       });
       sec.querySelectorAll('.vt-subgrupo').forEach(g => g.classList.toggle('hidden', !g.querySelector('[data-busca]:not(.hidden)')));
+      // o número ao lado da categoria acompanha a busca (antes mostrava o total da categoria)
+      const cont = sec.querySelector('.vt2-cont');
+      if (cont) cont.textContent = visiveis;
       sec.classList.toggle('hidden', !visiveis);
       // Categoria sem resultado também some das pílulas
       const aba = abas.querySelector(`[data-alvo="${sec.id}"]`);
@@ -1848,7 +1851,7 @@ function abrirModalCheckout() {
       } else {
         valor.textContent = freteAtual.freteCentavos === 0
           ? `Grátis 🎉${freteAtual.gratisPorValor ? ' (pedido acima do valor da loja)' : ''}`
-          : `${formatarCentavos(freteAtual.freteCentavos)}${freteAtual.distanciaKm != null || freteAtual.adicional ? ` (${[freteAtual.distanciaKm != null ? `${freteAtual.distanciaKm} km` : null, freteAtual.adicional].filter(Boolean).join(' · ')})` : ''}`;
+          : `${formatarCentavos(freteAtual.freteCentavos)}${freteAtual.distanciaKm != null || freteAtual.adicional ? ` (${[freteAtual.distanciaKm != null ? `${String(freteAtual.distanciaKm).replace('.', ',')} km` : null, freteAtual.adicional].filter(Boolean).join(' · ')})` : ''}`;
         // Pino dentro da área: falta só o cliente confirmar que é a porta dele
         if (!pinoConfirmado) btn.classList.add('btn-pendente');
       }
