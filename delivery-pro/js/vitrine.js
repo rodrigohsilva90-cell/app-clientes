@@ -400,6 +400,9 @@ function destacarItemDaUrl() {
 }
 
 function renderizarProdutos(dados, modoLayout) {
+  // Letras do produto no lugar da foto (varejo sem foto): "Brigadeiro gourmet" → "BG"
+  const iniciaisProduto = (nome) => String(nome || '?').trim().split(/\s+/).filter(w => /^[\p{L}\p{N}]/u.test(w) && w.length > 2).slice(0, 2).map(w => w[0]).join('').toUpperCase()
+    || String(nome || '?').trim().charAt(0).toUpperCase();
   const container = document.getElementById('lista-categorias');
   const abas = document.getElementById('vt-abas');
   const { categorias = [], produtos = [] } = dados;
@@ -431,8 +434,11 @@ function renderizarProdutos(dados, modoLayout) {
           const oferta = ofertaDoDia(prod, AppState.lojaDados);
           const preco = temOpcoes ? precoMinimo(prod) : (oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0);
           return `
-            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${esgotado ? 'disabled' : ''}>
-              <div class="vt-foto${foto ? '' : ' sem-foto'}">${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : '<span>🍽️</span>'}${esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
+            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${!foto && modoLayout !== 'varejo' ? ' vt2-sem-foto' : ''}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${esgotado ? 'disabled' : ''}>
+              ${!foto && modoLayout !== 'varejo'
+                // Sem foto (cardápio de comida): cartão só com texto e o "+" ao lado do preço, sem o quadrado vazio
+                ? (esgotado ? '' : '<span class="vt-mais vt2-mais-solto" aria-hidden="true">+</span>')
+                : `<div class="vt-foto${foto ? '' : ' sem-foto'}">${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : `<span class="vt2-iniciais" aria-hidden="true">${esc(iniciaisProduto(prod.nome))}</span>`}${esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>`}
               <div class="vt-produto-info">
                 ${oferta && !esgotado ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
                 <strong>${esc(prod.nome)}</strong>${comSub && prod.subcategoriaNome ? `<small class="vt-sub-tag">${esc(prod.subcategoriaNome)}</small>` : ''}
@@ -445,7 +451,8 @@ function renderizarProdutos(dados, modoLayout) {
             </button>
           `;
   };
-  const grade = (itens, comSub = false) => `<div class="vt-grade${modoLayout === 'varejo' ? ' varejo' : ''}">${itens.map(p => cartaoProduto(p, comSub)).join('')}</div>`;
+  // Varejo: categoria com 1 produto só vira um cartão deitado (foto ao lado), sem meia linha vazia
+  const grade = (itens, comSub = false) => `<div class="vt-grade${modoLayout === 'varejo' ? ` varejo${itens.length === 1 ? ' vt2-um' : ''}` : ''}">${itens.map(p => cartaoProduto(p, comSub)).join('')}</div>`;
   // Categoria com subcategorias (ex.: Pizzas → Broto / Grande): um título para cada uma
   const conteudoDaSecao = (sec) => {
     const cat = categorias.find(c => c.id === sec.id);
