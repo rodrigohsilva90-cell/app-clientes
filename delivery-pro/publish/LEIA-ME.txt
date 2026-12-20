@@ -1743,3 +1743,18 @@ v257 — 20/12/2026 23:14 UTC (Claude Duet, o dono pediu "Publicar")
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
   Não testado num celular ou caixa de verdade.
   Voltar: Worker versão 264 (87a90799-d7c3-44da-a745-46bfca7580c7).
+
+v258 — 20/12/2026 ~23:17 UTC (Claude Duet, o dono pediu "publicar tudo")
+  Aparência, parte 2 (ramo claude/site-aparencia-255, juntado com a v257 no ar no ramo claude/site-aparencia-257):
+  - Finalizar pedido: o pino e o botão "Ajustar o pino no mapa" não passam mais por cima do "Enviar pedido" ao rolar;
+    "Ajustar o pino" legível em loja de cor clara; "Retirada em: (endereço da loja)" só com "Retirar na loja" escolhido.
+  - Página inicial: perguntas frequentes com seta à direita e a aberta com borda laranja; no celular os 4 assuntos 2 por linha.
+  - Só js/vitrine.js, css/styles.css e sw.js. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v258.
+  - Testes: vitrine-aparencia 14/14, t-vitrine 21/21; finalizar pedido e página inicial abertos numa cópia local sem erro;
+    endereço da retirada some/aparece ao trocar; build importa.
+  Antes de publicar: conferido no ar Worker 265 com sha 4ee113246d0d8d26… = repositório (v257).
+  Publicado por PUT do script com keep_bindings, aplicando 4 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 266 (ac561c13-ff5a-4e64-946f-49a90006d3b8, implantação 1b7ac3e2-f275-4f0c-b72b-7afafa6b4d4e), worker.js sha b9639e68c5756a6d…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais; página inicial abre no navegador
+  com os assuntos 2 por linha.
+  Voltar: Worker versão 265 (0794a8e0-18a4-49aa-a830-c4bbeb3d3881).
