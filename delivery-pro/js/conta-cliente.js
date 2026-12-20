@@ -41,6 +41,19 @@ export async function cabecalhoConta() {
   try { return { Authorization: `Bearer ${await u.getIdToken()}` }; } catch (_) { return {}; }
 }
 
+// 📍 Endereços da conta Google (20/12/2026): valem em todas as lojas e em qualquer aparelho.
+// acao: 'enderecos' (ler), 'salvarEndereco' {endereco, principal}, 'apagarEndereco' {apelido}, 'principalEndereco' {apelido}.
+// Devolve a lista (com o principal marcado) ou null se não deu (sem conta, sem internet).
+export async function enderecosConta(acao = 'enderecos', extra = {}) {
+  if (!contaAtual()) return null;
+  try {
+    const resp = await fetch('/api/conta', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await cabecalhoConta()) }, body: JSON.stringify({ acao, ...extra }) });
+    const r = await resp.json().catch(() => ({}));
+    if (!resp.ok) { if (acao !== 'enderecos') showToast(r.erro || 'Não foi possível salvar o endereço agora.'); return null; }
+    return Array.isArray(r.enderecos) ? r.enderecos : [];
+  } catch (_) { return null; }
+}
+
 // Abre a janela do Google. Devolve a conta, ou null se a pessoa fechou a janela.
 export async function entrarGoogle() {
   const prov = new GoogleAuthProvider();
@@ -110,6 +123,8 @@ const dataCurta = (iso) => {
 };
 
 // Tela "Minha conta": saldo do cashback, pedidos (com o link de acompanhar) e endereços
+// A loja aberta fica sabendo quando a lista de endereços muda na "Minha conta"
+function avisarEnderecos(lista) { try { window.dispatchEvent(new CustomEvent('enderecos-conta', { detail: lista })); } catch (_) {} }
 export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
@@ -147,6 +162,7 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
     : `<div class="cc-saldo">💸 <span>Seu cashback: <strong>${formatarCentavos(cb.saldoCentavos || 0)}</strong>${cb.validoAte ? ` <small>(vale até ${esc(cb.validoAte.slice(8, 10))}/${esc(cb.validoAte.slice(5, 7))})</small>` : ''}<small>Esta loja devolve ${esc(cb.percentual)}% de cada pedido.</small></span></div>`;
   const pedidos = Array.isArray(r.pedidos) ? r.pedidos : [];
   const enderecos = Array.isArray(r.enderecos) ? r.enderecos : [];
+  let daConta = (await enderecosConta()) || [];
   corpo.innerHTML = `
     <div class="cc-quem"><b>${esc(r.nome || u.displayName || '')}</b><small>${esc(r.email || u.email || '')}</small></div>
     ${saldoHtml}
@@ -156,8 +172,25 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
           <span><span><b>${p.numero ? `#${esc(p.numero)}` : 'Pedido'}</b> · ${esc(dataCurta(p.em))}</span><small>${esc((p.itens || []).join(', '))}</small></span>
           <span class="cc-dir"><b>${formatarCentavos(p.totalCentavos || 0)}</b><small>${esc(STATUS[p.status] || p.status || '')}</small>${p.cashbackGanhoCentavos ? `<small class="cc-ganho">+${formatarCentavos(p.cashbackGanhoCentavos)} cashback</small>` : ''}</span>
         </a></li>`).join('')}</ul>` : '<p class="gc-dica">Os pedidos feitos com esta conta aparecem aqui.</p>'}
-    ${enderecos.length ? `<h4>📍 Meus endereços</h4><ul class="cc-end">${enderecos.map(e => `<li>${e.apelido ? `<b>${esc(e.apelido)}</b> · ` : ''}${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</li>`).join('')}</ul>` : ''}
+    <div id="cc-enderecos"></div>
+    ${!daConta.length && enderecos.length ? `<h4>📍 Endereços dos seus pedidos aqui</h4><ul class="cc-end">${enderecos.map(e => `<li>${e.apelido ? `<b>${esc(e.apelido)}</b> · ` : ''}${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</li>`).join('')}</ul>
+      <small class="gc-dica">Para usar em outro aparelho, deixe marcado "Guardar este endereço na minha conta Google" ao finalizar o pedido.</small>` : ''}
     ${r.equipe ? `<a class="btn-outline-sm cc-painel" href="/${encodeURIComponent(slug)}/painel">📋 Ir para o painel da loja</a><small class="gc-dica">Você é da equipe desta loja: aqui seus pedidos são de teste e não ganham cashback.</small>` : ''}
     <button type="button" class="btn-outline-sm cc-sair" id="cc-sair">Sair da conta</button>`;
+  // 📍 Endereços guardados na conta: principal (o que as lojas já mostram) e apagar
+  const desenharEnderecos = () => {
+    const box = corpo.querySelector('#cc-enderecos');
+    if (!box) return;
+    box.innerHTML = daConta.length ? `<h4>📍 Meus endereços <small>(na conta Google, em todas as lojas)</small></h4><ul class="cc-end">${daConta.map(e => `<li>
+        <span><b>${esc(e.apelido)}</b>${e.principal ? ' <i class="cc-principal">principal</i>' : ''} · ${esc(e.endereco)}</span>
+        <span class="cc-end-acoes">${e.principal ? '' : `<button type="button" class="btn-outline-sm" data-principal="${esc(e.apelido)}">Tornar principal</button>`}<button type="button" class="btn-outline-sm" data-apagar="${esc(e.apelido)}" aria-label="Apagar o endereço ${esc(e.apelido)}">Apagar</button></span></li>`).join('')}</ul>` : '';
+    box.querySelectorAll('[data-principal]').forEach(b => { b.onclick = async () => { const l = await enderecosConta('principalEndereco', { apelido: b.dataset.principal }); if (l) { daConta = l; desenharEnderecos(); avisarEnderecos(l); } }; });
+    box.querySelectorAll('[data-apagar]').forEach(b => { b.onclick = async () => {
+      if (!confirm(`Apagar o endereço "${b.dataset.apagar}" da sua conta Google? Ele sai de todas as lojas.`)) return;
+      const l = await enderecosConta('apagarEndereco', { apelido: b.dataset.apagar });
+      if (l) { daConta = l; desenharEnderecos(); avisarEnderecos(l); }
+    }; });
+  };
+  desenharEnderecos();
   corpo.querySelector('#cc-sair').onclick = async () => { await sair(); fechar(); showToast('Você saiu da conta.', 3000); if (aoSair) aoSair(); };
 }

@@ -1,0 +1,13 @@
+Bloco 4: endereço na conta Google (20/12/2026, Claude Duet) - testes
+
+1) Servidor (Firestore de mentira, nada sai do computador): 19 casos
+   cd testes/endereco-conta
+   node montar-worker.mjs ../../worker/index.js ./w.mjs && node teste-servidor.mjs ./w.mjs
+2) Caixa "Entregar em" da loja (bloco de js/vitrine.js, com o frete de verdade de js/frete.js): 16 casos
+   node teste-tela.mjs ../../js/vitrine.js
+
+O que é testado: sem conta e com login de e-mail e senha não usa; conta nova vazia; primeiro endereço vira principal;
+quem recebe não é guardado; CEP só números e pino inválido fora; um por apelido; tornar principal deixa um só; salvar
+como principal; apelido estranho e sem rua recusados; apagar o principal passa para outro; uma conta não vê a outra;
+dados estranhos antigos não quebram. Tela: valor da entrega desta loja, fora da área, sem pino, bairro sem entrega,
+mescla conta + aparelho, principal / só neste pedido / digitar outro, nome não vira código, caixa some sem endereço.

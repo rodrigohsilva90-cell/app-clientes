@@ -4792,3 +4792,14 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .fc-cp-res .fc-cp-tol b { color: #B45309; }
 .cfg-check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .cfg-check input { width: 20px; height: 20px; }
+/* 📍 Entregar em (endereço da conta Google), 20/12/2026 */
+.vt-entregar { margin: 10px 0; padding: 12px 14px; border: 1.5px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); display: flex; flex-direction: column; gap: 8px; }
+.vt-entregar.vt-ent-fora { border-color: #F59E0B; background: rgba(245, 158, 11, .08); }
+.vt-ent-linha { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; line-height: 1.35; }
+.vt-ent-linha small, .vt-ent-op small { display: block; margin-top: 3px; font-size: 13px; color: var(--text-muted, #64748B); }
+.vt-ent-tag, .chk-na-conta, .cc-principal { font-style: normal; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(249, 115, 22, .14); color: #C2410C; }
+.vt-ent-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.vt-ent-lista { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+.vt-ent-op { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.vt-ent-bts, .cc-end-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.cc-end li { display: flex; flex-direction: column; gap: 6px; }
