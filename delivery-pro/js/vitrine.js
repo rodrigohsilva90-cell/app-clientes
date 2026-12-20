@@ -1181,6 +1181,7 @@ function abrirModalCheckout() {
   // Mapa travado: rolar a página por cima dele não mexe no pino. Só destrava com "Ajustar o pino"; confirmar trava de novo.
   let ajustandoMapa = false;
   let descontoPremio = 0;     // prêmio do cartão fidelidade escolhido (o Worker confere de novo)
+  let premioAplicado = 0;     // prêmio que entrou de fato (não se soma com cupom nem cashback)
   let usarPremio = false;
   // 🏷️ Cupom (só o código vai para o Worker), 💸 cashback e 📅 agendamento: ficam no rascunho ao redesenhar
   const lojaFechada = !situacao.aberta;
@@ -1363,6 +1364,7 @@ function abrirModalCheckout() {
       <div id="chk-linha-premio" class="hidden"><span>🎁 Prêmio fidelidade</span><span id="chk-premio"></span></div>
       <div id="chk-linha-cupom" class="hidden"><span id="chk-cupom-nome">🏷️ Cupom</span><span id="chk-cupom-valor"></span></div>
       <div id="chk-linha-cb" class="hidden"><span>💸 Cashback usado</span><span id="chk-cb-valor"></span></div>
+      <p id="chk-nao-soma" class="gc-dica chk-nao-soma hidden" role="status"></p>
       ${extra.temCupons && !mesaQr ? `<div class="chk-cupom" id="chk-cupom-box">
         <div class="chk-cupom-linha${cupomAtual ? ' hidden' : ''}" id="chk-cupom-form">
           <input id="chk-cupom" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="Tem cupom? Digite o código" aria-label="Código do cupom" />
@@ -1715,25 +1717,47 @@ function abrirModalCheckout() {
         if (!pinoConfirmado) btn.classList.add('btn-pendente');
       }
     }
-    const desconto = usarPremio ? descontoPremio : 0;
-    document.getElementById('chk-linha-premio').classList.toggle('hidden', !desconto);
-    document.getElementById('chk-premio').textContent = `−${formatarCentavos(desconto)}`;
-    totalAtual = subtotalCentavos + (freteAtual.freteCentavos || 0) - desconto;
-    // Cupom: a mesma conta do Worker (ele refaz ao receber; aqui é só para mostrar)
-    const calc = cupomAtual ? contaCupom(cupomAtual.regra, { subtotalCentavos, descontoFidelidadeCentavos: desconto, freteCentavos: retirada ? 0 : (freteAtual.freteCentavos || 0), tipoEntrega: retirada ? 'retirada' : 'entrega' }) : { desconto: 0 };
-    descontoCupom = Math.min(calc.desconto || 0, Math.max(0, totalAtual));
-    avisoCupom = cupomAtual ? (calc.erro || '') : '';
-    totalAtual -= descontoCupom;
+    // 🛡️ Cupom, prêmio do cartão fidelidade e cashback NÃO se somam (o dono pode liberar só cupom + cashback).
+    // Conta cada um sozinho e fica com a combinação permitida que dá mais desconto. O Worker confere tudo de novo.
+    const freteC = retirada ? 0 : (freteAtual.freteCentavos || 0);
+    const premioSo = usarPremio ? Math.min(descontoPremio, subtotalCentavos) : 0;
+    const calc = cupomAtual ? contaCupom(cupomAtual.regra, { subtotalCentavos, descontoFidelidadeCentavos: 0, freteCentavos: freteC, tipoEntrega: retirada ? 'retirada' : 'entrega' }) : { desconto: 0 };
+    const cupomSo = Math.min(calc.desconto || 0, Math.max(0, subtotalCentavos + freteC));
+    const cupomTiraItens = Boolean(cupomAtual && cupomAtual.regra && cupomAtual.regra.tipo !== 'frete');
+    const querCb = cashbackAtivo() && usarCb && saldoCb > 0;
+    // O cashback desconta só os produtos, nunca a entrega
+    const cbSobre = (descItens) => (querCb ? Math.min(saldoCb, Math.max(0, subtotalCentavos - descItens)) : 0);
+    const juntaCupomCb = Boolean(extra.cashback && extra.cashback.acumularCupom);
+    const opcoes = [];
+    if (premioSo) opcoes.push({ premio: premioSo, cupom: 0, cb: 0, nome: 'o prêmio do cartão fidelidade' });
+    if (cupomSo) opcoes.push({ premio: 0, cupom: cupomSo, cb: 0, nome: 'o cupom' });
+    if (querCb) opcoes.push({ premio: 0, cupom: 0, cb: cbSobre(0), nome: 'o cashback' });
+    if (cupomSo && querCb && juntaCupomCb) opcoes.push({ premio: 0, cupom: cupomSo, cb: cbSobre(cupomTiraItens ? cupomSo : 0), nome: 'o cupom e o cashback' });
+    const soma = (o) => o.premio + o.cupom + o.cb;
+    // Empate: fica a opção que gasta menos saldo de cashback (o cliente paga o mesmo e guarda o saldo)
+    const melhor = opcoes.reduce((a, o) => (!a || soma(o) > soma(a) || (soma(o) === soma(a) && o.cb < a.cb) ? o : a), null) || { premio: 0, cupom: 0, cb: 0, nome: '' };
+    premioAplicado = melhor.premio;
+    descontoCupom = melhor.cupom;
+    descontoCb = melhor.cb;
+    avisoCupom = cupomAtual ? (calc.erro || (cupomSo && !descontoCupom ? 'Não se soma com o outro desconto deste pedido.' : '')) : '';
+    totalAtual = subtotalCentavos + freteC - premioAplicado - descontoCupom - descontoCb;
+    document.getElementById('chk-linha-premio').classList.toggle('hidden', !premioAplicado);
+    document.getElementById('chk-premio').textContent = `−${formatarCentavos(premioAplicado)}`;
     document.getElementById('chk-linha-cupom').classList.toggle('hidden', !cupomAtual);
     if (cupomAtual) {
       document.getElementById('chk-cupom-nome').textContent = `🏷️ Cupom ${cupomAtual.codigo}`;
-      document.getElementById('chk-cupom-valor').textContent = descontoCupom ? `−${formatarCentavos(descontoCupom)}` : 'não vale aqui';
+      document.getElementById('chk-cupom-valor').textContent = descontoCupom ? `−${formatarCentavos(descontoCupom)}` : cupomSo ? 'não soma' : 'não vale aqui';
       mostrarCupom();
     }
-    descontoCb = cashbackAtivo() && usarCb && saldoCb > 0 && totalAtual > 0 ? Math.min(saldoCb, totalAtual) : 0;
-    totalAtual -= descontoCb;
     document.getElementById('chk-linha-cb').classList.toggle('hidden', !descontoCb);
     document.getElementById('chk-cb-valor').textContent = `−${formatarCentavos(descontoCb)}`;
+    const pedidosJuntos = (premioSo ? 1 : 0) + (cupomSo ? 1 : 0) + (querCb ? 1 : 0);
+    const usados = (melhor.premio ? 1 : 0) + (melhor.cupom ? 1 : 0) + (melhor.cb ? 1 : 0);
+    const naoSoma = document.getElementById('chk-nao-soma');
+    if (naoSoma) {
+      naoSoma.classList.toggle('hidden', !(pedidosJuntos > usados && usados > 0));
+      naoSoma.textContent = `ℹ️ ${juntaCupomCb ? 'O prêmio do cartão fidelidade não se soma com cupom ou cashback' : 'Cupom, prêmio do cartão fidelidade e cashback não se somam'} no mesmo pedido. Usamos ${melhor.nome}, que dá mais desconto aqui.`;
+    }
     document.getElementById('chk-total').textContent = formatarCentavos(totalAtual);
     btn.textContent = textoBotao();
     desenharConfirmacao();
@@ -1913,6 +1937,13 @@ function abrirModalCheckout() {
       atualizarTotais();
       return;
     }
+    // 🛡️ Conta do dono/equipe desta loja: modo teste, sem cashback aqui (o Worker confere de novo)
+    if (r && r.equipe) {
+      saldoCb = 0; usarCb = false;
+      box.innerHTML = `🧑‍🍳 <span><strong>Modo equipe:</strong> você é da equipe desta loja, então os pedidos com a sua conta aqui não ganham nem usam cashback. Em outras lojas vale normal.</span>`;
+      atualizarTotais();
+      return;
+    }
     if (r && r.outraConta) {
       saldoCb = 0; usarCb = false;
       box.innerHTML = `💸 <span>O cashback deste WhatsApp está em <strong>outra conta Google</strong>. Para usar o saldo, saia e entre com a conta certa. Este pedido não ganha cashback nesta conta.</span>`;
@@ -1963,7 +1994,7 @@ function abrirModalCheckout() {
       try {
         const retirada = tipoAtual() === 'retirada';
         const resp = await fetch('/api/cupom/validar', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...(await cabecalhoConta()) },
           body: JSON.stringify({ slug: AppState.slug, codigo, subtotalCentavos, descontoFidelidadeCentavos: usarPremio ? descontoPremio : 0, freteCentavos: retirada ? 0 : (freteAtual.freteCentavos || 0), tipoEntrega: retirada ? 'retirada' : 'entrega', whatsapp: campoWhats.value.replace(/\D/g, '') })
         });
         const r = await resp.json().catch(() => ({}));
@@ -2136,7 +2167,7 @@ function abrirModalCheckout() {
           recebedorNome: campos.recebedorNome,
           recebedorWhats: campos.recebedorWhats,
           optInMarketing: Boolean(document.getElementById('chk-optin')?.checked),
-          usarPremio: usarPremio && descontoPremio > 0,
+          usarPremio: premioAplicado > 0,
           ...(cupomAtual && descontoCupom > 0 ? { cupom: cupomAtual.codigo } : {}),
           ...(descontoCb > 0 ? { usarCashback: true } : {}),
           ...(verificacaoSalva(whatsapp) ? { verificacao: verificacaoSalva(whatsapp) } : {}),

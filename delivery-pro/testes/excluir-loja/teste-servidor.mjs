@@ -9,9 +9,14 @@ const fromV = x => 'stringValue' in x ? x.stringValue : 'integerValue' in x ? Nu
 const set = (path, obj) => DB.set(path, { fields: obj, ut: String(++ver) });
 const res = (st, j) => ({ ok: st < 300, status: st, json: async () => j, text: async () => JSON.stringify(j) });
 const enc = (k, d) => ({ name: base + k, fields: Object.fromEntries(Object.entries(d.fields).map(([a, b]) => [a, toV(b)])), updateTime: d.ut });
-let falharLogins = false;
+let falharLogins = false, falharConsulta = false;
+const GOOGLE = new Set(); // logins que também entram com Google (= conta de cliente)
 globalThis.fetch = async (url, op = {}) => {
   const u = String(url); const body = op.body ? JSON.parse(op.body) : null;
+  if (u.includes('identitytoolkit') && u.endsWith('accounts:lookup') && body.localId) {
+    if (falharConsulta) return res(500, { error: { message: 'caiu' } });
+    return res(200, { users: body.localId.filter(id => LOGINS.has(id)).map(id => ({ localId: id, providerUserInfo: [{ providerId: 'password' }, ...(GOOGLE.has(id) ? [{ providerId: 'google.com' }] : [])] })) });
+  }
   if (u.includes('identitytoolkit') && u.endsWith('accounts:batchDelete')) {
     if (falharLogins) return res(500, { error: { message: 'caiu' } });
     body.localIds.forEach(id => LOGINS.delete(id)); return res(200, {});
@@ -56,7 +61,7 @@ const excluir = async (lojaId, confirmar, uid = 'master1') => { const r = await 
 const ate = async (lojaId, conf) => { let r; for (let i = 0; i < 50; i++) { r = await excluir(lojaId, conf); if (r.st !== 200 || r.d.terminou !== false) break; } return r; };
 
 function montar() {
-  DB.clear(); LOGINS.clear();
+  DB.clear(); LOGINS.clear(); GOOGLE.clear();
   ['dono1', 'bal1', 'moto1', 'dupla', 'master2', 'master1', 'outro'].forEach(u => LOGINS.add(u));
   set('lojas/L1', { nome: 'Pizza Teste', slug: 'pizza-teste', donoUid: 'dono1' });
   set('slugs/pizza-teste', { lojaId: 'L1', ativo: true });
@@ -103,6 +108,20 @@ conf('falha nos logins: loja e endereço continuam', DB.has('lojas/L1') && DB.ha
 falharLogins = false;
 r = await ate('L1', 'pizza-teste');
 conf('tentando de novo: termina e apaga os logins', r.st === 200 && r.d.terminou && !LOGINS.has('dono1') && !LOGINS.has('bal1') && !LOGINS.has('moto1') && !DB.has('lojas/L1'), { r, logins: [...LOGINS] });
+
+// 🛡️ Trava (20/12/2026): login com Google é também a conta de cliente: nunca é apagado
+montar(); GOOGLE.add('bal1'); GOOGLE.add('dono1');
+r = await ate('L1', 'pizza-teste');
+conf('Google: excluiu a loja', r.st === 200 && r.d.terminou === true && !DB.has('lojas/L1'), r);
+conf('Google: login do balcão que entra com Google continua (conta de cliente)', LOGINS.has('bal1'));
+conf('Google: login do dono que entra com Google continua', LOGINS.has('dono1'));
+conf('Google: login só de e-mail e senha (motoboy) apagado', !LOGINS.has('moto1'));
+conf('Google: resposta conta os mantidos', r.d.loginsApagados === 1 && r.d.loginsMantidos === 2, r.d);
+// Não deu para conferir quem entra com Google: não apaga nenhum login, a loja continua e dá para tentar de novo
+montar(); falharConsulta = true;
+r = await ate('L1', 'pizza-teste');
+conf('consulta falhou: dá erro e nenhum login sai', r.st >= 500 && LOGINS.has('dono1') && LOGINS.has('bal1') && LOGINS.has('moto1') && DB.has('lojas/L1'), r);
+falharConsulta = false;
 
 if (process.env.PARTES) {
   montar();

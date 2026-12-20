@@ -1,0 +1,16 @@
+Travas da equipe (20/12/2026, Claude Duet) - testes
+
+1) Servidor (Firestore de mentira, nada sai do computador): 17 casos
+   cd testes/travas-equipe
+   node montar-worker.mjs ../../worker/index.js ./w.mjs && node teste-servidor.mjs ./w.mjs
+   (com o Worker 249 / v241 de antes desta mudança: 8 de 17)
+
+O que é testado: a conta Google do dono, do balcão ou de um motoboy DA PRÓPRIA LOJA faz pedido normal ("modo teste",
+pedidoInterno: true), mas não ganha cashback na entrega, não usa saldo, não usa cupom de 1ª compra (nem ao conferir o
+cupom) e não prende o WhatsApp à conta; quem entra na equipe antes da entrega também não ganha (conferido de novo na
+entrega); cupom comum continua valendo; a mesma conta em OUTRA loja é cliente normal; cliente comum e pedido sem conta
+seguem iguais.
+
+2) Excluir loja: testes/excluir-loja (24 casos; com PARTES=1 e MAX=3, 26): login que entra com Google (= conta de cliente)
+   nunca é apagado; se não der para conferir, nenhum login sai e dá para tentar de novo.
+NÃO testado num navegador de verdade nem num celular.

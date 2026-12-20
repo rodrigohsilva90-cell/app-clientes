@@ -1,0 +1,16 @@
+Cashback só nos produtos e sem somar descontos (20/12/2026, Claude Duet) - testes
+
+1) Servidor (Firestore de mentira, nada sai do computador): 19 casos
+   cd testes/cashback-sem-somar
+   node montar-worker.mjs ../../worker/index.js ./w.mjs && node teste-servidor.mjs ./w.mjs
+   (com o Worker 248 / v240 de antes desta mudança: 5 de 19)
+
+2) Conta da tela de finalizar (pega o trecho de js/vitrine.js e roda com valores de mentira): 10 casos
+   node teste-conta-tela.mjs ../../js/vitrine.js
+
+O que é testado: o cashback desconta só os produtos (a entrega fica de fora); cupom, prêmio do cartão fidelidade e
+cashback não se somam (o servidor recusa com 409 e nada fica reservado); "usar prêmio" sem prêmio e "usar cashback" sem
+saldo não bloqueiam o cupom; com "Deixar usar cupom + cashback juntos" ligado, cupom + cashback entram (o cashback só
+no que sobrou dos produtos) e o prêmio continua sozinho; a tela escolhe o maior desconto permitido e, no empate, a opção
+que gasta menos saldo.
+NÃO testado num navegador de verdade nem num celular (sem jsdom nem navegador nesta máquina).
