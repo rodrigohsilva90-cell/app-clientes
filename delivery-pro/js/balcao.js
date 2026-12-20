@@ -323,8 +323,13 @@ export async function iniciarBalcao(opcoes = {}) {
   if (ehDono) desenharModoOperacao();
   ligarIndicadorRede();
   document.getElementById('btn-pedido-manual').onclick = abrirCaixaPdv;
-  // Endereço /{loja}/pdv abre direto o caixa (ao sair, volta para o painel)
-  if (opcoes.pdv) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => history.replaceState(null, '', `/${AppState.slug}/painel`) });
+  // Endereço /{loja}/pdv abre direto o caixa (ao sair, volta para o painel).
+  // 🧾 Balcão (sem ser gerente) também entra direto no Modo Caixa (pedido do dono, 20/12/2026; o dono desliga em ⚙ Caixa e taxas).
+  // Quem sai do caixa para o painel fica no painel até fechar o navegador (recarregar não manda de volta).
+  const chavePainel = `dp_painel_${AppState.lojaId}`;
+  const lerPainel = () => { try { return sessionStorage.getItem(chavePainel) === '1'; } catch (_) { return false; } };
+  const direto = opcoes.pdv || (papel === 'balcao' && !souGerente && !foraDoLimite && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !lerPainel());
+  if (direto) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => { try { sessionStorage.setItem(chavePainel, '1'); } catch (_) {} history.replaceState(null, '', `/${AppState.slug}/painel`); } });
   document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
   document.getElementById('btn-frota').onclick = async () => {
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }
@@ -2356,17 +2361,17 @@ async function avisoPagarEquipe() {
     pessoas = (await apiEquipe({ acao: 'equipeLista' })).pessoas || [];
   } catch (err) { console.error('aviso pagar equipe', err); return; }
   const { proximoVencimento, diasParaVencer, FORMAS } = await import('./pagamento-combinado.js');
-  const devidas = pessoas.filter(p => p.aPagarCentavos > 0 && p.freq && (p.ultimoPagamentoEm || p.cicloDesdeEm) && proximoVencimento(p))
+  const devidas = pessoas.filter(p => (p.aPagarCentavos - (p.valeCentavos || 0)) > 0 && p.freq && (p.ultimoPagamentoEm || p.cicloDesdeEm) && proximoVencimento(p))
     .map(p => ({ p, dias: diasParaVencer(p) })).filter(x => x.dias !== null && x.dias <= 0).sort((a, b) => a.dias - b.dias);
   const semCombinado = pessoas.filter(p => p.tipo === 'motoboy' && !p.freq).length;
   const pushOk = await avisoCelularLigado();
   if (!devidas.length && !semCombinado) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-  const total = devidas.reduce((a, x) => a + x.p.aPagarCentavos, 0);
+  const total = devidas.reduce((a, x) => a + Math.max(0, x.p.aPagarCentavos - (x.p.valeCentavos || 0)), 0);
   box.classList.remove('hidden');
   box.classList.toggle('so-dica', !devidas.length);
   box.innerHTML = `
     ${devidas.length ? `<div class="dp-pe-tit">💰 ${devidas.some(x => x.dias < 0) ? 'Pagamento da equipe atrasado' : 'Hoje é dia de pagar a equipe'} · <strong>${formatarCentavos(total)}</strong></div>
-    <ul class="dp-pe-lista">${devidas.slice(0, 6).map(({ p, dias }) => `<li><span>${p.tipo === 'motoboy' ? '🛵' : '🧑‍🍳'} ${esc(p.nome)}${p.formaPagamento ? ` <small>${FORMAS[p.formaPagamento]}</small>` : ''}${dias < 0 ? ` <b class="dp-pe-atraso">atrasado há ${-dias} dia${dias === -1 ? '' : 's'}</b>` : ''}</span><strong>${formatarCentavos(p.aPagarCentavos)}</strong></li>`).join('')}</ul>
+    <ul class="dp-pe-lista">${devidas.slice(0, 6).map(({ p, dias }) => `<li><span>${p.tipo === 'motoboy' ? '🛵' : '🧑‍🍳'} ${esc(p.nome)}${p.formaPagamento ? ` <small>${FORMAS[p.formaPagamento]}</small>` : ''}${dias < 0 ? ` <b class="dp-pe-atraso">atrasado há ${-dias} dia${dias === -1 ? '' : 's'}</b>` : ''}</span><strong>${formatarCentavos(Math.max(0, p.aPagarCentavos - (p.valeCentavos || 0)))}</strong></li>`).join('')}</ul>
     <button type="button" class="btn-primary dp-pe-pagar" data-pe-pagar>Pagar agora</button>` : ''}
     ${semCombinado ? `<p class="dp-pe-dica">🛵 ${semCombinado} motoboy${semCombinado > 1 ? 's' : ''} sem pagamento combinado. <button type="button" class="tm-link" data-pe-equipe>Combinar agora</button></p>` : ''}
     ${pushOk === false ? '<p class="dp-pe-dica">🔔 Quer receber este aviso no celular, mesmo com o app fechado? <button type="button" class="tm-link" data-pe-push>Ligar aviso no celular</button></p>' : ''}`;

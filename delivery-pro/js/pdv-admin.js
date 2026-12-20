@@ -15,7 +15,7 @@ const NOME_ACAO = {
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
   TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor',
   TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy', REABERTURA_TURNO: '↺ Reabriu um fechamento (v2)', PAGAMENTO_EQUIPE: '💰 Pagou a equipe',
-  PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente'
+  PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente', FECHAMENTO_DIA: '🌙 Fechou o dia'
 };
 const ALERTA = new Set(['ABERTURA_DIVERGENTE', 'DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO', 'PRECO_ABAIXO']);
 
@@ -178,6 +178,56 @@ async function apiAcertos(corpo) {
   if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar.');
   return d;
 }
+// ===================== 🌙 Fechar o dia (pedido do dono, 20/12/2026) =====================
+// Confere caixas abertos, acertos dos motoboys, equipe a pagar vencida e pedidos em andamento, e grava o fechamento do dia.
+// Caixa aberto sempre impede. As outras pendências só passam com o dono (logado ou PIN do dono) e o motivo.
+export async function painelFecharDia(el, aoFechar = null) {
+  if (!el) return;
+  const dono = AppState.papelLoja === 'dono';
+  const hora = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const diaBr = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  el.innerHTML = '<p class="gc-dica">Conferindo o dia...</p>';
+  let st;
+  try { st = await apiPdv({ acao: 'statusDia' }); } catch (e) { el.innerHTML = `<p class="gc-dica">${esc(e.message)}</p>`; return; }
+  const t = st.totais || {};
+  const resumo = `<div class="pa-numeros"><div><small>Caixas fechados</small><strong>${t.caixas || 0}</strong></div><div><small>Faturamento dos caixas</small><strong>${reais(t.faturamentoCentavos || 0)}</strong></div><div><small>Retirado das gavetas</small><strong>${reais(t.retiradoCentavos || 0)}</strong></div><div><small>Quebra/sobra</small><strong>${reais(t.diferencaCentavos || 0)}</strong></div></div>`;
+  if (st.fechado) {
+    el.innerHTML = `<h4 class="gc-subtitulo">🌙 Dia ${diaBr(st.dia)} fechado</h4><p class="gc-dica">Fechado às ${hora(st.fechado.emMs)}${st.fechado.porNome ? ` por ${esc(st.fechado.porNome)}` : ''}${st.fechado.forcado ? ', com pendências (motivo em Auditoria)' : ''}.</p>${resumo}`;
+    return;
+  }
+  const pend = Array.isArray(st.pendencias) ? st.pendencias : [];
+  const bloqueia = pend.some(p => p.bloqueia);
+  el.innerHTML = `
+    <h4 class="gc-subtitulo">🌙 Fechar o dia ${diaBr(st.dia)}</h4>
+    ${pend.length ? `<ul class="fd-lista">${pend.map(p => `<li class="${p.bloqueia ? 'fd-bloqueia' : 'fd-pend'}">${p.bloqueia ? '⛔' : '⚠️'} ${esc(p.texto)}</li>`).join('')}</ul>` : '<p class="gc-dica">✅ Caixas fechados, motoboys acertados, equipe em dia e nenhum pedido em andamento.</p>'}
+    ${resumo}
+    <div data-forcar hidden>
+      <label>Por que fechar com pendências?<input type="text" data-motivo maxlength="200" placeholder="Ex.: motoboy acerta amanhã cedo" /></label>
+      ${dono ? '' : '<label>PIN do dono<input type="password" inputmode="numeric" maxlength="6" data-pin autocomplete="off" /></label>'}
+    </div>
+    <p class="gc-dica" data-erro-dia></p>
+    <button type="button" class="btn-primary" data-fechar-dia-btn ${bloqueia ? 'disabled' : ''}>${bloqueia ? 'Feche os caixas abertos primeiro' : pend.length ? '🌙 Fechar o dia mesmo assim' : '🌙 Fechar o dia'}</button>`;
+  const forcar = el.querySelector('[data-forcar]'), erro = el.querySelector('[data-erro-dia]'), btn = el.querySelector('[data-fechar-dia-btn]');
+  if (pend.length && !bloqueia) forcar.hidden = false;
+  btn.onclick = async () => {
+    erro.textContent = '';
+    const corpo = { acao: 'fecharDia' };
+    if (pend.length) {
+      corpo.forcar = true;
+      corpo.motivo = el.querySelector('[data-motivo]').value.trim();
+      if (corpo.motivo.length < 5) { erro.textContent = 'Explique por que vai fechar o dia com pendências.'; return; }
+      if (!dono) { corpo.pin = el.querySelector('[data-pin]').value.trim(); if (!corpo.pin) { erro.textContent = 'Fechar o dia com pendências precisa do PIN do dono.'; return; } }
+    }
+    btn.disabled = true;
+    try {
+      await apiPdv(corpo);
+      showToast('🌙 Dia fechado.');
+      await painelFecharDia(el, aoFechar);
+      if (aoFechar) aoFechar();
+    } catch (e) { erro.textContent = e.message; btn.disabled = false; }
+  };
+}
+
 export function fechamentoGeral(box) {
   const h = new Date();
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -186,8 +236,10 @@ export function fechamentoGeral(box) {
       <label style="flex:1; min-width:160px;">Dia<input type="date" data-dia value="${iso(h)}" max="${iso(h)}" /></label>
       <button type="button" class="btn-outline-sm" data-csv disabled>📥 Baixar (CSV)</button>
     </div>
+    <div data-fechar-dia class="fd-caixa"></div>
     <div data-geral><p class="gc-dica">Carregando...</p></div>`;
   const alvo = box.querySelector('[data-geral]');
+  painelFecharDia(box.querySelector('[data-fechar-dia]'), () => carregar());
   let linhasCsv = [];
   const carregar = async () => {
     const dia = box.querySelector('[data-dia]').value;

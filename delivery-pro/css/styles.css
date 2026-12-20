@@ -4837,3 +4837,35 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .fc-cp-res .fc-cp-tol b { color: #B45309; }
 .cfg-check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .cfg-check input { width: 20px; height: 20px; }
+/* 📍 Entregar em (endereço da conta Google), 20/12/2026 */
+.vt-entregar { margin: 10px 0; padding: 12px 14px; border: 1.5px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); display: flex; flex-direction: column; gap: 8px; }
+.vt-entregar.vt-ent-fora { border-color: #F59E0B; background: rgba(245, 158, 11, .08); }
+.vt-ent-linha { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; line-height: 1.35; }
+.vt-ent-linha small, .vt-ent-op small { display: block; margin-top: 3px; font-size: 13px; color: var(--text-muted, #64748B); }
+.vt-ent-tag, .chk-na-conta, .cc-principal { font-style: normal; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(249, 115, 22, .14); color: #C2410C; }
+.vt-ent-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.vt-ent-lista { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+.vt-ent-op { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.vt-ent-bts, .cc-end-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.cc-end li .cc-end-acoes { margin-top: 4px; }
+/* 🪪 Carteirinha do cliente (20/12/2026) */
+.cc-cart { list-style: none; padding: 0; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 8px; }
+.cc-cart li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+.cc-cart-loja { font-weight: 800; color: var(--text); text-decoration: none; }
+.cc-cart small, .cc-cart-total small { color: var(--text-muted, #64748B); }
+.cc-cart-ag { color: inherit; font-size: 13.5px; }
+.cc-cart-total { margin: 4px 0; font-size: 14px; }
+
+/* 💸 Vale da equipe (v249) */
+.ep-vale-linha { margin: 4px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
+.ep-tag.ep-vale { background: #FEF3C7; color: #92400E; }
+.mb-vale-box { border-color: #F59E0B; background: #FFFBEB; }
+/* 🌙 Fechar o dia (20/12/2026) */
+.fd-caixa { border: 1px solid var(--borda, #e5e7eb); border-radius: 12px; padding: 10px 12px; margin: 10px 0 14px; }
+.fd-caixa label { display: block; margin: 8px 0; }
+.fd-lista { list-style: none; padding: 0; margin: 6px 0 10px; }
+.fd-lista li { padding: 6px 8px; border-radius: 8px; margin-bottom: 4px; font-size: 14px; }
+.fd-lista .fd-bloqueia { background: #fee2e2; color: #991b1b; }
+.fd-lista .fd-pend { background: #fef3c7; color: #92400e; }
+#cc-carteirinha h4 { margin: 6px 0 4px; } #cc-carteirinha .cc-cart li { background: var(--surface); }
+.cc-corpo h4 small { font-size: 12px; font-weight: 600; color: var(--text-muted); }

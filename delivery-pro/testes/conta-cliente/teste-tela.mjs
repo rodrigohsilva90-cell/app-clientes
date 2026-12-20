@@ -25,7 +25,8 @@ let resposta = {
   ],
   enderecos: [{ apelido: 'Casa', rua: 'Rua das Flores', numero: '120', bairro: 'Centro', compl: 'ap 12' }]
 };
-globalThis.fetch = async (url, op) => { chamadas.push({ url, op }); return { ok: true, status: 200, json: async () => resposta }; };
+// Desde 20/12/2026 a tela também pede os endereços da conta Google (acao 'enderecos'): esta conta não tem nenhum
+globalThis.fetch = async (url, op) => { chamadas.push({ url, op }); const a = op && op.body ? JSON.parse(op.body).acao : ''; return { ok: true, status: 200, json: async () => (a === 'enderecos' ? { enderecos: [] } : a === 'carteirinha' ? { lojas: [] } : resposta) }; };
 const M = await import(process.env.RAIZ + '/js/conta-cliente.js');
 let ok = 0, f = 0;
 const c = (n, cond, x = '') => { if (cond) { ok++; console.log('✔', n); } else { f++; console.log('✘', n, x); } };

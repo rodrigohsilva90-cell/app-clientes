@@ -1626,3 +1626,21 @@ v250 (20/12/2026, sessão "app pizzaria", o dono pediu "Publicar v250"):
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v250, vitrine.js e styles.css
   iguais; navegador de verdade nas duas lojas sem erro.
   Voltar: Worker versão 257 (4efb7839-8786-4bab-aadd-37b67a5a9b28).
+
+v251 (20/12/2026 ~13:10 UTC, Claude Duet, o dono pediu "Publicar os 4 blocos"; ramo claude/quatro-blocos-257 = v250 no ar
+  + claude/endereco-conta-247 + claude/carteirinha-247 + claude/caixa-vale-256 + claude/caixa-dia-256):
+  Endereço na conta Google ("Entregar em", "Não é nesse endereço?", Minha conta › Meus endereços), carteirinha do cliente
+  (cashback, carimbos e agendados em todas as lojas), vale além do ganho só com o dono (limite R$ 300 por pessoa, desconta no
+  próximo pagamento) e balcão entrando direto no Modo Caixa, 🌙 Fechar o dia (caixa aberto impede; outras pendências com motivo
+  e o dono) e aviso de caixa esquecido aberto no mural e no aviso das 9h07. Detalhes no CLAUDE.md.
+  Ao juntar: endereço e carteirinha mexiam no mesmo trecho de contaClienteApi (ficaram os dois; faltava fechar a função dos
+  endereços antes da carteirinha); teste de tela da Minha conta ajustado (o servidor de mentira responde aos endereços da conta).
+  sw.js delivery-pro-v251. Regras do Firestore: nada muda.
+  Testes depois de juntar com a v250: todos os servidores da pasta testes (caixa-dia 28, equipe-vale 20, endereco-conta 19,
+  carteirinha 15, fechamento-pin 51, caixa-fechamento 28, mural 44 etc.) e todas as telas (caixa-dia 17, equipe-vale 13,
+  carteirinha 8, endereco-conta 16, conta-cliente 16, escolher-loja 11 etc.), avisos 20, indicadores 9, fundo do caixa 23.
+  Antes de publicar: conferido no ar Worker 258 com sha 2a9e5e9d24bd9666… = repositório.
+  Worker versão 259 (838e0427-215b-442c-81e1-c8aaa465c166, implantação 1a052eee-6408-4fae-a78e-e0128208358e), worker.js sha 53956f323bc31efc…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v251, pdv-admin.js com
+  Fechar o dia, /api/health ok, La dolce massa abre. Não testado num caixa ou celular de verdade.
+  Voltar: Worker versão 258 (77345cb9-66fd-406e-bf80-4cbabb9d5d10).

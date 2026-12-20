@@ -1,0 +1,12 @@
+Bloco 5: carteirinha do cliente (20/12/2026, Claude Duet) - testes
+
+1) Servidor (Firestore de mentira, nada sai do computador): 15 casos
+   cd testes/carteirinha
+   node montar-worker.mjs ../../worker/index.js ./w.mjs && node teste-servidor.mjs ./w.mjs
+2) Tela (htmlCarteirinha de js/conta-cliente.js): 8 casos
+   cd testes/cartao-online && RAIZ=$(cd ../.. && pwd) node --import ./stubs/registrar.mjs ../carteirinha/teste-tela.mjs
+
+O que é testado: sem conta e com login de e-mail e senha não usa; lojas onde a conta pediu, a mais recente primeiro;
+cashback com validade; loja que desligou mostra o saldo; saldo de outra conta e saldo vencido não aparecem; quem é da
+equipe não vê cashback; carimbos e prêmios; só os agendados da conta, com link; resposta sem WhatsApp, e-mail ou ids;
+varredura única e depois sem varrer; loja que não tem mais a conta sai da lista; conta sem pedidos = vazia.
