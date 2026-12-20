@@ -4815,3 +4815,10 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .ep-vale-linha { margin: 4px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
 .ep-tag.ep-vale { background: #FEF3C7; color: #92400E; }
 .mb-vale-box { border-color: #F59E0B; background: #FFFBEB; }
+/* 🌙 Fechar o dia (20/12/2026) */
+.fd-caixa { border: 1px solid var(--borda, #e5e7eb); border-radius: 12px; padding: 10px 12px; margin: 10px 0 14px; }
+.fd-caixa label { display: block; margin: 8px 0; }
+.fd-lista { list-style: none; padding: 0; margin: 6px 0 10px; }
+.fd-lista li { padding: 6px 8px; border-radius: 8px; margin-bottom: 4px; font-size: 14px; }
+.fd-lista .fd-bloqueia { background: #fee2e2; color: #991b1b; }
+.fd-lista .fd-pend { background: #fef3c7; color: #92400e; }

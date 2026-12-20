@@ -4174,13 +4174,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -4616,6 +4616,16 @@ function somarDias(dia, n) {
   const [y, m, d] = dia.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
+const brlDia = (c) => ((Number(c) || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// ⚠️ Turno aberto desde outro dia da loja (o dia vira às 5h, igual ao resto) ou há mais de 14 horas: devolve o texto do aviso, ou null
+function turnoEsquecido(loja, abertoEmMs, agoraMs = Date.now()) {
+  if (!abertoEmMs) return null;
+  const horas = Math.floor((agoraMs - abertoEmMs) / 3600000);
+  const diaAbriu = diaDaLoja(loja, new Date(abertoEmMs - 5 * 3600000)), diaAgora = diaDaLoja(loja, new Date(agoraMs - 5 * 3600000));
+  if (diaAbriu < diaAgora) return `aberto desde ${diaAbriu.slice(8, 10)}/${diaAbriu.slice(5, 7)} (${horas}h)`;
+  if (horas >= 14) return `aberto há ${horas} horas`;
+  return null;
+}
 async function muralApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -4690,8 +4700,13 @@ async function muralApi(request, env) {
       texto: `Acerto de ${textoLimpo(a.nome || 'motoboy', 40)} feito${a.confirmadoPorNome ? ` por ${textoLimpo(String(a.confirmadoPorNome).split(/\s+/)[0], 30)}` : ''} · ${Number(a.entregas) || 0} entrega${Number(a.entregas) === 1 ? '' : 's'}` });
 
     // 💰 Caixas
-    for (const t of abertos) add({ tipo: 'caixaAberto', nivel: 'info', icone: '🔓', emMs: ms(t.abertoEm),
-      texto: `${textoLimpo(nomeTerminal(t.terminalId), 40)} aberto${t.operadorNome ? ` por ${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)}` : ''}${t.numeroTurno ? ` · turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}` });
+    // ⚠️ Turno aberto desde outro dia (ou há mais de 14 horas): alguém esqueceu de fechar (pedido do dono, 20/12/2026)
+    for (const t of abertos) {
+      const em = ms(t.abertoEm);
+      const velho = turnoEsquecido(loja, em);
+      add({ tipo: 'caixaAberto', nivel: velho ? 'atencao' : 'info', icone: velho ? '⚠️' : '🔓', emMs: em, ...(velho ? { abrir: 'caixas' } : {}),
+        texto: `${textoLimpo(nomeTerminal(t.terminalId), 40)} aberto${t.operadorNome ? ` por ${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)}` : ''}${t.numeroTurno ? ` · turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}${velho ? ` · ${velho}: feche o caixa` : ''}` });
+    }
     for (const f of fechados) {
       if (f.status === 'reaberto') continue;
       const dif = Number(f.diferencaCentavos) || 0;
@@ -4993,6 +5008,67 @@ async function pdvApi(request, env) {
         avisados++;
       }
       return jsonResponse({ ok: true, avisados });
+    }
+
+    // ---------- 🌙 Fechamento do dia (pedido do dono, 20/12/2026): confere caixas abertos, acertos dos motoboys, equipe a pagar ----------
+    // vencida e pedidos em andamento; grava lojas/{id}/fechamentosDia/{dia} (só o servidor grava). Dono e gerente fecham.
+    // Caixa aberto sempre impede (feche os caixas primeiro). O resto só passa com o dono (logado ou PIN do dono) e o motivo.
+    if (acao === 'statusDia' || acao === 'fecharDia') {
+      if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente fecham o dia.', 403);
+      const fuso = (lojaPlano && lojaPlano.fusoHorario) || 'America/Sao_Paulo';
+      // O dia da loja vira às 5h (quem fecha de madrugada fecha o dia anterior)
+      const dia = diaDaLoja(lojaPlano, new Date(Date.now() - 5 * 3600000));
+      const ini = instanteNoFuso(fuso, dia, 5 * 60), fim = ini + 24 * 3600000;
+      const [ja, abertos, motoboys, contas, ativos, fechados] = await Promise.all([
+        fs.ler(`${base}/fechamentosDia/${dia}`),
+        fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
+        fs.listar(`${base}/turnosMotoboy`).catch(() => []),
+        fs.listar(`${base}/equipeConta`).catch(() => []),
+        Promise.all(['novo', 'preparo', 'pronto', 'entrega'].map(st => fs.consultarIgual(base, 'pedidos', 'status', st, 100).catch(() => []))).then(l => l.flat()),
+        fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', ini, fim, 200).catch(() => [])
+      ]);
+      const nomeCx = (t) => (t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja');
+      const pend = [];
+      for (const t of abertos) pend.push({ tipo: 'caixaAberto', bloqueia: true, texto: `${nomeCx(t)} está aberto${t.operadorNome ? ` (${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)})` : ''}${turnoEsquecido(lojaPlano, msDe(t.abertoEm)) ? ` · ${turnoEsquecido(lojaPlano, msDe(t.abertoEm))}` : ''}. Feche o caixa antes.` });
+      for (const m of motoboys) {
+        if (m.status === 'aguardando_acerto') pend.push({ tipo: 'motoboy', texto: `${textoLimpo(m.nome || 'Motoboy', 40)} encerrou e falta o acerto.` });
+        else if (m.status === 'aberto' && (Number(m.fundoTrocoCentavos) || 0) > 0) pend.push({ tipo: 'motoboy', texto: `${textoLimpo(m.nome || 'Motoboy', 40)} ainda está com ${brlDia(m.fundoTrocoCentavos)} de troco e sem acerto.` });
+      }
+      const hojeLoja = diaDaLoja(lojaPlano);
+      for (const c of contas) {
+        const liq = Math.max(0, (Number(c.aPagarCentavos) || 0) - Math.max(0, Number(c.valeCentavos) || 0));
+        const venc = liq > 0 ? vencimentoCombinado(lojaPlano, c) : null;
+        if (venc && venc <= hojeLoja) pend.push({ tipo: 'equipe', texto: `Pagar ${textoLimpo(c.nome || 'Equipe', 40)}: ${brlDia(liq)} (venceu ${venc.slice(8, 10)}/${venc.slice(5, 7)}).` });
+      }
+      if (ativos.length) pend.push({ tipo: 'pedidos', texto: `${ativos.length} pedido${ativos.length > 1 ? 's' : ''} ainda em andamento (novo, em preparo, pronto ou em entrega).` });
+      const validos = fechados.filter(f => f.status !== 'reaberto');
+      const n = (v) => Math.round(Number(v) || 0);
+      const totais = { caixas: validos.length, faturamentoCentavos: validos.reduce((a, f) => a + n(f.faturamentoCentavos), 0),
+        retiradoCentavos: validos.reduce((a, f) => a + n(f.retiradaCentavos), 0), diferencaCentavos: validos.reduce((a, f) => a + n(f.diferencaCentavos), 0),
+        comDiferenca: validos.filter(f => n(f.diferencaCentavos) !== 0 || f.divergente).length };
+      if (acao === 'statusDia') return jsonResponse({ dia, fechado: ja ? { emMs: n(ja.fechadoEmMs), porNome: ja.porNome || null, forcado: Boolean(ja.forcado) } : null, pendencias: pend, totais });
+      if (ja) return jsonResponse({ ok: true, repetido: true, dia, fechado: { emMs: n(ja.fechadoEmMs), porNome: ja.porNome || null } });
+      if (pend.some(x => x.bloqueia)) throw new ErroPedido('Feche os caixas abertos antes de fechar o dia.', 409, { codigo: 'caixaAberto', pendencias: pend });
+      let forcado = false, motivo = null, autorizadoPor = papel === 'dono' ? 'dono' : null;
+      if (pend.length) {
+        if (!corpo.forcar) throw new ErroPedido('Ainda tem pendências do dia. Resolva ou feche mesmo assim com o dono.', 409, { codigo: 'pendencias', pendencias: pend });
+        motivo = textoLimpo(corpo.motivo, 200);
+        if (motivo.length < 5) throw new ErroPedido('Explique por que vai fechar o dia com pendências.', 400, { codigo: 'motivo', pendencias: pend });
+        if (papel !== 'dono') {
+          if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
+          const r = await conferirPinSupervisorFs(fs, lojaId, uid, corpo.pin);
+          const ok = Boolean(r.ok && r.por === 'dono');
+          try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, detalhes: { motivo: 'fechar o dia com pendências', autorizado: ok } }); } catch (_) {}
+          if (!ok) { await anotarErroPinFs(fs, lojaId, uid); throw new ErroPedido(r.semPin ? 'O dono ainda não criou o PIN (⚙ Configurações → 🔐 PIN do dono).' : 'Fechar o dia com pendências precisa do PIN do dono.', 403, { codigo: 'pinDono', pendencias: pend }); }
+          autorizadoPor = 'pin';
+        }
+        forcado = true;
+      }
+      const dados = { dia, fechadoEm: new Date(), fechadoEmMs: Date.now(), por: uid, porNome: textoLimpo(nome, 40) || null, papel, totais,
+        pendencias: pend.slice(0, 30).map(x => ({ tipo: x.tipo, texto: x.texto })), forcado, ...(motivo ? { motivo } : {}), ...(autorizadoPor ? { autorizadoPor } : {}) };
+      if (!(await fs.criarSeNaoExiste(`${base}/fechamentosDia/${dia}`, dados))) return jsonResponse({ ok: true, repetido: true, dia });
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'FECHAMENTO_DIA', autorizadoPor, detalhes: { dia, ...totais, pendencias: pend.length, forcado, ...(autorizadoPor === 'pin' ? { comPinDono: true } : {}), ...(motivo ? { motivo } : {}) } });
+      return jsonResponse({ ok: true, dia, totais, forcado });
     }
 
     // ---------- Contagem cega blindada: grava a contagem confirmada ANTES de o app mostrar quanto deveria ter ----------
@@ -6626,6 +6702,20 @@ async function avisarPagamentosEquipe(env, agora = new Date()) {
           }
           await fs.atualizar(`avisosDono/${d.id}`, { ultimoResumoDia: hoje });
         } catch (err) { console.error('resumo encomendas', d.id, err && err.message); }
+      }
+      // ⚠️ Caixa esquecido aberto desde outro dia (ou há mais de 14 horas): um aviso por dia (pedido do dono, 20/12/2026)
+      if (d.ultimoAvisoTurnoDia !== hoje) {
+        try {
+          const esquecidos = (await fs.consultarIgual(`lojas/${d.id}`, 'turnos', 'status', 'aberto', 30))
+            .map(t => ({ t, txt: turnoEsquecido(loja, msDe(t.abertoEm), agora.getTime()) })).filter(x => x.txt);
+          if (esquecidos.length) {
+            const nomes = esquecidos.slice(0, 3).map(({ t, txt }) => `${t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja'}${t.operadorNome ? ` (${String(t.operadorNome).split(/\s+/)[0].slice(0, 15)})` : ''} ${txt}`);
+            const msgT = { title: `⚠️ ${esquecidos.length === 1 ? 'Caixa aberto desde ontem' : `${esquecidos.length} caixas abertos desde ontem`}`, body: nomes.join(' · ') + '. Feche o caixa para o dia bater.',
+              url: `/${loja.slug || d.slug || ''}/painel`, tag: 'turno-aberto', icon: `/${loja.slug || d.slug || ''}/icone.svg` };
+            for (const ins of lista) { const st = await enviarPush(env, ins, msgT, ORIGEM_SITE).catch(() => 0); if (st >= 200 && st < 300) enviados++; }
+          }
+          await fs.atualizar(`avisosDono/${d.id}`, { ultimoAvisoTurnoDia: hoje });
+        } catch (err) { console.error('aviso turno aberto', d.id, err && err.message); }
       }
       if (d.ultimoAvisoDia === hoje) continue; // já avisou hoje
       const contas = await fs.listar(`lojas/${d.id}/equipeConta`);
