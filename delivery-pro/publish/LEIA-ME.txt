@@ -1659,3 +1659,16 @@ v252 (20/12/2026, sessão "app pizzaria", o dono pediu "Publicar v251"; o númer
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v252, conta-cliente.js e
   styles.css iguais ao repositório; páginas das lojas abrem sem erro no navegador.
   Voltar: Worker versão 259 (838e0427-215b-442c-81e1-c8aaa465c166).
+
+v253 — 20/12/2026 ~13:34 UTC (sessão "app pizzaria", o dono pediu "Publicar v253")
+  Motoboy diz em qual caixa entrega o dinheiro do acerto (ramo claude/caixa-acerto-motoboy):
+  - Encerrar turno com 2+ caixas com gaveta abertos: o motoboy escolhe o caixa (pode trocar depois); com 1 caixa, fica esse.
+  - Acerto pelo painel com 2+ caixas: escolher o caixa é obrigatório (vem marcado o do motoboy); servidor recusa sem caixa (409 escolherCaixa).
+  - No PDV: aviso quando ele tinha escolhido outro caixa. Recibo, WhatsApp, histórico, planilha e app do motoboy mostram o caixa.
+  - Regras do Firestore: nada muda. sw.js delivery-pro-v253.
+  - Testes: testes/caixa-acerto servidor 21/21 e tela 19/19; equipe-vale, caixa-dia, fechamento-pin, abertura, mural iguais.
+  Antes de publicar: conferido no ar Worker 260 com sha 040a720087d3c3d3… = repositório (v252).
+  Worker versão 261 (19738545-bc34-429a-b2f2-d78d0ef0340e, implantação 8464d7ae-69a8-445c-98d2-2d26e201917d), worker.js sha 25aa054b4aa46899…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v253, motoboy.js, repasse.js e
+  styles.css iguais ao repositório; páginas das lojas abrem sem erro no navegador.
+  Voltar: Worker versão 260 (8076b63d-5090-4fb3-8d0f-7f4fff96fa05).
