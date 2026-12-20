@@ -449,6 +449,7 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .doc-links { margin-top: 20px !important; text-align: center; font-size: 14px; }
 .vt-rodape { text-align: center; font-size: 12px; color: var(--text-muted); margin: -70px 0 90px; }
 .vt-rodape a { color: inherit; }
+.vt-rodape .vt-equipe { display: inline-block; margin-top: 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; font-weight: 600; }
 .cad-aceite { align-items: flex-start !important; font-size: 14px; }
 .cad-aceite input { margin-top: 4px; }
 .selo-organico { text-align: center; font-size: 12px; color: var(--text-muted); margin: 14px 0 4px; }
