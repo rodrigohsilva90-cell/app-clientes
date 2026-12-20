@@ -171,29 +171,52 @@ export async function abrirConfigCashback() {
         ${chaveCfg('ativo', c.ativo, 'Ligar o cashback', 'Vale para pedidos feitos pelo link da loja. O saldo fica no WhatsApp do cliente.')}
         <div class="cfg-linha2">
           <label>Quanto volta (%)<input name="percentual" type="number" min="1" max="30" inputmode="numeric" value="${Number(c.percentual) || 5}" /></label>
-          <label>Saldo vale por (dias)<input name="validade" type="number" min="7" max="365" inputmode="numeric" value="${Number(c.validadeDias) || 60}" /></label>
         </div>
+        <p class="cfg-secao">Validade do saldo</p>
+        <div class="cfg-validade">
+          <label class="chk-lembrar"><input type="radio" name="validadeModo" value="nunca" ${c.validadeModo === 'nunca' ? 'checked' : ''} /> <span><strong>Não expira</strong> (vale até o cliente gastar)</span></label>
+          <label class="chk-lembrar"><input type="radio" name="validadeModo" value="dias" ${c.validadeModo !== 'nunca' && c.validadeModo !== 'data' ? 'checked' : ''} /> <span><strong>Expira se ficar sem comprar</strong>: cada cashback novo renova o prazo</span></label>
+          <label data-linha-dias>Dias sem comprar até vencer<input name="validade" type="number" min="7" max="365" inputmode="numeric" value="${Number(c.validadeDias) || 60}" /></label>
+          <label class="chk-lembrar"><input type="radio" name="validadeModo" value="data" ${c.validadeModo === 'data' ? 'checked' : ''} /> <span><strong>Vence numa data fixa</strong> (campanha)</span></label>
+          <label data-linha-data>Data do vencimento<input name="validadeData" type="date" value="${esc(c.validadeData || '')}" /></label>
+        </div>
+        <p class="cfg-dica-box" data-resumo-validade></p>
         ${chaveCfg('conferirEndereco', c.conferirEndereco !== false, 'Saldo só no endereço já atendido', 'Na entrega, o cashback só pode ser usado num endereço onde aquele WhatsApp já recebeu pedido. Evita que outra pessoa gaste o saldo só sabendo o número. Na retirada vale normal.')}
         ${chaveCfg('codigoWhats', c.codigoWhats === true, 'Pedir código do WhatsApp', codigoDisponivel ? 'Para ver e usar o saldo (e o cupom de 1ª compra), o cliente digita um código que chega no WhatsApp ou SMS. Cada código enviado tem custo no serviço de mensagens.' : 'Ainda não funciona: falta contratar e configurar o serviço de mensagens no servidor. Pode deixar ligado; começa a valer quando ele for configurado.')}
         ${chaveCfg('acumularCupom', c.acumularCupom === true, 'Deixar usar cupom + cashback juntos', 'Desligado (o normal): cupom, prêmio do cartão fidelidade e cashback não se somam no mesmo pedido; o site usa o que dá mais desconto ao cliente. Ligado: o cliente pode usar um cupom e o cashback no mesmo pedido. O prêmio do cartão fidelidade continua sozinho.')}
         <p class="cfg-dica-box" data-previa></p>
-        <p class="cfg-ajuda">O saldo entra quando o pedido é concluído e é calculado sobre o que o cliente pagou pelos itens (sem a entrega e sem outros descontos). O cashback desconta só os produtos, nunca a entrega. Pedido cancelado devolve o saldo usado. Cada compra nova renova a validade.</p>
+        <p class="cfg-ajuda">O saldo entra quando o pedido é concluído e é calculado sobre o que o cliente pagou pelos itens (sem a entrega e sem outros descontos). O cashback desconta só os produtos, nunca a entrega. Pedido cancelado devolve o saldo usado. Desligar o cashback para de dar saldo novo, mas quem já tem pode gastar até acabar.</p>
       </div>
       ${barraCfg()}
     </form>`;
   const f = overlay.querySelector('form');
   const cfg = ligarCfg(overlay);
+  const modoAntes = c.validadeModo === 'nunca' || c.validadeModo === 'data' ? c.validadeModo : 'dias';
+  const modo = () => (f.querySelector('input[name="validadeModo"]:checked') || {}).value || 'dias';
+  const dataBr = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '');
   const previa = () => {
     const p = Math.min(30, Math.max(1, Number(f.percentual.value) || 0));
-    overlay.querySelector('[data-previa]').innerHTML = `Exemplo: num pedido de R$ 50,00 o cliente ganha <strong>${formatarCentavos(Math.floor(5000 * p / 100))}</strong> para usar em até ${Number(f.validade.value) || 60} dias.`;
+    const dias = Number(f.validade.value) || 60;
+    const m = modo();
+    overlay.querySelector('[data-linha-dias]').classList.toggle('hidden', m !== 'dias');
+    overlay.querySelector('[data-linha-data]').classList.toggle('hidden', m !== 'data');
+    const prazo = m === 'nunca' ? 'quando quiser (não expira)' : m === 'data' ? `até ${dataBr(f.validadeData.value) || 'a data escolhida'}` : `em até ${dias} dias`;
+    overlay.querySelector('[data-previa]').innerHTML = `Exemplo: num pedido de R$ 50,00 o cliente ganha <strong>${formatarCentavos(Math.floor(5000 * p / 100))}</strong> para usar ${prazo}.`;
+    // ⏳ Resumo da regra, em palavras, antes de salvar
+    let resumo = m === 'nunca' ? 'O saldo do cliente <strong>não vence</strong>: vale até ele gastar.'
+      : m === 'data' ? `O saldo do cliente <strong>vence em ${dataBr(f.validadeData.value) || '(escolha a data)'}</strong>, às 23:59.`
+      : `Aviso: o saldo do cliente é <strong>zerado depois de ${dias} dias sem novos pedidos</strong>. Cada cashback novo renova o prazo.`;
+    if (m !== modoAntes && modoAntes === 'nunca') resumo += '<br/>Quem já tem saldo continua sem vencimento até ganhar um cashback novo; a partir daí vale a regra nova (com o prazo inteiro).';
+    else if (m !== modoAntes) resumo += '<br/>A regra nova vale para os próximos cashbacks. Quem já tem saldo nunca fica com prazo menor do que já tinha.';
+    overlay.querySelector('[data-resumo-validade]').innerHTML = resumo;
   };
-  f.oninput = previa; previa();
+  f.oninput = previa; f.onchange = previa; previa();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const btn = f.querySelector('button[type="submit"]');
     btn.disabled = true; btn.textContent = 'Salvando...';
     try {
-      await api({ acao: 'salvar', secao: 'cashback', dados: { ativo: f.ativo.checked, percentual: Number(f.percentual.value), validadeDias: Number(f.validade.value), conferirEndereco: f.conferirEndereco.checked, codigoWhats: f.codigoWhats.checked, acumularCupom: f.acumularCupom.checked } });
+      await api({ acao: 'salvar', secao: 'cashback', dados: { ativo: f.ativo.checked, percentual: Number(f.percentual.value), validadeDias: Number(f.validade.value), validadeModo: modo(), validadeData: f.validadeData.value, conferirEndereco: f.conferirEndereco.checked, codigoWhats: f.codigoWhats.checked, acumularCupom: f.acumularCupom.checked } });
       showToast(f.ativo.checked ? '💸 Cashback ligado!' : 'Cashback desligado.');
       cfg.fechar(true);
     } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = '💾 Salvar'; }

@@ -542,7 +542,7 @@ async function criarPedidoSeguro(request, env) {
     }
 
     if (pedidoInterno) {
-      if (usarCashback && cfgCashback(mkt).ativo) throw new ErroPedido(MSG_INTERNO_CB, 409);
+      if (usarCashback && (cfgCashback(mkt).ativo || saldoCashback(fichaCliente) > 0)) throw new ErroPedido(MSG_INTERNO_CB, 409);
       const cIn = codigoCupom && (mkt.cupons || {})[codigoCupom];
       if (cIn && cIn.primeiraCompra) throw new ErroPedido(MSG_INTERNO_CUPOM, 409);
     }
@@ -557,7 +557,7 @@ async function criarPedidoSeguro(request, env) {
       const premiosLivres = fidCfg ? Math.floor((Number(fichaCliente && fichaCliente.carimbos) || 0) / Math.max(1, Number(fidCfg.meta) || 10)) - (Number(fichaCliente && fichaCliente.premiosUsados) || 0) : 0;
       const pedePremio = Boolean(fidCfg) && corpo.usarPremio === true && Number(fidCfg.premioCentavos) > 0 && premiosLivres > 0;
       const pedeCupom = Boolean(codigoCupom);
-      const pedeCb = usarCashback && cbCfg.ativo && saldoCashback(fichaCliente) > 0;
+      const pedeCb = usarCashback && (cbCfg.ativo || cbCfg.existe) && saldoCashback(fichaCliente) > 0;
       const juntos = (pedePremio ? 1 : 0) + (pedeCupom ? 1 : 0) + (pedeCb ? 1 : 0);
       const liberado = juntos === 2 && pedeCupom && pedeCb && cbCfg.acumularCupom;
       if (juntos > 1 && !liberado) {
@@ -632,7 +632,8 @@ async function criarPedidoSeguro(request, env) {
 
     // Cashback: usa o saldo que ainda vale, tirando de forma atômica (se o saldo mudou no meio, desfaz e avisa)
     let cashbackUsadoCentavos = 0;
-    if (usarCashback && totalCentavos > 0 && cfgCashback(mkt).ativo) {
+    // Loja que desligou o cashback: não dá mais, mas o saldo de quem já tinha continua valendo até acabar
+    if (usarCashback && totalCentavos > 0 && (cfgCashback(mkt).ativo || (cfgCashback(mkt).existe && saldoCashback(fichaCliente) > 0))) {
       if (!contaCliente) { await desfazerTudo(); throw new ErroPedido('Entre com a sua conta Google para usar o cashback.', 401); }
       if (!fichaDaConta(fichaCliente, contaCliente.uid)) { await desfazerTudo(); throw new ErroPedido('O cashback deste WhatsApp está em outra conta Google. Entre com ela ou desmarque "usar cashback".', 409); }
       if (tipoEntrega === 'entrega' && cfgCashback(mkt).conferirEndereco && saldoCashback(fichaCliente) > 0) {
@@ -886,7 +887,30 @@ function cfgCashback(m) {
   // conferirEndereco (auditoria M2, ligado por padrão): na entrega, o saldo só vale num endereço onde esse WhatsApp
   // já recebeu um pedido concluído. Impede que outra pessoa gaste o saldo só sabendo o número.
   // acumularCupom (20/12/2026, desligado por padrão): o dono deixa o cliente usar cupom + cashback no mesmo pedido
-  return { ativo: c.ativo === true && percentual > 0, percentual, validadeDias: inteiroEntre(c.validadeDias, 7, 365, 60), conferirEndereco: c.conferirEndereco !== false, codigoWhats: c.codigoWhats === true, acumularCupom: c.acumularCupom === true };
+  // ⏳ Validade (20/12/2026): 'dias' = vale X dias desde o último cashback ganho (o normal, como antes);
+  // 'nunca' = não expira (vale até gastar); 'data' = vale até uma data fixa (campanha), às 23:59 no fuso da loja.
+  const validadeData = RE_DIA.test(c.validadeData || '') ? c.validadeData : '';
+  const validadeModo = c.validadeModo === 'nunca' ? 'nunca' : c.validadeModo === 'data' && validadeData ? 'data' : 'dias';
+  // existe: a loja já teve cashback configurado. Desligado, ela para de DAR cashback, mas o saldo de quem tem continua valendo até acabar.
+  return { ativo: c.ativo === true && percentual > 0, percentual, validadeDias: inteiroEntre(c.validadeDias, 7, 365, 60), validadeModo, validadeData,
+    conferirEndereco: c.conferirEndereco !== false, codigoWhats: c.codigoWhats === true, acumularCupom: c.acumularCupom === true, existe: Boolean(m && m.cashback) };
+}
+// ⏳ Até quando vale o saldo depois de um cashback novo. Nunca encurta o prazo do saldo que o cliente já tem
+// (se o dono trocar a regra para uma mais curta, quem já tinha saldo fica com o prazo maior). null = não expira.
+function validadeDoCashback(cb, loja, ficha, agora = Date.now()) {
+  let nova;
+  if (cb.validadeModo === 'nunca') nova = null;
+  else if (cb.validadeModo === 'data') {
+    const fim = instanteNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', cb.validadeData, 23 * 60 + 59);
+    // Data da campanha já passou: o cashback novo vale os dias de sempre (não nasce vencido)
+    nova = fim > agora ? new Date(fim) : new Date(agora + cb.validadeDias * 86400000);
+  } else nova = new Date(agora + cb.validadeDias * 86400000);
+  if (nova && saldoCashback(ficha, agora) > 0) {
+    const atual = msDe(ficha.cashbackValidoAte);
+    // Saldo antigo sem vencimento (a loja era "não expira" e mudou): a partir deste cashback vale a regra nova, com o prazo inteiro
+    if (atual && atual > nova.getTime()) return new Date(atual);
+  }
+  return nova;
 }
 function cfgRastreio(m) {
   const r = (m && m.rastreio) || {};
@@ -1047,7 +1071,8 @@ function extraDaLoja(loja, m) {
   const hoje = diaDaLoja(loja);
   return {
     temCupons: Object.values(m.cupons || {}).some(x => x && x.ativo !== false && !(x.validoAte && hoje > x.validoAte)),
-    cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias, acumularCupom: cb.acumularCupom } : { ativo: false },
+    cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias, validadeModo: cb.validadeModo, validadeData: cb.validadeData, acumularCupom: cb.acumularCupom }
+      : { ativo: false, ...(cb.existe ? { soSaldo: true } : {}) },
     agendamento: ag.ativo ? { ativo: true, diasMax: ag.diasMax, intervaloMin: ag.intervaloMin, antecedenciaMin: ag.antecedenciaMin } : { ativo: false },
     rastreio: cfgRastreio(m)
   };
@@ -1368,7 +1393,7 @@ async function contaClienteApi(request, env) {
       const whatsapp = String(cad.whatsapp || '');
       const ficha = whatsapp ? await fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`) : null;
       const minha = ficha && ficha.contaUid === conta.uid;
-      const saldo = cb.ativo && minha ? saldoCashback(ficha) : 0;
+      const saldo = (cb.ativo || cb.existe) && minha ? saldoCashback(ficha) : 0;
       const lista = (await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteUid', conta.uid, 60).catch(() => []))
         .sort((a, b) => msDe(b.criadoEm) - msDe(a.criadoEm));
       const pedidos = lista.slice(0, 15).map(p => ({
@@ -1387,7 +1412,7 @@ async function contaClienteApi(request, env) {
       // 📋 Conta Google da equipe desta loja: a tela mostra o atalho para o painel (e que aqui os pedidos são de teste)
       const equipe = await ehEquipeDaLoja(fs, lojaId, await fs.ler(`lojas/${lojaId}`), conta.uid);
       return jsonResponse({ nome: cad.nome || conta.nome, email: conta.email, whatsapp: whatsapp || null, outraConta: Boolean(ficha && ficha.contaUid && !minha), ...(equipe ? { equipe: true } : {}),
-        cashback: { ativo: cb.ativo, percentual: cb.ativo ? cb.percentual : 0, saldoCentavos: saldo, validoAte: saldo && ficha.cashbackValidoAte ? String(ficha.cashbackValidoAte).slice(0, 10) : null },
+        cashback: { ativo: cb.ativo, ...(!cb.ativo && saldo ? { soSaldo: true } : {}), percentual: cb.ativo ? cb.percentual : 0, saldoCentavos: saldo, validoAte: saldo && ficha.cashbackValidoAte ? String(ficha.cashbackValidoAte).slice(0, 10) : null },
         pedidos, enderecos });
     }
     throw new ErroPedido('Ação inválida.');
@@ -1409,6 +1434,14 @@ async function consultarCashback(request, env, url) {
     const [m, f] = await Promise.all([fs.ler(`lojas/${lojaId}/segredos/marketing`), fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`)]);
     const cb = cfgCashback(m);
     // 👤 Sem conta Google não tem cashback (nem ganha nem usa): a vitrine mostra "Entre com o Google"
+    // Loja que desligou: só mostra o saldo que sobrou, para a conta dona dele (sem conta, não mostra nada)
+    if (!cb.ativo) {
+      if (!cb.existe || !(saldoCashback(f) > 0)) return jsonResponse({ ativo: false });
+      const conta = await contaDoCliente(request, env);
+      if (!conta || !fichaDaConta(f, conta.uid) || await ehEquipeDaLoja(fs, lojaId, await fs.ler(`lojas/${lojaId}`), conta.uid)) return jsonResponse({ ativo: false });
+      const s0 = saldoCashback(f);
+      return jsonResponse({ ativo: false, soSaldo: true, saldoCentavos: s0, validoAte: f.cashbackValidoAte ? String(f.cashbackValidoAte).slice(0, 10) : null });
+    }
     if (cb.ativo) {
       const conta = await contaDoCliente(request, env);
       if (!conta) return jsonResponse({ ativo: true, percentual: cb.percentual, precisaConta: true });
@@ -1456,7 +1489,14 @@ async function marketingDono(request, env) {
       if (corpo.secao === 'cashback') {
         const percentual = inteiroEntre(d.percentual, 0, 30, 0);
         if (d.ativo === true && percentual < 1) throw new ErroPedido('Escolha quanto o cliente ganha de volta (de 1% a 30%).');
-        await gravarCampo('cashback', { ativo: d.ativo === true, percentual, validadeDias: inteiroEntre(d.validadeDias, 7, 365, 60), conferirEndereco: d.conferirEndereco !== false, codigoWhats: d.codigoWhats === true, acumularCupom: d.acumularCupom === true });
+        const validadeModo = ['nunca', 'data'].includes(d.validadeModo) ? d.validadeModo : 'dias';
+        const validadeData = RE_DIA.test(String(d.validadeData || '')) ? String(d.validadeData) : '';
+        if (validadeModo === 'data') {
+          if (!validadeData) throw new ErroPedido('Escolha a data em que o saldo do cashback vence.');
+          const lojaV = await fs.ler(`lojas/${lojaId}`);
+          if (validadeData < diaDaLoja(lojaV)) throw new ErroPedido('A data de vencimento do cashback já passou. Escolha uma data de hoje em diante.');
+        }
+        await gravarCampo('cashback', { ativo: d.ativo === true, percentual, validadeDias: inteiroEntre(d.validadeDias, 7, 365, 60), conferirEndereco: d.conferirEndereco !== false, codigoWhats: d.codigoWhats === true, acumularCupom: d.acumularCupom === true, validadeModo, validadeData: validadeModo === 'data' ? validadeData : '' });
       } else if (corpo.secao === 'agendamento') {
         await gravarCampo('agendamento', {
           ativo: d.ativo === true, diasMax: inteiroEntre(d.diasMax, 0, 14, 3),
@@ -2521,7 +2561,7 @@ async function carimbarPedido(request, env) {
             const ficha = await fs.ler(caminhoCli);
             const vencido = Number(ficha && ficha.cashbackCentavos) > 0 && !saldoCashback(ficha);
             if (vencido) await fs.incrementar(caminhoCli, { cashbackCentavos: -Math.round(Number(ficha.cashbackCentavos)) });
-            await fs.incrementar(caminhoCli, { cashbackCentavos: cashbackGanhoCentavos }, { cashbackValidoAte: new Date(Date.now() + cb.validadeDias * 86400000) });
+            await fs.incrementar(caminhoCli, { cashbackCentavos: cashbackGanhoCentavos }, { cashbackValidoAte: validadeDoCashback(cb, loja, vencido ? null : ficha) });
             await fs.atualizar(caminho, { cashbackGanhoCentavos });
           }
         }
