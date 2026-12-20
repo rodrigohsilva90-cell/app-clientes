@@ -1764,6 +1764,7 @@ v259 — 20/12/2026 ~23:40 UTC (Claude Duet, o dono pediu "publicar tudo" depois
     botão na Central do caixa, sem o botão do turno no Modo Caixa (o portão do caixa fechado só avisa e deixa sair), Troco ao
     motoboy com caixa fechado só avisa, e a abertura automática depois do login não vale para o gerente. Ficou para o dono:
     fechar pela tela Caixas um turno esquecido aberto e reabrir um fechamento para recontar. Só a tela: o servidor não foi travado.
+    [Correção 20/12: o "Fechar de novo" da tela Caixas só aparece para turno reaberto; caixa esquecido só passou a ter botão na v260.]
   - 📈 Fluxo de caixa separado por caixa: um bloco por caixa/turno com subtotal e, no fim, "Fora do caixa (Pix, banco e contas)".
   - Regras do Firestore: nada muda. sw.js delivery-pro-v259 (juntado com a v258 no ar, Worker 266).
   - Testes: fluxo-caixa tela 16/16, motivos 4/4; todos os servidores da pasta testes de novo (0 falhas). Sem teste de tela do painel
@@ -1774,3 +1775,19 @@ v259 — 20/12/2026 ~23:40 UTC (Claude Duet, o dono pediu "publicar tudo" depois
   worker.js sha 6f8c8e236ba681ba7ecbc3977fd2a4a28c40ab78d6c7b5f1db88403bfe958573.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
   Voltar: Worker versão 266 (ac561c13-ff5a-4e64-946f-49a90006d3b8).
+
+v260 — 20/12/2026 ~23:45 UTC (Claude Duet, o dono pediu "Publicar o fechar caixa")
+  - 🔒 Caixa ao vivo: botão "Fechar CXn" em cada caixa aberto, para dono e gerente, a qualquer hora (não trava a operação).
+    Fechamento normal: contagem cega, PIN de quem fecha e, se não bater, o supervisor; acima de R$ 50 a regra da v257.
+    Gerente passa a ver o Caixa ao vivo (pela Central), sem a lista de alertas.
+  - ⏸ Aviso no topo do painel (dono e gerente) quando um caixa fica 1 hora sem venda nem lançamento, com o mesmo botão.
+  - Auditoria: o fechamento feito no lugar do operador fica marcado ("fechou no lugar de X, sem movimento havia N min") e
+    aparece nos alertas do Caixa ao vivo. Servidor: ação caixasParados (dono e gerente).
+  - Regras do Firestore: nada muda. sw.js delivery-pro-v260.
+  - Testes: caixa-parado 16/16; todos os servidores da pasta testes de novo (0 falhas); fluxo tela 16/16, motivos 4/4.
+    Não testado num celular, nem como fica a tela do operador quando outra pessoa fecha o caixa dele.
+  Antes de publicar: conferido no ar Worker 267 com sha 6f8c8e236ba681ba… = repositório (v259).
+  Publicado por PUT do script com keep_bindings, aplicando 26 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 268 (dd26be5c-36ad-4dce-9d99-bde286e6f7bf), worker.js sha d46c1c4b6972d626ed5414b0c9fa2ed8e3836d425dde4911af8b1f5b163b87d3.
+  Conferido no ar: sha = repositório, 9 bindings, crons 17 7 * * * e 7 12 * * *.
+  Voltar: Worker versão 267 (3d5eeb60-5adb-4d79-9581-09ee996099d2).
