@@ -450,6 +450,9 @@ body { background: var(--bg); color: var(--text); min-height: 100vh; }
 .vt-rodape { text-align: center; font-size: 12px; color: var(--text-muted); margin: -70px 0 90px; }
 .vt-rodape a { color: inherit; }
 .vt-rodape .vt-equipe { display: inline-block; margin-top: 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; font-weight: 600; }
+.vt-ent-loja { margin: 14px 0 0; text-align: center; font-size: 12.5px; color: var(--text-muted); }
+.vt-ent-loja a { color: var(--primary); font-weight: 800; }
+.lc-btn.vt-ent-btn { background: var(--primary); color: var(--primary-text); }
 .cad-aceite { align-items: flex-start !important; font-size: 14px; }
 .cad-aceite input { margin-top: 4px; }
 .selo-organico { text-align: center; font-size: 12px; color: var(--text-muted); margin: 14px 0 4px; }
