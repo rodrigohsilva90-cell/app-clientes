@@ -359,7 +359,7 @@ export async function iniciarBalcao(opcoes = {}) {
   if (ehDono) import('./avisos-celular.js').then(m => m.montarChipAviso(document.getElementById('status-aviso-cel'))).catch(err => console.error('aviso celular', err));
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
     endereco: () => abrirConfigEntrega(), horario: () => abrirConfigHorarios(), pix: () => abrirConfigPixLoja(),
-    aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
+    aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(), equipe: () => abrirEquipe(),
     caixa: () => showToast('Quem abre o caixa é o operador do balcão: cadastre a conta dele em 👥 Equipe e peça para ele entrar e abrir o turno.', 8000)
   });
   const abrirCaixaPdv = () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque });
