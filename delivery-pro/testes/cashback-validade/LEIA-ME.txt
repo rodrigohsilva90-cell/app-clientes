@@ -1,0 +1,13 @@
+Bloco 2: validade do cashback e saldo depois de desligar (20/12/2026, Claude Duet) - testes
+
+1) Servidor (Firestore de mentira, nada sai do computador): 23 casos
+   cd testes/cashback-validade
+   node montar-worker.mjs ../../worker/index.js ./w.mjs && node teste-servidor.mjs ./w.mjs
+2) Conta da tela de finalizar: testes/cashback-sem-somar/teste-conta-tela.mjs (11 casos, 1 novo: saldo de loja que desligou).
+
+O que é testado: "não expira" (saldo sem data), "X dias sem comprar" (como antes; configuração antiga sem modo continua
+assim), "data fixa" (23:59 no fuso da loja; data que já passou não faz o cashback nascer vencido); mudar a regra nunca
+encurta o prazo de quem já tem saldo, e saldo de quando era "não expira" ganha o prazo inteiro no cashback novo; loja que
+desligou: não dá cashback novo, mas a dona da conta vê e gasta o saldo (sem conta ou outra conta não vê); salvar a regra
+recusa data que já passou.
+NÃO testado num navegador de verdade nem num celular.

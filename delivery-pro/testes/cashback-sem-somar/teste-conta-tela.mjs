@@ -14,6 +14,7 @@ const contaCupomSrc = src.slice(iC, fC);
 const rodar = new Function('e', `${contaCupomSrc}
   let { retirada, freteAtual, usarPremio, descontoPremio, subtotalCentavos, cupomAtual, usarCb, saldoCb, extra } = e;
   const cashbackAtivo = () => Boolean(extra.cashback && extra.cashback.ativo);
+  const cashbackSoSaldo = () => Boolean(extra.cashback && !extra.cashback.ativo && extra.cashback.soSaldo);
   let premioAplicado = 0, descontoCupom = 0, descontoCb = 0, avisoCupom = '', totalAtual = 0;
   ${trecho}
   return { premioAplicado, descontoCupom, descontoCb, totalAtual, nome: melhor.nome, avisoCupom };`);
@@ -40,6 +41,8 @@ r = rodar({ ...base, usarPremio: true, descontoPremio: 1500, cupomAtual: DEZ, us
 conferir('liberado: prêmio R$ 15 ainda ganha de cupom + cashback (R$ 8)', r.premioAplicado === 1500 && !r.descontoCupom && !r.descontoCb, JSON.stringify(r));
 r = rodar({ ...base, cupomAtual: DEZ, usarCb: true, saldoCb: 5000, extra: { cashback: { ativo: false } } });
 conferir('loja sem cashback: só o cupom', r.descontoCupom === 300 && !r.descontoCb, JSON.stringify(r));
+r = rodar({ ...base, usarCb: true, saldoCb: 800, extra: { cashback: { ativo: false, soSaldo: true } } });
+conferir('loja desligou o cashback: o saldo que sobrou ainda desconta (só os produtos)', r.descontoCb === 800 && r.totalAtual === 2900, JSON.stringify(r));
 r = rodar(base);
 conferir('sem nada: total = produtos + entrega', r.totalAtual === 3700 && !r.premioAplicado && !r.descontoCupom && !r.descontoCb, JSON.stringify(r));
 console.log(`\n${ok} de ${ok + falhas} ok`);

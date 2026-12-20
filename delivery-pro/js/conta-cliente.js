@@ -139,7 +139,10 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
     return;
   }
   const cb = r.cashback || {};
-  const saldoHtml = !cb.ativo ? '' : r.outraConta
+  // Loja que desligou o cashback: mostra só o saldo que sobrou (vale até acabar)
+  const soSaldoHtml = cb.soSaldo && cb.saldoCentavos > 0
+    ? `<div class="cc-saldo">💸 <span>Seu cashback: <strong>${formatarCentavos(cb.saldoCentavos)}</strong>${cb.validoAte ? ` <small>(vale até ${esc(cb.validoAte.slice(8, 10))}/${esc(cb.validoAte.slice(5, 7))})</small>` : ''}<small>Esta loja não dá mais cashback, mas o seu saldo vale até acabar.</small></span></div>` : '';
+  const saldoHtml = !cb.ativo ? soSaldoHtml : r.outraConta
     ? `<div class="cc-saldo cc-aviso">💸 O cashback do WhatsApp ${esc(r.whatsapp || '')} está em outra conta Google. Entre com ela para usar.</div>`
     : `<div class="cc-saldo">💸 <span>Seu cashback: <strong>${formatarCentavos(cb.saldoCentavos || 0)}</strong>${cb.validoAte ? ` <small>(vale até ${esc(cb.validoAte.slice(8, 10))}/${esc(cb.validoAte.slice(5, 7))})</small>` : ''}<small>Esta loja devolve ${esc(cb.percentual)}% de cada pedido.</small></span></div>`;
   const pedidos = Array.isArray(r.pedidos) ? r.pedidos : [];
