@@ -4823,6 +4823,102 @@ async function muralApi(request, env) {
   }
 }
 
+// ---------- 📈 Fluxo de caixa do dia, lançamento por lançamento (pedido do dono, 20/12/2026) ----------
+// Só lê (nada é editado nem apagado aqui). Fontes, sem contar nada duas vezes:
+//  - vendas: fechamentos selados do dia (dia do caixa = dia em que abriu), por meio (Pix, cartão, dinheiro, apps, outros);
+//  - sobra/falta do fechamento (contado − esperado), separadas, com a justificativa e quem autorizou;
+//  - lançamentos da gaveta (turnos do dia, abertos ou fechados): despesa, sangria, suprimento, troco e acerto do motoboy,
+//    transferência entre caixas, pagamento da equipe em dinheiro;
+//  - pagamentos fora da gaveta (Pix/banco: equipePagamentos sem turno) e contas pagas que não saíram da gaveta.
+// Quem vê o quê (escolha do dono, 20/12/2026): o gerente vê só o caixa e os motoboys; pagamento da equipe
+// (garçom, balcão, cozinha) e contas pagas só o dono. O gerente recebe só quantos lançamentos ficaram de fora.
+function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos = [], contas = [], dono = false }) {
+  const n = (v) => Math.round(Number(v) || 0);
+  const diaDe = (ms) => diaDaLoja(loja, new Date(ms));
+  const nomeCx = (t) => (t && t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja');
+  const linhas = [];
+  let soDono = 0;
+  const add = (l) => { if (n(l.valorCentavos) > 0) linhas.push({ ...l, valorCentavos: n(l.valorCentavos) }); };
+  const meioMov = (m) => (m.pagoComo === 'pix' || m.origem === 'conta_pix' ? 'pix' : 'dinheiro');
+  // Vendas e sobra/falta (só fechamentos selados; reaberto não conta)
+  const fechs = fechamentos.filter(f => f.status !== 'reaberto' && diaDe(n(f.abertoEmMs) || n(f.fechadoEmMs)) === dia);
+  for (const f of fechs) {
+    const cx = `${nomeCx(f)}${f.numeroTurno ? ` (turno ${f.numeroTurno})` : ''}`;
+    const base = { emMs: n(f.fechadoEmMs), caixa: cx, quem: textoLimpo(f.fechadoPorNome || f.fechou || '', 40) || null, origemTipo: 'fechamento', origemId: f.id || null };
+    const cn = f.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
+    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas no Pix · ${cx}`, meio: 'pix', valorCentavos: n(on.pix) + n(pr.pix) });
+    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas no cartão · ${cx}`, meio: 'cartao', valorCentavos: n(on.cartao) + n(pr.cartao) });
+    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas em dinheiro · ${cx}`, meio: 'dinheiro', valorCentavos: n(pr.dinheiro) });
+    if (cn.apps && typeof cn.apps === 'object') for (const [app, v] of Object.entries(cn.apps)) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas pelo ${textoLimpo(app, 30) || 'app'} · ${cx}`, meio: 'app', valorCentavos: v });
+    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Outras formas · ${cx}`, meio: 'outro', valorCentavos: n(pr.outros) });
+    const dif = n(f.diferencaCentavos);
+    if (dif) add({ ...base, tipo: 'ajuste', sinal: dif > 0 ? 1 : -1, categoria: dif > 0 ? 'Sobra no caixa' : 'Falta no caixa', meio: 'dinheiro', valorCentavos: Math.abs(dif),
+      oque: `${dif > 0 ? 'Sobrou' : 'Faltou'} na gaveta ao fechar · ${cx}`, motivo: f.justificativa ? textoLimpo(f.justificativa, 140) : null,
+      autorizou: f.supervisorGerenteNome ? `PIN do gerente ${textoLimpo(f.supervisorGerenteNome, 40)}` : f.diferencaAutorizadaPor ? textoLimpo(String(f.diferencaAutorizadaPor), 40) : null,
+      dentroTolerancia: Boolean(f.dentroTolerancia), contagemTrocada: Boolean(f.contagemMudou) });
+  }
+  // Lançamentos da gaveta
+  const TIPOS = {
+    despesa: (m) => ({ tipo: 'saida', categoria: 'Despesa do caixa', meio: meioMov(m) }),
+    sangria: () => ({ tipo: 'interno', categoria: 'Sangria (gaveta → cofre)', meio: 'dinheiro' }),
+    suprimento: () => ({ tipo: 'interno', categoria: 'Suprimento (reforço de troco)', meio: 'dinheiro' }),
+    troco_motoboy: () => ({ tipo: 'interno', categoria: 'Troco ao motoboy', meio: 'dinheiro' }),
+    troco_motoboy_volta: () => ({ tipo: 'interno', categoria: 'Troco devolvido pelo motoboy', meio: 'dinheiro' }),
+    entrada_motoboy: () => ({ tipo: 'interno', categoria: 'Dinheiro das entregas (motoboy)', meio: 'dinheiro' }),
+    saida_motoboy: () => ({ tipo: 'saida', categoria: 'Pagamento do motoboy', meio: 'dinheiro' }),
+    transferencia_entrada: () => ({ tipo: 'interno', categoria: 'Veio de outro caixa', meio: 'dinheiro' }),
+    transferencia_saida: () => ({ tipo: 'interno', categoria: 'Foi para outro caixa', meio: 'dinheiro' }),
+    pagamento_equipe: (m) => ({ tipo: 'saida', categoria: m.tipoPessoa === 'motoboy' ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: 'dinheiro', soDono: m.tipoPessoa !== 'motoboy' })
+  };
+  for (const t of turnos) {
+    if (diaDe(msDe(t.abertoEm)) !== dia) continue;
+    const cx = `${nomeCx(t)}${t.numeroTurno ? ` (turno ${t.numeroTurno})` : ''}`;
+    for (const m of Array.isArray(t.movimentos) ? t.movimentos : []) {
+      const f = TIPOS[m && m.tipo];
+      if (!f) continue;
+      const c = f(m);
+      if (c.soDono && !dono) { soDono++; continue; }
+      add({ ...c, soDono: undefined, emMs: msDe(m.em) || msDe(t.abertoEm), caixa: cx, oque: textoLimpo(m.descricao, 80) || c.categoria, valorCentavos: m.valorCentavos,
+        quem: textoLimpo(m.motoboyNome || '', 40) || null, origemTipo: m.acertoId ? 'acerto' : 'turno', origemId: m.acertoId || t.id || null,
+        ...(m.tipo === 'troco_motoboy' && m.status === 'em_transito' ? { situacao: 'na rua' } : {}) });
+    }
+  }
+  // Pagamentos fora da gaveta (os com turno já entraram acima, como lançamento da gaveta)
+  for (const p of pagamentos) {
+    if (p.turnoId || diaDe(msDe(p.em)) !== dia) continue;
+    const moto = p.tipo === 'motoboy';
+    if (!moto && !dono) { soDono++; continue; }
+    add({ tipo: 'saida', categoria: moto ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: p.pagoComo === 'pix' ? 'pix' : p.pagoComo === 'dinheiro' ? 'dinheiro' : 'outro',
+      oque: `${moto ? 'Motoboy' : 'Equipe'}: ${textoLimpo(p.nome, 40) || 'sem nome'}${p.vale ? ' (vale)' : ''}`, valorCentavos: p.valorCentavos, emMs: msDe(p.em),
+      quem: textoLimpo(p.porNome || '', 40) || null, origemTipo: p.acertoId ? 'acerto' : 'pagamento', origemId: p.acertoId || p.id || null });
+  }
+  // Contas pagas que não saíram da gaveta (as da gaveta já são despesa do caixa)
+  for (const c of contas) {
+    if (c.status !== 'paga' || c.pagaEm !== dia || c.pagoDe === 'gaveta') continue;
+    if (!dono) { soDono++; continue; }
+    const forma = String(c.formaPagamento || '').toLowerCase();
+    add({ tipo: 'saida', categoria: textoLimpo(c.categoria, 40) || 'Conta paga', oque: `Conta: ${textoLimpo(c.descricao, 80) || 'sem descrição'}${c.fornecedor ? ` · ${textoLimpo(c.fornecedor, 40)}` : ''}`,
+      meio: /pix/.test(forma) ? 'pix' : /cart/.test(forma) ? 'cartao' : c.pagoDe === 'cofre' ? 'dinheiro' : 'banco', valorCentavos: c.pagaValorCentavos || c.valorCentavos,
+      emMs: msDe(c.pagaRegistradaEm || c.atualizadoEm) || null, origemTipo: 'conta', origemId: c.id || null });
+  }
+  linhas.sort((a, b) => (a.emMs || 0) - (b.emMs || 0));
+  // Possível lançamento em dobro: mesmo valor no mesmo dia em saídas de fontes diferentes (só aviso, nada é bloqueado)
+  const saidas = linhas.filter(l => l.tipo === 'saida' || (l.tipo === 'ajuste' && l.sinal < 0));
+  for (const l of saidas) {
+    const par = saidas.find(o => o !== l && o.valorCentavos === l.valorCentavos && (o.origemTipo !== l.origemTipo || o.categoria !== l.categoria) && !(l.origemId && o.origemId === l.origemId));
+    if (par) l.possivelDobro = `Mesmo valor em "${par.categoria}"${par.caixa ? ` (${par.caixa})` : ''}. Confira se não é a mesma saída lançada duas vezes.`;
+  }
+  const soma = (f) => linhas.filter(f).reduce((a, l) => a + l.valorCentavos, 0);
+  const totais = {
+    entradas: soma(l => l.tipo === 'entrada'), saidas: soma(l => l.tipo === 'saida'),
+    sobras: soma(l => l.tipo === 'ajuste' && l.sinal > 0), faltas: soma(l => l.tipo === 'ajuste' && l.sinal < 0),
+    porMeio: ['pix', 'cartao', 'dinheiro', 'app', 'banco', 'outro'].reduce((o, m) => { o[m] = { entradas: soma(l => l.meio === m && l.tipo === 'entrada'), saidas: soma(l => l.meio === m && l.tipo === 'saida') }; return o; }, {})
+  };
+  totais.saldo = totais.entradas - totais.saidas + totais.sobras - totais.faltas;
+  const abertos = turnos.filter(t => t.status === 'aberto' && diaDe(msDe(t.abertoEm)) === dia).length;
+  return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
+}
+
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -4836,7 +4932,7 @@ async function pdvApi(request, env) {
     // Plano: quantos caixas a loja pode usar; auditoria só no Pro
     const lojaPlano = await fs.ler(base);
     const limCaixas = limitesLoja(lojaPlano).caixas || 1;
-    if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes')) throw new ErroPedido(MSG_PRO, 403);
+    if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes' || acao === 'fluxoDia')) throw new ErroPedido(MSG_PRO, 403);
 
     // ---------- Terminal: na primeira vez cria o Caixa 01 (com gaveta). Cada aparelho guarda o seu ID. ----------
     if (acao === 'terminal') {
@@ -5505,6 +5601,23 @@ async function pdvApi(request, env) {
       await fs.atualizar(caminho, { devolucaoCartao });
       await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CARTAO', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago } });
       return jsonResponse({ ok: true, valorCentavos: valor });
+    }
+
+    if (acao === 'fluxoDia') {
+      if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente veem o fluxo de caixa.', 403);
+      const loja = lojaPlano || {};
+      const fuso = loja.fusoHorario || 'America/Sao_Paulo';
+      const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(corpo.dia || '')) ? String(corpo.dia) : diaDaLoja(loja);
+      const ini = instanteNoFuso(fuso, dia, 0), fim = ini + 24 * 3600000;
+      if (!Number.isFinite(ini) || ini > Date.now() + 86400000) throw new ErroPedido('Dia inválido.');
+      const dono = papel === 'dono';
+      const [turnos, fechamentos, pagamentos, contas] = await Promise.all([
+        fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
+        fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', ini, fim + 3 * 86400000, 300).catch(() => []),
+        fs.consultarEntre(base, 'equipePagamentos', 'em', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
+        dono ? fs.consultarIgual(base, 'contas_pagar', 'pagaEm', dia, 300).catch(() => []) : Promise.resolve([])
+      ]);
+      return jsonResponse({ ...montarFluxoDia({ dia, loja, turnos, fechamentos, pagamentos, contas, dono }), hoje: diaDaLoja(loja), dono });
     }
 
     if (acao === 'dinheiro') {
