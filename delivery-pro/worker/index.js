@@ -1447,6 +1447,12 @@ async function minhasLojasApi(request, env) {
     return jsonResponse({ erro: 'Não foi possível ver as suas lojas agora.' }, 500);
   }
 }
+async function acessosDaConta(fs, env, uid) {
+  const master = String(env.MASTER_UIDS || '').split(',').map(x => x.trim()).filter(Boolean).includes(uid);
+  const [perfil, acesso] = await Promise.all([fs.ler(`usuarios/${uid}`).catch(() => null), fs.ler(`acessosEquipe/${uid}`).catch(() => null)]);
+  const lojas = (perfil || acesso) ? await lojasDaPessoa(fs, uid, perfil).catch(() => []) : [];
+  return { master, lojas: lojas.filter(l => l.ativo).slice(0, 20).map(({ slug, nome, papel, tela }) => ({ slug, nome, papel, tela })) };
+}
 const MSG_INTERNO_CB = 'Você é da equipe desta loja: pedido feito com a sua conta aqui não ganha nem usa cashback. Desmarque "usar cashback". Em outras lojas vale normal.';
 const MSG_INTERNO_CUPOM = 'O cupom de primeira compra não vale para o dono e a equipe da própria loja.';
 
@@ -1466,6 +1472,9 @@ async function contaClienteApi(request, env) {
     }
     // 🪪 Carteirinha (20/12/2026): cashback, carimbos e agendados em todas as lojas onde a conta já pediu
     if (corpo.acao === 'carteirinha') return jsonResponse({ lojas: await carteirinhaDaConta(fs, conta.uid) });
+    // 🧑‍💼 Acessos de trabalho desta conta Google (20/12/2026): Painel Master e as lojas onde ela é dono/equipe/motoboy.
+    // Conta só de cliente (sem perfil e sem lista de acessos) não varre as lojas.
+    if (corpo.acao === 'acessos') return jsonResponse(await acessosDaConta(fs, env, conta.uid));
     const lojaId = await lojaPeloSlug(fs, corpo.slug);
     const caminho = `lojas/${lojaId}/contasClientes/${conta.uid}`;
     const cad = (await fs.ler(caminho)) || {};

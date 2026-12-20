@@ -3,8 +3,8 @@
 // Usa uma instância SEPARADA do Firebase ("cliente"): assim o login do cliente não troca o login da equipe
 // (painel, caixa, motoboy) que estiver aberto no mesmo aparelho, e vice-versa.
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { FIREBASE_CONFIG, formatarCentavos, esc, showToast } from './config.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged, updateCurrentUser } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { FIREBASE_CONFIG, formatarCentavos, esc, showToast, auth as authEquipe } from './config.js';
 
 // Ícone "G" do Google (cópia do de cadastro.js, para não carregar a tela de cadastro na vitrine)
 const ICONE_GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true" width="20" height="20"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
@@ -52,6 +52,44 @@ export async function enderecosConta(acao = 'enderecos', extra = {}) {
     if (!resp.ok) { if (acao !== 'enderecos') showToast(r.erro || 'Não foi possível salvar o endereço agora.'); return null; }
     return Array.isArray(r.enderecos) ? r.enderecos : [];
   } catch (_) { return null; }
+}
+
+// 🧑‍💼 Acessos de trabalho da conta Google (20/12/2026): Painel Master e as lojas onde ela é dono, equipe ou motoboy.
+// Devolve { master, lojas: [{slug, nome, papel, tela}] } (guardado 10 min nesta aba) ou null sem conta/sem internet.
+const NOME_PAPEL_TRAB = { dono: 'Dono', balcao: 'Balcão', cozinha: 'Cozinha', garcom: 'Garçom', entregador: 'Motoboy' };
+const ROTULO_TELA = { painel: '📋 Painel', motoboy: '🛵 App do motoboy', garcom: '🍽 Mesas' };
+export async function acessosConta() {
+  const u = contaAtual();
+  if (!u) return null;
+  const chave = `dp_acessos_${u.uid}`;
+  try { const g = JSON.parse(sessionStorage.getItem(chave) || 'null'); if (g && Date.now() - g.em < 600000) return g.d; } catch (_) {}
+  try {
+    const resp = await fetch('/api/conta', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await cabecalhoConta()) }, body: JSON.stringify({ acao: 'acessos' }) });
+    if (!resp.ok) return null;
+    const r = await resp.json().catch(() => null);
+    if (!r) return null;
+    const d = { master: r.master === true, lojas: (Array.isArray(r.lojas) ? r.lojas : []).filter(l => l && /^[a-z0-9-]{2,40}$/.test(String(l.slug || ''))) };
+    try { sessionStorage.setItem(chave, JSON.stringify({ em: Date.now(), d })); } catch (_) {}
+    return d;
+  } catch (_) { return null; }
+}
+// Endereço e texto de cada acesso (o primeiro da lista é o "principal")
+export function linksTrabalho(a) {
+  if (!a) return [];
+  const l = [];
+  if (a.master) l.push({ href: '/master', texto: '🛡️ Painel Master', sub: 'Todas as lojas' });
+  for (const x of a.lojas) l.push({ href: `/${x.slug}/${['motoboy', 'garcom'].includes(x.tela) ? x.tela : 'painel'}`, texto: `${ROTULO_TELA[x.tela] || ROTULO_TELA.painel} · ${x.nome}`, sub: NOME_PAPEL_TRAB[x.papel] || '' });
+  return l;
+}
+// Abre a tela de trabalho já com a mesma conta Google (passa o login de cliente para o login da equipe)
+export async function irParaTrabalho(href) {
+  const u = contaAtual();
+  try { if (u && (!authEquipe.currentUser || authEquipe.currentUser.uid !== u.uid)) await updateCurrentUser(authEquipe, u); } catch (_) {}
+  location.href = href;
+}
+// Liga os <a data-trab> de um pedaço da tela ao irParaTrabalho
+export function ligarLinksTrabalho(raiz) {
+  raiz.querySelectorAll('a[data-trab]').forEach(a => { a.onclick = (ev) => { ev.preventDefault(); irParaTrabalho(a.getAttribute('href')); }; });
 }
 
 // Abre a janela do Google. Devolve a conta, ou null se a pessoa fechou a janela.
@@ -230,6 +268,7 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
       <span><b>${esc(dataDM(pedidos[0].em || ''))}</b><small>último pedido</small></span></div>` : '';
   let daConta = (await enderecosConta()) || [];
   corpo.innerHTML = `
+    <div id="cc-acessos"></div>
     ${saldoHtml}
     ${stats}
     <button type="button" class="cc-cta" id="cc-novo">🛒 Fazer um novo pedido</button>
@@ -247,8 +286,20 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
     <div id="cc-enderecos"></div>
     ${!daConta.length && enderecos.length ? `<h4 class="cc-tit">📍 Endereços dos seus pedidos aqui</h4><ul class="cc-end">${enderecos.map(e => `<li><i aria-hidden="true">${iconeEnd(e.apelido)}</i><span>${e.apelido ? `<b>${esc(e.apelido)}</b>` : ''}<span>${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</span></span></li>`).join('')}</ul>
       <small class="gc-dica">Para usar em outro aparelho, deixe marcado "Guardar este endereço na minha conta Google" ao finalizar o pedido.</small>` : ''}
-    ${r.equipe ? `<div class="cc-equipe"><a class="btn-outline-sm cc-painel" href="/${encodeURIComponent(slug)}/painel">📋 Ir para o painel da loja</a><small class="gc-dica">Você é da equipe desta loja: aqui seus pedidos são de teste e não ganham cashback.</small></div>` : ''}
+    ${r.equipe ? `<div class="cc-equipe"><a class="btn-outline-sm cc-painel" data-trab href="/${encodeURIComponent(slug)}/painel">📋 Ir para o painel da loja</a><small class="gc-dica">Você é da equipe desta loja: aqui seus pedidos são de teste e não ganham cashback.</small></div>` : ''}
     <button type="button" class="cc-sair" id="cc-sair">Sair da conta</button>`;
+  ligarLinksTrabalho(corpo);
+  // 🧑‍💼 Seus acessos de trabalho (Master, painel das lojas): aparece no alto quando a conta tem algum
+  acessosConta().then(a => {
+    const box = corpo.querySelector('#cc-acessos');
+    const links = linksTrabalho(a);
+    if (!box || !links.length) return;
+    box.innerHTML = `<div class="cc-acessos"><h4 class="cc-tit">🧑‍💼 Seus acessos de trabalho</h4>
+      ${links.map(x => `<a class="cc-acesso" data-trab href="${esc(x.href)}"><span><b>${esc(x.texto)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span><i aria-hidden="true">›</i></a>`).join('')}</div>`;
+    ligarLinksTrabalho(box);
+    // O atalho da loja aberta já está na lista: o quadro "Ir para o painel" do fim fica só com a dica
+    const eq = corpo.querySelector('.cc-equipe .cc-painel'); if (eq) eq.remove();
+  });
   corpo.querySelector('#cc-novo').onclick = () => {
     fechar();
     if (!new RegExp(`^/${slug}/?$`).test(location.pathname)) { location.href = `/${encodeURIComponent(slug)}`; return; }

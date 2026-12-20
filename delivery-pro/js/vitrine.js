@@ -14,7 +14,7 @@ let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
 import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js';
 import { iniciarRastreio, rastrear, rastreioLigado } from './rastreio.js';
-import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta, enderecosConta } from './conta-cliente.js';
+import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta, enderecosConta, acessosConta, linksTrabalho, ligarLinksTrabalho } from './conta-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
@@ -195,7 +195,7 @@ export async function iniciarVitrine() {
     ${loja.avisoTopo ? `<div class="vt-aviso-topo">${esc(String(loja.avisoTopo).slice(0, 80))}</div>` : ''}
     <section class="vt-capa" style="${banner ? `background-image:url('${banner}');` : ''}"></section>
     <div class="vt-loja vt2-loja">
-      ${mesaQr ? '' : '<button type="button" class="cc-btn" id="vt-conta" aria-label="Entrar com a conta Google"></button>'}
+      ${mesaQr ? '' : '<div class="cc-topo"><button type="button" class="cc-btn" id="vt-conta" aria-label="Entrar com a conta Google"></button><a class="cc-trab" id="vt-trab" data-trab hidden></a></div>'}
       <div class="vt-logo">${logo ? `<img src="${logo}" alt="" />` : `<span>${iniciais}</span>`}</div>
       <div class="vt-loja-info">
         <h1>${esc(loja.nome)}</h1>
@@ -291,6 +291,25 @@ export async function iniciarVitrine() {
       btnConta.title = u ? 'Minha conta: pedidos, endereços e cashback' : 'Entrar com a conta Google';
       btnConta.setAttribute('aria-label', u ? 'Minha conta' : 'Entrar com a conta Google');
       if (u) carregarEnderecosDaConta(loja); else { enderecosDaConta = null; desenharEntregarEm(loja); }
+      // 🧑‍💼 Conta com acesso de trabalho (Master, dono, equipe, motoboy): atalho para o painel ao lado da conta
+      const trab = root.querySelector('#vt-trab');
+      if (trab) {
+        trab.hidden = true;
+        if (u) acessosConta().then(a => {
+          if (contaAtual() !== u) return;
+          const links = linksTrabalho(a);
+          if (!links.length) return;
+          // Prefere a loja aberta agora; senão o primeiro (Master ou a primeira loja)
+          const aqui = links.find(x => x.href.startsWith(`/${AppState.slug}/`));
+          const alvo = aqui || links[0];
+          trab.href = links.length > 1 && !aqui && !a.master ? '#' : alvo.href;
+          trab.textContent = alvo.href === '/master' ? '🛡️ Master' : alvo.href.endsWith('/motoboy') ? '🛵 App do motoboy' : alvo.href.endsWith('/garcom') ? '🍽 Mesas' : '📋 Ir para o painel';
+          trab.title = alvo.texto;
+          trab.hidden = false;
+          if (trab.getAttribute('href') === '#') { trab.textContent = '🧑‍💼 Meus painéis'; trab.onclick = (ev) => { ev.preventDefault(); abrirMinhaConta(AppState.slug); }; }
+          else ligarLinksTrabalho(trab.parentNode);
+        });
+      }
     });
     window.removeEventListener('enderecos-conta', aoMudarEnderecos);
     aoMudarEnderecos = (ev) => { enderecosDaConta = Array.isArray(ev.detail) ? ev.detail : enderecosDaConta; desenharEntregarEm(loja); };
