@@ -4869,3 +4869,16 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .fd-lista .fd-pend { background: #fef3c7; color: #92400e; }
 #cc-carteirinha h4 { margin: 6px 0 4px; } #cc-carteirinha .cc-cart li { background: var(--surface); }
 .cc-corpo h4 small { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+/* 🏧 Em qual caixa o motoboy entrega o dinheiro (20/12/2026) */
+.mb-cx-janela { max-width: 420px; width: 100%; margin: 0; }
+.mb-cx-lista, .ac-cx-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 10px 0; }
+.mb-cx-op, .ac-cx-op { display: grid; gap: 2px; min-height: 64px; padding: 10px 12px; border: 2px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 17px; cursor: pointer; text-align: center; }
+.mb-cx-op small, .ac-cx-op small { color: var(--text-muted); font-size: 13px; }
+.mb-cx-op:hover, .ac-cx-op:hover { border-color: var(--primary); }
+.ac-cx-op.ativo { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--surface)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 30%, transparent); }
+.ac-cx-op { min-height: 52px; font-size: 15px; }
+.ac-caixa { margin: 8px 0; }
+.ac-cx-perg { display: block; margin-bottom: 2px; }
+.mb-cx-escolhido { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--primary) 10%, transparent); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mb-cx-escolhido .mb-link { flex: none; }
+.mb-ult-acerto { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(22,163,74,.1); font-size: 14px; }

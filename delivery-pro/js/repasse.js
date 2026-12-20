@@ -17,7 +17,7 @@ async function api(corpo) {
   const doCaixa = CTX && CTX.turnoId ? { terminalId: CTX.terminalId, turnoId: CTX.turnoId } : {};
   const r = await fetch('/api/acertos', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...doCaixa, ...corpo }) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar.');
+  if (!r.ok) { const err = new Error(d.erro || 'Não foi possível carregar.'); err.dados = d; throw err; }
   return d;
 }
 
@@ -244,11 +244,11 @@ export function montarAcertos(raiz, ctx = null) {
       b.onclick = () => { const ov = raiz.closest('.gc-overlay'); if (ov) ov.remove(); abrirEquipeAPagar(ctx, 'motoboy', { pagarId: b.dataset.pagarGuardado }); };
     });
     corpo.querySelectorAll('[data-confirmar]').forEach(b => {
-      b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.confirmar), d.caixaAberto, turnos);
+      b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.confirmar), d.caixaAberto, turnos, { caixas: d.caixasAbertos });
     });
     // 🕰 Corridas com mais de 45 dias sem acerto: incluir neste acerto (com PIN no confirmar) ou marcar como pagas por fora
     corpo.querySelectorAll('[data-antigas-incluir]').forEach(b => {
-      b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.antigasIncluir), d.caixaAberto, turnos, { incluirAntigas: true });
+      b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.antigasIncluir), d.caixaAberto, turnos, { incluirAntigas: true, caixas: d.caixasAbertos });
     });
     corpo.querySelectorAll('[data-antigas-fora]').forEach(b => {
       b.onclick = async () => {
@@ -282,7 +282,7 @@ export function montarAcertos(raiz, ctx = null) {
     const an = e.antigas && e.antigas.qtd ? e.antigas : null;
     return `
       <div class="cl-item ac-motoboy">
-        <div class="cl-topo"><div><strong>🛵 ${esc(e.nome)}</strong><small>${e.status === 'aguardando_acerto' ? '🧾 Encerrou o turno: faça o acerto' : e.emRota ? `🟢 Na rua agora (${e.emRota} na bag)` : e.corridas.length ? '🟢 Turno aberto' : '⚪ Sem corridas para acertar'}</small></div>
+        <div class="cl-topo"><div><strong>🛵 ${esc(e.nome)}</strong><small>${e.status === 'aguardando_acerto' ? `🧾 Encerrou o turno: faça o acerto${e.caixaEscolhido && e.caixaEscolhido.nome ? ` · 🏧 vai entregar no ${esc(e.caixaEscolhido.nome)}` : ''}` : e.emRota ? `🟢 Na rua agora (${e.emRota} na bag)` : e.corridas.length ? '🟢 Turno aberto' : '⚪ Sem corridas para acertar'}</small></div>
           <strong>${e.entregas} entrega(s)</strong></div>
         ${e.aPagarCentavos > 0 ? `<div class="ac-guardado"><span>💰 Guardado para pagar a ele: <strong>${formatarCentavos(e.aPagarCentavos)}</strong><small>Já acertado: falta a loja pagar${e.freqPagamento ? ` (recebe ${FREQ_NOME[e.freqPagamento] || ''})` : ''}.</small></span>
           <button class="btn-primary" type="button" data-pagar-guardado="${esc(e.uid)}">Pagar agora</button></div>` : ''}
@@ -344,13 +344,13 @@ export function montarAcertos(raiz, ctx = null) {
     corpo.innerHTML = `
       <p class="gc-dica">${lista.length} acerto(s) · custo total com motoboys: <strong>${formatarCentavos(total)}</strong></p>
       <button class="btn-outline-sm" type="button" data-csv>⬇ Baixar planilha (Excel)</button>
-      ${lista.map(x => `<div class="mb-bag-linha"><span>${x.confirmadoEm ? new Date(x.confirmadoEm).toLocaleDateString('pt-BR') : ''} · ${esc(x.nome)} · ${x.entregas} entrega(s)${x.pagoComo ? ` · pago em ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}` : ''}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''}</span><span>${formatarCentavos(x.receberCentavos)}</span></div>`).join('') || '<p class="gc-dica">Nenhum acerto ainda.</p>'}`;
+      ${lista.map(x => `<div class="mb-bag-linha"><span>${x.confirmadoEm ? new Date(x.confirmadoEm).toLocaleDateString('pt-BR') : ''} · ${esc(x.nome)} · ${x.entregas} entrega(s)${x.pagoComo ? ` · pago em ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}` : ''}${x.caixaNome ? ` · 🏧 ${esc(x.caixaNome)}${x.caixaDiferente ? ' ⚠️ (ele tinha dito outro caixa)' : ''}` : ''}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''}</span><span>${formatarCentavos(x.receberCentavos)}</span></div>`).join('') || '<p class="gc-dica">Nenhum acerto ainda.</p>'}`;
     corpo.querySelector('[data-csv]').onclick = () => {
       const pf = (x, f) => (x.porForma && x.porForma[f] ? x.porForma[f].centavos : 0);
-      const linhas = [['data', 'motoboy', 'entregas', 'vendido', 'pago_no_site', 'dinheiro', 'maquininha', 'pix_pendente', 'diaria', 'corridas', 'bonus', 'ganho_motoboy', 'troco_inicial', 'saldo', 'pago_como']]
+      const linhas = [['data', 'motoboy', 'entregas', 'vendido', 'pago_no_site', 'dinheiro', 'maquininha', 'pix_pendente', 'diaria', 'corridas', 'bonus', 'ganho_motoboy', 'troco_inicial', 'saldo', 'pago_como', 'caixa']]
         .concat(lista.map(x => [x.confirmadoEm ? new Date(x.confirmadoEm).toLocaleString('pt-BR') : '', x.nome, x.entregas,
           reais(x.vendidoCentavos), reais(pf(x, 'online')), reais(x.dinheiroRecebidoCentavos), reais(x.cartaoCentavos), reais(pf(x, 'pix_pendente')),
-          reais(x.diariaCentavos), reais(x.somaCorridasCentavos), reais(x.bonusCentavos), reais(x.receberCentavos), reais(x.fundoTrocoCentavos), reais(x.saldoCentavos), x.pagoComo || '']
+          reais(x.diariaCentavos), reais(x.somaCorridasCentavos), reais(x.bonusCentavos), reais(x.receberCentavos), reais(x.fundoTrocoCentavos), reais(x.saldoCentavos), x.pagoComo || '', x.caixaNome || '']
           .map(v => String(v ?? ''))));
       const csv = '﻿' + linhas.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
       const a = document.createElement('a');
@@ -388,7 +388,7 @@ function quadroAcerto(e, ganho) {
   </div>`;
 }
 
-function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {}) {
+function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caixas = null } = {}) {
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   const gaveta = !CTX || CTX.gaveta !== false;
@@ -413,6 +413,7 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
       <label class="ac-opcao"><input type="radio" name="ganho" value="dinheiro" ${ganho === 'dinheiro' ? 'checked' : ''} ${gaveta ? '' : 'disabled'} /> <span>💵 Pagar agora com dinheiro da gaveta${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}</span></label>
       <label class="ac-opcao"><input type="radio" name="ganho" value="pix" ${ganho === 'pix' ? 'checked' : ''} /> <span>📲 Pagar agora por Pix da loja<br/><small data-pix></small></span></label>
       </div>
+      <div class="ac-caixa" data-caixa></div>
       <div class="ac-gaveta" data-gaveta hidden></div>
       ${caixaAberto ? '' : '<p class="mb-alerta-pino">🔒 O caixa está fechado: o dinheiro que ele devolve só entra na gaveta com o caixa aberto.</p>'}
       ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
@@ -442,6 +443,29 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
     $('[data-gaveta]').innerHTML = v > 0 ? `Entra na gaveta agora: <strong>${formatarCentavos(v)}</strong>` : v < 0 ? `Sai da gaveta agora: <strong>${formatarCentavos(-v)}</strong>` : 'A gaveta não muda.';
     $('[data-pix]').innerHTML = e.chavePix ? `Chave Pix dele: <strong>${esc(e.chavePix)}</strong>` : 'Ele ainda não cadastrou a chave Pix no app.';
     $('[data-ok]').disabled = (!e.corridas.length && !e.fundoTrocoCentavos && !e.diariaCentavos) || !ganho;
+    desenharCaixa();
+  };
+  // 🏧 Em qual caixa o dinheiro entrou (20/12/2026). No caixa (PDV): é este caixa. No painel, com 2 ou mais
+  // caixas com gaveta abertos, é obrigatório escolher (já vem marcado o que o motoboy disse).
+  let listaCx = Array.isArray(caixas) ? caixas.filter(c => c.gaveta) : null;
+  let turnoCx = null;
+  const escolha = e0.caixaEscolhido || null;
+  const desenharCaixa = () => {
+    const box = $('[data-caixa]'); if (!box) return;
+    const mexe = naGaveta() !== 0;
+    if (CTX && CTX.turnoId) {
+      box.innerHTML = escolha && escolha.turnoId !== CTX.turnoId && mexe
+        ? `<p class="mb-alerta-pino">🏧 Ele disse que ia entregar no <b>${esc(escolha.nome || 'outro caixa')}</b>. O dinheiro vai entrar <b>neste caixa${CTX.terminalNome ? ` (${esc(CTX.terminalNome)})` : ''}</b>.</p>` : '';
+      return;
+    }
+    if (!listaCx || !mexe) { box.innerHTML = ''; return; }
+    if (listaCx.length === 1) { turnoCx = listaCx[0].turnoId; box.innerHTML = `<p class="gc-dica">🏧 O dinheiro entra no <b>${esc(listaCx[0].nome)}</b>${listaCx[0].operadorNome ? ` (com ${esc(listaCx[0].operadorNome)})` : ''}.</p>`; return; }
+    if (listaCx.length < 2) { box.innerHTML = ''; return; }
+    if (!turnoCx && escolha && listaCx.some(c => c.turnoId === escolha.turnoId)) turnoCx = escolha.turnoId;
+    box.innerHTML = `<strong class="ac-cx-perg">🏧 Em qual caixa ele entregou o dinheiro?</strong>
+      ${escolha ? `<small class="gc-dica">Ele disse: ${esc(escolha.nome || '')}</small>` : ''}
+      <div class="ac-cx-lista">${listaCx.map(c => `<button type="button" class="ac-cx-op${c.turnoId === turnoCx ? ' ativo' : ''}" data-cx="${esc(c.turnoId)}" aria-pressed="${c.turnoId === turnoCx}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>${esc(c.operadorNome)}</small>` : ''}</button>`).join('')}</div>`;
+    box.querySelectorAll('[data-cx]').forEach(b => { b.onclick = () => { turnoCx = b.dataset.cx; desenharCaixa(); }; });
   };
   desenhar();
   // Incluindo as antigas: recalcula a prévia com elas antes de confirmar
@@ -465,14 +489,20 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false } = {
     const pin = ov.querySelector('[name="pin"]');
     if (!ganho) { $('[data-erro]').textContent = 'Escolha: guardar em “A pagar” ou pagar agora.'; return; }
     if (pin && !/^\d{4}$/.test(pin.value.trim())) { $('[data-erro]').textContent = 'Digite o PIN do supervisor.'; return; }
+    const precisaCx = !(CTX && CTX.turnoId) && listaCx && listaCx.length > 1 && naGaveta() !== 0;
+    if (precisaCx && !turnoCx) { $('[data-erro]').textContent = 'Escolha em qual caixa ele entregou o dinheiro.'; return; }
     ev.target.disabled = true;
     try {
-      const r = await api({ acao: 'confirmar', uid: e.uid, pagarAgora: ganho === 'guardar' ? null : ganho, periodo, incluirAntigas, pin: pin ? pin.value.trim() : '' });
+      const r = await api({ acao: 'confirmar', uid: e.uid, pagarAgora: ganho === 'guardar' ? null : ganho, periodo, incluirAntigas, pin: pin ? pin.value.trim() : '',
+        ...(!(CTX && CTX.turnoId) && turnoCx && naGaveta() !== 0 ? { turnoId: turnoCx } : {}) });
       ov.remove();
       showToast(ganho === 'guardar' ? `✅ Acerto feito. ${formatarCentavos(r.resumo.receberCentavos)} guardado em “A pagar”.` : r.noCaixa ? '✅ Acerto feito e motoboy pago.' : '✅ Acerto feito (caixa fechado: não entrou na gaveta).', 6000);
       reciboAcerto(r.resumo, naGaveta());
       depois();
-    } catch (err) { $('[data-erro]').textContent = err.message; if (pin) pin.value = ''; ev.target.disabled = false; }
+    } catch (err) {
+      if (err.dados && err.dados.codigo === 'escolherCaixa') { listaCx = err.dados.caixas || []; turnoCx = null; desenharCaixa(); }
+      $('[data-erro]').textContent = err.message; if (pin) pin.value = ''; ev.target.disabled = false;
+    }
   };
 }
 
@@ -495,7 +525,7 @@ function reciboAcerto(r, naGaveta) {
   const data = new Date(r.confirmadoEm || Date.now()).toLocaleString('pt-BR');
   const linha = (a, b) => `<div style="display:flex;justify-content:space-between;gap:4px;"><span>${a}</span><span>${b}</span></div>`;
   const via = (nome) => `
-    <div class="c"><strong>${esc(loja)}</strong><br/>RECIBO NÃO FISCAL<br/>${r.pagoComo === 'a_pagar' ? 'ACERTO DE MOTOBOY' : 'PAGAMENTO DE MOTOBOY'}<br/>${esc(data)}<br/>${esc(r.terminalId ? `TERMINAL: ${r.terminalId} | ` : '')}OP: ${esc(String(r.confirmadoPorNome || '').split(/\s+/)[0] || '-')}</div>
+    <div class="c"><strong>${esc(loja)}</strong><br/>RECIBO NÃO FISCAL<br/>${r.pagoComo === 'a_pagar' ? 'ACERTO DE MOTOBOY' : 'PAGAMENTO DE MOTOBOY'}<br/>${esc(data)}<br/>${esc(r.caixaNome ? `CAIXA: ${r.caixaNome}${r.caixaOperadorNome ? ` (${r.caixaOperadorNome})` : ''} | ` : r.terminalId ? `TERMINAL: ${r.terminalId} | ` : '')}OP: ${esc(String(r.confirmadoPorNome || '').split(/\s+/)[0] || '-')}</div>
     ------------------------------<br/>
     Motoboy: <strong>${esc(r.nome)}</strong><br/>
     ${linha(`Entregas (${r.entregas})`, reais(r.somaCorridasCentavos))}
@@ -511,7 +541,7 @@ function reciboAcerto(r, naGaveta) {
     ______________________________<br/>Assinatura do motoboy<br/><br/>
     <div class="c">Via ${nome}</div>`;
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page { size: 58mm auto; margin: 0; } body { width: 48mm; margin: 0 auto; padding: 2mm 0; font: 11px/1.35 'Courier New', monospace; } .c { text-align: center; } .corte { border-top: 1px dashed #000; margin: 6mm 0; }</style></head><body>${via('da loja')}<div class="corte"></div>${via('do motoboy')}</body></html>`;
-  const texto = `*PAGAMENTO DE MOTOBOY*\n${AppState.lojaDados.nome || ''}\n${data}\n\nMotoboy: ${r.nome}\nEntregas: ${r.entregas}\nGanho: R$ ${reais(r.receberCentavos)}\n${r.pagoComo === 'a_pagar' ? 'Guardado em "A pagar"' : `Pago em: ${r.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}`}\n(recibo não fiscal)`;
+  const texto = `*PAGAMENTO DE MOTOBOY*\n${AppState.lojaDados.nome || ''}\n${data}\n\nMotoboy: ${r.nome}\nEntregas: ${r.entregas}\nGanho: R$ ${reais(r.receberCentavos)}\n${r.caixaNome ? `Caixa: ${r.caixaNome}${r.caixaOperadorNome ? ` (${r.caixaOperadorNome})` : ''}\n` : ''}${r.pagoComo === 'a_pagar' ? 'Guardado em "A pagar"' : `Pago em: ${r.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}`}\n(recibo não fiscal)`;
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   ov.innerHTML = `

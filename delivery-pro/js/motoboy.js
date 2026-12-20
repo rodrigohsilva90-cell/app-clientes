@@ -2069,8 +2069,28 @@ async function chamarTurno(acao, extra = {}) {
   const u = auth.currentUser;
   const r = await fetch('/api/motoboy/turno', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...extra, acao }) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar.');
+  if (!r.ok) { const err = new Error(d.erro || 'Não foi possível carregar.'); err.dados = d; throw err; }
   return d;
+}
+
+// 🏧 Em qual caixa ele vai entregar o dinheiro (20/12/2026): janela com um botão grande por caixa aberto.
+// Devolve o turnoId escolhido, ou null se ele fechou a janela.
+function escolherCaixa(caixas, titulo = 'Em qual caixa você vai entregar o dinheiro?') {
+  return new Promise((resolve) => {
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.innerHTML = `<div class="card gc-form mb-cx-janela" role="dialog" aria-modal="true" aria-labelledby="mb-cx-tit">
+      <h3 id="mb-cx-tit">🏧 ${esc(titulo)}</h3>
+      <p class="gc-dica">A loja tem mais de um caixa aberto. Toque no caixa onde você vai entregar o dinheiro.</p>
+      <div class="mb-cx-lista">${caixas.map(c => `<button type="button" class="mb-cx-op" data-turno="${esc(c.turnoId)}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>com ${esc(c.operadorNome)}</small>` : ''}</button>`).join('')}</div>
+      <button type="button" class="btn-outline-sm" data-cancelar style="width:100%;">Cancelar</button>
+    </div>`;
+    document.body.appendChild(ov);
+    const fim = (v) => { ov.remove(); resolve(v); };
+    ov.querySelectorAll('[data-turno]').forEach(b => { b.onclick = () => fim(b.dataset.turno); });
+    ov.querySelector('[data-cancelar]').onclick = () => fim(null);
+    ov.onclick = (ev) => { if (ev.target === ov) fim(null); };
+  });
 }
 
 // 💵 Troco levado: o balcão grava um espelho no cadastro do entregador; aqui o card atualiza na hora
@@ -2206,13 +2226,16 @@ function desenharPlacar() {
       </div>`).join('') : '<p class="gc-dica">Nenhuma corrida para receber.</p>'}
       <p class="gc-dica" style="margin-top:6px;">💵 = taxa de entrega · 🎁 = frete grátis pago pela loja · 🌧 = adicional</p>
     </details>
+    ${e.ultimoAcerto && e.ultimoAcerto.caixaNome ? `<div class="mb-ult-acerto">✅ Último acerto: ${e.ultimoAcerto.devolveuCentavos ? `${val(e.ultimoAcerto.devolveuCentavos)} entregue no ` : 'feito no '}<strong>${esc(e.ultimoAcerto.caixaNome)}</strong>${e.ultimoAcerto.porNome ? `, conferido por ${esc(e.ultimoAcerto.porNome)}` : ''} · ${quando(e.ultimoAcerto.em)}</div>` : ''}
     ${htmlHistoricoPago(e, val)}
     <details class="mb-extrato"><summary>📲 Minha chave Pix ${e.chavePix ? '✔' : '(cadastre)'}</summary>
       <p class="gc-dica">A loja vê a chave na hora de te pagar por Pix.</p>
       <div style="display:flex; gap:6px;"><input data-chave-pix maxlength="80" placeholder="CPF, celular, e-mail ou chave aleatória" value="${esc(e.chavePix || '')}" style="flex:1;" /><button class="btn-outline-sm" type="button" data-salvar-pix>Salvar</button></div>
     </details>
     ${turnoEncerrado
-      ? `<div class="mb-encerrado">🧾 <strong>Turno encerrado.</strong> Aguardando o balcão conferir o acerto.${comprovanteHtml(e)}</div>`
+      ? `<div class="mb-encerrado">🧾 <strong>Turno encerrado.</strong> Aguardando o balcão conferir o acerto.
+          ${e.caixaEscolhido ? `<div class="mb-cx-escolhido"><span>🏧 Entregar o dinheiro no <strong>${esc(e.caixaEscolhido.nome || 'caixa')}</strong>${e.caixaEscolhido.operadorNome ? ` (com ${esc(e.caixaEscolhido.operadorNome)})` : ''}</span><button type="button" class="mb-link" data-trocar-caixa>Trocar</button></div>` : ''}
+          ${comprovanteHtml(e)}</div>`
       : '<button class="btn-outline-sm" type="button" data-encerrar style="width:100%; margin-top:8px;">🧾 Encerrar meu turno</button>'}`;
   box.querySelector('[data-olho]').onclick = () => { try { localStorage.setItem(CHAVE_OLHO, ocultar() ? '0' : '1'); } catch (_) {} desenharPlacar(); };
   box.querySelectorAll('[data-divergencia]').forEach(b => b.onclick = async () => {
@@ -2234,8 +2257,34 @@ function desenharPlacar() {
     if (minhasEntregas.length) { showToast('Conclua as entregas em rota antes de encerrar o turno.', 5000); return; }
     if (!confirm('Encerrar o turno? Você não pega mais entregas até o balcão conferir o acerto.')) return;
     enc.disabled = true;
-    try { extratoAtual = await chamarTurno('encerrar'); desenharPlacar(); showToast('Turno encerrado. Passe no balcão para o acerto.', 6000); }
+    try {
+      try { extratoAtual = await chamarTurno('encerrar'); }
+      catch (err) {
+        // 2 ou mais caixas abertos: ele escolhe em qual vai entregar o dinheiro
+        if (!(err.dados && err.dados.codigo === 'escolherCaixa')) throw err;
+        const turno = await escolherCaixa(err.dados.caixas || []);
+        if (!turno) { enc.disabled = false; return; }
+        extratoAtual = await chamarTurno('encerrar', { caixaTurnoId: turno });
+      }
+      desenharPlacar();
+      const cx = extratoAtual.caixaEscolhido;
+      showToast(cx ? `Turno encerrado. Entregue o dinheiro no ${cx.nome}${cx.operadorNome ? ` (com ${cx.operadorNome})` : ''}.` : 'Turno encerrado. Passe no balcão para o acerto.', 7000);
+    }
     catch (err) { showToast(err.message, 5000); enc.disabled = false; }
+  };
+  const trocarCx = box.querySelector('[data-trocar-caixa]');
+  if (trocarCx) trocarCx.onclick = async () => {
+    trocarCx.disabled = true;
+    try {
+      const { caixas } = await chamarTurno('caixas');
+      if (!caixas.length) { showToast('Nenhum caixa aberto agora. Fale com o balcão.', 5000); return; }
+      const turno = await escolherCaixa(caixas, 'Trocar o caixa');
+      if (!turno) return;
+      extratoAtual = await chamarTurno('caixa', { caixaTurnoId: turno });
+      desenharPlacar();
+      showToast(`Combinado: entregue o dinheiro no ${extratoAtual.caixaEscolhido.nome}.`, 5000);
+    } catch (err) { showToast(err.message, 5000); }
+    finally { trocarCx.disabled = false; }
   };
 }
 
