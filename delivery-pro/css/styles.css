@@ -4803,3 +4803,10 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .vt-ent-op { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .vt-ent-bts, .cc-end-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
 .cc-end li { display: flex; flex-direction: column; gap: 6px; }
+/* 🪪 Carteirinha do cliente (20/12/2026) */
+.cc-cart { list-style: none; padding: 0; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 8px; }
+.cc-cart li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+.cc-cart-loja { font-weight: 800; color: var(--text); text-decoration: none; }
+.cc-cart small, .cc-cart-total small { color: var(--text-muted, #64748B); }
+.cc-cart-ag { color: inherit; font-size: 13.5px; }
+.cc-cart-total { margin: 4px 0; font-size: 14px; }

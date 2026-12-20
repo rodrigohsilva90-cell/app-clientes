@@ -838,6 +838,9 @@ async function criarPedidoSeguro(request, env) {
         if (contaCliente) {
           await fs.incrementar(`lojas/${lojaId}/contasClientes/${contaCliente.uid}`, { pedidos: 1 },
             { nome: nome.slice(0, 80), email: contaCliente.email, whatsapp, ultimoPedidoEm: new Date() });
+          // 🪪 Carteirinha: lista das lojas onde esta conta já pediu (só onde procurar; cada loja é conferida ao ler)
+          await fs.gravarJuntos([{ caminho: `lojasDoCliente/${contaCliente.uid}`, dados: { atualizadoEm: new Date() }, uniao: { lojas: [lojaId] } }])
+            .catch(err => console.error('lojasDoCliente', err && err.message));
         }
       } catch (err) { console.error('crm', err && err.message); }
     }
@@ -1461,6 +1464,8 @@ async function contaClienteApi(request, env) {
     if (['enderecos', 'salvarEndereco', 'apagarEndereco', 'principalEndereco'].includes(corpo.acao)) {
       return jsonResponse(await enderecosDaConta(fs, conta.uid, corpo));
     }
+    // 🪪 Carteirinha (20/12/2026): cashback, carimbos e agendados em todas as lojas onde a conta já pediu
+    if (corpo.acao === 'carteirinha') return jsonResponse({ lojas: await carteirinhaDaConta(fs, conta.uid) });
     const lojaId = await lojaPeloSlug(fs, corpo.slug);
     const caminho = `lojas/${lojaId}/contasClientes/${conta.uid}`;
     const cad = (await fs.ler(caminho)) || {};
@@ -1543,6 +1548,57 @@ async function enderecosDaConta(fs, uid, corpo) {
   lista = arrumar(lista);
   await fs.gravarJuntos([{ caminho, dados: { enderecos: lista, atualizadoEm: new Date() } }]);
   return { ok: true, enderecos: lista };
+// 🪪 Carteirinha do cliente (20/12/2026). lojasDoCliente/{uid}.lojas = lojas onde a conta já fez pedido (só o servidor
+// lê e grava). Quem pediu antes desta versão ganha uma varredura única (procura lojas/{l}/contasClientes/{uid}).
+// Só números da própria conta: saldo do cashback (da ficha que é desta conta), carimbos e prêmios, pedidos agendados.
+const MAX_LOJAS_CARTEIRINHA = 30;
+async function carteirinhaDaConta(fs, uid) {
+  const idx = await fs.ler(`lojasDoCliente/${uid}`).catch(() => null);
+  const jaTinha = new Set(idx && Array.isArray(idx.lojas) ? idx.lojas.map(String) : []);
+  const candidatas = new Set(jaTinha);
+  const varrer = !idx || !idx.conferidoEm;
+  if (varrer) (await fs.listarIds('lojas', MAX_LOJAS_VARREDURA)).forEach(id => candidatas.add(id));
+  const ids = [...candidatas].filter(id => /^[A-Za-z0-9_-]{2,60}$/.test(id));
+  const cads = await fs.lerVarios(ids.map(id => `lojas/${id}/contasClientes/${uid}`));
+  const achadas = ids.filter(id => cads[`lojas/${id}/contasClientes/${uid}`]);
+  // Atualiza a lista (junta as achadas, tira as que não têm mais a conta)
+  const sobras = [...jaTinha].filter(id => !achadas.includes(id));
+  if (varrer || sobras.length || achadas.some(id => !jaTinha.has(id))) {
+    const itens = [{ caminho: `lojasDoCliente/${uid}`, dados: { conferidoEm: new Date() }, mascara: true, ...(achadas.length ? { uniao: { lojas: achadas } } : {}) }];
+    if (sobras.length) itens.push({ caminho: `lojasDoCliente/${uid}`, dados: {}, mascara: true, tirar: { lojas: sobras } });
+    await fs.gravarJuntos(itens).catch(err => console.error('lojasDoCliente', err && err.message));
+  }
+  const cadDe = (id) => cads[`lojas/${id}/contasClientes/${uid}`];
+  const minhas = achadas.sort((a, b) => msDe(cadDe(b).ultimoPedidoEm) - msDe(cadDe(a).ultimoPedidoEm)).slice(0, MAX_LOJAS_CARTEIRINHA);
+  const whatsDe = (id) => { const w = String(cadDe(id).whatsapp || '').replace(/\D/g, ''); return w.length >= 10 && w.length <= 13 ? w : ''; };
+  const docs = await fs.lerVarios(minhas.flatMap(id => [`lojas/${id}`, `lojas/${id}/segredos/marketing`, `lojas/${id}/equipe/${uid}`, `lojas/${id}/entregadores/${uid}`,
+    ...(whatsDe(id) ? [`lojas/${id}/clientes/${whatsDe(id)}`] : [])]));
+  const agora = Date.now();
+  const agendadosPorLoja = await Promise.all(minhas.map(id => fs.consultarIgual(`lojas/${id}`, 'pedidos', 'clienteUid', uid, 60)
+    .then(l => l.filter(p => p.status === 'agendado' && msDe(p.agendadoPara) > agora - 3 * 3600 * 1000)).catch(() => [])));
+  const out = [];
+  minhas.forEach((id, i) => {
+    const loja = docs[`lojas/${id}`];
+    if (!loja || !/^[a-z0-9-]{2,40}$/.test(String(loja.slug || ''))) return;
+    const equipe = String(loja.donoUid || '') === uid || Boolean(docs[`lojas/${id}/equipe/${uid}`] || docs[`lojas/${id}/entregadores/${uid}`]);
+    const w = whatsDe(id);
+    const ficha = w ? docs[`lojas/${id}/clientes/${w}`] : null;
+    const daConta = Boolean(ficha && (!ficha.contaUid || ficha.contaUid === uid));
+    const cb = cfgCashback(docs[`lojas/${id}/segredos/marketing`]);
+    const saldo = !equipe && ficha && ficha.contaUid === uid && (cb.ativo || cb.existe) ? saldoCashback(ficha) : 0;
+    const fid = loja.fidelidade && loja.fidelidade.ativo ? loja.fidelidade : null;
+    const f = fid && daConta && !equipe ? resumoFidelidade(fid, ficha) : null;
+    const agendados = agendadosPorLoja[i].sort((a, b) => msDe(a.agendadoPara) - msDe(b.agendadoPara)).slice(0, 5).map(p => ({
+      id: p.id, chave: p.chaveAcomp || null, numero: p.numeroPedido || null, quando: new Date(msDe(p.agendadoPara)).toISOString(), totalCentavos: Number(p.totalCentavos) || 0
+    }));
+    out.push({
+      slug: loja.slug, nome: String(loja.nome || loja.slug).slice(0, 60), ...(equipe ? { equipe: true } : {}),
+      cashback: saldo > 0 ? { saldoCentavos: saldo, validoAte: ficha.cashbackValidoAte ? String(ficha.cashbackValidoAte).slice(0, 10) : null, lojaDesligou: !cb.ativo } : null,
+      fidelidade: f && (f.carimbos > 0 || f.premios > 0) ? { carimbos: f.carimbos, meta: f.meta, premios: f.premios, premioCentavos: f.premioCentavos } : null,
+      agendados
+    });
+  });
+  return out;
 }
 
 async function consultarCashback(request, env, url) {
