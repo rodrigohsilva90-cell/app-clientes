@@ -1455,3 +1455,15 @@ v238 (19/12/2026 23:48 UTC, sessão "app pizzaria", o dono pediu "Publicar v238"
   Mudança: clienteUid em camposDinheiro() e proibido na criação de pedido pelo app.
   NÃO testado com a janela do Google de verdade nem num celular.
   Voltar: Worker versão 245 (46a50a23-ee14-494c-bd65-dcf2faf189cd); regras: release cloud.firestore → ruleset 14f9d867-08aa-4d3a-bda3-b01896b5f783.
+
+v239 (20/12/2026 ~00:5x UTC, sessão "app pizzaria", o dono pediu "Publicar v239"): CORREÇÃO URGENTE da v238.
+  Na v238 a vitrine de todas as lojas não abria (ficava em "Carregando cardápio..."): js/conta-cliente.js importava
+  ICONE_GOOGLE de ./config.js, mas ele fica em js/cadastro.js ("does not provide an export named 'ICONE_GOOGLE'").
+  Painel, PDV e página inicial funcionavam. Os testes não pegaram porque o config.js de mentira dos testes (stubs) tinha o
+  ícone; ele saiu de lá. Correção: o ícone ficou dentro de js/conta-cliente.js. Conferidos todos os imports nomeados de js/*.js:
+  nenhum outro aponta para nome que não existe. sw.js delivery-pro-v239. Servidor e regras: nada muda.
+  Antes de publicar: conferido no ar Worker 246 com sha 7128297acc542b42… = repositório.
+  Worker versão 247 (b515f199-86d8-4455-a469-cfbfbf788105, implantação 9a329e1d-8b19-40b5-8d31-e299b30dde36), worker.js sha 5ca70b28e91d021b…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v239, conta-cliente.js igual,
+  /api/health ok; num navegador de verdade La dolce massa (4 produtos) e lachonete da ge (19) abrem sem erro, com o botão Entrar.
+  Voltar: Worker versão 246 (69e51f3e-…) NÃO serve (é a quebrada); voltar inteiro = Worker 245 (46a50a23-ee14-494c-bd65-dcf2faf189cd).
