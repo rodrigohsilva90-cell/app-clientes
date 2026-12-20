@@ -1479,3 +1479,19 @@ v240 (20/12/2026 01:03 UTC, sessão "app pizzaria", o dono pediu "sim, publicar"
   conta-cliente.js/styles.css iguais; num navegador de verdade La dolce massa (4 produtos) e lachonete da ge (19) abrem sem erro,
   botão "Entrar" do cliente aparece e o do topo fica escondido.
   Voltar: Worker versão 247 (b515f199-86d8-4455-a469-cfbfbf788105).
+
+v241 (20/12/2026 ~01:25 UTC, Claude Duet, o dono pediu "Publicar o cashback" / "Publicar"; ramo claude/cashback-sem-somar-240):
+  CASHBACK SÓ NOS PRODUTOS E SEM SOMAR DESCONTOS. O cashback desconta no máximo o valor dos produtos (menos o prêmio e o
+  cupom dos itens); a entrega nunca é paga com cashback. Cupom, prêmio do cartão fidelidade e cashback não se somam no mesmo
+  pedido: o servidor recusa com 409 antes de reservar qualquer coisa e a vitrine escolhe o maior desconto permitido, com aviso.
+  Opção nova (desligada) em ⚙ Cashback: "Deixar usar cupom + cashback juntos" (marketing.cashback.acumularCupom); o prêmio
+  continua sozinho. Muda worker/index.js, js/vitrine.js, js/config-marketing.js. sw.js delivery-pro-v241. Regras: nada muda.
+  Testes: testes/cashback-sem-somar servidor 19/19 (Worker 248: 5/19) e conta da tela 10/10; conta-cliente 23/23, cartão 37/37,
+  InfinitePay 39/39, fechamento-pin 51/51, abertura 36/36, excluir loja 18/18. NÃO rodados (sem emulador nem jsdom aqui):
+  financeiro, regras, caixa-operador e os testes de tela. NÃO testado num celular nem num navegador de verdade (este ambiente
+  não abre o site); o worker.js gerado foi testado localmente servindo /sw.js, /js/vitrine.js e /api/health.
+  Antes de publicar: conferido no ar Worker 248 com sha 04ccd76765ed31fd… = repositório (e build.mjs refaz o mesmo sha).
+  Publicado por PUT do script com keep_bindings, aplicando 16 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 249 (7f62137f-7b08-40a8-a649-2437192a9690, implantação 81ef7f81-3453-4498-95c4-d51d6d1077e5), worker.js sha b3ec6627d0888a46…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 249.
+  Voltar: Worker versão 248 (805e2e5d-439c-4772-82c9-4bb493015ebc).
