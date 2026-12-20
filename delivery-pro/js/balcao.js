@@ -131,24 +131,30 @@ export async function iniciarBalcao(opcoes = {}) {
       </div>
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
       <details class="pt-ferramentas" ${window.matchMedia('(max-width: 760px)').matches ? '' : 'open'}>
-      <summary class="pt-ferr-tit">🧰 Caixa e loja <small>fechar caixa, troco, pausar, estoque, motoboys</small></summary>
+      <summary class="pt-ferr-tit">🧰 ${veIndicadores ? 'Financeiro e operação' : 'Caixa e loja'} <small>${veIndicadores ? 'caixa, fluxo, acertos, pausar, estoque, motoboys' : 'fechar caixa, troco, pausar, estoque, motoboys'}</small></summary>
       <div class="pt-ferr-corpo"><div class="pt-ferr-botoes">
-      <div class="pt-grupo">Caixa</div>
+      <!-- Tela inicial por intenção (pedido do dono, 20/12/2026): dinheiro num grupo, dia a dia da loja no outro.
+           Dono e gerente: 💰 Financeiro e fluxo. Balcão: 💰 Caixa (sem fluxo, relatórios nem acertos). -->
+      <div class="pt-grupo">${veIndicadores ? '💰 Financeiro e fluxo' : '💰 Caixa'}</div>
       <div class="painel-botoes pt-grade">
-        <button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>
+        ${veIndicadores ? '' : '<button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>'}
+        ${veIndicadores ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa</span><small class="pt-tile-sub">o que entrou e saiu, e como</small></button>' : ''}
         ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
         ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
-        <button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>
+        ${veIndicadores ? '' : '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>'}
         ${ehDono ? '<button id="btn-contas" class="pt-tile" type="button"><i>🧾</i><span>Contas a pagar</span><small class="pt-tile-sub">lançar boleto, aluguel, fornecedor</small></button>' : ''}
-        <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
-      </div>
-      <div class="pt-grupo">Loja</div>
-      <div class="painel-botoes pt-grade">
-        <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
-        <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
-        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>` : ''}
-        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLoja('mesas') ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
+        ${veIndicadores ? '<button id="btn-acertos" class="pt-tile" type="button"><i>🤝</i><span>Acertos dos motoboys</span><small class="pt-tile-sub">repasse e dinheiro das entregas</small></button>' : ''}
         ${veIndicadores ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
+      </div>
+      <div class="pt-grupo">🏪 Operação da loja</div>
+      <div class="painel-botoes pt-grade">
+        <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
+        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLoja('mesas') ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
+        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>` : ''}
+        <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
+        ${veIndicadores ? '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>' : ''}
+        <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
+        ${ehDono ? '<button id="btn-equipe" class="pt-tile" type="button"><i>👥</i><span>Equipe</span><small class="pt-tile-sub">acessos, gerente, motoboys</small></button>' : ''}
         ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
         ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
       </div>
@@ -241,7 +247,7 @@ export async function iniciarBalcao(opcoes = {}) {
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };
   // 📊 Relatórios: tudo num lugar só (Dinheiro dia/mês/ano, Vendas, Caixas, Equipe, Auditoria e ➕ Mais)
-  const abrirMenuRelatorios = (aba = 'dinheiro') => {
+  const abrirMenuRelatorios = (aba = 'dinheiro', extra = {}) => {
     const comPro = (nome) => nome.endsWith(' 🔒') ? `${esc(nome.slice(0, -3))} <em class="cfg2-pro" title="Do plano Pro">PRO</em>` : esc(nome);
     const mais = [
       { icone: '📈', nome: comPro(cadeadoPro('Como está a loja')), dica: 'Indicadores: tempo de entrega, alertas, mais vendidos', abrir: () => { if (!exigirPro('Indicadores da loja')) return; telaCheiaNaProxima(); abrirTelaIndicadores(); } },
@@ -253,7 +259,7 @@ export async function iniciarBalcao(opcoes = {}) {
       ] : []),
       { icone: '🛒', nome: esc('Carrinhos abandonados'), dica: 'Quem montou o pedido e não finalizou', abrir: () => abrirCarrinhos() }
     ];
-    import('./relatorios-hub.js').then(m => m.abrirRelatoriosHub(aba, { dono: ehDono, mais }))
+    import('./relatorios-hub.js').then(m => m.abrirRelatoriosHub(aba, { dono: ehDono, mais, ...extra }))
       .catch(err => { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); });
   };
   // O relatório aberto pelo menu ocupa a tela toda (marca a próxima janela que aparecer)
@@ -280,7 +286,8 @@ export async function iniciarBalcao(opcoes = {}) {
             pedidos: doTurno ? doTurno.length : null
           };
         })(),
-        abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
+        // 🔒 Abrir e fechar o caixa é só do operador do caixa (pedido do dono, 20/12/2026): a Central não tem mais esse botão
+        abrirFecharCaixa: null,
         despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono }),
         troco: () => document.getElementById('btn-troco-motoboy').click(),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
@@ -300,6 +307,15 @@ export async function iniciarBalcao(opcoes = {}) {
     // 🧾 Contas a pagar (só o dono): abre direto na tela de lançar; no dia do vencimento a conta aparece no 📌 Mural
     const btnContas = document.getElementById('btn-contas');
     if (btnContas) btnContas.onclick = () => abrirMenuRelatorios('contas');
+    // 📈 Fluxo de caixa do dia (dono e gerente; o servidor confere): cada entrada e saída, sem editar nem apagar.
+    // O dono também abre o fluxo do mês (Relatórios › Contas e fluxo), com as contas a vencer.
+    document.getElementById('btn-fluxo').onclick = () => {
+      if (!exigirPro('O fluxo de caixa')) return;
+      import('./fluxo-caixa.js').then(m => m.abrirFluxoCaixa({ dono: ehDono, abrirMes: ehDono ? () => abrirMenuRelatorios('contas', { subContas: 'fluxo' }) : null }))
+        .catch(err => { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); });
+    };
+    // 🤝 Acertos dos motoboys (dono e gerente): o mesmo da Central do caixa, sem passar por ela
+    document.getElementById('btn-acertos').onclick = () => exigirPro('O acerto dos motoboys') && abrirAcertos();
   }
   // 📌 Mural de avisos (cada aviso com caminho leva para a tela certa)
   import('./mural.js').then(m => {
@@ -317,7 +333,7 @@ export async function iniciarBalcao(opcoes = {}) {
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
     endereco: () => abrirConfigEntrega(), horario: () => abrirConfigHorarios(), pix: () => abrirConfigPixLoja(),
     aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
-    caixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); }
+    caixa: () => showToast('Quem abre o caixa é o operador do balcão: cadastre a conta dele em 👥 Equipe e peça para ele entrar e abrir o turno.', 8000)
   });
   const abrirCaixaPdv = () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque });
   document.querySelector('#bc-nav [data-nav="ajustes"]').onclick = () => (ehDono ? abrirMenuConfig() : abrirCaixaPdv());
@@ -350,6 +366,7 @@ export async function iniciarBalcao(opcoes = {}) {
   const abrirTrocoDoCaixa = () => abrirTrocoMotoboy({ turnoId: estadoCaixa.turnoId, terminalId: estadoCaixa.terminalId || null });
   document.getElementById('btn-troco-motoboy').onclick = () => {
     if (estadoCaixa && estadoCaixa.caixaAberto) { abrirTrocoDoCaixa(); return; }
+    if (veIndicadores) { showToast('O caixa está fechado. O troco sai da gaveta: peça ao operador do caixa para abrir o turno.', 7000); return; }
     if (document.getElementById('troco-caixa-fechado')) return;
     const ov = document.createElement('div');
     ov.className = 'gc-overlay';
@@ -374,6 +391,8 @@ export async function iniciarBalcao(opcoes = {}) {
     };
   };
   if (ehDono) document.getElementById('btn-config').onclick = abrirMenuConfig;
+  // 👥 Equipe (só o dono): a mesma tela de ⚙ Configurações › Equipe e entregadores
+  if (ehDono) document.getElementById('btn-equipe').onclick = () => abrirEquipe();
   // 🆘 Suporte remoto em andamento (lembrete neste aparelho): mostra a faixa "Suporte online" no topo
   if (ehDono && !AppState.suporteSessao) { try { if (Number(localStorage.getItem(`dp_suporte_${AppState.lojaId}`)) > Date.now()) import('./suporte.js').then(m => m.atualizarFaixa()).catch(() => {}); } catch (_) {} }
   else document.getElementById('btn-carrinhos').onclick = abrirCarrinhos;
@@ -386,7 +405,7 @@ export async function iniciarBalcao(opcoes = {}) {
   // Caixa por turno
   // Caixa (balcão/gerente) que acabou de entrar com a senha: se o caixa estiver fechado, abre sozinho
   let loginRecente = false;
-  try { loginRecente = papel === 'balcao' && sessionStorage.getItem('dp_login_recente') === '1'; sessionStorage.removeItem('dp_login_recente'); } catch (_) {}
+  try { loginRecente = papel === 'balcao' && !souGerente && sessionStorage.getItem('dp_login_recente') === '1'; sessionStorage.removeItem('dp_login_recente'); } catch (_) {}
   // 🛵 Motoboy que encerrou e vai entregar no caixa da loja: "o valor confere?" (com o PDV aberto, o aviso aparece lá)
   if (!window.__avisosEntregaPainel) {
     try { window.__avisosEntregaPainel = ligarAvisosEntrega({ turnoId: () => (estadoCaixa && estadoCaixa.caixaAberto && !document.body.classList.contains('pdv-aberto') && document.getElementById('status-caixa') ? estadoCaixa.turnoId : null), caixaNome: () => 'Caixa da loja' }); } catch (err) { console.error('avisos do motoboy', err); }
@@ -407,8 +426,8 @@ export async function iniciarBalcao(opcoes = {}) {
     adotarPedidosNoTurno();
     const status = document.getElementById('status-caixa');
     const btn = document.getElementById('btn-caixa');
-    if (!status || !btn) return;
-    btn.disabled = false;
+    if (!status) return;
+    if (btn) btn.disabled = false;
     const btnDesp = document.getElementById('btn-despesa');
     if (btnDesp) btnDesp.hidden = !estado.caixaAberto;
     // Pediu troco com o caixa fechado e acabou de abrir: segue direto para a tela do troco
@@ -420,16 +439,18 @@ export async function iniciarBalcao(opcoes = {}) {
       const desde = estado.abertoEm?.toDate ? estado.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
       chipStatus(status, 'ok', `Caixa aberto${desde ? ` desde ${desde}` : ''}`);
       status.title = `Fundo de troco: ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
-      tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde');
       // 🔐 O PIN é pedido no fim do fechamento: o de quem fecha e, se a gaveta não bater, o do supervisor (o servidor confere)
-      btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono });
+      if (btn) { tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde'); btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); }
     } else {
-      chipStatus(status, 'perigo', 'Caixa fechado · abra para começar o turno');
+      // Dono e gerente não abrem o caixa (só o operador do caixa): o aviso diz quem abre
+      chipStatus(status, 'perigo', btn ? 'Caixa fechado · abra para começar o turno' : 'Caixa fechado · o operador do caixa abre');
       status.title = '';
-      tile(btn, '🔓', 'Abrir caixa', 'pt-tile-forte');
-      btn.onclick = async () => {
-        if (await abrirCaixa() && !campainhaAtiva) ativarSomEWakeLock();
-      };
+      if (btn) {
+        tile(btn, '🔓', 'Abrir caixa', 'pt-tile-forte');
+        btn.onclick = async () => {
+          if (await abrirCaixa() && !campainhaAtiva) ativarSomEWakeLock();
+        };
+      }
     }
   });
 

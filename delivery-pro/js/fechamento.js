@@ -4,6 +4,12 @@
 import { formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 
+// Motivos rápidos para a diferença do fechamento (pedido do dono, 20/12/2026). A pessoa escolhe um e completa com o detalhe.
+const MOTIVOS_FALTA = ['Troco dado errado', 'Sangria ou despesa não lançada', 'Erro de digitação na contagem', 'Troco ou acerto do motoboy', 'Venda em dinheiro lançada como cartão/Pix'];
+const MOTIVOS_SOBRA = ['Troco recebido a mais', 'Venda não registrada', 'Erro de digitação na contagem', 'Suprimento não lançado', 'Cartão/Pix lançado como dinheiro'];
+const MOTIVOS_TODOS = [...new Set([...MOTIVOS_FALTA, ...MOTIVOS_SOBRA, 'Maquininha ou Pix com valor diferente'])];
+export const motivosRapidos = (diferenca) => (diferenca < 0 ? MOTIVOS_FALTA : diferenca > 0 ? MOTIVOS_SOBRA : ['Maquininha ou Pix com valor diferente', 'Erro de digitação na contagem']);
+
 const reais = (c) => formatarCentavos(Number(c) || 0);
 const sinal = (c) => (c > 0 ? '+ ' : c < 0 ? '− ' : '') + reais(Math.abs(c));
 
@@ -548,7 +554,8 @@ export function telaRevisao(dados) {
 
           <section class="fc-card no-print" data-encerrar>
             <h4><span class="fc-n">5</span>Encerrar</h4>
-            ${temDiferenca ? `<label class="fc-just"><span>${diferenca !== 0 ? `Por que ${diferenca < 0 ? 'faltou' : 'sobrou'}?` : `Por que ${cpLista.filter(x => x.dif !== 0).map(x => (x.k === 'cartao' ? 'o cartão' : 'o Pix')).join(' e ')} não bateu?`} (obrigatório)</span><textarea data-just maxlength="300" rows="2" placeholder="Ex.: troco dado a mais para um cliente">${esc(rasc.justificativa || '')}</textarea></label>` : ''}
+            ${temDiferenca ? `<label class="fc-just"><span>${diferenca !== 0 ? `Por que ${diferenca < 0 ? 'faltou' : 'sobrou'}?` : `Por que ${cpLista.filter(x => x.dif !== 0).map(x => (x.k === 'cartao' ? 'o cartão' : 'o Pix')).join(' e ')} não bateu?`} (obrigatório)</span><textarea data-just maxlength="300" rows="2" placeholder="Ex.: troco dado a mais para um cliente">${esc(rasc.justificativa || '')}</textarea></label>
+              <div class="fc-motivos" role="group" aria-label="Motivos rápidos">${motivosRapidos(diferenca).map(m => `<button type="button" class="rl-chip" data-motivo="${esc(m)}">${esc(m)}</button>`).join('')}</div>` : ''}
             <div class="fc-checks">
               <label class="fc-chk"><input type="checkbox" data-chk="filipetas" ${rasc.chk?.filipetas ? 'checked' : ''} /><i aria-hidden="true"></i>Conferi as filipetas da maquininha</label>
               <label class="fc-chk"><input type="checkbox" data-chk="fundo" ${rasc.chk?.fundo ? 'checked' : ''} /><i aria-hidden="true"></i>Separei o fundo de troco na gaveta</label>
@@ -626,6 +633,17 @@ export function telaRevisao(dados) {
     });
     const just = $('[data-just]');
     if (just) just.addEventListener('input', () => salvarRascunho(turnoId, { justificativa: just.value }));
+    // Motivo rápido: escreve o motivo no começo da justificativa; o resto do texto (o detalhe) continua
+    overlay.querySelectorAll('[data-motivo]').forEach(b => b.onclick = () => {
+      if (!just) return;
+      let resto = just.value.trim();
+      const ja = MOTIVOS_TODOS.find(x => resto.startsWith(x));
+      if (ja) resto = resto.slice(ja.length).replace(/^:\s*/, '');
+      just.value = `${b.dataset.motivo}: ${resto}`.slice(0, 300);
+      overlay.querySelectorAll('[data-motivo]').forEach(x => x.classList.toggle('ativo', x === b));
+      just.dispatchEvent(new Event('input'));
+      just.focus();
+    });
     atualizarHero();
 
     // Visão gerencial: dono vê direto; operador precisa do PIN
@@ -773,7 +791,7 @@ export function telaRevisao(dados) {
       mostrarEncerrar();
       if (codigo === 'pinCaixa') { const i = $('[data-pin-meu]'); i.value = ''; i.focus(); }
       else if (codigo === 'semPinCaixa') { criandoPin = true; $('[data-bloco-criar]').classList.remove('hidden'); $('[data-pin-meu]').value = ''; $('[data-pin-meu]').focus(); }
-      else if (codigo === 'precisaSupervisor') { $('[data-bloco-sup]').classList.remove('hidden'); const i = $('[data-pin-sup]'); i.value = ''; i.focus(); }
+      else if (codigo === 'precisaSupervisor' || codigo === 'precisaDono') { $('[data-bloco-sup]').classList.remove('hidden'); const i = $('[data-pin-sup]'); i.value = ''; i.focus(); }
     };
   });
 }

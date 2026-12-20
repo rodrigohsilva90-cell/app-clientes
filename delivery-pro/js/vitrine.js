@@ -1485,7 +1485,7 @@ function abrirModalCheckout() {
         : `<label><input type="radio" name="chk-tipo" value="entrega" ${salvo.tipo !== 'retirada' ? 'checked' : ''} /> 🛵 Entrega</label>
       <label><input type="radio" name="chk-tipo" value="retirada" ${salvo.tipo === 'retirada' ? 'checked' : ''} /> 🏪 Retirar na loja</label>`}
     </div>
-    ${loja.mostrarEndereco && loja.enderecoTexto ? `<p class="gc-dica" style="margin:-6px 0 10px;">🏪 Retirada em: <strong>${esc(loja.enderecoTexto)}</strong></p>` : ''}
+    ${loja.mostrarEndereco && loja.enderecoTexto ? `<p class="gc-dica${salvo.tipo === 'retirada' || modoOperacaoAtual(loja) === 'retirada' ? '' : ' hidden'}" id="chk-retirada-em" style="margin:-6px 0 10px;">🏪 Retirada em: <strong>${esc(loja.enderecoTexto)}</strong></p>` : ''}
 
     <div id="box-entrega">
       ${enderecos.length ? `
@@ -1884,6 +1884,8 @@ function abrirModalCheckout() {
   function atualizarTotais() {
     const retirada = tipoAtual() === 'retirada';
     document.getElementById('box-entrega').classList.toggle('hidden', retirada);
+    // Endereço da loja só aparece quando o cliente escolhe retirar (na entrega ele confundia com o endereço do cliente)
+    document.getElementById('chk-retirada-em')?.classList.toggle('hidden', !retirada);
     const linhaFrete = document.getElementById('chk-linha-frete');
     const aviso = document.getElementById('chk-aviso-frete');
     const btn = document.getElementById('btn-enviar-pedido');

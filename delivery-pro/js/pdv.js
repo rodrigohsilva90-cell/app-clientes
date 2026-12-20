@@ -62,6 +62,9 @@ let saidaEsperada = false;    // abrir WhatsApp/impressora tira da tela cheia se
 
 const reais = (c) => formatarCentavos(c);
 const ehDono = () => ctx && ctx.papel === 'dono';
+// 🔒 Abrir e fechar o caixa é só do operador do caixa (pedido do dono, 20/12/2026): dono e gerente não abrem nem fecham
+const soOperadorAbre = () => Boolean(ctx && (ctx.papel === 'dono' || AppState.gerenteLoja === true));
+const MSG_SO_CAIXA = 'O caixa está fechado. Abrir e fechar o caixa é só do operador do caixa (entre com a conta do balcão).';
 const filaChave = () => `pdv_fila_offline_${AppState.lojaId}`;
 // Fila de vendas sem internet: fica no IndexedDB do aparelho (cabe muito mais que o localStorage), com cópia na memória.
 // Aparelho sem IndexedDB (ou com erro): continua no localStorage, como antes. Vendas antigas do localStorage são trazidas.
@@ -260,12 +263,13 @@ const focarBusca = () => { const b = raiz && $('#pdv-busca'); if (b && !modais.l
 // ===================== Eventos e atalhos =====================
 function ligarEventos() {
   // Pedido do dono (20/12/2026): no lugar de "Sair do Modo Caixa", o botão do topo fecha o turno. Com o caixa fechado, sai.
-  $('[data-sair]').onclick = () => (estado.caixaAberto ? fecharTurno() : sair());
+  $('[data-sair]').onclick = () => (estado.caixaAberto && !soOperadorAbre() ? fecharTurno() : sair());
   $('[data-historico]').onclick = () => abrirHistoricoPagamentos({ turnoId: estado.caixaAberto ? estado.turnoId : null, terminalId: terminal ? terminal.id : null, dono: ehDono() });
   $('[data-tema]').onclick = () => { const novo = temaPdv() === 'claro' ? 'escuro' : 'claro'; try { localStorage.setItem('pdv_tema', novo); } catch (_) {} aplicarTemaPdv(novo); focarBusca(); };
   $('[data-nova]').onclick = async () => { if (venda.itens.length && !(await descartarVenda('Começar uma venda nova? A venda atual será descartada.'))) return; venda = novaVenda(venda.modo); renderFormCliente(); renderRecibo(); focarBusca(); };
   $('[data-delivery]').onclick = abrirDelivery;
-  $('[data-turno]').onclick = () => (estado.caixaAberto ? fecharTurno() : mostrarPortao());
+  $('[data-turno]').onclick = () => (soOperadorAbre() ? showToast(estado.caixaAberto ? 'Fechar o caixa é só do operador do caixa.' : MSG_SO_CAIXA, 6000) : estado.caixaAberto ? fecharTurno() : mostrarPortao());
+  if (soOperadorAbre()) $('[data-turno]').hidden = true;
   $('[data-camera]').onclick = abrirCamera;
   $('[data-finalizar]').onclick = finalizar;
   $('[data-abrir-gaveta]').onclick = () => $('[data-dir]').classList.add('aberta');
@@ -482,7 +486,8 @@ function renderTurno() {
     el.textContent = `● Caixa aberto${n ? ` · Turno #${String(n).padStart(2, '0')}` : ''}${outro ? ` · turno de ${String(outro).split(/\s+/)[0]}` : ''}`;
     el.classList.remove('fechado');
     $('[data-turno]').textContent = '🔒 Fechar caixa';
-    $('[data-sair]').innerHTML = '🔒 <span>Fechar turno</span>'; $('[data-sair]').title = 'Fechar o turno do caixa';
+    if (soOperadorAbre()) { $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa'; }
+    else { $('[data-sair]').innerHTML = '🔒 <span>Fechar turno</span>'; $('[data-sair]').title = 'Fechar o turno do caixa'; }
   } else {
     $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa';
     el.textContent = '● Caixa fechado';
@@ -542,6 +547,7 @@ const conferirAberturaPdv = (valor, sug) => conferirAbertura({ api: apiPdv, term
 // confDigitado: o que a tela de divergência decidiu na tela "Abrir turno" (registra a diferença depois de abrir)
 // pinCaixa: o PIN que o operador já digitou no portão (senão a janela dos PINs pede)
 async function abrirTurno(fundoDigitado = null, confDigitado = null, pinCaixa = '') {
+  if (soOperadorAbre()) { showToast(MSG_SO_CAIXA, 6000); return false; }
   if (!terminal) { showToast('Carregando o caixa... tente de novo em instantes.'); return false; }
   let fundo = 0;
   let bastao = null;
@@ -613,6 +619,7 @@ async function irParaCaixaAberto(d) {
   }
 }
 async function fecharTurno() {
+  if (soOperadorAbre()) { showToast('Fechar o caixa é só do operador do caixa.', 6000); return; }
   // 🔐 Sem PIN do supervisor no começo: no fim, quem fecha digita o próprio PIN e, se a gaveta não bater, o supervisor também (o servidor confere)
   const turnoId = estado.turnoId;
   await fecharCaixa({ ...estado }, {
@@ -2193,7 +2200,13 @@ function mostrarPortao() {
   if (portao) portao.fechar(true);
   const gaveta = Boolean(terminal.possuiGavetaDinheiro);
   const pedePin = temPinOperador !== false;
-  const m = abrirModal(outro ? `
+  const m = abrirModal(!outro && soOperadorAbre() ? `
+    <div class="pdv-portao">
+      <div class="pdv-ok-icone">🔒</div>
+      <h3>${esc(nomeCurto(terminal))} está fechado</h3>
+      <p class="gc-dica">Abrir e fechar o caixa é só do operador do caixa. Peça para quem está no balcão entrar com a conta dele e abrir o turno. Você acompanha tudo no 📈 Fluxo de caixa do painel.</p>
+      <button type="button" class="btn-outline-sm pdv-largo" data-sair-portao>✕ Sair do Modo Caixa</button>
+    </div>` : outro ? `
     <div class="pdv-portao">
       <div class="pdv-ok-icone">🔒</div>
       <h3>${esc(nomeCurto(terminal))} está em uso</h3>

@@ -62,7 +62,7 @@ export function abrirRelatoriosHub(abaInicial = 'dinheiro', opcoes = {}) {
       if (aba === 'vendas') return (await import('./relatorios.js')).montarRelatorioVendas(corpo);
       if (aba === 'caixas') return (await import('./pdv-admin.js')).fechamentoGeral(corpo);
       if (aba === 'auditoria') return (await import('./pdv-admin.js')).auditoria(corpo);
-      if (aba === 'contas') return (await import('./contas-pagar.js')).montarContasEFluxo(corpo);
+      if (aba === 'contas') { const sub = opcoes.subContas; opcoes.subContas = null; return (await import('./contas-pagar.js')).montarContasEFluxo(corpo, { inicio: sub }); }
       if (aba === 'excecoes') return (await import('./pdv-admin.js')).excecoes(corpo);
       if (aba === 'equipe') return abaEquipe(corpo, fechar);
       if (aba === 'mais') return abaMais(corpo, opcoes.mais || [], fechar);
