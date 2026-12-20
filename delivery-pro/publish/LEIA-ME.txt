@@ -1467,3 +1467,15 @@ v239 (20/12/2026 ~00:5x UTC, sessão "app pizzaria", o dono pediu "Publicar v239
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v239, conta-cliente.js igual,
   /api/health ok; num navegador de verdade La dolce massa (4 produtos) e lachonete da ge (19) abrem sem erro, com o botão Entrar.
   Voltar: Worker versão 246 (69e51f3e-…) NÃO serve (é a quebrada); voltar inteiro = Worker 245 (46a50a23-ee14-494c-bd65-dcf2faf189cd).
+
+v240 (20/12/2026 01:03 UTC, sessão "app pizzaria", o dono pediu "sim, publicar"): página da loja sem o "Entrar" da equipe
+  no topo (js/router.js esconde o botão no modo cliente quando ninguém entrou; quem da equipe já entrou vê "Sair") e
+  botão novo da conta do cliente (js/vitrine.js, js/conta-cliente.js desenhoBotaoConta, css/styles.css .cc-btn): no canto do
+  cartão da loja, na cor da loja, "Entrar" com bonequinho; depois de entrar, foto/inicial + primeiro nome. Painel e motoboy
+  continuam com o Entrar da equipe. sw.js delivery-pro-v240. Servidor e regras: nada muda.
+  Antes de publicar: conferido no ar Worker 247 com sha 5ca70b28e91d021b… = repositório.
+  Worker versão 248 (805e2e5d-439c-4772-82c9-4bb493015ebc, implantação 9417da99-f7e9-424a-afc3-35c1023a7fe8), worker.js sha 04ccd76765ed31fd…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v240, vitrine.js/router.js/
+  conta-cliente.js/styles.css iguais; num navegador de verdade La dolce massa (4 produtos) e lachonete da ge (19) abrem sem erro,
+  botão "Entrar" do cliente aparece e o do topo fica escondido.
+  Voltar: Worker versão 247 (b515f199-86d8-4455-a469-cfbfbf788105).
