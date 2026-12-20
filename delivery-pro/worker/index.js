@@ -4679,6 +4679,50 @@ async function pdvApi(request, env) {
       return jsonResponse({ ok: true });
     }
 
+    // ---------- 🍳 Venda do balcão com item de cozinha: manda SÓ esses itens para a tela da cozinha (ticket em cozinha/) ----------
+    // Lido do pedido gravado (não do aparelho). Uma vez por venda (repetir não cria outro). Pedido só de bebida etc.: nada vai.
+    if (acao === 'ticketCozinha') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9]{6,64}$/.test(pedidoId)) throw new ErroPedido('Venda inválida.');
+      if (!recursoLiberado(lojaPlano, 'kds')) return jsonResponse({ ok: true, semCozinha: true, ticketId: null });
+      const p = await fs.ler(`${base}/pedidos/${pedidoId}`);
+      if (!p) throw new ErroPedido('A venda ainda não chegou ao servidor. Tente de novo.', 409);
+      if (p.status === 'cancelado') throw new ErroPedido('Esta venda foi cancelada.', 409);
+      if (papel !== 'dono' && !gerente && p.operadorId && p.operadorId !== uid) throw new ErroPedido('Esta venda é de outro operador.', 403);
+      const cardapio = await fs.ler(`${base}/publico/cardapio_completo`).catch(() => null);
+      const produtos = (cardapio && cardapio.produtos) || [], categorias = (cardapio && cardapio.categorias) || [];
+      const itens = Array.isArray(p.itens) ? p.itens : [];
+      const daCozinha = itens.filter(i => vaiParaCozinha(produtos.find(x => x.id === i.produtoId), categorias));
+      if (!daCozinha.length) return jsonResponse({ ok: true, ticketId: null, semItens: true });
+      const ticketId = `pdv_${pedidoId}`;
+      const agora = Date.now();
+      const det = (i) => Array.isArray(i.detalhes) ? i.detalhes.map(d => textoLimpo(d, 60)).slice(0, 12)
+        : Object.values(i.selecoes || {}).flat().map(x => textoLimpo(typeof x === 'string' ? x : (x && (x.nome || x.label)) || '', 60)).filter(Boolean).slice(0, 12);
+      const t = TERMINAL_OK.test(String(p.terminalId || '')) ? p.terminalId : null;
+      await fs.criarSeNaoExiste(`${base}/cozinha/${ticketId}`, {
+        tipo: 'balcao', origem: 'caixa', pedidoId, numeroPedido: Number(p.numeroPedido) || Number(corpo.numeroPedido) || null,
+        terminalId: t, terminalNome: textoLimpo(p.terminalNome || (t ? t.replace(/^CX0*(\d+)$/, 'Cx $1') : 'Balcão'), 30), operadorNome: textoLimpo(p.operadorNome || nome, 40),
+        status: 'novo', pronto: false, itensSemCozinha: itens.length - daCozinha.length,
+        itens: daCozinha.slice(0, 60).map((i, k) => ({ id: `b${k}`, nome: textoLimpo(i.nome, 80), quantidade: Math.max(1, Math.round(Number(i.quantidade) || 1)), detalhes: det(i), obs: textoLimpo(i.obs, 120) || null })),
+        criadoEm: new Date(agora), criadoEmMs: agora });
+      return jsonResponse({ ok: true, ticketId });
+    }
+    // ---------- 🍳 Venda cancelada: avisa a cozinha em vermelho ("CANCELADO — NÃO PREPARAR") ----------
+    if (acao === 'cancelarTicketCozinha') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9]{6,64}$/.test(pedidoId)) throw new ErroPedido('Venda inválida.');
+      const p = await fs.ler(`${base}/pedidos/${pedidoId}`);
+      if (!p || p.status !== 'cancelado') throw new ErroPedido('Só avisa a cozinha de venda cancelada.', 409);
+      const tickets = await fs.consultarIgual(base, 'cozinha', 'pedidoId', pedidoId, 10).catch(() => []);
+      let avisados = 0;
+      for (const tk of tickets) {
+        if (tk.status === 'servido' || tk.cancelado) continue;
+        await fs.atualizar(`${base}/cozinha/${tk.id}`, { cancelado: true, canceladoEm: new Date(), canceladoEmMs: Date.now(), canceladoPorNome: textoLimpo(nome, 40) || null, ciente: false });
+        avisados++;
+      }
+      return jsonResponse({ ok: true, avisados });
+    }
+
     // ---------- Contagem cega blindada: grava a contagem confirmada ANTES de o app mostrar quanto deveria ter ----------
     // Só o servidor grava (turno.contagensFechamento). O selarFechamento compara o valor final com a primeira contagem desta versão.
     if (acao === 'registrarContagem') {
@@ -7570,9 +7614,19 @@ async function conferirGarcom(fs, base, lojaId, uid, g) {
 // ---------- Rodada da mesa (usada pelo garçom, pelo caixa e pelo QR Code do cliente) ----------
 const limparSelMesa = (sel) => Object.fromEntries(Object.entries(sel && typeof sel === 'object' ? sel : {}).slice(0, 20).map(([k, v]) => [k, (Array.isArray(v) ? v : []).slice(0, 20).map(n => Math.round(Number(n))).filter(n => Number.isInteger(n) && n >= 0)]));
 // Itens com o preço oficial do cardápio (nunca o preço que veio do aparelho)
+// 🍳 Vai para a cozinha? O produto pode ter exceção (vaiParaKds true/false); sem exceção, segue a categoria
+// (categoria com vaiParaKds:false = "não vai"). Sem nada marcado = vai (como era antes).
+function vaiParaCozinha(prod, categorias) {
+  if (!prod) return true;
+  if (prod.vaiParaKds === false) return false;
+  if (prod.vaiParaKds === true) return true;
+  const cat = (Array.isArray(categorias) ? categorias : []).find(c => c && c.id === prod.categoriaId);
+  return !(cat && cat.vaiParaKds === false);
+}
 async function montarItensMesa(fs, base, loja, brutos, autor, agora) {
   const cardapio = await fs.ler(`${base}/publico/cardapio_completo`);
   const produtos = (cardapio && cardapio.produtos) || [];
+  const categorias = (cardapio && cardapio.categorias) || [];
   const novos = brutos.map(b => {
     const prod = produtos.find(p => p.id === String(b && b.produtoId || ''));
     if (!prod) throw new ErroPedido('Um item não está mais no cardápio. Atualize a tela.');
@@ -7581,7 +7635,7 @@ async function montarItensMesa(fs, base, loja, brutos, autor, agora) {
     const selecoes = limparSelMesa(resolverEscolhas(prod, b.selecoes, b.escolhas));
     const { unitarioCentavos, detalhes } = calcularItemOficial(prod, selecoes, loja);
     return { id: `i${idCurto()}`, produtoId: prod.id, nome: nomeNoPedido(prod).slice(0, 80), quantidade: q, unitarioCentavos, detalhes,
-      obs: textoLimpo(b.obs, 120) || null, selecoes, cozinha: prod.vaiParaKds !== false, em: agora, ...autor,
+      obs: textoLimpo(b.obs, 120) || null, selecoes, cozinha: vaiParaCozinha(prod, categorias), em: agora, ...autor,
       ...(typeof b.variacao === 'string' && b.variacao ? { variacao: b.variacao.slice(0, 80) } : {}) };
   });
   conferirEstoqueMesa(produtos, novos, loja);

@@ -1552,3 +1552,18 @@ v245 (20/12/2026 ~02:00 UTC, Claude Duet, o dono pediu "Publicar a validade"; ra
   Worker versão 253 (c497dd85-9ff8-4f81-a9b1-06e182ab8c49, implantação 5d64fcc8-e25d-4eff-b20e-64092bbff7d6), worker.js sha 1459a556d6235a3a…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 253.
   Voltar: Worker versão 252 (v244).
+
+v246 (20/12/2026 ~02:05 UTC, Claude Duet, o dono pediu "Publicar a cozinha"; ramo claude/caixa-cozinha-250, base = v245 no ar):
+  BLOCO 1 DO CAIXA, COZINHA DO BALCÃO. Venda do balcão manda só os itens de preparo para a tela da cozinha (ticket
+  cozinha/pdv_{pedidoId}, criado pelo servidor, uma vez só); o caixa vê "Pronto na cozinha" com som e "Entregue".
+  Venda estornada e pedido do site cancelado aparecem na cozinha em vermelho, "CANCELADO — NÃO PREPARAR", com som até
+  o "Ciente". Cardápio: "vai para a cozinha" por categoria, com exceção por produto (padrão: tudo vai, como antes).
+  Muda worker/index.js, js/pdv.js, js/kds.js, js/gestao-cardapio.js, css/styles.css. sw.js delivery-pro-v246.
+  Regras do Firestore: nada muda.
+  Antes de publicar: conferido no ar o Worker 253 com sha 1459a556d6235a3a… = repositório (v245 da outra sessão, juntada).
+  Testes: testes/cozinha-balcao servidor 16/16 e tela 12/12; demais servidores e telas iguais. NÃO testado num celular.
+  Publicado por PUT do script com keep_bindings, aplicando 37 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 254 (b08cf548-f41a-47dc-8f8b-507a923db0bb, implantação cb534979-b315-4188-84de-abdd47bfb4e4), worker.js sha 64e6bf027b8485cf…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 254,
+  sw.js v246, /api/health ok, /la-dolce-massa abre, js/kds.js com o aviso CANCELADO.
+  Voltar: Worker versão 253 (v245).
