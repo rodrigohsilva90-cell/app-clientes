@@ -74,7 +74,7 @@ export function cardLojaHtml(l, { link = true, termo = '' } = {}) {
     l.tempoEstimado ? esc(l.tempoEstimado) : ''
   ].filter(Boolean).join(' · ');
   let entrega = '';
-  if (l.soRetirada) entrega = '🏪 Só retirada agora';
+  if (l.soRetirada) entrega = l.semEntrega ? '🏪 Não faz entrega (só retirada)' : '🏪 Só retirada agora';
   else if (l.entrega === 'fora') entrega = '🚫 Não entrega no seu endereço';
   else if (l.entrega === 'bloqueado') entrega = '🚫 Sem entrega na sua região agora';
   else if (l.entrega === 'ok') entrega = l.freteCentavos ? `🛵 ${formatarCentavos(l.freteCentavos)}` : '<span class="gd-gratis">🛵 Entrega grátis</span>';

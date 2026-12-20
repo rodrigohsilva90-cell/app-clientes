@@ -54,6 +54,19 @@ export async function enderecosConta(acao = 'enderecos', extra = {}) {
   } catch (_) { return null; }
 }
 
+// 🎁 Benefícios da conta Google nesta loja (21/12/2026): { whatsapp, cashback {ativo, percentual, saldoCentavos, validoAte} | null,
+// fidelidade {carimbos, meta, premios, premioCentavos, minimoCentavos} | null, equipe?, outraConta? } ou null (sem conta/sem internet).
+export async function beneficiosConta(slug) {
+  if (!contaAtual() || !slug) return null;
+  try {
+    const resp = await fetch('/api/conta', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await cabecalhoConta()) }, body: JSON.stringify({ acao: 'beneficios', slug }) });
+    if (!resp.ok) return null;
+    const r = await resp.json().catch(() => null);
+    if (!r || typeof r !== 'object') return null;
+    return { ...r, whatsapp: /^\d{10,13}$/.test(String(r.whatsapp || '')) ? String(r.whatsapp) : '' };
+  } catch (_) { return null; }
+}
+
 // 🧑‍💼 Acessos de trabalho da conta Google (20/12/2026): Painel Master e as lojas onde ela é dono, equipe ou motoboy.
 // Devolve { master, lojas: [{slug, nome, papel, tela}] } (guardado 10 min nesta aba) ou null sem conta/sem internet.
 const NOME_PAPEL_TRAB = { dono: 'Dono', balcao: 'Balcão', cozinha: 'Cozinha', garcom: 'Garçom', entregador: 'Motoboy' };

@@ -1702,3 +1702,23 @@ v255 — 20/12/2026 19:53 UTC (Claude Duet, o dono pediu "Publicar a aparência"
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v255; páginas la-dolce-massa e
   lachonete-da-ge abrem no navegador com o visual novo.
   Voltar: Worker versão 262 (06ce87c6-01d1-4df5-a6ba-dca6538fe630).
+
+v256 — 20/12/2026 20:15 UTC (sessão "app pizzaria", o dono pediu "Publicar v256")
+  - Benefícios da conta Google na página da loja: quadro "🎁 Seus benefícios aqui" (cashback, prêmio e carimbos do cartão
+    fidelidade, cupons) com o botão Usar; no fim do pedido o WhatsApp da conta já vem preenchido. /api/conta acao 'beneficios'.
+  - Cupom com "Mostrar na loja" (padrão desligado): aparece na loja e no fim do pedido (extraDaLoja.cuponsLoja, até 8).
+  - Configurações › Entrega e frete: chave "A loja faz entrega" (grava na hora lojas/{id}.modoPadrao, 'retirada' = sem entrega);
+    a loja mostra "Esta loja não faz entrega"; Guia: "Não faz entrega (só retirada)".
+  - Junto: 3 correções do ramo claude/simulacao-app-226 (campos internos fora do acompanhamento, contagem da busca, km com vírgula)
+    e a aparência da v255 (Claude Duet).
+  - Regras do Firestore: nada muda. sw.js delivery-pro-v256.
+  - Testes: beneficios-conta servidor 21/21 e tela 19/19; conta-cliente 23 + 16, carteirinha 15 + 8, travas 20, cashback 19 + 11,
+    cashback-validade 23, endereco-conta 19 + 16, escolher-loja 23 + 11, acessos 10, cartão 37 + 14, InfinitePay 39,
+    vitrine-aparencia 14, busca OK, colar-cardápio 24, caixa-acerto 19, guia servidor 26 e tela 56/57 (igual ao no ar).
+  Antes de publicar: conferido no ar Worker 263 com sha fa5447d231e7a262… = repositório (v255).
+  Publicado por PUT do script com keep_bindings, aplicando os trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 264 (87a90799-d7c3-44da-a745-46bfca7580c7, implantação 8aef89cf-2a6a-41ea-ba47-429259b2fc17),
+  worker.js sha 26884dcfeab192c09c1b2ba69af11f98e0d9e378c159781cfedaabdb552da407.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v256,
+  /api/conta beneficios sem login responde "Entre com a sua conta Google."; páginas la-dolce-massa e lachonete-da-ge abrem sem erro.
+  Voltar: Worker versão 263 (4d3e9348-3500-401c-b534-27cb4be8dcd9).
