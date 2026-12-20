@@ -1687,3 +1687,9 @@ v254 — 20/12/2026 ~13:58 UTC (sessão "app pizzaria", o dono pediu "Publicar v
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v254, conta-cliente.js, vitrine.js e
   styles.css iguais ao repositório; páginas das lojas abrem sem erro no navegador.
   Voltar: Worker versão 261 (19738545-bc34-429a-b2f2-d78d0ef0340e).
+
+v255 — 20/12/2026 19:53 UTC — ENCONTRADA NO AR, sem anotação aqui (anotado depois pela sessão "app pizzaria")
+  Worker versão 263 (4d3e9348-3500-401c-b534-27cb4be8dcd9), worker.js sha fa5447d231e7a262…
+  Conferido por partes: servidor igual à v254; mudaram só sw.js (v255), css/styles.css e js/vitrine.js, iguais ao ramo
+  claude/vitrine-aparencia-254 (Claude Duet: aparência da vitrine). O ramo delivery-pro-no-ar não tinha sido atualizado.
+  Voltar: Worker versão 262 (06ce87c6-01d1-4df5-a6ba-dca6538fe630).
