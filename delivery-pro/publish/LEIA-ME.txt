@@ -1791,3 +1791,13 @@ v260 — 20/12/2026 ~23:45 UTC (Claude Duet, o dono pediu "Publicar o fechar cai
   Worker versão 268 (dd26be5c-36ad-4dce-9d99-bde286e6f7bf), worker.js sha d46c1c4b6972d626ed5414b0c9fa2ed8e3836d425dde4911af8b1f5b163b87d3.
   Conferido no ar: sha = repositório, 9 bindings, crons 17 7 * * * e 7 12 * * *.
   Voltar: Worker versão 267 (3d5eeb60-5adb-4d79-9581-09ee996099d2).
+
+v261 — 20/12/2026 ~23:52 UTC (Claude Duet, o dono pediu "Publicar a equipe")
+  - Primeiros passos do painel do dono: passo novo 7 "Cadastrar equipe" (abre 👥 Equipe), antes de "Abrir caixa CX1" (agora 8).
+    Fica feito quando a loja tem alguém além do dono (balcão, cozinha, garçom ou motoboy).
+  - Regras do Firestore: nada muda. sw.js delivery-pro-v261. Não testado no app de verdade (só prévia estática com o CSS real).
+  Antes de publicar: conferido no ar Worker 268 com sha d46c1c4b6972d626… = repositório (v260).
+  Publicado por PUT do script com keep_bindings, aplicando 8 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 269 (a552bd34-2644-45b4-8007-4dc99ecad28e), worker.js sha 125185b2ac5f4e4d5dc6da819841047bc00ca479b0ad10724131b9b302954843.
+  Conferido no ar: sha = repositório, 9 bindings, crons 17 7 * * * e 7 12 * * *.
+  Voltar: Worker versão 268 (dd26be5c-36ad-4dce-9d99-bde286e6f7bf).
