@@ -24,6 +24,10 @@ let mesaQr = null; // 📲 cliente veio pelo QR Code da mesa: a sacola vai para 
 let extra = {};
 const agendaAtiva = () => Boolean(extra.agendamento && extra.agendamento.ativo) && !mesaQr;
 const cashbackAtivo = () => Boolean(extra.cashback && extra.cashback.ativo) && !mesaQr;
+// Loja que desligou o cashback: não dá mais, mas quem tem saldo pode gastar até acabar (o quadro só aparece com saldo)
+const cashbackSoSaldo = () => Boolean(extra.cashback && !extra.cashback.ativo && extra.cashback.soSaldo) && !mesaQr;
+// "vale até 17/02" ou "não expira"
+const textoValidadeCb = (ate) => (ate ? ` (vale até ${esc(ate.slice(8, 10))}/${esc(ate.slice(5, 7))})` : extra.cashback && extra.cashback.validadeModo === 'nunca' ? ' (não expira)' : '');
 function buscarExtra(slug) {
   const pedido = fetch(`/api/loja-extra?slug=${encodeURIComponent(slug)}`).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
   return Promise.race([pedido, new Promise(res => setTimeout(() => res({}), 2500))]);
@@ -1258,7 +1262,7 @@ function abrirModalCheckout() {
     <input id="chk-whats" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="(11) 98765-4321" value="${esc(mascaraWhats(salvo.whatsapp || ''))}" style="${campo}" />
     <p class="chk-whats-conf hidden" id="chk-whats-conf"></p>
     <p class="gc-dica" style="margin:-6px 0 10px;">Usado só para falar sobre este pedido${loja.fidelidade && loja.fidelidade.ativo ? ' e para o seu cartão fidelidade' : ''}.</p>
-    ${cashbackAtivo() ? `<div class="chk-fid chk-cb" id="chk-cb">💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong> para usar no próximo pedido. Digite seu WhatsApp para ver o seu saldo.</span></div>` : ''}
+    ${cashbackAtivo() ? `<div class="chk-fid chk-cb" id="chk-cb">💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong> para usar no próximo pedido. Digite seu WhatsApp para ver o seu saldo.</span></div>` : cashbackSoSaldo() ? '<div class="chk-fid chk-cb hidden" id="chk-cb"></div>' : ''}
     ${loja.fidelidade && loja.fidelidade.ativo ? `<div class="chk-fid" id="chk-fid">🎁 <span>Esta loja tem <strong>cartão fidelidade</strong>: a cada ${esc(loja.fidelidade.meta || 10)} pedidos você ganha ${formatarCentavos(loja.fidelidade.premioCentavos || 0)} de desconto. Digite seu WhatsApp para ver seus carimbos.</span></div>` : ''}
 
     ${daLoja ? '<p class="gc-dica">🔒 Você está logado na loja: os dados deste cliente não ficam salvos neste aparelho.</p>' : `
@@ -1543,7 +1547,7 @@ function abrirModalCheckout() {
     const completo = digitos.length === 11 || (digitos.length === 10 && !/^\d{2}9/.test(digitos));
     conf.classList.toggle('hidden', !completo);
     if (completo) conf.innerHTML = `📲 O acompanhamento ao vivo vai para <strong>${esc(mascaraWhats(digitos))}</strong>. Confira se o número está certo.`;
-    if (cashbackAtivo()) consultarCb(completo ? digitos : '');
+    if (cashbackAtivo() || cashbackSoSaldo()) consultarCb(completo ? digitos : '');
     const box = document.getElementById('chk-fid');
     if (!box) return;
     if (!completo) { usarPremio = false; descontoPremio = 0; atualizarTotais(); return; }
@@ -1724,7 +1728,7 @@ function abrirModalCheckout() {
     const calc = cupomAtual ? contaCupom(cupomAtual.regra, { subtotalCentavos, descontoFidelidadeCentavos: 0, freteCentavos: freteC, tipoEntrega: retirada ? 'retirada' : 'entrega' }) : { desconto: 0 };
     const cupomSo = Math.min(calc.desconto || 0, Math.max(0, subtotalCentavos + freteC));
     const cupomTiraItens = Boolean(cupomAtual && cupomAtual.regra && cupomAtual.regra.tipo !== 'frete');
-    const querCb = cashbackAtivo() && usarCb && saldoCb > 0;
+    const querCb = (cashbackAtivo() || cashbackSoSaldo()) && usarCb && saldoCb > 0;
     // O cashback desconta só os produtos, nunca a entrega
     const cbSobre = (descItens) => (querCb ? Math.min(saldoCb, Math.max(0, subtotalCentavos - descItens)) : 0);
     const juntaCupomCb = Boolean(extra.cashback && extra.cashback.acumularCupom);
@@ -1925,6 +1929,25 @@ function abrirModalCheckout() {
   async function consultarCb(digitos) {
     const box = document.getElementById('chk-cb');
     const seq = ++seqCb;
+    // Loja que desligou o cashback: o quadro só aparece se o cliente tiver saldo para gastar
+    if (cashbackSoSaldo()) {
+      if (box) box.classList.add('hidden');
+      saldoCb = 0;
+      if (!digitos) { atualizarTotais(); return; }
+      let r0 = null;
+      try { const resp = await fetch(`/api/cashback?loja=${encodeURIComponent(AppState.slug)}&whats=${digitos}`, { headers: await cabecalhoConta() }); r0 = resp.ok ? await resp.json() : null; } catch (_) { r0 = null; }
+      if (seq !== seqCb || !box) return;
+      saldoCb = r0 && r0.soSaldo ? Math.max(0, Math.round(Number(r0.saldoCentavos) || 0)) : 0;
+      validadeCb = r0 && r0.validoAte ? r0.validoAte : null;
+      if (saldoCb > 0) {
+        box.classList.remove('hidden');
+        box.innerHTML = `💸 <span><strong>Você tem ${formatarCentavos(saldoCb)} de cashback</strong>${textoValidadeCb(validadeCb)}. A loja não dá mais cashback, mas o seu saldo vale até acabar.
+          <label class="chk-lembrar" style="margin:6px 0 0;"><input type="checkbox" id="chk-usar-cb" ${usarCb ? 'checked' : ''} /> <span>Usar o cashback neste pedido</span></label></span>`;
+        document.getElementById('chk-usar-cb').onchange = (e) => { usarCb = e.target.checked; rascunho.usarCb = usarCb; atualizarTotais(); };
+      }
+      atualizarTotais();
+      return;
+    }
     if (!digitos) { saldoCb = 0; if (box) box.innerHTML = `💸 <span>Esta loja devolve <strong>${esc(extra.cashback.percentual)}% em cashback</strong> para usar no próximo pedido. Digite seu WhatsApp para ver o seu saldo.</span>`; atualizarTotais(); return; }
     let r = null;
     try { const v = verificacaoSalva(digitos); const resp = await fetch(`/api/cashback?loja=${encodeURIComponent(AppState.slug)}&whats=${digitos}${v ? `&v=${encodeURIComponent(v)}` : ''}`, { headers: await cabecalhoConta() }); r = resp.ok ? await resp.json() : null; } catch (_) { r = null; }
@@ -1960,7 +1983,7 @@ function abrirModalCheckout() {
     saldoCb = r && r.ativo ? Math.max(0, Math.round(Number(r.saldoCentavos) || 0)) : 0;
     validadeCb = r && r.validoAte ? r.validoAte : null;
     if (saldoCb > 0) {
-      box.innerHTML = `💸 <span><strong>Você tem ${formatarCentavos(saldoCb)} de cashback</strong>${validadeCb ? ` (vale até ${esc(validadeCb.slice(8, 10))}/${esc(validadeCb.slice(5, 7))})` : ''}.
+      box.innerHTML = `💸 <span><strong>Você tem ${formatarCentavos(saldoCb)} de cashback</strong>${textoValidadeCb(validadeCb)}.
         <label class="chk-lembrar" style="margin:6px 0 0;"><input type="checkbox" id="chk-usar-cb" ${usarCb ? 'checked' : ''} /> <span>Usar o cashback neste pedido</span></label></span>`;
       document.getElementById('chk-usar-cb').onchange = (e) => { usarCb = e.target.checked; rascunho.usarCb = usarCb; atualizarTotais(); };
     } else {
