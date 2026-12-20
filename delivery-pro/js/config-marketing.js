@@ -175,8 +175,9 @@ export async function abrirConfigCashback() {
         </div>
         ${chaveCfg('conferirEndereco', c.conferirEndereco !== false, 'Saldo só no endereço já atendido', 'Na entrega, o cashback só pode ser usado num endereço onde aquele WhatsApp já recebeu pedido. Evita que outra pessoa gaste o saldo só sabendo o número. Na retirada vale normal.')}
         ${chaveCfg('codigoWhats', c.codigoWhats === true, 'Pedir código do WhatsApp', codigoDisponivel ? 'Para ver e usar o saldo (e o cupom de 1ª compra), o cliente digita um código que chega no WhatsApp ou SMS. Cada código enviado tem custo no serviço de mensagens.' : 'Ainda não funciona: falta contratar e configurar o serviço de mensagens no servidor. Pode deixar ligado; começa a valer quando ele for configurado.')}
+        ${chaveCfg('acumularCupom', c.acumularCupom === true, 'Deixar usar cupom + cashback juntos', 'Desligado (o normal): cupom, prêmio do cartão fidelidade e cashback não se somam no mesmo pedido; o site usa o que dá mais desconto ao cliente. Ligado: o cliente pode usar um cupom e o cashback no mesmo pedido. O prêmio do cartão fidelidade continua sozinho.')}
         <p class="cfg-dica-box" data-previa></p>
-        <p class="cfg-ajuda">O saldo entra quando o pedido é concluído e é calculado sobre o que o cliente pagou pelos itens (sem a entrega e sem outros descontos). Pedido cancelado devolve o saldo usado. Cada compra nova renova a validade.</p>
+        <p class="cfg-ajuda">O saldo entra quando o pedido é concluído e é calculado sobre o que o cliente pagou pelos itens (sem a entrega e sem outros descontos). O cashback desconta só os produtos, nunca a entrega. Pedido cancelado devolve o saldo usado. Cada compra nova renova a validade.</p>
       </div>
       ${barraCfg()}
     </form>`;
@@ -192,7 +193,7 @@ export async function abrirConfigCashback() {
     const btn = f.querySelector('button[type="submit"]');
     btn.disabled = true; btn.textContent = 'Salvando...';
     try {
-      await api({ acao: 'salvar', secao: 'cashback', dados: { ativo: f.ativo.checked, percentual: Number(f.percentual.value), validadeDias: Number(f.validade.value), conferirEndereco: f.conferirEndereco.checked, codigoWhats: f.codigoWhats.checked } });
+      await api({ acao: 'salvar', secao: 'cashback', dados: { ativo: f.ativo.checked, percentual: Number(f.percentual.value), validadeDias: Number(f.validade.value), conferirEndereco: f.conferirEndereco.checked, codigoWhats: f.codigoWhats.checked, acumularCupom: f.acumularCupom.checked } });
       showToast(f.ativo.checked ? '💸 Cashback ligado!' : 'Cashback desligado.');
       cfg.fechar(true);
     } catch (err) { showToast(err.message, 6000); btn.disabled = false; btn.textContent = '💾 Salvar'; }

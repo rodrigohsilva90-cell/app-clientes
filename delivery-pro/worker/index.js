@@ -539,6 +539,26 @@ async function criarPedidoSeguro(request, env) {
       throw new ErroPedido(`Na primeira compra acima de ${reais(Number(at.limiteCentavos) || 8000)}, a loja pede o pagamento ${infinitePayLigado(loja, env) ? 'online' : 'pelo Pix'} antes da entrega. ${escolhaPagaAntes}`, 409);
     }
 
+    // 🛡️ Anti-prejuízo (20/12/2026): cupom, prêmio do cartão fidelidade e cashback NÃO se somam no mesmo pedido.
+    // O dono pode liberar só "cupom + cashback" (cashback.acumularCupom). A vitrine já escolhe o que dá mais desconto;
+    // aqui o servidor confere de novo (pedido montado por fora ou tela antiga em cache).
+    {
+      const cbCfg = cfgCashback(mkt);
+      // Só conta o que de fato seria usado: prêmio disponível na ficha e saldo de cashback que ainda vale
+      const fidCfg = loja.fidelidade && loja.fidelidade.ativo ? loja.fidelidade : null;
+      const premiosLivres = fidCfg ? Math.floor((Number(fichaCliente && fichaCliente.carimbos) || 0) / Math.max(1, Number(fidCfg.meta) || 10)) - (Number(fichaCliente && fichaCliente.premiosUsados) || 0) : 0;
+      const pedePremio = Boolean(fidCfg) && corpo.usarPremio === true && Number(fidCfg.premioCentavos) > 0 && premiosLivres > 0;
+      const pedeCupom = Boolean(codigoCupom);
+      const pedeCb = usarCashback && cbCfg.ativo && saldoCashback(fichaCliente) > 0;
+      const juntos = (pedePremio ? 1 : 0) + (pedeCupom ? 1 : 0) + (pedeCb ? 1 : 0);
+      const liberado = juntos === 2 && pedeCupom && pedeCb && cbCfg.acumularCupom;
+      if (juntos > 1 && !liberado) {
+        throw new ErroPedido(cbCfg.acumularCupom
+          ? 'O prêmio do cartão fidelidade não se soma com cupom ou cashback no mesmo pedido. Escolha um e envie de novo.'
+          : 'Cupom, prêmio do cartão fidelidade e cashback não se somam no mesmo pedido nesta loja. Escolha um e envie de novo.', 409);
+      }
+    }
+
     // Tudo o que for reservado daqui em diante (prêmio, cupom, cashback, vaga do horário) é desfeito se o pedido não for gravado
     const desfazer = [];
     const desfazerTudo = async () => { while (desfazer.length) { const f = desfazer.pop(); try { await f(); } catch (err) { console.error('desfazer reserva', err && err.message); } } };
@@ -624,7 +644,10 @@ async function criarPedidoSeguro(request, env) {
           throw new ErroPedido('O saldo de cashback deste número só vale na entrega para um endereço onde ele já recebeu pedido. Desmarque "usar cashback" ou escolha retirar na loja.', 409);
         }
       }
-      const uso = Math.min(saldoCashback(fichaCliente), totalCentavos);
+      // 🛡️ O cashback desconta só os produtos (subtotal menos os outros descontos dos itens), nunca a entrega
+      const baseProdutos = Math.max(0, subtotalCentavos - descontoFidelidadeCentavos
+        - (cupomAplicado && cupomAplicado.tipo !== 'frete' ? descontoCupomCentavos : 0));
+      const uso = Math.min(saldoCashback(fichaCliente), baseProdutos, totalCentavos);
       if (uso > 0) {
         const r = await fs.incrementar(caminhoCliente, { cashbackCentavos: -uso });
         if (r.cashbackCentavos < 0) {
@@ -853,7 +876,8 @@ function cfgCashback(m) {
   const percentual = inteiroEntre(c.percentual, 0, 30, 0);
   // conferirEndereco (auditoria M2, ligado por padrão): na entrega, o saldo só vale num endereço onde esse WhatsApp
   // já recebeu um pedido concluído. Impede que outra pessoa gaste o saldo só sabendo o número.
-  return { ativo: c.ativo === true && percentual > 0, percentual, validadeDias: inteiroEntre(c.validadeDias, 7, 365, 60), conferirEndereco: c.conferirEndereco !== false, codigoWhats: c.codigoWhats === true };
+  // acumularCupom (20/12/2026, desligado por padrão): o dono deixa o cliente usar cupom + cashback no mesmo pedido
+  return { ativo: c.ativo === true && percentual > 0, percentual, validadeDias: inteiroEntre(c.validadeDias, 7, 365, 60), conferirEndereco: c.conferirEndereco !== false, codigoWhats: c.codigoWhats === true, acumularCupom: c.acumularCupom === true };
 }
 function cfgRastreio(m) {
   const r = (m && m.rastreio) || {};
@@ -1014,7 +1038,7 @@ function extraDaLoja(loja, m) {
   const hoje = diaDaLoja(loja);
   return {
     temCupons: Object.values(m.cupons || {}).some(x => x && x.ativo !== false && !(x.validoAte && hoje > x.validoAte)),
-    cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias } : { ativo: false },
+    cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias, acumularCupom: cb.acumularCupom } : { ativo: false },
     agendamento: ag.ativo ? { ativo: true, diasMax: ag.diasMax, intervaloMin: ag.intervaloMin, antecedenciaMin: ag.antecedenciaMin } : { ativo: false },
     rastreio: cfgRastreio(m)
   };
@@ -1403,7 +1427,7 @@ async function marketingDono(request, env) {
       if (corpo.secao === 'cashback') {
         const percentual = inteiroEntre(d.percentual, 0, 30, 0);
         if (d.ativo === true && percentual < 1) throw new ErroPedido('Escolha quanto o cliente ganha de volta (de 1% a 30%).');
-        await gravarCampo('cashback', { ativo: d.ativo === true, percentual, validadeDias: inteiroEntre(d.validadeDias, 7, 365, 60), conferirEndereco: d.conferirEndereco !== false, codigoWhats: d.codigoWhats === true });
+        await gravarCampo('cashback', { ativo: d.ativo === true, percentual, validadeDias: inteiroEntre(d.validadeDias, 7, 365, 60), conferirEndereco: d.conferirEndereco !== false, codigoWhats: d.codigoWhats === true, acumularCupom: d.acumularCupom === true });
       } else if (corpo.secao === 'agendamento') {
         await gravarCampo('agendamento', {
           ativo: d.ativo === true, diasMax: inteiroEntre(d.diasMax, 0, 14, 3),
