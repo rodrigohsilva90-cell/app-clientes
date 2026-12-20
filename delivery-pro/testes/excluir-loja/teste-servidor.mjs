@@ -28,9 +28,17 @@ globalThis.fetch = async (url, op = {}) => {
       let f = cur && w.updateMask ? { ...cur.fields } : {};
       const nf = Object.fromEntries(Object.entries(w.update.fields || {}).map(([k, v]) => [k, fromV(v)]));
       if (w.updateMask) for (const k of w.updateMask.fieldPaths) f[k] = nf[k]; else f = nf;
+      for (const t of w.updateTransforms || []) {
+        if (t.appendMissingElements) { const a = Array.isArray(f[t.fieldPath]) ? f[t.fieldPath] : []; t.appendMissingElements.values.map(fromV).forEach(v => { if (!a.includes(v)) a.push(v); }); f[t.fieldPath] = a; }
+        if (t.removeAllFromArray) { const tira = t.removeAllFromArray.values.map(fromV); f[t.fieldPath] = (Array.isArray(f[t.fieldPath]) ? f[t.fieldPath] : []).filter(v => !tira.includes(v)); }
+        if (t.setToServerValue) f[t.fieldPath] = new Date().toISOString();
+      }
       DB.set(path, { fields: f, ut: String(++ver) });
     }
     return res(200, { writeResults: body.writes.map(() => ({})) });
+  }
+  if (u.endsWith(':batchGet')) {
+    return res(200, body.documents.map(n => { const k = n.replace(base, ''); const d = DB.get(k); return d ? { found: enc(k, d) } : { missing: n }; }));
   }
   if (u.endsWith(':listCollectionIds')) {
     const pai = u.split('/documents/')[1].replace(':listCollectionIds', '');
@@ -122,6 +130,13 @@ montar(); falharConsulta = true;
 r = await ate('L1', 'pizza-teste');
 conf('consulta falhou: dá erro e nenhum login sai', r.st >= 500 && LOGINS.has('dono1') && LOGINS.has('bal1') && LOGINS.has('moto1') && DB.has('lojas/L1'), r);
 falharConsulta = false;
+
+// 🏪 (20/12/2026) Perfil aponta para a loja excluída, mas a pessoa também trabalha em outra: o login fica e passa a levar para lá
+montar(); set('usuarios/dupla', { lojaId: 'L1', slug: 'pizza-teste', nome: 'Dupla' });
+r = await ate('L1', 'pizza-teste');
+conf('dupla com perfil na loja excluída: login continua', r.st === 200 && LOGINS.has('dupla'), { r, logins: [...LOGINS] });
+conf('dupla: perfil passa a apontar para a outra loja', DB.has('usuarios/dupla') && DB.get('usuarios/dupla').fields.lojaId === 'L2' && DB.get('usuarios/dupla').fields.slug === 'outra', DB.get('usuarios/dupla'));
+conf('dupla: quem só trabalhava aqui sai igual', !LOGINS.has('bal1') && !LOGINS.has('moto1') && !LOGINS.has('dono1'));
 
 if (process.env.PARTES) {
   montar();

@@ -3583,6 +3583,12 @@ body.pdv-tema-claro .pdv-modal-fundo > .pdv-modal input:not([type="checkbox"]):n
 }
 /* ===== Planos e assinatura v2 (v172) ===== */
 a.lc-btn { text-decoration: none; box-sizing: border-box; }
+/* 🏪 Escolher a loja (20/12/2026) */
+.lc-lojas { display: flex; flex-direction: column; gap: 8px; }
+.lc-loja { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1.5px solid var(--border); border-radius: 14px; color: var(--text); text-decoration: none; background: var(--surface); }
+.lc-loja strong { font-size: 15.5px; font-weight: 800; }
+.lc-loja small { color: var(--text-muted, #64748B); font-size: 13px; }
+.lc-loja:hover, .lc-loja:focus-visible { border-color: #F97316; outline: none; }
 .pl-selo { position: absolute; top: -11px; right: 16px; background: #F97316; color: #fff; font-size: 11.5px; font-weight: 900; border-radius: 99px; padding: 3px 10px; white-space: nowrap; }
 .pl-info { display: flex; gap: 8px; align-items: flex-start; background: #F0F9FF; color: #075985; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin: 4px 0 12px; }
 :root.tema-escuro .pl-info, :root[data-theme="dark"] .pl-info { background: rgba(56,189,248,.12); color: #7DD3FC; }

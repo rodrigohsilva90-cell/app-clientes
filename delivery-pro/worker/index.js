@@ -238,6 +238,9 @@ export default {
       if (url.pathname === '/api/equipe' && request.method === 'POST') {
         return gerenciarEquipe(request, env);
       }
+      if (url.pathname === '/api/minhas-lojas' && request.method === 'POST') {
+        return minhasLojasApi(request, env);
+      }
       if (url.pathname === '/api/master' && request.method === 'POST') {
         return painelMaster(request, env);
       }
@@ -1370,6 +1373,76 @@ async function ehEquipeDaLoja(fs, lojaId, loja, uid) {
     fs.ler(`lojas/${lojaId}/entregadores/${uid}`).catch(() => null)
   ]);
   return Boolean(e || m);
+}
+// 🏪 Escolher a loja (20/12/2026): quem trabalha em mais de uma loja escolhe qual abrir ao entrar.
+// acessosEquipe/{uid}.lojas guarda as lojas onde a pessoa já foi cadastrada (só o servidor escreve; as regras do
+// Firestore não liberam nada para o app). É só a lista de onde procurar: a equipe/entregadores de cada loja é conferida
+// sempre. Pessoa sem a lista (cadastrada antes de 20/12): uma varredura única das lojas monta a lista.
+const MAX_LOJAS_VARREDURA = 2000;
+const TELA_DO_PAPEL = { entregador: 'motoboy', garcom: 'garcom' };
+async function lojasDaPessoa(fs, uid, perfil, opcoes = {}) {
+  const acesso = await fs.ler(`acessosEquipe/${uid}`).catch(() => null);
+  const candidatas = new Set(acesso && Array.isArray(acesso.lojas) ? acesso.lojas.map(String) : []);
+  if (perfil && perfil.lojaId) candidatas.add(String(perfil.lojaId));
+  const varrer = !acesso || !acesso.conferidoEm;
+  if (varrer) (await fs.listarIds('lojas', MAX_LOJAS_VARREDURA)).forEach(id => candidatas.add(id));
+  const ids = [...candidatas].filter(id => /^[A-Za-z0-9_-]{2,60}$/.test(id) && id !== opcoes.semLoja);
+  const fichas = await fs.lerVarios(ids.flatMap(id => [`lojas/${id}/equipe/${uid}`, `lojas/${id}/entregadores/${uid}`]));
+  const membro = ids.filter(id => fichas[`lojas/${id}/equipe/${uid}`] || fichas[`lojas/${id}/entregadores/${uid}`]);
+  const lojasDocs = await fs.lerVarios(membro.map(id => `lojas/${id}`));
+  const lojas = [];
+  for (const id of membro) {
+    const loja = lojasDocs[`lojas/${id}`];
+    if (!loja || !/^[a-z0-9-]{2,40}$/.test(String(loja.slug || ''))) continue;
+    const eq = fichas[`lojas/${id}/equipe/${uid}`];
+    const papel = eq ? String(eq.papel || 'balcao') : 'entregador';
+    lojas.push({ lojaId: id, slug: loja.slug, nome: String(loja.nome || loja.slug).slice(0, 60), papel, tela: TELA_DO_PAPEL[papel] || 'painel', ativo: loja.ativo !== false });
+  }
+  // Atualiza a lista (junta as lojas achadas, tira as que não valem mais)
+  const achadas = lojas.map(l => l.lojaId);
+  const sobras = acesso && Array.isArray(acesso.lojas) ? acesso.lojas.map(String).filter(id => !achadas.includes(id) && id !== opcoes.semLoja) : [];
+  const jaTinha = new Set(acesso && Array.isArray(acesso.lojas) ? acesso.lojas.map(String) : []);
+  if (varrer || sobras.length || achadas.some(id => !jaTinha.has(id))) {
+    const itens = [{ caminho: `acessosEquipe/${uid}`, dados: { conferidoEm: new Date() }, mascara: true, ...(achadas.length ? { uniao: { lojas: achadas } } : {}) }];
+    if (sobras.length) itens.push({ caminho: `acessosEquipe/${uid}`, dados: {}, mascara: true, tirar: { lojas: sobras } });
+    await fs.gravarJuntos(itens).catch(err => console.error('acessosEquipe', err && err.message));
+  }
+  const primeira = perfil && perfil.lojaId ? String(perfil.lojaId) : '';
+  lojas.sort((a, b) => (b.lojaId === primeira) - (a.lojaId === primeira) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  return lojas;
+}
+// Perfil (usuarios/{uid}) apontando para uma das lojas da pessoa: é para onde o login leva quando ela não escolhe
+function perfilDaLoja(l, base) {
+  return {
+    nome: String((base && base.nome) || '').slice(0, 60) || null, email: (base && base.email) || null, lojaId: l.lojaId, slug: l.slug,
+    inicio: l.tela, roles: l.tela === 'motoboy' ? ['motoboy'] : l.tela === 'garcom' ? ['garcom'] : l.papel === 'dono' ? ['balcao', 'cliente'] : ['balcao']
+  };
+}
+async function minhasLojasApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível no momento.', 503);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!dentroDoLimite('ml:' + ip, 30)) throw new ErroPedido('Muitas tentativas. Aguarde alguns minutos.', 429);
+    const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    let usuario;
+    try { usuario = await verificarTokenFirebase(token, conta.project_id); }
+    catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
+    const fs = await firestore(env);
+    const uid = usuario.sub;
+    const perfil = await fs.ler(`usuarios/${uid}`);
+    const lojas = await lojasDaPessoa(fs, uid, perfil);
+    // O perfil aponta para uma loja onde a pessoa não está mais (ou não existe): passa a apontar para a primeira que vale
+    if (lojas.length && !(perfil && lojas.some(l => l.lojaId === String(perfil.lojaId)))) {
+      await fs.gravarJuntos([{ caminho: `usuarios/${uid}`, dados: perfilDaLoja(lojas[0], { nome: perfil && perfil.nome, email: (perfil && perfil.email) || usuario.email }), mascara: true }])
+        .catch(err => console.error('perfil loja', err && err.message));
+    }
+    return jsonResponse({ lojas: lojas.map(({ slug, nome, papel, tela, ativo }) => ({ slug, nome, papel, tela, ativo })) });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('minhasLojas', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível ver as suas lojas agora.' }, 500);
+  }
 }
 const MSG_INTERNO_CB = 'Você é da equipe desta loja: pedido feito com a sua conta aqui não ganha nem usa cashback. Desmarque "usar cashback". Em outras lojas vale normal.';
 const MSG_INTERNO_CUPOM = 'O cupom de primeira compra não vale para o dono e a equipe da própria loja.';
@@ -6970,6 +7043,42 @@ async function firestore(env) {
       });
       if (!resp.ok) throw new Error(`Firestore update ${caminho}: ${resp.status} ${await resp.text()}`);
     },
+    // 🏪 Só os ids de uma coleção (sem baixar os campos), até "max" (20/12/2026)
+    async listarIds(colecao, max = 2000) {
+      const ids = [];
+      let pagina = '';
+      for (let i = 0; i < 20 && ids.length < max; i++) {
+        const resp = await fetch(`${url}/${colecao}?pageSize=300&mask.fieldPaths=slug${pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ''}`, { headers: await cabecalhos() });
+        if (!resp.ok) throw new Error(`Firestore list ${colecao}: ${resp.status} ${await resp.text()}`);
+        const r = await resp.json();
+        (r.documents || []).forEach(d => ids.push(d.name.split('/').pop()));
+        if (!r.nextPageToken) break;
+        pagina = r.nextPageToken;
+      }
+      return ids.slice(0, max);
+    },
+    // 🏪 Lê vários documentos de uma vez: { caminho: dados | null } (20/12/2026)
+    async lerVarios(caminhos) {
+      const out = {};
+      for (let i = 0; i < caminhos.length; i += 100) {
+        const parte = caminhos.slice(i, i + 100);
+        if (!parte.length) continue;
+        const resp = await fetch(`https://firestore.googleapis.com/v1/${base}:batchGet`, {
+          method: 'POST', headers: await cabecalhos(),
+          body: JSON.stringify({ documents: parte.map(c => `${base}/${c}`) })
+        });
+        if (!resp.ok) throw new Error(`Firestore batchGet: ${resp.status} ${await resp.text()}`);
+        for (const item of await resp.json()) {
+          if (!item || !item.found) continue;
+          const caminho = item.found.name.slice(base.length + 1);
+          const dados = deCampos(item.found.fields || {});
+          if (dados.suporte === true && /^lojas\/[^/]+\/equipe\/[^/]+$/.test(caminho) && !(Number(dados.suporteAteMs) > Date.now())) continue;
+          out[caminho] = dados;
+        }
+      }
+      for (const c of caminhos) if (!(c in out)) out[c] = null;
+      return out;
+    },
     // Lista todos os documentos de uma coleção (até 2000)
     async listar(colecao) {
       const docs = [];
@@ -7149,10 +7258,13 @@ async function firestore(env) {
           writes: itens.map(it => it.apagar ? { delete: `${base}/${it.caminho}`, ...(it.versao ? { currentDocument: { updateTime: it.versao } } : {}) } : ({
             update: { name: `${base}/${it.caminho}`, fields: paraCampos(it.dados) },
             // somas: soma nos campos (atômico) e grava só os campos enviados; mascara: grava só os campos enviados
-            ...(it.somas || it.mascara ? { updateMask: { fieldPaths: Object.keys(it.dados) } } : {}),
+            ...(it.somas || it.mascara || it.uniao || it.tirar ? { updateMask: { fieldPaths: Object.keys(it.dados) } } : {}),
             ...(it.versao ? { currentDocument: { updateTime: it.versao } } : it.novo ? { currentDocument: { exists: false } } : it.existe ? { currentDocument: { exists: true } } : {}),
             updateTransforms: [...(it.horaServidor || []).map(c => ({ fieldPath: c, setToServerValue: 'REQUEST_TIME' })),
-              ...Object.entries(it.somas || {}).map(([c, n]) => ({ fieldPath: c, increment: paraValor(n) }))]
+              ...Object.entries(it.somas || {}).map(([c, n]) => ({ fieldPath: c, increment: paraValor(n) })),
+              // uniao: junta itens a uma lista sem repetir; tirar: tira itens da lista
+              ...Object.entries(it.uniao || {}).map(([c, v]) => ({ fieldPath: c, appendMissingElements: { values: v.map(paraValor) } })),
+              ...Object.entries(it.tirar || {}).map(([c, v]) => ({ fieldPath: c, removeAllFromArray: { values: v.map(paraValor) } }))]
           }))
         })
       });
@@ -7396,7 +7508,8 @@ async function criarLoja(request, env) {
       {
         caminho: `usuarios/${uid}`, horaServidor: ['criadoEm'],
         dados: { nome: nomeDono, email: usuario.email || null, lojaId, slug, roles: ['balcao', 'cliente'] }
-      }
+      },
+      { caminho: `acessosEquipe/${uid}`, dados: { atualizadoEm: new Date() }, uniao: { lojas: [lojaId] } }
     ]);
     if (!ok) { const e = new ErroPedido('Esse endereço acabou de ser usado. Escolha outro.', 409); e.campo = 'slug'; throw e; }
     return jsonResponse({ slug, lojaId, trialAte: trialAte.toISOString() }, 201);
@@ -7490,9 +7603,19 @@ async function gerenciarEquipe(request, env) {
       if (!alvo) throw new ErroPedido('Essa pessoa já não está na equipe.', 404);
       if (alvo.papel === 'dono') throw new ErroPedido('O dono não pode ser removido.');
       const caminhos = [`lojas/${lojaId}/${tipo}/${uid}`];
+      // 🏪 Ainda fica nesta loja pela outra lista (ex.: balcão e motoboy)? Então o login dela continua como está
+      const outraLista = await fs.ler(`lojas/${lojaId}/${tipo === 'equipe' ? 'entregadores' : 'equipe'}/${uid}`).catch(() => null);
       const perfil = await fs.ler(`usuarios/${uid}`);
-      if (perfil && perfil.lojaId === lojaId) caminhos.push(`usuarios/${uid}`);
+      let novoPerfil = null;
+      if (!outraLista && perfil && perfil.lojaId === lojaId) {
+        // Trabalha em outra loja? O login passa a levar para lá, em vez de ficar sem loja
+        const outras = await lojasDaPessoa(fs, uid, null, { semLoja: lojaId }).catch(() => []);
+        if (outras.length) novoPerfil = perfilDaLoja(outras[0], perfil);
+        else caminhos.push(`usuarios/${uid}`);
+      }
       await fs.apagar(caminhos);
+      if (novoPerfil) await fs.gravarJuntos([{ caminho: `usuarios/${uid}`, dados: novoPerfil, mascara: true }]).catch(err => console.error('perfil', err && err.message));
+      if (!outraLista) await fs.gravarJuntos([{ caminho: `acessosEquipe/${uid}`, dados: {}, tirar: { lojas: [lojaId] } }]).catch(() => {});
       try { await aplicarLimites(fs, lojaId, loja); } catch (err) { console.error('limites', err && err.message); }
       return jsonResponse({ ok: true });
     }
@@ -7557,6 +7680,8 @@ async function gerenciarEquipe(request, env) {
         }
       });
     }
+    // 🏪 Lista das lojas da pessoa (para escolher qual abrir quando trabalha em mais de uma)
+    itens.push({ caminho: `acessosEquipe/${uid}`, dados: { atualizadoEm: new Date() }, uniao: { lojas: [lojaId] } });
     await fs.gravarJuntos(itens);
     try { await aplicarLimites(fs, lojaId, loja); } catch (err) { console.error('limites', err && err.message); }
     return jsonResponse({ ok: true, uid, contaExistente }, 201);
@@ -9378,8 +9503,18 @@ async function painelMaster(request, env) {
       for (const uid of pessoas) {
         if (uid === usuario.sub || masters.has(uid)) continue;
         const perfil = await fs.ler(`usuarios/${uid}`);
-        if (perfil && perfil.lojaId === lojaId) { caminhos.push(`usuarios/${uid}`); logins.add(uid); }
-        else if (!perfil && uid === String(loja.donoUid || '')) logins.add(uid);
+        if (perfil && perfil.lojaId === lojaId) {
+          // 🏪 (20/12/2026) Trabalha também em outra loja? O login fica e passa a levar para lá.
+          // Se não der para conferir, o login também fica (só o perfil sai; no próximo login ele é refeito).
+          const outras = await lojasDaPessoa(fs, uid, null, { semLoja: lojaId }).catch(() => null);
+          if (outras && outras.length) { await fs.gravarJuntos([{ caminho: `usuarios/${uid}`, dados: perfilDaLoja(outras[0], perfil), mascara: true }]); continue; }
+          caminhos.push(`usuarios/${uid}`);
+          if (outras) logins.add(uid);
+        }
+        else if (!perfil && uid === String(loja.donoUid || '')) {
+          const outras = await lojasDaPessoa(fs, uid, null, { semLoja: lojaId }).catch(() => null);
+          if (outras && !outras.length) logins.add(uid);
+        }
       }
       if (!completo && logins.size) await fs.atualizar(`lojas/${lojaId}`, { loginsParaApagar: [...logins].slice(0, 2000) });
       // Só na última parte: o endereço, o suporte, os avisos ao dono e a própria loja (assim dá para continuar se parar no meio)

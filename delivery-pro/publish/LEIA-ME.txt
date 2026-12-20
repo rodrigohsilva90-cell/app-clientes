@@ -1567,3 +1567,19 @@ v246 (20/12/2026 ~02:05 UTC, Claude Duet, o dono pediu "Publicar a cozinha"; ram
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 254,
   sw.js v246, /api/health ok, /la-dolce-massa abre, js/kds.js com o aviso CANCELADO.
   Voltar: Worker versão 253 (v245).
+
+v247 (20/12/2026 ~02:05 UTC, Claude Duet, o dono pediu "Publicar a escolha"; ramo claude/escolher-loja-245 juntado com a v246 no ar):
+  BLOCO 3, ESCOLHER A LOJA. Quem trabalha em mais de uma loja vê "Escolha qual loja acessar" ao entrar (última usada
+  primeiro, papel e tela de cada uma) e "🏪 Trocar de loja" no seletor de cima; uma loja só vai direto. Novo
+  POST /api/minhas-lojas e coleção acessosEquipe/{uid} (só o servidor; cada loja é conferida sempre). Tirar da equipe ou
+  excluir loja não deixa sem loja (nem sem login) quem trabalha em outra. Muda worker/index.js, js/router.js e
+  css/styles.css. sw.js delivery-pro-v247. Regras do Firestore: nada muda.
+  Antes de publicar: o Worker no ar tinha mudado para 254 (v246, outra frente: cozinha do balcão); o ramo foi juntado com
+  ele (só o CLAUDE.md teve conflito, as duas anotações ficaram) e os testes rodaram de novo. Conferido no ar o Worker 254
+  com sha 64e6bf027b8485cf… = repositório.
+  Testes: escolher-loja 23/23 + 11/11, excluir-loja 27/27, travas 20/20, cashback-validade 23/23, cashback 19/19,
+  cozinha-balcao 16/16, login-google 4/4, imports conferidos. NÃO testado num celular.
+  Publicado por PUT do script com keep_bindings, aplicando 21 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 255 (387c1190-16dc-4f43-8adf-e255a74c35de, implantação 9d114db4-f17d-489d-b206-bdafd4569ccb), worker.js sha 35560343da00fd1e…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 255.
+  Voltar: Worker versão 254 (v246).
