@@ -4764,3 +4764,18 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .cc-dir .cc-ganho { color: #9d174d; font-weight: 600; }
 .cc-end li { padding: 8px 10px; background: var(--bg); border-radius: 8px; font-size: 14px; }
 .cc-sair { margin-top: 14px; width: 100%; }
+
+/* 🍳 Cozinha do balcão: pedido cancelado, itens sem preparo e "pronto na cozinha" no caixa (v243) */
+.kds-card-cancelado { border: 3px solid #EF4444; box-shadow: 0 0 0 3px #EF444455; animation: kdsPiscaCancel 1.2s ease-in-out infinite alternate; }
+@keyframes kdsPiscaCancel { from { box-shadow: 0 0 0 2px #EF444433; } to { box-shadow: 0 0 0 6px #EF444488; } }
+@media (prefers-reduced-motion: reduce) { .kds-card-cancelado { animation: none; } }
+.kds-cancel-aviso { background: #DC2626; color: #fff; font-weight: 900; font-size: 1.05rem; text-align: center; padding: 10px; border-radius: 10px; letter-spacing: .02em; }
+.kds-item-cancelado .kds-nome { text-decoration: line-through; opacity: .75; }
+.kds-acao-ciente { background: #F8FAFC; color: #0F172A; font-weight: 800; }
+.kds-fora { color: #94A3B8; font-size: .85rem; margin: -4px 0 0; }
+.pdv-prontos-cozinha { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 8px 10px; background: #ECFDF5; border: 2px solid #10B981; border-radius: 12px; }
+.pdv-prontos-cozinha > strong { color: #065F46; font-size: .9rem; }
+.pdv-pronto-linha { display: flex; align-items: center; gap: 8px; justify-content: space-between; font-weight: 700; color: #064E3B; }
+.pdv-pronto-linha button { min-height: 40px; padding: 6px 14px; border-radius: 10px; border: 0; background: #10B981; color: #fff; font-weight: 800; cursor: pointer; }
+.gc-cat-coz { font-size: .8rem; white-space: nowrap; }
+.gc-cat-coz-nao { opacity: .8; text-decoration: none; background: #FEF3C7 !important; }

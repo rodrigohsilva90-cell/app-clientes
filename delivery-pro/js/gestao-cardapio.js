@@ -1,6 +1,9 @@
 // Gerenciador de cardápio do painel da loja: categorias, produtos, preços, fotos e grupos de opções.
 // Edita um rascunho em memória e grava tudo de uma vez no documento único publico/cardapio_completo.
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
+import { recursoLoja } from './assinatura.js';
+// 🍳 A loja usa a tela da cozinha (ou o salão): mostra "vai para a cozinha" na categoria e no produto
+const temCozinha = () => { try { return recursoLoja('kds') || Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo); } catch (_) { return true; } };
 import { AppState } from './router.js';
 import { enviarFoto } from './fotos.js';
 import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja } from './frete.js';
@@ -168,6 +171,7 @@ export async function abrirGestaoCardapio() {
                 <button title="Subir" data-acao="cat-subir" data-i="${b.ci}">↑</button>
                 <button title="Descer" data-acao="cat-descer" data-i="${b.ci}">↓</button>
                 <button title="Renomear" data-acao="cat-renomear" data-i="${b.ci}">✏️</button>
+                ${temCozinha() ? `<button title="${b.cat.vaiParaKds === false ? 'Esta categoria NÃO vai para a cozinha (toque para mandar)' : 'Esta categoria vai para a cozinha (toque para não mandar)'}" data-acao="cat-cozinha" data-i="${b.ci}" class="gc-cat-coz${b.cat.vaiParaKds === false ? ' gc-cat-coz-nao' : ''}">${b.cat.vaiParaKds === false ? '🥤 sem cozinha' : '🍳 cozinha'}</button>` : ''}
                 <button title="Excluir" data-acao="cat-excluir" data-i="${b.ci}">🗑️</button>
               </span>` : ''}
           </div>
@@ -284,6 +288,12 @@ export async function abrirGestaoCardapio() {
       if (!confirm(`Excluir a subcategoria "${sb.nome}"?${dela.length ? `\n\nOs ${dela.length} produto(s) dela continuam em "${cats[i].nome}", só sem subcategoria.` : ''}`)) return;
       dela.forEach(p => { delete p.subcategoriaId; });
       cats[i].subcategorias.splice(Number(alvo.dataset.s), 1);
+      marcarAlterado();
+    } else if (acao === 'cat-cozinha') {
+      // 🍳 Padrão da categoria: os produtos seguem, menos os que têm exceção própria
+      if (cats[i].vaiParaKds === false) delete cats[i].vaiParaKds; else cats[i].vaiParaKds = false;
+      const excecoes = rascunho.produtos.filter(p => p.categoriaId === cats[i].id && typeof p.vaiParaKds === 'boolean').length;
+      showToast(`${cats[i].nome}: ${cats[i].vaiParaKds === false ? 'não vai para a cozinha' : 'vai para a cozinha'}.${excecoes ? ` ${excecoes} produto(s) com exceção própria não mudam.` : ''}`, 5000);
       marcarAlterado();
     } else if (acao === 'cat-excluir') {
       const qtd = rascunho.produtos.filter(p => p.categoriaId === cats[i].id).length;
@@ -478,8 +488,18 @@ export async function abrirGestaoCardapio() {
             <input data-campo="estoqueDiario" type="number" min="0" inputmode="numeric" placeholder="ex: 30" value="${Number(p.estoqueDiario) > 0 ? esc(p.estoqueDiario) : ''}" /></div>
         </div>
         <p class="gc-dica" style="margin-top:-4px;">Cada venda tira do estoque sozinha. Quando chega a 0, aparece "Esgotado" no cardápio${Number(p.estoqueDiario) > 0 ? ' e volta cheio no dia seguinte' : ''}.</p>`}
-        ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo ? `<label class="gc-check"><input type="checkbox" data-campo="vaiParaKds" ${p.vaiParaKds === false ? '' : 'checked'} /> 🍳 Pedido da mesa vai para a cozinha</label>
-        <p class="gc-dica" style="margin-top:-4px;">Desmarque para bebida de geladeira, sobremesa pronta e outros que o garçom mesmo pega: entram na conta da mesa, mas não aparecem na tela da cozinha.</p>` : ''}
+        ${temCozinha() ? (() => {
+          const cat = rascunho.categorias.find(c => c.id === p.categoriaId);
+          const daCat = !(cat && cat.vaiParaKds === false);
+          const v = p.vaiParaKds === true ? 'sim' : p.vaiParaKds === false ? 'nao' : '';
+          return `<label>🍳 Vai para a tela da cozinha?</label>
+        <select data-campo="vaiParaKds">
+          <option value="" ${v === '' ? 'selected' : ''}>Igual à categoria${cat ? ` (${esc(cat.nome)}: ${daCat ? 'vai' : 'não vai'})` : ''}</option>
+          <option value="sim" ${v === 'sim' ? 'selected' : ''}>Sim, sempre vai</option>
+          <option value="nao" ${v === 'nao' ? 'selected' : ''}>Não vai (o balcão ou o garçom entrega)</option>
+        </select>
+        <p class="gc-dica" style="margin-top:4px;">Vale para o balcão, as mesas e os pedidos do site. Ex.: em Bebidas sem cozinha, marque "Sim" só no suco natural.</p>`;
+        })() : ''}
 
         </details>
         <details class="gc-secao" data-secao="oferta" ${aberta('oferta', Boolean(p.oferta && p.oferta.precoCentavos))}>
@@ -634,7 +654,7 @@ export async function abrirGestaoCardapio() {
       if (el.value) p.subcategoriaId = el.value; else delete p.subcategoriaId;
     }
     else if (el.dataset.campo === 'vaiParaKds') {
-      if (el.checked) delete p.vaiParaKds; else p.vaiParaKds = false;
+      if (el.value === 'sim') p.vaiParaKds = true; else if (el.value === 'nao') p.vaiParaKds = false; else delete p.vaiParaKds;
     }
     else if (el.dataset.campo === 'esgotado') {
       estoqueEditado.add(p.id);
@@ -870,7 +890,7 @@ export async function abrirGestaoCardapio() {
     if (atacado > 0 && minimo >= 2 && atacado < (Number(p.precoCentavos) || 0) && !(p.grupos || []).some(g => g.tipo === 'tamanho')) { out.precoAtacadoCentavos = atacado; out.qtdMinimaAtacado = minimo; }
     if (p.cadastroIncompleto) { out.cadastroIncompleto = true; if (p.cadastradoPor) out.cadastradoPor = String(p.cadastradoPor).slice(0, 60); if (p.cadastradoEm) out.cadastradoEm = String(p.cadastradoEm).slice(0, 40); }
     if (p.codigo) out.codigo = String(p.codigo).slice(0, 10);
-    if (p.vaiParaKds === false) out.vaiParaKds = false; // mesa: não vai para a tela da cozinha (bebida de geladeira etc.)
+    if (typeof p.vaiParaKds === 'boolean') out.vaiParaKds = p.vaiParaKds; // exceção do produto à regra da categoria (cozinha)
     const foto = urlSegura(p.imagemUrl);
     if (foto) out.imagemUrl = foto;
     const extras = (p.fotosExtras || []).map(urlSegura).filter(u => u && u !== foto).slice(0, 4);
@@ -954,7 +974,7 @@ export async function abrirGestaoCardapio() {
         idsNaAbertura.add(x.id);
       });
       await setDoc(ref, {
-        categorias: rascunho.categorias.map(c => ({ id: c.id, nome: c.nome, ...((c.subcategorias || []).length ? { subcategorias: c.subcategorias.map(sb => ({ id: sb.id, nome: sb.nome.trim().slice(0, 30) })) } : {}) })),
+        categorias: rascunho.categorias.map(c => ({ id: c.id, nome: c.nome, ...(c.vaiParaKds === false ? { vaiParaKds: false } : {}), ...((c.subcategorias || []).length ? { subcategorias: c.subcategorias.map(sb => ({ id: sb.id, nome: sb.nome.trim().slice(0, 30) })) } : {}) })),
         produtos: produtosFinais,
         atualizadoEm: serverTimestamp()
       });
