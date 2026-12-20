@@ -1612,3 +1612,17 @@ v249 (20/12/2026, sessão "app pizzaria", o dono pediu "Publicar v249"; preparad
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v249, vitrine.js e styles.css
   iguais; num navegador de verdade La dolce massa e lachonete da ge mostram o link, sem erro, e o clique abre o login da equipe.
   Voltar: Worker versão 256 (5af5c1dc-19d4-4162-824c-1e1c5058e095).
+
+v250 (20/12/2026, sessão "app pizzaria", o dono pediu "Publicar v250"):
+  Janela "Entrar" da página da loja (js/vitrine.js abrirJanelaEntrar; css .vt-ent-loja, .vt-ent-btn): o botão "Entrar" do
+  cliente não abre mais o Google direto. A janela tem "Entrar com Google" (cliente: pedidos e cashback), e-mail e senha da
+  equipe (signInWithEmailAndPassword na conta da equipe; vai para /{loja}/painel, motoboy ou garçom pelo perfil) e o recado
+  "Tem uma loja? Cadastre a sua em rhdelivery.com.br". sw.js delivery-pro-v250. Servidor e regras: nada muda.
+  Testes: conta-cliente tela 16/16, login-google 7/7, cashback tela 11/11, cartão tela 14/14, InfinitePay tela 5/5; navegador de
+  verdade nas duas lojas (celular e computador): janela abre sem erro, campos, link e fechar funcionam. Entrar de verdade com
+  e-mail e senha NÃO testado (sem senha de equipe aqui).
+  Antes de publicar: conferido no ar Worker 257 com sha cd9004aeacf07600… = repositório.
+  Worker versão 258 (77345cb9-66fd-406e-bf80-4cbabb9d5d10, implantação 84a13120-febd-49f2-b51f-f7c891045a43), worker.js sha 2a9e5e9d24bd9666…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v250, vitrine.js e styles.css
+  iguais; navegador de verdade nas duas lojas sem erro.
+  Voltar: Worker versão 257 (4efb7839-8786-4bab-aadd-37b67a5a9b28).
