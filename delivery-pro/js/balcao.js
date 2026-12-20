@@ -136,7 +136,7 @@ export async function iniciarBalcao(opcoes = {}) {
            Dono e gerente: 💰 Financeiro e fluxo. Balcão: 💰 Caixa (sem fluxo, relatórios nem acertos). -->
       <div class="pt-grupo">${veIndicadores ? '💰 Financeiro e fluxo' : '💰 Caixa'}</div>
       <div class="painel-botoes pt-grade">
-        <button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>
+        ${veIndicadores ? '' : '<button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>'}
         ${veIndicadores ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa</span><small class="pt-tile-sub">o que entrou e saiu, e como</small></button>' : ''}
         ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
         ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
@@ -285,7 +285,8 @@ export async function iniciarBalcao(opcoes = {}) {
             pedidos: doTurno ? doTurno.length : null
           };
         })(),
-        abrirFecharCaixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); },
+        // 🔒 Abrir e fechar o caixa é só do operador do caixa (pedido do dono, 20/12/2026): a Central não tem mais esse botão
+        abrirFecharCaixa: null,
         despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono }),
         troco: () => document.getElementById('btn-troco-motoboy').click(),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
@@ -331,7 +332,7 @@ export async function iniciarBalcao(opcoes = {}) {
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
     endereco: () => abrirConfigEntrega(), horario: () => abrirConfigHorarios(), pix: () => abrirConfigPixLoja(),
     aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
-    caixa: () => { const bt = document.getElementById('btn-caixa'); if (bt && !bt.disabled) bt.click(); }
+    caixa: () => showToast('Quem abre o caixa é o operador do balcão: cadastre a conta dele em 👥 Equipe e peça para ele entrar e abrir o turno.', 8000)
   });
   const abrirCaixaPdv = () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque });
   document.querySelector('#bc-nav [data-nav="ajustes"]').onclick = () => (ehDono ? abrirMenuConfig() : abrirCaixaPdv());
@@ -364,6 +365,7 @@ export async function iniciarBalcao(opcoes = {}) {
   const abrirTrocoDoCaixa = () => abrirTrocoMotoboy({ turnoId: estadoCaixa.turnoId, terminalId: estadoCaixa.terminalId || null });
   document.getElementById('btn-troco-motoboy').onclick = () => {
     if (estadoCaixa && estadoCaixa.caixaAberto) { abrirTrocoDoCaixa(); return; }
+    if (veIndicadores) { showToast('O caixa está fechado. O troco sai da gaveta: peça ao operador do caixa para abrir o turno.', 7000); return; }
     if (document.getElementById('troco-caixa-fechado')) return;
     const ov = document.createElement('div');
     ov.className = 'gc-overlay';
@@ -402,7 +404,7 @@ export async function iniciarBalcao(opcoes = {}) {
   // Caixa por turno
   // Caixa (balcão/gerente) que acabou de entrar com a senha: se o caixa estiver fechado, abre sozinho
   let loginRecente = false;
-  try { loginRecente = papel === 'balcao' && sessionStorage.getItem('dp_login_recente') === '1'; sessionStorage.removeItem('dp_login_recente'); } catch (_) {}
+  try { loginRecente = papel === 'balcao' && !souGerente && sessionStorage.getItem('dp_login_recente') === '1'; sessionStorage.removeItem('dp_login_recente'); } catch (_) {}
   escutarEstadoCaixa((estado) => {
     estadoCaixa = estado;
     if (loginRecente && !estado.erro) {
@@ -419,8 +421,8 @@ export async function iniciarBalcao(opcoes = {}) {
     adotarPedidosNoTurno();
     const status = document.getElementById('status-caixa');
     const btn = document.getElementById('btn-caixa');
-    if (!status || !btn) return;
-    btn.disabled = false;
+    if (!status) return;
+    if (btn) btn.disabled = false;
     const btnDesp = document.getElementById('btn-despesa');
     if (btnDesp) btnDesp.hidden = !estado.caixaAberto;
     // Pediu troco com o caixa fechado e acabou de abrir: segue direto para a tela do troco
@@ -432,16 +434,18 @@ export async function iniciarBalcao(opcoes = {}) {
       const desde = estado.abertoEm?.toDate ? estado.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
       chipStatus(status, 'ok', `Caixa aberto${desde ? ` desde ${desde}` : ''}`);
       status.title = `Fundo de troco: ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
-      tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde');
       // 🔐 O PIN é pedido no fim do fechamento: o de quem fecha e, se a gaveta não bater, o do supervisor (o servidor confere)
-      btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono });
+      if (btn) { tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde'); btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); }
     } else {
-      chipStatus(status, 'perigo', 'Caixa fechado · abra para começar o turno');
+      // Dono e gerente não abrem o caixa (só o operador do caixa): o aviso diz quem abre
+      chipStatus(status, 'perigo', btn ? 'Caixa fechado · abra para começar o turno' : 'Caixa fechado · o operador do caixa abre');
       status.title = '';
-      tile(btn, '🔓', 'Abrir caixa', 'pt-tile-forte');
-      btn.onclick = async () => {
-        if (await abrirCaixa() && !campainhaAtiva) ativarSomEWakeLock();
-      };
+      if (btn) {
+        tile(btn, '🔓', 'Abrir caixa', 'pt-tile-forte');
+        btn.onclick = async () => {
+          if (await abrirCaixa() && !campainhaAtiva) ativarSomEWakeLock();
+        };
+      }
     }
   });
 

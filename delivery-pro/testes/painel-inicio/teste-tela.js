@@ -132,10 +132,13 @@ const botoesDoGrupo = (p, i) => p.$$eval('.pt-ferr-botoes .pt-grade', (gs, i) =>
         ok(!fin.includes('Fluxo de caixa') && !(await p.$('#btn-fluxo')), `${nome}: não vê o Fluxo de caixa`);
         ok(!(await p.$('#btn-relatorios')) && !(await p.$('#btn-acertos')) && !(await p.$('#btn-contas')) && !(await p.$('#btn-equipe')), `${nome}: sem Relatórios, Acertos, Contas a pagar e Equipe`);
         ok(fin.includes('Troco ao motoboy'), `${nome}: Troco ao motoboy fica no grupo do caixa`);
+        ok(await p.$('#btn-caixa'), `${nome}: o operador do caixa continua com o botão de abrir/fechar`);
         ok(op.includes('Pausar pedidos') && op.includes('Mesas') && op.includes('Motoboys') && op.includes('Estoque'), `${nome}: Operação tem Pausar, Mesas, Motoboys e Estoque`);
       } else {
         ok(grupos[0] === '💰 Financeiro e fluxo' && grupos[1] === '🏪 Operação da loja', `${nome}: grupos "💰 Financeiro e fluxo" e "🏪 Operação da loja"`);
         ok(fin.includes('Central do caixa') && fin.includes('Acertos dos motoboys') && fin.includes('Relatórios'), `${nome}: Financeiro tem Central do caixa, Acertos e Relatórios`);
+        ok(!(await p.$('#btn-caixa')), `${nome}: sem o botão de abrir/fechar o caixa (só o operador do caixa abre e fecha)`);
+        ok(/operador do caixa abre/.test(await p.$eval('#status-caixa', e => e.textContent).catch(() => '')), `${nome}: o aviso do topo diz que o operador do caixa abre`);
         ok(op.includes('Troco ao motoboy') && op.includes('Pausar pedidos') && op.includes('Mesas'), `${nome}: Troco ao motoboy, Pausar e Mesas na Operação`);
         if (pessoa === 'dono') {
           ok(fin.includes('Fluxo de caixa') && fin.includes('Contas a pagar'), `${nome}: vê Fluxo de caixa e Contas a pagar`);

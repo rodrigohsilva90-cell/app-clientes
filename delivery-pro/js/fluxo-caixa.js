@@ -38,6 +38,29 @@ export function htmlLinha(l) {
   </div>`;
 }
 
+// Separado por caixa (pedido do dono, 20/12/2026): cada caixa/turno com o seu subtotal; o que não passou pela gaveta
+// (Pix e banco: pagamentos da equipe, contas) fica num grupo à parte, no fim.
+export const FORA_DO_CAIXA = 'Fora do caixa (Pix, banco e contas)';
+export function gruposPorCaixa(linhas) {
+  const mapa = new Map();
+  for (const l of linhas) {
+    const k = l.caixa || FORA_DO_CAIXA;
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k).push(l);
+  }
+  const soma = (ls, f) => ls.filter(f).reduce((a, l) => a + (Number(l.valorCentavos) || 0), 0);
+  return [...mapa.entries()].sort((a, b) => (a[0] === FORA_DO_CAIXA) - (b[0] === FORA_DO_CAIXA) || a[0].localeCompare(b[0], 'pt-BR', { numeric: true }))
+    .map(([nome, ls]) => ({ nome, linhas: ls, entradas: soma(ls, l => l.tipo === 'entrada'), saidas: soma(ls, l => l.tipo === 'saida'),
+      sobras: soma(ls, l => l.tipo === 'ajuste' && l.sinal > 0), faltas: soma(ls, l => l.tipo === 'ajuste' && l.sinal < 0) }));
+}
+function htmlPorCaixa(linhas) {
+  return gruposPorCaixa(linhas).map(g => `<section class="fx-caixa" data-caixa="${esc(g.nome)}">
+      <h4 class="fx-caixa-tit"><span>${g.nome === FORA_DO_CAIXA ? '🏦' : '🧾'} ${esc(g.nome)}</span>
+        <small>${g.entradas ? `<b class="fx-pos">+${reais(g.entradas)}</b>` : ''}${g.saidas ? ` <b class="fx-neg">−${reais(g.saidas)}</b>` : ''}${g.sobras ? ` · sobra <b class="fx-atencao">+${reais(g.sobras)}</b>` : ''}${g.faltas ? ` · falta <b class="fx-neg">−${reais(g.faltas)}</b>` : ''}</small></h4>
+      <div class="fx-lista">${g.linhas.map(htmlLinha).join('')}</div>
+    </section>`).join('');
+}
+
 // Resumo e lista do dia (pura, para teste): r = resposta do servidor
 export function htmlFluxoDia(r, filtro = 'tudo') {
   const t = r.totais || {};
@@ -61,7 +84,7 @@ export function htmlFluxoDia(r, filtro = 'tudo') {
     <div class="rl-periodos fx-filtros">
       ${[['tudo', 'Tudo'], ['entrada', '⬆️ Entradas'], ['saida', '⬇️ Saídas'], ['ajuste', '⚖️ Sobra e falta'], ['interno', '🔁 Dentro da loja']].map(([k, n]) => `<button type="button" class="rl-chip${k === filtro ? ' ativo' : ''}" data-filtro="${k}">${n}</button>`).join('')}
     </div>
-    <div class="fx-lista">${linhas.map(htmlLinha).join('') || `<p class="gc-dica">${(r.linhas || []).length ? 'Nada neste filtro.' : 'Nenhum movimento neste dia.'}</p>`}</div>
+    ${linhas.length ? htmlPorCaixa(linhas) : `<div class="fx-lista"><p class="gc-dica">${(r.linhas || []).length ? 'Nada neste filtro.' : 'Nenhum movimento neste dia.'}</p></div>`}
     <p class="gc-dica fx-rodape">Nada aqui se edita nem se apaga. Errou um lançamento? Lance a correção (estorno ou ajuste) com o motivo: o lançamento original continua aparecendo. <b>Dentro da loja</b> (sangria, troco, suprimento) só muda o dinheiro de lugar e não conta como saída.</p>`;
 }
 

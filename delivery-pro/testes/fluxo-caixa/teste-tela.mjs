@@ -28,6 +28,15 @@ conferir('falta mostra o motivo e quem autorizou', /Motivo: Troco errado · 🔐
 conferir('sobra dentro da tolerância marcada', /dentro da tolerância/.test(h));
 conferir('troco na rua marcado', /<b>na rua<\/b>/.test(h));
 conferir('linha com possível dobro destacada', /fx-dobro/.test(h) && /⚠️ Mesmo valor em &quot;Pagamento do motoboy&quot;/.test(h));
+// Separado por caixa (pedido do dono, 20/12/2026)
+const gr = m.gruposPorCaixa([
+  { tipo: 'entrada', valorCentavos: 15000, caixa: 'Caixa 2 (turno 3)' }, { tipo: 'saida', valorCentavos: 8000 },
+  { tipo: 'entrada', valorCentavos: 5000, caixa: 'Caixa 1 (turno 4)' }, { tipo: 'saida', valorCentavos: 1200, caixa: 'Caixa 1 (turno 4)' },
+  { tipo: 'ajuste', sinal: -1, valorCentavos: 1500, caixa: 'Caixa 1 (turno 4)' }, { tipo: 'interno', valorCentavos: 20000, caixa: 'Caixa 1 (turno 4)' }]);
+conferir('grupos por caixa em ordem (Caixa 1, Caixa 2) e o que não passou pela gaveta no fim', gr.map(g => g.nome).join(' | ') === `Caixa 1 (turno 4) | Caixa 2 (turno 3) | ${m.FORA_DO_CAIXA}`, gr.map(g => g.nome).join(' | '));
+conferir('subtotal de cada caixa (entradas, saídas, falta; interno fora da conta)', gr[0].entradas === 5000 && gr[0].saidas === 1200 && gr[0].faltas === 1500 && gr[1].entradas === 15000 && gr[2].saidas === 8000);
+h = m.htmlFluxoDia(r);
+conferir('a tela mostra um bloco por caixa, com o subtotal no título', (h.match(/class="fx-caixa"/g) || []).length === 2 && /data-caixa="Caixa 1 \(turno 4\)"/.test(h) && /🏦 Fora do caixa/.test(h));
 h = m.htmlFluxoDia(r, 'ajuste');
 conferir('filtro Sobra e falta mostra só os ajustes', (h.match(/class="fx-linha/g) || []).length === 2 && /data-filtro="ajuste">⚖️ Sobra e falta/.test(h) && /rl-chip ativo" data-filtro="ajuste"/.test(h));
 h = m.htmlFluxoDia(r, 'saida');
