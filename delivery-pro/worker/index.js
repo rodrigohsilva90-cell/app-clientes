@@ -1548,6 +1548,8 @@ async function enderecosDaConta(fs, uid, corpo) {
   lista = arrumar(lista);
   await fs.gravarJuntos([{ caminho, dados: { enderecos: lista, atualizadoEm: new Date() } }]);
   return { ok: true, enderecos: lista };
+}
+
 // 🪪 Carteirinha do cliente (20/12/2026). lojasDoCliente/{uid}.lojas = lojas onde a conta já fez pedido (só o servidor
 // lê e grava). Quem pediu antes desta versão ganha uma varredura única (procura lojas/{l}/contasClientes/{uid}).
 // Só números da própria conta: saldo do cashback (da ficha que é desta conta), carimbos e prêmios, pedidos agendados.
