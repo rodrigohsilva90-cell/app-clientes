@@ -16,6 +16,7 @@ import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js
 import { iniciarRastreio, rastrear, rastreioLigado } from './rastreio.js';
 import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta } from './conta-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
 let carrinho = [];
 let pararConta = null; // escuta do login do cliente (troca o botão Entrar / Minha conta)
@@ -291,7 +292,7 @@ export async function iniciarVitrine() {
     });
     btnConta.onclick = async () => {
       if (contaAtual()) abrirMinhaConta(AppState.slug);
-      else if (await entrarComAviso()) abrirMinhaConta(AppState.slug);
+      else abrirJanelaEntrar(loja);
     };
   }
   const btnEstrelas = root.querySelector('[data-estrelas]');
@@ -2389,5 +2390,61 @@ async function lerCartao(email, cpfNota, totalCentavos) {
     docNumero,
     totalEsperadoCentavos: totalCentavos,
     deviceId: window.MP_DEVICE_SESSION_ID || null
+  };
+}
+
+// 🔑 Janela "Entrar" da página da loja (20/12/2026, pedido do dono): o cliente entra com o Google; quem é da equipe
+// entra ali mesmo com e-mail e senha (vai para o painel/motoboy/garçom); e um recado pequeno para quem tem loja.
+function abrirJanelaEntrar(loja) {
+  const slug = AppState.slug;
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay lc-overlay';
+  ov.innerHTML = `
+    <form class="lc-janela" novalidate role="dialog" aria-modal="true" aria-labelledby="vt-ent-tit">
+      <div class="lc-cab">
+        <span class="lc-ic" aria-hidden="true">👤</span>
+        <div><h3 id="vt-ent-tit">Entrar</h3><small>Seus pedidos e o cashback de ${esc((loja && loja.nome) || 'loja')}</small></div>
+        <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
+      </div>
+      ${botaoGoogle('Entrar com Google', 'vt-ent-google')}
+      <div class="lc-ou">é da equipe da loja? entre com e-mail e senha</div>
+      <label class="lc-rot" for="vt-ent-email">E-mail</label>
+      <div class="lc-campo"><span aria-hidden="true">✉️</span><input id="vt-ent-email" name="email" type="email" required autocomplete="username" placeholder="voce@email.com" /></div>
+      <label class="lc-rot" for="vt-ent-senha">Senha</label>
+      <div class="lc-campo"><span aria-hidden="true">🔒</span><input id="vt-ent-senha" name="senha" type="password" required autocomplete="current-password" placeholder="Sua senha" /></div>
+      <a href="/${esc(slug)}/painel" class="lc-esqueci" data-esqueci>Esqueci minha senha</a>
+      <button class="lc-btn vt-ent-btn" type="submit">Entrar com e-mail</button>
+      <p class="vt-ent-loja">Tem uma loja? Cadastre a sua em <a href="https://rhdelivery.com.br/" target="_blank" rel="noopener">rhdelivery.com.br</a></p>
+    </form>`;
+  document.body.appendChild(ov);
+  const form = ov.querySelector('form');
+  const fechar = () => ov.remove();
+  ov.querySelector('[data-fechar]').onclick = fechar;
+  ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
+  ov.querySelector('#vt-ent-google').onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    try { if (await entrarComAviso()) { fechar(); abrirMinhaConta(slug); } } finally { b.disabled = false; }
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
+    const email = form.email.value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) { showToast('Digite seu e-mail.'); form.email.focus(); return; }
+    if (!form.senha.value) { showToast('Digite sua senha.'); form.senha.focus(); return; }
+    btn.disabled = true; btn.textContent = 'Entrando...';
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, form.senha.value);
+      try { sessionStorage.setItem('dp_login_recente', '1'); } catch (_) {}
+      let tela = 'painel';
+      try { const p = await getDoc(doc(db, 'usuarios', cred.user.uid)); const i = p.exists() && p.data().inicio; if (i === 'motoboy' || i === 'garcom') tela = i; } catch (_) {}
+      window.location.href = `/${slug}/${tela}`;
+    } catch (err) {
+      const c = err && err.code;
+      if (c === 'auth/too-many-requests') showToast('Muitas tentativas. Espere alguns minutos ou toque em "Esqueci minha senha".', 8000);
+      else if (c === 'auth/network-request-failed') showToast('Sem internet. Confira a conexão e tente de novo.');
+      else showToast('E-mail ou senha incorretos. Cliente da loja? Use "Entrar com Google".', 7000);
+      btn.disabled = false; btn.textContent = 'Entrar com e-mail';
+    }
   };
 }
