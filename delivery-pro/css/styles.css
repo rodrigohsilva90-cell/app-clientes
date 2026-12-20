@@ -4922,3 +4922,21 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
   details.vt-simular[open] > summary { flex: 0 0 auto; flex-basis: auto; margin-right: 8px; }
   details.vt-simular[open] .vt-simular-form { flex: 0 1 380px; }
 }
+
+/* ===== Site: aparência, parte 2 (Claude Duet, 20/12/2026, ramo claude/site-aparencia-255) ===== */
+/* 1. Finalizar pedido: o mapa (pino e "Ajustar o pino") não passa mais por cima do botão "Enviar pedido" */
+.chk-mapa-wrap { isolation: isolate; }
+.vt-gaveta-rodape { z-index: 5; }
+/* 2. "Ajustar o pino no mapa" legível em qualquer cor de loja (era branco até em loja amarela) */
+.chk-mapa-ajustar { color: var(--primary-text); }
+/* 3. Página inicial: perguntas frequentes com seta à direita e a pergunta aberta destacada */
+.st-faq details { padding: 0; transition: border-color .15s, box-shadow .15s; }
+.st-faq summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; min-height: 48px; }
+.st-faq summary::-webkit-details-marker { display: none; }
+.st-faq summary::after { content: ''; flex: none; width: 9px; height: 9px; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(45deg) translateY(-3px); opacity: .55; transition: transform .2s; }
+.st-faq details[open] { border-color: #F97316; box-shadow: 0 4px 16px rgba(249,115,22,.12); }
+.st-faq details[open] summary::after { transform: rotate(-135deg) translateY(-3px); opacity: .9; }
+.st-faq details p { margin: 0; padding: 0 16px 14px; }
+@media (prefers-reduced-motion: reduce) { .st-faq summary::after, .st-faq details { transition: none; } }
+/* 4. Página inicial no celular: os 4 assuntos (Vender, Caixa, Entrega, Controle) aparecem todos, 2 por linha */
+@media (max-width: 560px) { .st-abas { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; } .st-abas button { flex-shrink: 1; } }
