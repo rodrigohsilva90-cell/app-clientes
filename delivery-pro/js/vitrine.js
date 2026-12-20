@@ -456,9 +456,13 @@ function renderizarProdutos(dados, modoLayout) {
   const barra = document.getElementById('vt-barra');
   const marco = document.getElementById('vt-barra-marco');
   barra.style.top = `${alturaTopo()}px`;
+  // A faixa de cima pode aparecer depois (equipe logada na página da loja): a barra desce junto
+  if (window.__vtTopo) window.removeEventListener('topo-mudou', window.__vtTopo);
+  window.__vtTopo = () => { barra.style.top = `${alturaTopo()}px`; };
+  window.addEventListener('topo-mudou', window.__vtTopo);
 
   // Abas: rolar até a categoria
-  const alturaFixa = () => (document.getElementById('global-topbar')?.offsetHeight || 0) + document.getElementById('vt-barra').offsetHeight + 8;
+  const alturaFixa = () => alturaTopo() + document.getElementById('vt-barra').offsetHeight + 8;
   let travadoAte = 0; // após tocar numa aba, ela fica marcada enquanto a página rola
   const irPara = (idAlvo) => {
     travadoAte = Date.now() + 1000;
