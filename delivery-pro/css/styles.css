@@ -4791,3 +4791,8 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .fc-cp-res .fc-cp-tol b { color: #B45309; }
 .cfg-check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .cfg-check input { width: 20px; height: 20px; }
+
+/* 💸 Vale da equipe (v249) */
+.ep-vale-linha { margin: 4px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
+.ep-tag.ep-vale { background: #FEF3C7; color: #92400E; }
+.mb-vale-box { border-color: #F59E0B; background: #FFFBEB; }

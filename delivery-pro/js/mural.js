@@ -31,10 +31,10 @@ async function eventosEquipe() {
   try {
     const m = await import('./pagamento-combinado.js');
     const pessoas = (await m.apiEquipe({ acao: 'equipeLista' })).pessoas || [];
-    const devidas = pessoas.filter(p => p.aPagarCentavos > 0 && p.freq && (p.ultimoPagamentoEm || p.cicloDesdeEm) && m.proximoVencimento(p))
+    const devidas = pessoas.filter(p => (p.aPagarCentavos - (p.valeCentavos || 0)) > 0 && p.freq && (p.ultimoPagamentoEm || p.cicloDesdeEm) && m.proximoVencimento(p))
       .map(p => ({ p, dias: m.diasParaVencer(p) })).filter(x => x.dias !== null && x.dias <= 2);
     if (!devidas.length) return [];
-    const total = devidas.reduce((a, x) => a + x.p.aPagarCentavos, 0);
+    const total = devidas.reduce((a, x) => a + Math.max(0, x.p.aPagarCentavos - (x.p.valeCentavos || 0)), 0);
     const min = Math.min(...devidas.map(x => x.dias));
     const quando = min < 0 ? 'atrasado' : min === 0 ? 'vence hoje' : min === 1 ? 'vence amanhã' : 'vence em 2 dias';
     const nomes = devidas.slice(0, 3).map(x => String(x.p.nome || '').split(/\s+/)[0]).join(', ') + (devidas.length > 3 ? ` e mais ${devidas.length - 3}` : '');
