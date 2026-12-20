@@ -14,7 +14,7 @@ let cpfNotaDigitado = '';
 import { configPublica } from './push-cliente.js';
 import { lerMesaQr, iniciarMesaCliente, abrirEnvioMesa } from './mesa-cliente.js';
 import { iniciarRastreio, rastrear, rastreioLigado } from './rastreio.js';
-import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta, enderecosConta, acessosConta, linksTrabalho, ligarLinksTrabalho } from './conta-cliente.js';
+import { onConta, contaAtual, cabecalhoConta, entrarComAviso, abrirMinhaConta, botaoGoogle, desenhoBotaoConta, enderecosConta, acessosConta, linksTrabalho, ligarLinksTrabalho, beneficiosConta } from './conta-cliente.js';
 import { doc, getDoc, collection, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
@@ -23,6 +23,9 @@ let pararConta = null; // escuta do login do cliente (troca o botão Entrar / Mi
 let mesaQr = null; // 📲 cliente veio pelo QR Code da mesa: a sacola vai para a conta da mesa
 // Cupom, cashback, pedido agendado e Pixel/Analytics (o Worker confere tudo de novo ao receber o pedido)
 let extra = {};
+// 🎁 Benefícios da conta Google nesta loja (WhatsApp, cashback, cartão fidelidade) e o que o cliente tocou em "Usar" na loja
+let beneficios = null;
+const escolhaBenef = { cupom: null, cb: false };
 const agendaAtiva = () => Boolean(extra.agendamento && extra.agendamento.ativo) && !mesaQr;
 const cashbackAtivo = () => Boolean(extra.cashback && extra.cashback.ativo) && !mesaQr;
 // Loja que desligou o cashback: não dá mais, mas quem tem saldo pode gastar até acabar (o quadro só aparece com saldo)
@@ -189,6 +192,8 @@ export async function iniciarVitrine() {
   const fidelidadeTexto = loja.fidelidade && loja.fidelidade.ativo ? `🎁 A cada ${esc(loja.fidelidade.meta || 10)} pedidos, ${formatarCentavos(loja.fidelidade.premioCentavos || 0)} de desconto` : '';
   const modoOp = modoOperacaoAtual(loja);
   const soRetirada = modoOp === 'retirada';
+  // A loja desligou a entrega de vez (não é só o "só hoje")
+  const semEntregaSempre = soRetirada && modoOperacaoAtual({ modoOperacao: loja.modoOperacao }) !== 'retirada';
   const podeSimular = !soRetirada && Boolean(loja.frete && coordsValidas(loja.localizacao));
 
   root.innerHTML = `
@@ -214,7 +219,8 @@ export async function iniciarVitrine() {
       </div>
     </div>
     ${mesaQr ? '<div id="vt-mesa"></div>' : ''}
-    ${soRetirada ? '<div class="vt-modo-retirada">🛍️ <strong>Hoje só retirada no balcão</strong> — peça pelo celular e retire sem fila.</div>' : ''}
+    ${semEntregaSempre ? `<div class="vt-modo-retirada">🏪 <strong>Esta loja não faz entrega.</strong> Faça o pedido pelo celular e retire no balcão${loja.mostrarEndereco && loja.enderecoTexto ? `: ${esc(loja.enderecoTexto)}` : ''}.</div>`
+      : soRetirada ? '<div class="vt-modo-retirada">🛍️ <strong>Hoje só retirada no balcão</strong> — peça pelo celular e retire sem fila.</div>' : ''}
     ${podeSimular ? `
       <details class="vt-simular" id="vt-simular"${window.matchMedia('(max-width: 640px)').matches ? '' : ' open'}>
         <summary><span>🛵 Quanto fica a entrega?</span><b class="vt-simular-abrir">Calcular</b></summary>
@@ -226,6 +232,7 @@ export async function iniciarVitrine() {
       </details>` : ''}
 
     ${soRetirada || mesaQr ? '' : '<div class="vt-entregar hidden" id="vt-entregar-em" aria-live="polite"></div>'}
+    ${mesaQr ? '' : '<div id="vt-beneficios" aria-live="polite"></div>'}
     ${situacao.aberta ? '' : `
       <div class="vt-fechado-aviso">🔒 <strong>${situacao.pausada ? 'A loja pausou os pedidos por alguns minutos.' : 'A loja está fechada agora.'}</strong>
         ${situacao.pausada ? '' : `<span>${esc(situacao.texto.replace('Fechado · ', '').replace(/^./, c => c.toUpperCase()))}.</span>`}
@@ -291,6 +298,7 @@ export async function iniciarVitrine() {
       btnConta.title = u ? 'Minha conta: pedidos, endereços e cashback' : 'Entrar com a conta Google';
       btnConta.setAttribute('aria-label', u ? 'Minha conta' : 'Entrar com a conta Google');
       if (u) carregarEnderecosDaConta(loja); else { enderecosDaConta = null; desenharEntregarEm(loja); }
+      carregarBeneficios(loja, u);
       // 🧑‍💼 Conta com acesso de trabalho (Master, dono, equipe, motoboy): atalho para o painel ao lado da conta
       const trab = root.querySelector('#vt-trab');
       if (trab) {
@@ -1082,6 +1090,74 @@ function desenharEntregarEm(loja) {
     desenharEntregarEm(loja);
   }; });
 }
+// 🎁 Quadro "Seus benefícios aqui" (21/12/2026): saldo do cashback, prêmio e carimbos do cartão fidelidade (da conta Google)
+// e os cupons que o dono marcou "Mostrar na loja" (estes aparecem para todos). "Usar" leva o benefício para o pedido.
+// Cupom, prêmio e cashback não se somam: no fim do pedido entra o que dá mais desconto (o servidor confere tudo de novo).
+async function carregarBeneficios(loja, u) {
+  beneficios = null;
+  desenharBeneficios(loja);
+  if (!u || ehAparelhoDaLoja()) return;
+  const b = await beneficiosConta(AppState.slug);
+  if (contaAtual() !== u) return;
+  beneficios = b;
+  desenharBeneficios(loja);
+}
+function linhasBeneficios() {
+  const b = beneficios && !ehAparelhoDaLoja() ? beneficios : null;
+  const linhas = [];
+  const cb = b && !b.equipe && !b.outraConta ? b.cashback : null;
+  if (cb && cb.saldoCentavos > 0) {
+    linhas.push({ ic: '💸', tit: `${formatarCentavos(cb.saldoCentavos)} de cashback`, sub: `Desconta nos produtos${cb.validoAte ? ` · vale até ${dataDM(cb.validoAte)}` : ''}`, usar: 'cb' });
+  } else if (!contaAtual() && cashbackAtivo() && !ehAparelhoDaLoja()) {
+    linhas.push({ ic: '💸', tit: `Ganhe ${esc(extra.cashback.percentual)}% de volta`, sub: 'Entre com a sua conta Google para juntar cashback e usar no próximo pedido.', entrar: true });
+  }
+  if (b && b.outraConta && cashbackAtivo()) linhas.push({ ic: '💸', tit: 'Seu cashback está em outra conta', sub: 'O seu WhatsApp está ligado a outra conta Google. Entre com ela para usar o saldo.' });
+  const f = b && !b.equipe ? b.fidelidade : null;
+  if (f && f.premios > 0) {
+    linhas.push({ ic: '🎉', tit: `${f.premios > 1 ? `${f.premios} prêmios` : '1 prêmio'} de ${formatarCentavos(f.premioCentavos)}`, sub: 'do cartão fidelidade', usar: 'premio' });
+  } else if (f && f.carimbos > 0) {
+    linhas.push({ ic: '🎁', tit: `Cartão fidelidade: ${f.carimbos} de ${f.meta}`, sub: `Faltam ${f.meta - f.carimbos} pedido(s) para ganhar ${formatarCentavos(f.premioCentavos)}.` });
+  }
+  const semEntrega = modoOperacaoAtual(AppState.lojaDados || {}) === 'retirada';
+  const cupons = (Array.isArray(extra.cuponsLoja) ? extra.cuponsLoja : []).filter(c => !(semEntrega && c.tipo === 'frete'));
+  cupons.forEach(c => {
+    const regras = [`cupom ${esc(c.codigo)}`];
+    if (c.minimoCentavos) regras.push(`a partir de ${formatarCentavos(c.minimoCentavos)}`);
+    if (c.validoAte) regras.push(`até ${dataDM(c.validoAte)}`);
+    if (c.primeiraCompra) regras.push('só na 1ª compra');
+    linhas.push({ ic: '🏷️', tit: esc(c.texto || 'Desconto'), sub: regras.join(' · '), usar: `cupom:${c.codigo}` });
+  });
+  return { linhas, daConta: Boolean(b) };
+}
+const dataDM = (d) => (d ? `${esc(String(d).slice(8, 10))}/${esc(String(d).slice(5, 7))}` : '');
+function desenharBeneficios(loja) {
+  const box = document.getElementById('vt-beneficios');
+  if (!box) return;
+  const { linhas, daConta } = linhasBeneficios();
+  if (!linhas.length) { box.className = ''; box.innerHTML = ''; return; }
+  const usaveis = linhas.filter(l => l.usar).length;
+  const escolhido = (u) => (u === 'cb' ? escolhaBenef.cb : u.startsWith('cupom:') ? escolhaBenef.cupom === u.slice(6) : false);
+  box.className = 'vt-benef';
+  box.innerHTML = `
+    <div class="vt-benef-tit">🎁 ${daConta ? 'Seus benefícios aqui' : 'Descontos desta loja'}</div>
+    <div class="vt-benef-lista">${linhas.map(l => `
+      <div class="vt-benef-it"><i aria-hidden="true">${l.ic}</i><span><b>${l.tit}</b><small>${l.sub}</small></span>
+        ${l.usar ? `<button type="button" class="vt-benef-usar${escolhido(l.usar) ? ' ativo' : ''}" data-benef="${esc(l.usar)}">${escolhido(l.usar) ? '✓ No pedido' : 'Usar'}</button>`
+          : l.entrar ? '<button type="button" class="vt-benef-usar" data-benef-entrar>Entrar</button>' : ''}</div>`).join('')}</div>
+    ${usaveis > 1 ? '<small class="vt-benef-nota">Os descontos não se somam: no fim do pedido entra o que dá mais desconto.</small>' : ''}`;
+  box.querySelectorAll('[data-benef]').forEach(bt => {
+    bt.onclick = () => {
+      const u = bt.dataset.benef;
+      if (u === 'cb') escolhaBenef.cb = true;
+      else if (u.startsWith('cupom:')) escolhaBenef.cupom = u.slice(6);
+      desenharBeneficios(loja);
+      if (carrinho.length) { abrirModalCheckout(); return; }
+      showToast(u.startsWith('cupom:') ? `🏷️ Pronto! O cupom ${u.slice(6)} entra quando você finalizar o pedido. Agora escolha os produtos.` : '🎁 Pronto! O desconto entra quando você finalizar o pedido. Agora escolha os produtos.', 5000);
+    };
+  });
+  const ent = box.querySelector('[data-benef-entrar]');
+  if (ent) ent.onclick = async () => { await entrarComAviso(); };
+}
 async function carregarEnderecosDaConta(loja) {
   if (!contaAtual() || ehAparelhoDaLoja()) { enderecosDaConta = null; desenharEntregarEm(loja); return; }
   const l = await enderecosConta();
@@ -1318,6 +1394,7 @@ function abrirModalCheckout() {
   // 🏷️ Cupom (só o código vai para o Worker), 💸 cashback e 📅 agendamento: ficam no rascunho ao redesenhar
   const lojaFechada = !situacao.aberta;
   let cupomAtual = rascunho.cupomMk || null;      // { codigo, texto, regra }
+  if (escolhaBenef.cb) { rascunho.usarCb = true; escolhaBenef.cb = false; }
   let usarCb = rascunho.usarCb !== false;
   let saldoCb = 0, validadeCb = null;
   let quando = lojaFechada ? 'agendar' : (rascunho.quando === 'agendar' && agendaAtiva() ? 'agendar' : 'agora');
@@ -1404,7 +1481,7 @@ function abrirModalCheckout() {
     ${etapa('🛵', 've', '2. Entrega', 'Como quer receber?')}
     <div class="chk-tipo ck2-seg">
       ${modoOperacaoAtual(loja) === 'retirada'
-        ? '<label><input type="radio" name="chk-tipo" value="entrega" disabled /> 🛵 Entrega <small>(hoje não)</small></label><label><input type="radio" name="chk-tipo" value="retirada" checked /> 🏪 Retirar na loja</label>'
+        ? `<label><input type="radio" name="chk-tipo" value="entrega" disabled /> 🛵 Entrega <small>(${modoOperacaoAtual({ modoOperacao: loja.modoOperacao }) === 'retirada' ? 'hoje não' : 'esta loja não entrega'})</small></label><label><input type="radio" name="chk-tipo" value="retirada" checked /> 🏪 Retirar na loja</label>`
         : `<label><input type="radio" name="chk-tipo" value="entrega" ${salvo.tipo !== 'retirada' ? 'checked' : ''} /> 🛵 Entrega</label>
       <label><input type="radio" name="chk-tipo" value="retirada" ${salvo.tipo === 'retirada' ? 'checked' : ''} /> 🏪 Retirar na loja</label>`}
     </div>
@@ -1505,6 +1582,7 @@ function abrirModalCheckout() {
         </div>
         <div class="chk-cupom-ok${cupomAtual ? '' : ' hidden'}" id="chk-cupom-ok"></div>
         <small class="chk-cupom-msg hidden" id="chk-cupom-msg" role="status"></small>
+        ${(extra.cuponsLoja || []).length ? `<div class="chk-cupons-loja" id="chk-cupons-loja"><small>Cupons desta loja:</small>${extra.cuponsLoja.map(c => `<button type="button" class="chk-cupom-chip" data-cupom-usar="${esc(c.codigo)}"><b>${esc(c.codigo)}</b> ${esc(c.texto || '')}</button>`).join('')}</div>` : ''}
       </div>` : ''}
       <div class="chk-total"><span>Total</span><strong id="chk-total">${formatarCentavos(subtotalCentavos)}</strong></div>
       <p id="chk-aviso-frete" class="chk-aviso hidden"></p>
@@ -2066,6 +2144,16 @@ function abrirModalCheckout() {
     agendarRuaDetectada();
   }
   if (campoWhats.value) atualizarWhats();
+  // 🎁 Conta Google com WhatsApp já ligado nesta loja: o número vem preenchido e o cashback e o cartão fidelidade aparecem sozinhos
+  else if (!daLoja && contaAtual()) {
+    const pegar = (b) => {
+      if (!b || !b.whatsapp || campoWhats.value || !document.body.contains(campoWhats)) return;
+      campoWhats.value = mascaraWhats(b.whatsapp);
+      atualizarWhats();
+    };
+    if (beneficios) pegar(beneficios);
+    else beneficiosConta(AppState.slug).then(b => { if (b && !beneficios) beneficios = b; pegar(b); });
+  }
 
   // 💸 Cashback: saldo do cliente (só o "quero usar" vai no pedido; o Worker tira o valor do saldo)
   async function consultarCb(digitos) {
@@ -2180,6 +2268,9 @@ function abrirModalCheckout() {
     };
     botaoCupom.onclick = aplicar;
     campoCupom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); aplicar(); } });
+    content.querySelectorAll('[data-cupom-usar]').forEach(b => { b.onclick = () => { campoCupom.value = b.dataset.cupomUsar; aplicar(); }; });
+    // Tocou em "Usar" no cupom da página da loja: já aplica aqui
+    if (escolhaBenef.cupom && !cupomAtual) { campoCupom.value = escolhaBenef.cupom; escolhaBenef.cupom = null; aplicar(); }
   }
 
   // 📅 Agendamento: dias e horários livres vêm do Worker (respeita o horário da loja e a lotação)
@@ -2397,6 +2488,7 @@ function abrirModalCheckout() {
       localStorage.removeItem(chaveCarrinho());
       checkoutToken = novoCheckoutToken();
       cpfNotaDigitado = '';
+      beneficios = null; escolhaBenef.cupom = null; escolhaBenef.cb = false; // o saldo mudou: lê de novo na próxima vez
       salvarPedidoLocal(AppState.lojaId, { id: resultado.id, chave: resultado.chave || null, numero: resultado.numeroPedido, slug: AppState.slug, loja: String(AppState.lojaDados.nome || '').slice(0, 60) });
       // 💠 InfinitePay: vai direto para a página de pagamento dela; depois de pagar, ela traz o cliente de volta ao acompanhamento
       const urlIP = resultado.aguardandoInfinitePay && /^https:\/\/([a-z0-9-]+\.)*infinitepay\.io\//.test(String(resultado.infinitePayUrl || '')) ? resultado.infinitePayUrl : null;

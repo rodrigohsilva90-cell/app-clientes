@@ -46,6 +46,7 @@ function regrasCupom(c) {
   if (c.validoDe || c.validoAte) r.push(c.validoDe && c.validoAte ? `de ${dataBr(c.validoDe)} a ${dataBr(c.validoAte)}` : c.validoAte ? `até ${dataBr(c.validoAte)}` : `a partir de ${dataBr(c.validoDe)}`);
   r.push(c.porCliente ? `${c.porCliente}× por cliente` : 'sem limite por cliente');
   if (c.primeiraCompra) r.push('só 1ª compra');
+  r.push(c.mostrarNaLoja ? 'aparece na loja' : 'só com o código');
   return r.join(' · ');
 }
 export async function abrirConfigCupons() {
@@ -55,7 +56,7 @@ export async function abrirConfigCupons() {
   let cupons = dados.cupons || [];
   overlay.innerHTML = `
     <div class="card gc-form cfg-janela">
-      ${cabecalhoCfg('🏷️', 'Cupons de desconto', 'O cliente digita o código no pedido pelo link')}
+      ${cabecalhoCfg('🏷️', 'Cupons de desconto', 'O cliente digita o código no pedido, ou toca em Usar nos que aparecem na loja')}
       <div class="cfg-rolagem">
         <button type="button" class="btn-primary" data-novo style="width:100%;margin-top:4px;">➕ Criar cupom</button>
         <div data-lista class="mk-lista"></div>
@@ -119,6 +120,7 @@ export async function abrirConfigCupons() {
             <label>Vezes por cliente (0 = sem limite)<input name="porCliente" type="number" min="0" max="100" inputmode="numeric" value="${c.porCliente == null ? 1 : Number(c.porCliente)}" /></label>
           </div>
           ${chaveCfg('primeira', c.primeiraCompra === true, 'Só para a primeira compra', 'Cliente que já pediu na loja (mesmo WhatsApp) não consegue usar.')}
+          ${chaveCfg('mostrar', c.mostrarNaLoja === true, 'Mostrar na loja', 'O cliente vê este cupom na página da loja e no fim do pedido, com o botão Usar. Desligado, só quem tem o código consegue usar.')}
         <p class="cfg-dica-box" data-previa></p>
           <p class="cfg-ajuda">Cada cliente é reconhecido pelo WhatsApp. Quem trocar de número consegue usar de novo: para cupons grandes, use "usos no total".</p>
         </div>
@@ -131,7 +133,7 @@ export async function abrirConfigCupons() {
       valor: f.tipo.value === 'percentual' ? Number(f.pct.value) : f.tipo.value === 'valor' ? centavos(f.rs.value) : 0,
       maxDescontoCentavos: f.tipo.value === 'percentual' ? centavos(f.teto.value) : 0,
       minimoCentavos: centavos(f.minimo.value), validoDe: f.de.value, validoAte: f.ate.value,
-      limiteUsos: Number(f.limite.value) || 0, porCliente: Number(f.porCliente.value) || 0, primeiraCompra: f.primeira.checked
+      limiteUsos: Number(f.limite.value) || 0, porCliente: Number(f.porCliente.value) || 0, primeiraCompra: f.primeira.checked, mostrarNaLoja: f.mostrar.checked
     });
     const previa = () => {
       const t = f.tipo.value;

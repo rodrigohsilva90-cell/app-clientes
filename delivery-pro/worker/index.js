@@ -942,6 +942,7 @@ function limparCupom(c) {
     limiteUsos: inteiroEntre(c.limiteUsos, 0, 1000000, 0),
     porCliente: inteiroEntre(c.porCliente, 0, 100, 1),
     primeiraCompra: c.primeiraCompra === true,
+    mostrarNaLoja: c.mostrarNaLoja === true,
     ativo: c.ativo !== false,
     criadoEm: c.criadoEm || new Date().toISOString()
   };
@@ -1070,6 +1071,19 @@ async function lojaExtraPublica(request, env, url) {
   }
 }
 
+// 🏷️ Cupons que o dono marcou "Mostrar na loja" (21/12/2026): o cliente vê e toca em Usar. Só os que valem hoje;
+// o limite de usos e o "1 por cliente" o servidor confere de novo ao aplicar e ao criar o pedido.
+const MAX_CUPONS_LOJA = 8;
+function cuponsDaLoja(m, hoje) {
+  return Object.values((m && m.cupons) || {})
+    .filter(c => c && c.mostrarNaLoja === true && c.ativo !== false && RE_CUPOM.test(String(c.codigo || ''))
+      && !(c.validoAte && hoje > c.validoAte) && !(c.validoDe && hoje < c.validoDe))
+    .sort((a, b) => String(a.criadoEm || '').localeCompare(String(b.criadoEm || '')))
+    .slice(0, MAX_CUPONS_LOJA)
+    .map(c => ({ codigo: c.codigo, tipo: c.tipo, texto: textoCupom(c), minimoCentavos: Number(c.minimoCentavos) || 0,
+      validoAte: c.validoAte || null, ...(c.primeiraCompra ? { primeiraCompra: true } : {}) }));
+}
+
 // Cupom, cashback, agendamento e rastreio que a vitrine pode mostrar (só o resumo, nunca os segredos)
 function extraDaLoja(loja, m) {
   const ag = cfgAgenda(m);
@@ -1077,6 +1091,7 @@ function extraDaLoja(loja, m) {
   const hoje = diaDaLoja(loja);
   return {
     temCupons: Object.values(m.cupons || {}).some(x => x && x.ativo !== false && !(x.validoAte && hoje > x.validoAte)),
+    cuponsLoja: cuponsDaLoja(m, hoje),
     cashback: cb.ativo ? { ativo: true, percentual: cb.percentual, validadeDias: cb.validadeDias, validadeModo: cb.validadeModo, validadeData: cb.validadeData, acumularCupom: cb.acumularCupom }
       : { ativo: false, ...(cb.existe ? { soSaldo: true } : {}) },
     agendamento: ag.ativo ? { ativo: true, diasMax: ag.diasMax, intervaloMin: ag.intervaloMin, antecedenciaMin: ag.antecedenciaMin } : { ativo: false },
@@ -1478,6 +1493,26 @@ async function contaClienteApi(request, env) {
     const lojaId = await lojaPeloSlug(fs, corpo.slug);
     const caminho = `lojas/${lojaId}/contasClientes/${conta.uid}`;
     const cad = (await fs.ler(caminho)) || {};
+    // 🎁 Benefícios desta conta nesta loja (21/12/2026): o WhatsApp ligado à conta (para já vir preenchido no pedido),
+    // o saldo do cashback e o cartão fidelidade. Leve: não lê os pedidos.
+    if (corpo.acao === 'beneficios') {
+      const whatsapp = /^\d{10,13}$/.test(String(cad.whatsapp || '')) ? String(cad.whatsapp) : '';
+      const [loja, m, ficha] = await Promise.all([fs.ler(`lojas/${lojaId}`), fs.ler(`lojas/${lojaId}/segredos/marketing`),
+        whatsapp ? fs.ler(`lojas/${lojaId}/clientes/${whatsapp}`) : null]);
+      const equipe = await ehEquipeDaLoja(fs, lojaId, loja, conta.uid);
+      const cb = cfgCashback(m);
+      const minha = Boolean(ficha && ficha.contaUid === conta.uid);
+      const outraConta = Boolean(ficha && ficha.contaUid && !minha);
+      const saldo = !equipe && minha && (cb.ativo || cb.existe) ? saldoCashback(ficha) : 0;
+      const fid = loja && loja.fidelidade && loja.fidelidade.ativo ? loja.fidelidade : null;
+      const f = fid && whatsapp && !outraConta ? resumoFidelidade(fid, ficha) : null;
+      return jsonResponse({
+        whatsapp: whatsapp || null, ...(equipe ? { equipe: true } : {}), ...(outraConta ? { outraConta: true } : {}),
+        cashback: cb.ativo || saldo ? { ativo: cb.ativo, percentual: cb.ativo ? cb.percentual : 0, saldoCentavos: saldo,
+          validoAte: saldo && ficha.cashbackValidoAte ? String(ficha.cashbackValidoAte).slice(0, 10) : null } : null,
+        fidelidade: f ? { carimbos: f.carimbos, meta: f.meta, premios: f.premios, premioCentavos: f.premioCentavos, minimoCentavos: f.minimoCentavos } : null
+      });
+    }
     if (corpo.acao === 'resumo') {
       const m = await fs.ler(`lojas/${lojaId}/segredos/marketing`);
       const cb = cfgCashback(m);
@@ -9493,6 +9528,7 @@ async function guiaDeLojas(request, env, url) {
         nota: qtd >= 3 ? Math.round((Number(l.avaliacoesSoma) || 0) / qtd * 10) / 10 : null,
         avaliacoes: qtd >= 3 ? qtd : 0,
         soRetirada: modoOperacaoAtual(l) === 'retirada',
+        ...(l.modoPadrao === 'retirada' ? { semEntrega: true } : {}),
         produtos
       };
       if (todas) {

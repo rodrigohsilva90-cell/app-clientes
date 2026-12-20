@@ -2,7 +2,7 @@
 import { db, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg, ligarCfg } from './ui.js';
-import { calcularFrete, coordsValidas, valorFreteKm, calcularRepasse } from './frete.js';
+import { calcularFrete, coordsValidas, valorFreteKm, calcularRepasse, modoOperacaoAtual } from './frete.js';
 import { recursoLiberado, freteSemKm } from './plano.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -45,6 +45,10 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
   overlay.innerHTML = `
     <div class="gc-janela cfg-janela ce-janela">
       ${cabecalhoCfg('🛵', 'Entrega e frete', 'Endereço da loja, quanto cobrar, adicionais, áreas e motoboys.').replace('data-fechar', 'data-fechar id="ce-fechar"')}
+      <div class="ce-faz-entrega" data-sem-sujo>
+        ${chaveCfg('', loja.modoPadrao !== 'retirada', '🛵 A loja faz entrega', 'Desligado, o cliente vê na página da loja que ela não faz entrega e só consegue pedir para retirar no balcão. Vale na hora, sem precisar salvar.', 'id="ce-faz-entrega"')}
+        <p class="gc-dica" id="ce-faz-entrega-st"></p>
+      </div>
       <div class="ce-corpo">
         <div>
           ${aviso ? `<p class="ce-aviso-inicio">📍 ${esc(aviso)}</p>` : ''}
@@ -165,6 +169,34 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
   const $ = (s) => overlay.querySelector(s);
   // Mapa, faixas, bairros e áreas não são campos do formulário: entram na conta do "não salvo" por aqui
   const cfg = ligarCfg(overlay, { extra: () => JSON.stringify([modo, local, faixas, bairros, areas]) });
+  // 🛵 Chave "A loja faz entrega" (21/12/2026): grava na hora o modo padrão (sem entrega = 'retirada') e tira o "só hoje"
+  const statusEntrega = () => {
+    const l = AppState.lojaDados || {};
+    const st = $('#ce-faz-entrega-st');
+    const hoje = modoOperacaoAtual(l);
+    const padraoSem = l.modoPadrao === 'retirada';
+    st.textContent = padraoSem ? '🏪 Hoje os clientes só pedem para retirar na loja. As regras de frete abaixo ficam guardadas para quando você ligar de novo.'
+      : hoje === 'retirada' ? '⏳ Só hoje está em "Só retirada" (volta sozinho amanhã de manhã).' : '';
+    st.hidden = !st.textContent;
+  };
+  statusEntrega();
+  $('#ce-faz-entrega').onchange = async (ev) => {
+    const liga = ev.target.checked;
+    const l = AppState.lojaDados || {};
+    if (!liga && !confirm('Desligar a entrega? Os clientes só vão conseguir pedir para retirar na loja. Pedidos de entrega que já entraram continuam normais.')) { ev.target.checked = true; return; }
+    const dados = { modoPadrao: liga ? (l.modoPadrao === 'propria' ? 'propria' : 'completo') : 'retirada', modoOperacao: null };
+    ev.target.disabled = true;
+    try {
+      await updateDoc(doc(db, 'lojas', AppState.lojaId), dados);
+      AppState.lojaDados = { ...AppState.lojaDados, ...dados };
+      showToast(liga ? '🛵 Entrega ligada: os clientes já podem pedir entrega.' : '🏪 Entrega desligada: a loja aparece como "só retirada".', 5000);
+      document.dispatchEvent(new CustomEvent('loja-atualizada'));
+    } catch (err) {
+      console.error(err);
+      ev.target.checked = !liga;
+      showToast(err.code === 'permission-denied' ? 'Só o dono da loja pode ligar ou desligar a entrega.' : 'Não foi possível mudar agora. Tente de novo.');
+    } finally { ev.target.disabled = false; statusEntrega(); }
+  };
   const fecharTudo = (forcar = false) => { cfg.fechar(forcar); if (!overlay.isConnected) document.body.style.overflow = ''; };
   $('#ce-fechar').onclick = () => fecharTudo();
 
