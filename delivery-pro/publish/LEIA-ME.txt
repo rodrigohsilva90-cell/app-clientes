@@ -1644,3 +1644,18 @@ v251 (20/12/2026 ~13:10 UTC, Claude Duet, o dono pediu "Publicar os 4 blocos"; r
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v251, pdv-admin.js com
   Fechar o dia, /api/health ok, La dolce massa abre. Não testado num caixa ou celular de verdade.
   Voltar: Worker versão 258 (77345cb9-66fd-406e-bf80-4cbabb9d5d10).
+
+v252 (20/12/2026, sessão "app pizzaria", o dono pediu "Publicar v251"; o número 251 foi usado pela outra sessão às 13:11, então saiu como v252):
+  "Minha conta" do cliente com visual novo (js/conta-cliente.js, css .cc-*): topo com a cor da loja, foto do Google (ou a
+  inicial) e "Olá, Nome!"; cashback em cartão grande com "vale até"; números rápidos (pedidos, ganhou de volta, último
+  pedido); botão "🛒 Fazer um novo pedido" (fecha e leva ao cardápio); pedidos em cartões com ícone e status colorido;
+  endereços com ícone; carregando com blocos piscando; Esc fecha; tema escuro. Juntado com a v251 da outra sessão (Worker 259:
+  carteirinha de todas as lojas e endereços da conta com "Tornar principal"/"Apagar"), que ficaram no mesmo visual.
+  sw.js delivery-pro-v252. Servidor e regras: nada muda.
+  Testes: conta-cliente tela 16/16, carteirinha 15/15 + 8/8, endereco-conta 19/19 + 16/16, equipe-vale 20/20 + 13/13,
+  caixa-dia 28 + 17, caixa-fechamento config 5/5, login-google 7/7; fotos da janela no navegador (claro e escuro).
+  Antes de publicar: conferido no ar Worker 259 com sha 53956f323bc31efc… = repositório (v251 da outra sessão).
+  Worker versão 260 (8076b63d-5090-4fb3-8d0f-7f4fff96fa05, implantação 2dd8efdd-4cdc-4359-a2ac-6a61a520db4b), worker.js sha 040a720087d3c3d3…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v252, conta-cliente.js e
+  styles.css iguais ao repositório; páginas das lojas abrem sem erro no navegador.
+  Voltar: Worker versão 259 (838e0427-215b-442c-81e1-c8aaa465c166).
