@@ -110,22 +110,44 @@ const dataCurta = (iso) => {
 };
 
 // Tela "Minha conta": saldo do cashback, pedidos (com o link de acompanhar) e endereços
+// 🎨 20/12/2026 (pedido do dono, "deixar atrativo"): topo com a cor da loja, foto e saudação; cashback em destaque;
+// números rápidos; pedidos em cartões com o status colorido; botão para fazer um novo pedido.
+const COR_STATUS = { concluido: 'ok', cancelado: 'ruim', ocorrencia: 'ruim', aguardando_pagamento: 'espera' };
+const ICONE_STATUS = { concluido: '✅', cancelado: '✖️', ocorrencia: '⚠️', aguardando_pagamento: '⏳', entrega: '🛵', preparo: '👨‍🍳', agendado: '📅', novo: '🧾' };
+const dataDM = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '';
+// Foto do Google que não carregou: troca pela inicial
+function fotoReserva(raiz) {
+  raiz.querySelectorAll('img.cc-foto').forEach(img => { img.onerror = () => { const i = document.createElement('i'); i.className = 'cc-foto'; i.textContent = img.dataset.inicial || '?'; img.replaceWith(i); }; });
+}
+function topoConta(u, nome, email) {
+  const primeiro = String(nome || '').trim().split(/\s+/)[0];
+  const inicial = esc((primeiro || '?').charAt(0).toUpperCase());
+  const foto = u && u.photoURL && /^https:\/\//.test(u.photoURL)
+    ? `<img class="cc-foto" src="${esc(u.photoURL)}" alt="" referrerpolicy="no-referrer" data-inicial="${inicial}">`
+    : `<i class="cc-foto">${u ? inicial : '👤'}</i>`;
+  return `${foto}<span class="cc-ola"><b>${u ? `Olá, ${esc(primeiro || 'cliente')}!` : 'Minha conta'}</b><small>${u ? esc(email || '') : 'Seus pedidos e o seu cashback'}</small></span>`;
+}
+
 export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
+  const u = contaAtual();
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   ov.innerHTML = `<div class="card cc-janela" role="dialog" aria-modal="true" aria-label="Minha conta">
-    <div class="cc-topo"><h3>👤 Minha conta</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
-    <div id="cc-corpo"><p class="gc-dica">Carregando…</p></div>
+    <div class="cc-hero"><div class="cc-hero-in" id="cc-hero">${topoConta(u, u && u.displayName, u && u.email)}</div>
+      <button class="cc-x" type="button" data-fechar aria-label="Fechar">✕</button></div>
+    <div id="cc-corpo" class="cc-corpo"><div class="cc-esq cc-esq-cb"></div><div class="cc-esq"></div><div class="cc-esq"></div></div>
   </div>`;
   document.body.appendChild(ov);
-  const fechar = () => ov.remove();
+  fotoReserva(ov);
+  const fechar = () => { ov.remove(); document.removeEventListener('keydown', tecla); };
+  const tecla = (e) => { if (e.key === 'Escape') fechar(); };
+  document.addEventListener('keydown', tecla);
   ov.querySelector('[data-fechar]').onclick = fechar;
   ov.onclick = (e) => { if (e.target === ov) fechar(); };
   const corpo = ov.querySelector('#cc-corpo');
 
-  const u = contaAtual();
   if (!u) {
-    corpo.innerHTML = `<p>Entre com a sua conta Google para ver seus pedidos e o seu cashback.</p>${botaoGoogle()}`;
+    corpo.innerHTML = `<p class="cc-vazio">Entre com a sua conta Google para ver seus pedidos e o seu cashback.</p>${botaoGoogle()}`;
     corpo.querySelector('.cc-google').onclick = async () => { if (await entrarComAviso()) { fechar(); abrirMinhaConta(slug, { aoSair }); } };
     return;
   }
@@ -135,29 +157,56 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
     r = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(r.erro || 'Não foi possível carregar agora.');
   } catch (err) {
-    corpo.innerHTML = `<p>${esc(err.message || 'Não foi possível carregar agora.')}</p>`;
+    corpo.innerHTML = `<p class="cc-vazio">😕 ${esc(err.message || 'Não foi possível carregar agora.')}</p>`;
     return;
   }
+  ov.querySelector('#cc-hero').innerHTML = topoConta(u, r.nome || u.displayName, r.email || u.email);
+  fotoReserva(ov);
   const cb = r.cashback || {};
-  // Loja que desligou o cashback: mostra só o saldo que sobrou (vale até acabar)
-  const soSaldoHtml = cb.soSaldo && cb.saldoCentavos > 0
-    ? `<div class="cc-saldo">💸 <span>Seu cashback: <strong>${formatarCentavos(cb.saldoCentavos)}</strong>${cb.validoAte ? ` <small>(vale até ${esc(cb.validoAte.slice(8, 10))}/${esc(cb.validoAte.slice(5, 7))})</small>` : ''}<small>Esta loja não dá mais cashback, mas o seu saldo vale até acabar.</small></span></div>` : '';
-  const saldoHtml = !cb.ativo ? soSaldoHtml : r.outraConta
-    ? `<div class="cc-saldo cc-aviso">💸 O cashback do WhatsApp ${esc(r.whatsapp || '')} está em outra conta Google. Entre com ela para usar.</div>`
-    : `<div class="cc-saldo">💸 <span>Seu cashback: <strong>${formatarCentavos(cb.saldoCentavos || 0)}</strong>${cb.validoAte ? ` <small>(vale até ${esc(cb.validoAte.slice(8, 10))}/${esc(cb.validoAte.slice(5, 7))})</small>` : ''}<small>Esta loja devolve ${esc(cb.percentual)}% de cada pedido.</small></span></div>`;
   const pedidos = Array.isArray(r.pedidos) ? r.pedidos : [];
   const enderecos = Array.isArray(r.enderecos) ? r.enderecos : [];
+  const vale = cb.validoAte ? `<small class="cc-cb-vale">vale até ${esc(dataDM(cb.validoAte))}</small>` : '';
+  const cartaoCb = (valor, frase) => `<div class="cc-saldo cc-cb">
+      <span class="cc-cb-rot">💸 Seu cashback</span>
+      <strong class="cc-cb-valor">${formatarCentavos(valor)}</strong>${vale}
+      <small class="cc-cb-frase">${frase}</small></div>`;
+  let saldoHtml = '';
+  if (!cb.ativo) {
+    if (cb.soSaldo && cb.saldoCentavos > 0) saldoHtml = cartaoCb(cb.saldoCentavos, 'Esta loja não dá mais cashback, mas o seu saldo vale até acabar.');
+  } else if (r.outraConta) {
+    saldoHtml = `<div class="cc-saldo cc-aviso">💸 O cashback do WhatsApp ${esc(r.whatsapp || '')} está em outra conta Google. Entre com ela para usar.</div>`;
+  } else {
+    saldoHtml = cartaoCb(cb.saldoCentavos || 0, (cb.saldoCentavos || 0) > 0
+      ? `Use no seu próximo pedido. Esta loja devolve ${esc(cb.percentual)}% de cada pedido.`
+      : `Ganhe ${esc(cb.percentual)}% de volta em cada pedido e use no próximo.`);
+  }
+  const ganhoTotal = pedidos.reduce((s, p) => s + (Number(p.cashbackGanhoCentavos) || 0), 0);
+  const feitos = pedidos.filter(p => p.status !== 'cancelado').length;
+  const stats = pedidos.length ? `<div class="cc-stats">
+      <span><b>${feitos}</b><small>${feitos === 1 ? 'pedido' : 'pedidos'}</small></span>
+      ${ganhoTotal ? `<span><b>${formatarCentavos(ganhoTotal)}</b><small>ganhou de volta</small></span>` : ''}
+      <span><b>${esc(dataDM(pedidos[0].em || ''))}</b><small>último pedido</small></span></div>` : '';
   corpo.innerHTML = `
-    <div class="cc-quem"><b>${esc(r.nome || u.displayName || '')}</b><small>${esc(r.email || u.email || '')}</small></div>
     ${saldoHtml}
-    <h4>🧾 Meus pedidos</h4>
-    ${pedidos.length ? `<ul class="cc-lista">${pedidos.map(p => `<li>
-        <a href="/${encodeURIComponent(slug)}/pedido/${encodeURIComponent(p.id)}${p.chave ? `#k=${encodeURIComponent(p.chave)}` : ''}">
-          <span><span><b>${p.numero ? `#${esc(p.numero)}` : 'Pedido'}</b> · ${esc(dataCurta(p.em))}</span><small>${esc((p.itens || []).join(', '))}</small></span>
-          <span class="cc-dir"><b>${formatarCentavos(p.totalCentavos || 0)}</b><small>${esc(STATUS[p.status] || p.status || '')}</small>${p.cashbackGanhoCentavos ? `<small class="cc-ganho">+${formatarCentavos(p.cashbackGanhoCentavos)} cashback</small>` : ''}</span>
-        </a></li>`).join('')}</ul>` : '<p class="gc-dica">Os pedidos feitos com esta conta aparecem aqui.</p>'}
-    ${enderecos.length ? `<h4>📍 Meus endereços</h4><ul class="cc-end">${enderecos.map(e => `<li>${e.apelido ? `<b>${esc(e.apelido)}</b> · ` : ''}${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</li>`).join('')}</ul>` : ''}
-    ${r.equipe ? `<a class="btn-outline-sm cc-painel" href="/${encodeURIComponent(slug)}/painel">📋 Ir para o painel da loja</a><small class="gc-dica">Você é da equipe desta loja: aqui seus pedidos são de teste e não ganham cashback.</small>` : ''}
-    <button type="button" class="btn-outline-sm cc-sair" id="cc-sair">Sair da conta</button>`;
+    ${stats}
+    <button type="button" class="cc-cta" id="cc-novo">🛒 Fazer um novo pedido</button>
+    <h4 class="cc-tit">🧾 Meus pedidos</h4>
+    ${pedidos.length ? `<ul class="cc-lista">${pedidos.map(p => {
+      const cor = COR_STATUS[p.status] || 'anda';
+      return `<li><a href="/${encodeURIComponent(slug)}/pedido/${encodeURIComponent(p.id)}${p.chave ? `#k=${encodeURIComponent(p.chave)}` : ''}">
+          <i class="cc-ic cc-${cor}" aria-hidden="true">${ICONE_STATUS[p.status] || '🧾'}</i>
+          <span class="cc-meio"><span class="cc-l1"><b>${p.numero ? `#${esc(p.numero)}` : 'Pedido'}</b><small>${esc(dataCurta(p.em))}</small></span>
+            <small class="cc-itens">${esc((p.itens || []).join(', '))}</small>
+            <span class="cc-pill cc-${cor}">${esc(STATUS[p.status] || p.status || '')}</span></span>
+          <span class="cc-dir"><b>${formatarCentavos(p.totalCentavos || 0)}</b>${p.cashbackGanhoCentavos ? `<small class="cc-ganho">+${formatarCentavos(p.cashbackGanhoCentavos)} cashback</small>` : ''}<span class="cc-seta" aria-hidden="true">›</span></span>
+        </a></li>`; }).join('')}</ul>` : '<p class="cc-vazio">🍽️ Os pedidos feitos com esta conta aparecem aqui.</p>'}
+    ${enderecos.length ? `<h4 class="cc-tit">📍 Meus endereços</h4><ul class="cc-end">${enderecos.map(e => `<li><i aria-hidden="true">${/casa/i.test(e.apelido || '') ? '🏠' : /trab/i.test(e.apelido || '') ? '🏢' : '📍'}</i><span>${e.apelido ? `<b>${esc(e.apelido)}</b>` : ''}<span>${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</span></span></li>`).join('')}</ul>` : ''}
+    ${r.equipe ? `<div class="cc-equipe"><a class="btn-outline-sm cc-painel" href="/${encodeURIComponent(slug)}/painel">📋 Ir para o painel da loja</a><small class="gc-dica">Você é da equipe desta loja: aqui seus pedidos são de teste e não ganham cashback.</small></div>` : ''}
+    <button type="button" class="cc-sair" id="cc-sair">Sair da conta</button>`;
+  corpo.querySelector('#cc-novo').onclick = () => {
+    fechar();
+    if (!new RegExp(`^/${slug}/?$`).test(location.pathname)) { location.href = `/${encodeURIComponent(slug)}`; return; }
+    const alvo = document.getElementById('vt-barra-marco') || document.getElementById('vt-barra'); if (alvo) alvo.scrollIntoView({ behavior: 'smooth' });
+  };
   corpo.querySelector('#cc-sair').onclick = async () => { await sair(); fechar(); showToast('Você saiu da conta.', 3000); if (aoSair) aoSair(); };
 }

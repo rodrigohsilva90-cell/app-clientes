@@ -4750,24 +4750,66 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .vt2-loja:has(.cc-btn) .vt-loja-info h1 { padding-right: 96px; }
 .cc-google { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 8px; padding: 10px 14px; border: 1px solid #dadce0; border-radius: 10px; background: #fff; color: #1f1f1f; font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.2; cursor: pointer; }
 .cc-google:hover { background: #f6f8fc; }
-.cc-janela { width: min(480px, 100%); max-height: 90vh; overflow-y: auto; }
-.cc-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.cc-quem { display: grid; gap: 2px; margin-bottom: 10px; }
-.cc-quem small { color: var(--text-secondary, #666); }
-.cc-saldo { display: flex; gap: 8px; align-items: flex-start; background: rgba(236,72,153,.1); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
-.cc-saldo span { display: grid; gap: 2px; }
-.cc-saldo strong { font-size: 18px; }
-.cc-saldo small { color: var(--text-secondary, #666); }
-.cc-saldo.cc-aviso { background: #fff4e5; color: #6b4200; }
-.cc-janela h4 { margin: 12px 0 6px; }
-.cc-lista, .cc-end { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.cc-lista a { display: flex; justify-content: space-between; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; color: inherit; text-decoration: none; }
-.cc-lista a > span { display: grid; gap: 2px; min-width: 0; }
-.cc-lista small { color: var(--text-secondary, #666); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
-.cc-dir { text-align: right; flex-shrink: 0; }
-.cc-dir .cc-ganho { color: #9d174d; font-weight: 600; }
-.cc-end li { padding: 8px 10px; background: var(--bg); border-radius: 8px; font-size: 14px; }
-.cc-sair { margin-top: 14px; width: 100%; }
+/* 👤 Minha conta do cliente (visual novo, 20/12/2026) */
+.cc-janela { width: min(460px, 100%); max-height: 90vh; overflow-y: auto; padding: 0 !important; overflow-x: hidden; }
+.cc-hero { position: relative; padding: 22px 18px 44px; background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 62%, #000)); color: var(--primary-text, #fff); }
+.cc-hero::after { content: ''; position: absolute; right: -40px; top: -50px; width: 170px; height: 170px; border-radius: 50%; background: rgba(255,255,255,.1); pointer-events: none; }
+.cc-hero-in { display: flex; align-items: center; gap: 12px; padding-right: 40px; position: relative; z-index: 1; }
+.cc-foto { width: 56px; height: 56px; flex-shrink: 0; border-radius: 50%; object-fit: cover; border: 3px solid rgba(255,255,255,.75); display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.22); font-style: normal; font-weight: 800; font-size: 24px; color: inherit; }
+.cc-ola { display: grid; gap: 2px; min-width: 0; }
+.cc-ola b { font-size: 21px; line-height: 1.2; }
+.cc-ola small { opacity: .85; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-x { position: absolute; top: 12px; right: 12px; z-index: 2; width: 36px; height: 36px; border: none; border-radius: 50%; background: rgba(255,255,255,.2); color: inherit; font-size: 16px; cursor: pointer; }
+.cc-x:hover { background: rgba(255,255,255,.32); }
+.cc-corpo { padding: 0 16px 16px; margin-top: -28px; position: relative; z-index: 1; display: grid; gap: 12px; }
+.cc-corpo > h4 { margin: 6px 0 -4px; }
+.cc-saldo { display: flex; gap: 8px; align-items: flex-start; border-radius: 16px; padding: 14px 16px; }
+.cc-saldo.cc-aviso { background: #fff4e5; color: #6b4200; box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.cc-cb { display: grid; gap: 2px; background: var(--surface, #fff); border: 1px solid var(--border); box-shadow: 0 8px 22px rgba(0,0,0,.12); }
+.cc-cb-rot { font-size: 13px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.cc-cb-valor { font-size: 32px; line-height: 1.1; font-weight: 800; color: #16a34a; }
+.cc-cb-vale { justify-self: start; margin-top: 2px; padding: 2px 9px; border-radius: 999px; background: rgba(22,163,74,.12); color: #15803d; font-weight: 700; font-size: 12px; }
+.cc-cb-frase { color: var(--text-muted); font-size: 13px; margin-top: 4px; }
+.cc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
+.cc-stats span { display: grid; gap: 1px; padding: 10px 8px; border-radius: 12px; background: var(--bg); text-align: center; }
+.cc-stats b { font-size: 17px; }
+.cc-stats small { font-size: 11.5px; color: var(--text-muted); }
+.cc-cta { width: 100%; min-height: 48px; border: none; border-radius: 12px; background: var(--primary); color: var(--primary-text, #fff); font-family: inherit; font-size: 16px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 35%, transparent); transition: transform .12s; }
+.cc-cta:active { transform: scale(.98); }
+.cc-lista, .cc-end { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cc-lista a { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface, #fff); color: inherit; text-decoration: none; transition: box-shadow .15s, transform .15s; }
+.cc-lista a:hover { box-shadow: 0 4px 14px rgba(0,0,0,.1); transform: translateY(-1px); }
+.cc-ic { width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 20px; }
+.cc-meio { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.cc-l1 { display: flex; align-items: baseline; gap: 6px; }
+.cc-l1 b { font-size: 16px; }
+.cc-meio small, .cc-l1 small { color: var(--text-muted); font-size: 12.5px; }
+.cc-itens { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-pill { justify-self: start; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.cc-dir { display: grid; justify-items: end; gap: 2px; text-align: right; flex-shrink: 0; }
+.cc-dir b { font-size: 16px; }
+.cc-dir .cc-ganho { color: #15803d; font-weight: 700; font-size: 12px; }
+.cc-seta { font-size: 22px; line-height: 1; color: var(--text-muted); }
+.cc-ok { background: rgba(22,163,74,.13); color: #15803d; }
+.cc-ruim { background: rgba(220,38,38,.12); color: #b91c1c; }
+.cc-espera { background: rgba(217,119,6,.14); color: #b45309; }
+.cc-anda { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.cc-end li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg); border-radius: 12px; font-size: 14px; }
+.cc-end li > i { font-style: normal; font-size: 20px; }
+.cc-end li > span { display: grid; gap: 1px; }
+.cc-equipe { display: grid; gap: 6px; padding: 10px; border: 1px dashed var(--border); border-radius: 12px; }
+.cc-vazio { margin: 8px 0 0; padding: 18px 12px; text-align: center; color: var(--text-muted); background: var(--bg); border-radius: 12px; }
+.cc-corpo > .cc-google { margin-top: 0; }
+.cc-sair { margin-top: 4px; justify-self: center; border: none; background: none; color: var(--text-muted); font-family: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; padding: 8px 12px; }
+.cc-esq { height: 64px; border-radius: 14px; background: linear-gradient(90deg, var(--bg) 25%, var(--border) 50%, var(--bg) 75%); background-size: 200% 100%; animation: cc-brilho 1.2s infinite linear; }
+.cc-esq-cb { height: 110px; }
+:root.tema-escuro .cc-ok, :root.tema-escuro .cc-cb-vale, :root.tema-escuro .cc-dir .cc-ganho { color: #86efac; }
+:root.tema-escuro .cc-ruim { color: #fca5a5; }
+:root.tema-escuro .cc-espera { color: #fcd34d; }
+:root.tema-escuro .cc-anda { color: color-mix(in srgb, var(--primary) 45%, #fff); }
+:root.tema-escuro .cc-cb-valor { color: #4ade80; }
+@keyframes cc-brilho { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .cc-esq { animation: none; } .cc-lista a, .cc-cta { transition: none; } }
 
 /* 🍳 Cozinha do balcão: pedido cancelado, itens sem preparo e "pronto na cozinha" no caixa (v243) */
 .kds-card-cancelado { border: 3px solid #EF4444; box-shadow: 0 0 0 3px #EF444455; animation: kdsPiscaCancel 1.2s ease-in-out infinite alternate; }
