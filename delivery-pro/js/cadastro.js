@@ -21,6 +21,7 @@ const MENSAGENS_AUTH = {
   'auth/invalid-credential': 'E-mail ou senha incorretos.',
   'auth/wrong-password': 'E-mail ou senha incorretos.',
   'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Permita janelas (pop-ups) para este site e tente de novo.',
+  'auth/account-exists-with-different-credential': 'Este e-mail já tem conta com senha. Entre com o e-mail e a senha (ou toque em "Esqueci minha senha").',
   'auth/unauthorized-domain': 'Entrar com Google ainda não foi liberado para este endereço. Use e-mail e senha por enquanto.',
   'auth/account-exists-with-different-credential': 'Esse e-mail já tem conta com outra forma de entrar. Use e-mail e senha.',
   'auth/network-request-failed': 'Sem internet. Confira a conexão e tente de novo.'

@@ -1384,7 +1384,9 @@ async function contaClienteApi(request, env) {
         if (vistos.has(k)) continue; vistos.add(k);
         enderecos.push({ rua: e.rua || '', numero: e.numero || '', bairro: e.bairro || '', compl: e.compl || '', cep: e.cep || '', apelido: e.apelido || '' });
       }
-      return jsonResponse({ nome: cad.nome || conta.nome, email: conta.email, whatsapp: whatsapp || null, outraConta: Boolean(ficha && ficha.contaUid && !minha),
+      // 📋 Conta Google da equipe desta loja: a tela mostra o atalho para o painel (e que aqui os pedidos são de teste)
+      const equipe = await ehEquipeDaLoja(fs, lojaId, await fs.ler(`lojas/${lojaId}`), conta.uid);
+      return jsonResponse({ nome: cad.nome || conta.nome, email: conta.email, whatsapp: whatsapp || null, outraConta: Boolean(ficha && ficha.contaUid && !minha), ...(equipe ? { equipe: true } : {}),
         cashback: { ativo: cb.ativo, percentual: cb.ativo ? cb.percentual : 0, saldoCentavos: saldo, validoAte: saldo && ficha.cashbackValidoAte ? String(ficha.cashbackValidoAte).slice(0, 10) : null },
         pedidos, enderecos });
     }

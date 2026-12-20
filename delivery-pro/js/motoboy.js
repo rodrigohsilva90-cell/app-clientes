@@ -165,7 +165,7 @@ function iniciarTelaMotoboy() {
     if (ent === false && eq === false) {
       root.innerHTML = `<div class="card so-equipe"><h2>🔒 App do entregador</h2><p>A conta <strong>${esc(user.email || '')}</strong> não é entregador da <strong>${esc(AppState.lojaDados.nome)}</strong>. Peça ao dono para te cadastrar em ⚙ Configurações → Equipe.</p>
         <button class="btn-primary" type="button" data-sair style="width:auto; margin-top:10px;">Entrar com outra conta</button></div>`;
-      root.querySelector('[data-sair]').onclick = () => auth.signOut().then(() => location.reload());
+      root.querySelector('[data-sair]').onclick = () => import('./conta-cliente.js').then(m => m.sairDeTudo(auth)).catch(() => auth.signOut()).finally(() => location.reload());
     }
   })();
   document.querySelectorAll('#mb-abas [data-aba]').forEach(b => { b.onclick = () => mostrarAbaMotoboy(b.dataset.aba); });

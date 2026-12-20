@@ -2304,7 +2304,7 @@ function telaSoEquipe(root, motivo, cozinha) {
     </div>`;
   root.querySelector('[data-entrar]')?.addEventListener('click', () => document.getElementById('btn-auth-action')?.click());
   root.querySelector('[data-recarregar]')?.addEventListener('click', () => location.reload());
-  root.querySelector('[data-sair]')?.addEventListener('click', () => auth.signOut().then(() => location.reload()));
+  root.querySelector('[data-sair]')?.addEventListener('click', () => import('./conta-cliente.js').then(m => m.sairDeTudo(auth)).catch(() => auth.signOut()).finally(() => location.reload()));
 }
 
 

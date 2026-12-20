@@ -57,12 +57,22 @@ export async function entrarGoogle() {
       return null;
     }
     if (c === 'auth/network-request-failed') throw new Error('Sem internet. Confira a conexão e tente de novo.');
+    // Este e-mail já tem conta criada com e-mail e senha (por exemplo, de quem trabalha numa loja)
+    if (c === 'auth/account-exists-with-different-credential') throw new Error('Este e-mail já tem uma conta com senha no RH Delivery (por exemplo, a de quem trabalha numa loja). Para comprar, use outra conta Google. Se a conta é sua, entre uma vez no painel da loja com o e-mail e a senha.');
     throw new Error('Não deu para entrar com o Google agora. Se você abriu o link pelo Instagram ou Facebook, abra no navegador do celular (Chrome ou Safari) e tente de novo.');
   }
 }
 
 export async function sair() {
   try { await signOut(auth()); } catch (_) {}
+}
+
+// 🚪 Sair de tudo neste aparelho (20/12/2026): a conta da equipe (painel, caixa, motoboy) E a conta de cliente,
+// e limpa o que ficou guardado só nesta aba (sessionStorage). Para o computador do balcão que muita gente usa.
+export async function sairDeTudo(authEquipe) {
+  try { if (authEquipe) await signOut(authEquipe); } catch (_) {}
+  try { await signOut(auth()); } catch (_) {}
+  try { sessionStorage.clear(); } catch (_) {}
 }
 
 // Botão "Entrar com Google" pronto (texto opcional)
@@ -144,6 +154,7 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
           <span class="cc-dir"><b>${formatarCentavos(p.totalCentavos || 0)}</b><small>${esc(STATUS[p.status] || p.status || '')}</small>${p.cashbackGanhoCentavos ? `<small class="cc-ganho">+${formatarCentavos(p.cashbackGanhoCentavos)} cashback</small>` : ''}</span>
         </a></li>`).join('')}</ul>` : '<p class="gc-dica">Os pedidos feitos com esta conta aparecem aqui.</p>'}
     ${enderecos.length ? `<h4>📍 Meus endereços</h4><ul class="cc-end">${enderecos.map(e => `<li>${e.apelido ? `<b>${esc(e.apelido)}</b> · ` : ''}${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</li>`).join('')}</ul>` : ''}
+    ${r.equipe ? `<a class="btn-outline-sm cc-painel" href="/${encodeURIComponent(slug)}/painel">📋 Ir para o painel da loja</a><small class="gc-dica">Você é da equipe desta loja: aqui seus pedidos são de teste e não ganham cashback.</small>` : ''}
     <button type="button" class="btn-outline-sm cc-sair" id="cc-sair">Sair da conta</button>`;
   corpo.querySelector('#cc-sair').onclick = async () => { await sair(); fechar(); showToast('Você saiu da conta.', 3000); if (aoSair) aoSair(); };
 }

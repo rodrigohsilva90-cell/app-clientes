@@ -2154,7 +2154,8 @@ function mostrarPortao() {
     if (!confirm('Trocar de operador? Você sai da conta neste aparelho; a próxima pessoa entra com o login dela.')) return;
     registrarLog('TROCA_OPERADOR', { saiu: ctx.nome || null });
     try { await Promise.race([enviarLogs(), new Promise(r => setTimeout(r, 3000))]); } catch (_) {}
-    await signOut(auth).catch(() => {});
+    // Sai também da conta de cliente deste aparelho e limpa a aba (computador do balcão)
+    await import('./conta-cliente.js').then(m => m.sairDeTudo(auth)).catch(() => signOut(auth).catch(() => {}));
     location.reload();
   };
   const f = m.el.querySelector('form');
@@ -2717,7 +2718,8 @@ function travar() {
     if (!confirm('Trocar de operador? Você sai da conta neste aparelho; a próxima pessoa entra com o login dela.' + (venda.itens.length ? '\n\nA venda em andamento fica guardada.' : ''))) return;
     registrarLog('TROCA_OPERADOR', { saiu: ctx.nome || null });
     try { await Promise.race([enviarLogs(), new Promise(r => setTimeout(r, 3000))]); } catch (_) {}
-    await signOut(auth).catch(() => {});
+    // Sai também da conta de cliente deste aparelho e limpa a aba (computador do balcão)
+    await import('./conta-cliente.js').then(m => m.sairDeTudo(auth)).catch(() => signOut(auth).catch(() => {}));
     location.reload();
   };
 }
