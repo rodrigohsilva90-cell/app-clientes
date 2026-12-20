@@ -167,5 +167,14 @@ conferir('cliente comum: consulta normal (sem "modo equipe")', !s.equipe && s.sa
 p = await pedir('loja', null, '11900000005', { cupom: 'PRIMEIRA' });
 conferir('sem conta: pedido normal (a trava é pela conta Google)', p.st === 201 && !pedidoDe('L1', p.id).pedidoInterno, JSON.stringify(p));
 
+// 6) Minha conta avisa quem é da equipe (atalho para o painel), só na própria loja (bloco 1 do login, 20/12/2026)
+const conta = async (slug, tok) => j(await W.contaClienteApi(req('https://x/api/conta', { slug, acao: 'resumo' }, tok), env));
+let mc = await conta('loja', 'g-bal1');
+conferir('Minha conta do balcão na própria loja: equipe = sim', mc.st === 200 && mc.equipe === true, JSON.stringify(mc));
+mc = await conta('outra', 'g-bal1');
+conferir('Minha conta do balcão em outra loja: sem equipe', mc.st === 200 && !mc.equipe, JSON.stringify(mc));
+mc = await conta('loja', 'g-ana');
+conferir('Minha conta de cliente comum: sem equipe', mc.st === 200 && !mc.equipe, JSON.stringify(mc));
+
 console.log(`\n${ok} de ${ok + falhas} ok`);
 process.exit(falhas ? 1 : 0);

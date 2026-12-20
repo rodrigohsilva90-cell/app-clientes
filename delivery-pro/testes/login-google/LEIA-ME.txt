@@ -1,0 +1,9 @@
+Bloco 1 do login com Google (20/12/2026, Claude Duet) - testes
+
+1) conta-cliente.js sem navegador (rodar da pasta testes/cartao-online, que tem os stubs): 7 casos
+   RAIZ=$(cd ../.. && pwd) node --import ./stubs/registrar.mjs ../login-google/teste-conta.mjs
+   Sair de tudo: sai da conta da equipe e da de cliente e limpa a aba; e-mail que já tem conta com senha dá mensagem clara.
+2) Atalho "Ir para o painel" (função mostrarAtalhoPainel de js/router.js): 4 casos
+   node teste-atalho.mjs ../../js/router.js
+3) Servidor: testes/travas-equipe (20 casos) confere que "Minha conta" diz equipe só na própria loja.
+NÃO testado num navegador de verdade nem num celular (a dica no erro de senha só foi lida no código).

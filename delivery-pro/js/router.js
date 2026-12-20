@@ -227,7 +227,9 @@ async function resolverRota() {
     aplicarTema({ ...AppState.lojaDados, modoEscuro: telaDoCliente && AppState.lojaDados.modoEscuro }, telaDoCliente ? slug : null);
     document.getElementById('page-title').textContent = AppState.lojaDados.nome;
     document.getElementById('topbar-store-name').textContent = AppState.lojaDados.nome;
-    document.getElementById('global-topbar').classList.remove('hidden');
+    // Na página da loja o cliente não vê a faixa de cima (nome + "Modo Cliente"): ela aparece só para quem
+    // da equipe tem outras telas para trocar (dono, gerente, balcão), em configurarAlternadorPerfil.
+    if (AppState.modoAtual !== 'cliente') document.getElementById('global-topbar').classList.remove('hidden');
 
     if (subRota === 'painel' || subRota === 'pdv') {
       AppState.modoAtual = 'balcao';
@@ -274,7 +276,7 @@ async function renderizarLandingSaaS(root) {
           <a class="st-btn st-btn-sec" href="/${encodeURIComponent(slug)}">👀 Ver meu cardápio</a>
           <button class="st-btn st-btn-sec" id="btn-landing-sair">Sair</button>
         `;
-        document.getElementById('btn-landing-sair').onclick = () => signOut(auth).then(() => window.location.reload());
+        document.getElementById('btn-landing-sair').onclick = () => sairDeTudo();
       } else {
         // Entrou, mas a conta não tem loja: Master vai para o painel dele; os outros podem criar a loja
         const master = await ehMaster();
@@ -284,11 +286,11 @@ async function renderizarLandingSaaS(root) {
           : `<p class="st-aviso-conta">Você entrou como <strong>${esc(auth.currentUser.email || '')}</strong>, mas essa conta ainda não tem loja.</p>
              <button class="st-btn" id="btn-landing-criar">🚀 Criar minha loja</button><button class="st-btn st-btn-sec" id="btn-landing-sair">Sair</button>`;
         document.getElementById('btn-landing-criar')?.addEventListener('click', abrirCadastroLoja);
-        document.getElementById('btn-landing-sair')?.addEventListener('click', () => signOut(auth).then(() => window.location.reload()));
+        document.getElementById('btn-landing-sair')?.addEventListener('click', () => sairDeTudo());
       }
       // Topo do site: com a conta aberta, "Entrar" vira "Sair"
       const topo = document.querySelector('.st-btn-link[data-entrar]');
-      if (topo) { topo.textContent = 'Sair'; topo.onclick = () => signOut(auth).then(() => window.location.reload()); }
+      if (topo) { topo.textContent = 'Sair'; topo.onclick = () => sairDeTudo(); }
     } catch (_) {}
   }
 }
@@ -300,6 +302,13 @@ function renderizarPlaceholder(titulo, descricao) {
       <p style="color: var(--text-muted); margin-top: 8px;">${descricao}</p>
     </div>
   `;
+}
+
+// 🚪 Sair (20/12/2026): sai da conta da equipe E da conta de cliente deste aparelho e limpa a aba, depois recarrega
+async function sairDeTudo() {
+  try { const m = await import('./conta-cliente.js'); await m.sairDeTudo(auth); }
+  catch (_) { try { await signOut(auth); } catch (_) {} }
+  window.location.reload();
 }
 
 // A conta logada é do administrador do RH Delivery? (o Worker confere a lista de Masters)
@@ -318,7 +327,7 @@ onAuthStateChanged(auth, async (user) => {
   const switcher = document.getElementById('profile-switcher');
   const authBtn = document.getElementById('btn-auth-action');
 
-  authBtn.onclick = () => (user ? signOut(auth).then(() => window.location.reload()) : abrirModalLogin());
+  authBtn.onclick = () => (user ? sairDeTudo() : abrirModalLogin());
   // Na página da loja (cliente) o "Entrar" da equipe não aparece: o cliente tem o botão próprio (conta Google).
   // A equipe entra pelo endereço do painel (/loja/painel). Quem da equipe já entrou continua vendo "Sair".
   authBtn.classList.toggle('hidden', !user && AppState.modoAtual === 'cliente');
@@ -330,9 +339,12 @@ onAuthStateChanged(auth, async (user) => {
       AppState.userProfile = userSnap.data();
       configurarAlternadorPerfil(switcher, AppState.userProfile);
     }
+    // 📋 Atalho discreto para o painel quando alguém da equipe, já logado, está vendo a página de uma loja
+    mostrarAtalhoPainel(AppState.modoAtual === 'cliente' && window.location.pathname !== '/' ? AppState.userProfile : null, authBtn);
   } else {
     authBtn.textContent = 'Entrar';
     switcher.classList.add('hidden');
+    mostrarAtalhoPainel(null, authBtn);
   }
 });
 
@@ -352,6 +364,11 @@ function configurarAlternadorPerfil(selectEl, profile) {
   selectEl.innerHTML = papeis.map(r => `<option value="${r}">${NOMES_MODO[r] || r}</option>`).join('');
   selectEl.value = AppState.modoAtual;
   selectEl.classList.remove('hidden');
+  // Página da loja: a faixa de cima só aparece para quem tem outras telas (o vitrine.js reajusta a barra de categorias)
+  if (AppState.modoAtual === 'cliente') {
+    const topo = document.getElementById('global-topbar');
+    if (topo && topo.classList.contains('hidden')) { topo.classList.remove('hidden'); window.dispatchEvent(new Event('topo-mudou')); }
+  }
 
   selectEl.onchange = (e) => {
     // Entregador não larga a rota no meio; o dono pode sair (as entregas continuam com ele)
@@ -369,6 +386,23 @@ function configurarAlternadorPerfil(selectEl, profile) {
     if (novoModo === 'cliente') window.location.pathname = `/${slugLoja}`;
     if (novoModo === 'master') window.location.pathname = '/master';
   };
+}
+
+// 📋 Atalho "Painel" ao lado do Sair, só na página da loja e só para quem da equipe já entrou (20/12/2026)
+function mostrarAtalhoPainel(perfil, authBtn) {
+  let a = document.getElementById('btn-ir-painel');
+  const slug = perfil && /^[a-z0-9-]{2,40}$/.test(String(perfil.slug || '')) ? perfil.slug : null;
+  if (!slug || !authBtn || !authBtn.parentNode) { if (a) a.remove(); return; }
+  const destino = ['motoboy', 'garcom'].includes(perfil.inicio) ? perfil.inicio : 'painel';
+  if (!a) {
+    a = document.createElement('a');
+    a.id = 'btn-ir-painel';
+    a.className = 'btn-outline-sm';
+    authBtn.parentNode.insertBefore(a, authBtn);
+  }
+  a.href = `/${slug}/${destino}`;
+  a.textContent = destino === 'motoboy' ? '🛵 App do motoboy' : destino === 'garcom' ? '🍽 Mesas' : '📋 Ir para o painel';
+  a.title = 'Você entrou como equipe: abre a sua tela de trabalho';
 }
 
 // Login da equipe da loja e dos entregadores: conta Google ou e-mail e senha
@@ -456,7 +490,17 @@ function abrirModalLogin() {
       const cred = await signInWithEmailAndPassword(auth, form.email.value.trim(), form.senha.value);
       await depoisDeEntrar(cred.user, false);
     } catch (err) {
-      showToast('E-mail ou senha incorretos.');
+      // 💡 Quem já entrou com o Google usando este e-mail pode ter ficado sem a senha (o Google passa a valer no lugar)
+      const c = err && err.code;
+      if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'].includes(c)) {
+        showToast('E-mail ou senha incorretos. Se você já entrou com o Google usando este e-mail, toque em "Entrar com Google".', 8000);
+      } else if (c === 'auth/too-many-requests') {
+        showToast('Muitas tentativas. Espere alguns minutos ou toque em "Esqueci minha senha".', 8000);
+      } else if (c === 'auth/network-request-failed') {
+        showToast('Sem internet. Confira a conexão e tente de novo.');
+      } else {
+        showToast('E-mail ou senha incorretos.');
+      }
       btn.disabled = false;
       btn.textContent = 'Entrar';
     }

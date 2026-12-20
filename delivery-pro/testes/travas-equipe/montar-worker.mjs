@@ -8,5 +8,5 @@ w = w.replace('async function verificarTokenFirebase(token, projectId) {', `asyn
   if (/^[ge]-/.test(token)) return { sub: token.slice(2), email: token.slice(2) + '@exemplo.com', name: 'Cliente ' + token.slice(2), firebase: { sign_in_provider: token[0] === 'g' ? 'google.com' : 'password' }, auth_time: Math.floor(Date.now()/1000) };
   return { sub: token, firebase: { sign_in_provider: 'password' }, auth_time: Math.floor(Date.now()/1000) };
 `);
-w += "\nexport { criarPedidoSeguro, carimbarPedido, consultarCashback, validarCupomPublico };\n";
+w += "\nexport { criarPedidoSeguro, carimbarPedido, consultarCashback, validarCupomPublico, contaClienteApi };\n";
 fs.writeFileSync(destino, w);

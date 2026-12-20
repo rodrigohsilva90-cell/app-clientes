@@ -1510,3 +1510,32 @@ v242 (20/12/2026 ~01:32 UTC, Claude Duet, o dono pediu "Publicar as travas"; ram
   Worker versão 250 (9042eaae-432a-47a2-954e-52933c42ea4e, implantação fda39981-2d0a-49e2-92f8-13ce4b9f77b3), worker.js sha 2b161439a296ab1b…
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 250.
   Voltar: Worker versão 249 (7f62137f-7b08-40a8-a649-2437192a9690).
+
+v243 (20/12/2026 ~02:0x UTC, sessão "app pizzaria", o dono pediu "Publicar v243"; preparada como v241 e renumerada porque
+  o Claude Duet publicou a v241 e a v242 antes; juntada com a v242 e testada de novo):
+  Página da loja sem a faixa de cima (nome da loja + "Modo Cliente") para o cliente. A faixa só aparece ali para quem da
+  equipe tem outras telas para trocar (dono, gerente, balcão: o seletor de modo e o "Sair"). js/router.js (não mostra o
+  topo no modo cliente; configurarAlternadorPerfil mostra e avisa 'topo-mudou'), js/vitrine.js (a barra de categorias
+  desce junto com a faixa). Painel, motoboy e demais telas iguais. sw.js delivery-pro-v243. Servidor e regras: nada muda.
+  Testes depois de juntar: cashback-sem-somar 19/19 + 10/10, travas-equipe 17/17, conta-cliente 23/23 e tela 16/16,
+  cartão tela 14/14, InfinitePay tela 5/5, colar-cardápio 24/24.
+  Antes de publicar: conferido no ar Worker 250 com sha 2b161439a296ab1b… = repositório.
+  Worker versão 251 (9871e99f-94ea-499a-9d27-ec166148f862, implantação f26990d4-029a-45a3-8f36-d8a3f62e6e54), worker.js sha 55d13d696954f6d2…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons iguais, sw.js v243, vitrine.js e router.js
+  iguais; num navegador de verdade La dolce massa (4 produtos) e lachonete da ge (19) abrem sem erro e sem a faixa; painel e
+  motoboy com a faixa.
+  Voltar: Worker versão 250 (9042eaae-432a-47a2-954e-52933c42ea4e).
+
+v244 (20/12/2026 ~01:45 UTC, Claude Duet, o dono pediu "Publicar o login"; ramo claude/login-google-242 juntado com a v243 no ar):
+  BLOCO 1 DO LOGIN COM GOOGLE. Sair (topo, página inicial, balcão, motoboy, "Trocar operador" do PDV) sai também da conta de
+  cliente do aparelho e limpa a aba; erro de senha com a dica do Google; atalho "Ir para o painel" na página da loja para a
+  equipe logada e na "Minha conta" de quem é da equipe (/api/conta devolve equipe); mensagem clara para e-mail que já tem
+  conta com senha. Muda js/router.js, js/conta-cliente.js, js/cadastro.js, js/balcao.js, js/motoboy.js, js/pdv.js e
+  worker/index.js. sw.js delivery-pro-v244. Regras do Firestore: nada muda.
+  Antes de publicar: o Worker no ar tinha mudado para 251 (v243, outra sessão: faixa de cima só para a equipe); o ramo foi
+  juntado com ele sem conflito e os testes rodaram de novo. Conferido no ar o Worker 251 com sha 55d13d696954f6d2… = repositório.
+  Testes: testes/login-google 7/7 + 4/4, travas-equipe 20/20, imports nomeados conferidos. NÃO testado num celular.
+  Publicado por PUT do script com keep_bindings, aplicando 19 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 252 (23732796-d4e6-4a12-ba48-01bc3d333d47, implantação 9581377e-c0f2-4c36-bb77-b5082638d251), worker.js sha a49900190061916b…
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 e 7 12 iguais, 100% na versão 252.
+  Voltar: Worker versão 251 (v243).
