@@ -63,7 +63,7 @@ export function montarFluxo(ano, mes, grupos, pagas, abertas, hoje) {
   return { linhas, tot, saldoMes: tot.entradas - tot.saidasCaixa - tot.contas - tot.previstas, vencidasCentavos: vencidas.reduce((a, c) => a + n(c.valorCentavos), 0), vencidas: vencidas.length };
 }
 
-export function montarContasEFluxo(box) {
+export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
   const fuso = (AppState.lojaDados && AppState.lojaDados.fusoHorario) || 'America/Sao_Paulo';
   const hoje = hojeNaLoja(fuso);
   const col = () => collection(db, 'lojas', AppState.lojaId, 'contas_pagar');
@@ -316,5 +316,5 @@ export function montarContasEFluxo(box) {
     (aba === 'fluxo' ? telaFluxo() : telaContas()).catch(err => { console.error(err); corpo.innerHTML = '<p class="gc-dica">Não foi possível abrir agora.</p>'; });
   };
   box.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => abrir(b.dataset.sub));
-  abrir('contas');
+  abrir(inicio === 'fluxo' ? 'fluxo' : 'contas');
 }
