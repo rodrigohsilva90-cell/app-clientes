@@ -1722,3 +1722,24 @@ v256 — 20/12/2026 20:15 UTC (sessão "app pizzaria", o dono pediu "Publicar v2
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v256,
   /api/conta beneficios sem login responde "Entre com a sua conta Google."; páginas la-dolce-massa e lachonete-da-ge abrem sem erro.
   Voltar: Worker versão 263 (4d3e9348-3500-401c-b534-27cb4be8dcd9).
+
+v257 — 20/12/2026 23:14 UTC (Claude Duet, o dono pediu "Publicar")
+  Painel financeiro (ramo claude/painel-financeiro-255, juntado com a v256 no ar):
+  - Tela inicial do painel: "💰 Financeiro e fluxo" (dono e gerente) ou "💰 Caixa" (balcão) e "🏪 Operação da loja";
+    botões novos Fluxo de caixa, Acertos dos motoboys e Equipe (dono).
+  - 📈 Fluxo de caixa do dia (/api/pdv acao fluxoDia, só lê, dono e gerente; gerente só caixa e motoboys, escolha do dono):
+    js/fluxo-caixa.js, sobra e falta separadas, aviso de mesmo valor em dois lugares, sem editar nem apagar.
+  - Motivos rápidos na justificativa da diferença do fechamento.
+  - Diferença de caixa acima de R$ 50 (fechamento e abertura): o PIN do gerente só vale se o dono liberou o gerente
+    (Equipe › "💵 Aprova diferença de caixa acima de R$ 50"; /api/equipe gerenteDiferencaGrande); senão precisaDono.
+  - Regras do Firestore: nada muda. sw.js delivery-pro-v257.
+  - Testes: fluxo-caixa servidor 30/30, tela 13/13, motivos 4/4; diferenca-grande 19/19; todos os servidores da pasta testes
+    (beneficios-conta 21, abertura-divergencia 36, caixa-fechamento 28, caixa-dia 28, fechamento-pin 51, travas 20,
+    indicadores-dia 9 etc.). Testes de tela com jsdom e Playwright não rodaram (esta máquina não tem jsdom nem Chromium).
+  Antes de publicar: conferido no ar Worker 264 com sha 26884dcfeab192c0… = repositório (v256); build do repositório reproduz o sha.
+  Publicado por PUT do script com keep_bindings, aplicando 35 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 265 (0794a8e0-18a4-49aa-a830-c4bbeb3d3881, implantação 41ebf3ba-079a-4b24-982a-a4c845a905f2),
+  worker.js sha 4ee113246d0d8d26fd258f4f1334cac79c32912640d0864ee032deebe15493b4.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
+  Não testado num celular ou caixa de verdade.
+  Voltar: Worker versão 264 (87a90799-d7c3-44da-a745-46bfca7580c7).
