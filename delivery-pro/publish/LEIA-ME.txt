@@ -1846,3 +1846,19 @@ v263 — 21/12/2026 ~00:16 UTC (Claude Duet, o dono pediu "Publicar os planos"; 
   REGRAS DO FIRESTORE: AINDA NÃO PUBLICADAS (esta sessão não tem acesso ao Firebase). Falta publicar delivery-pro/firestore.rules
   (função lojaTemPro e contas_pagar só no Pro). Enquanto isso, a tela e o mural já travam; só o acesso direto ao Firestore não.
   Voltar: Worker versão 270 (6c0fd2f9-6dc2-4aab-a3bc-606ef2de8996).
+
+v264 — 21/12/2026 00:20 UTC (sessão "app pizzaria", o dono pediu "Publicar v263"; o número 263 já tinha sido usado pelo Claude Duet
+  (planos Essencial x Pro, Worker 271), então este ramo foi juntado com ele, testado de novo e saiu como v264)
+  - Motoboy ao encerrar vê em cada caixa "🟢 Caixa ativo agora" ou "⚪ tela do caixa fechada há X min" (a tela do caixa marca
+    turnos/{id}.caixaVivoEm ao conferir os avisos, no máx. 1 vez/min; ativo = sinal nos últimos 3 min). Caixa parado: o app pergunta antes.
+  - Acerto do motoboy: a operadora do próprio caixa aberto (e o gerente) confirma com o PIN dela (pinOp); o PIN do supervisor também vale.
+    Outro balcão continua com o supervisor. autorizadoPor 'Operador do caixa (PIN próprio)'. /api/acertos listar devolve pinProprio.
+  - PDV: com o caixa aberto, some o link pequeno "Fechar caixa" (fica só o "🔒 Fechar turno" do topo).
+  - Regras do Firestore: nada muda nesta parte (as regras dos planos da v263 continuam pendentes, ver acima). sw.js delivery-pro-v264.
+  - Testes: entrega-caixa 42/42, caixa-acerto 21/21 + tela 22/22, planos 32/32 e os demais servidores e telas da pasta testes (0 falhas).
+  Antes de publicar: conferido no ar Worker 271 com sha 49b08c2bb5171ca0… = repositório (v263).
+  Publicado por PUT do script com keep_bindings, aplicando 20 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 272 (d903ac95-173a-49f0-93c7-07b575c07a34, implantação 233203e7-fa30-467e-ab94-2465dc22d876),
+  worker.js sha 397a386faa9af95c95d845421363cf8ab920c2616bba3538e0378342721f51a6.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v264.
+  Voltar: Worker versão 271 (542a7247-d7bb-4554-9834-aab9fb9b0cda).
