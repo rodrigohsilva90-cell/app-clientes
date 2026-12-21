@@ -1901,3 +1901,21 @@ v266 — 21/12/2026 ~00:55 UTC (sessão "app pizzaria", o dono pediu "Publicar v
   worker.js sha 9e29ddfd351dce6f7685d59824e57c5398e56ab90d805da84c7ea8a4f3143b97.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v266.
   Voltar: Worker versão 273 (874fb912-6c9e-40e6-9ce6-9ce3850eaf78).
+
+v267 — 21/12/2026 08:49 UTC (Claude Duet, ramo claude/cinco-ajustes-265; o dono pediu "Publicar")
+  - Vale no acerto: botão "💸 Abater o vale" (pagamento de R$ 0 com pagoComo 'vale', sem gaveta e sem lançamento no caixa;
+    sobra de vale fica para o próximo pagamento); no acerto do motoboy que deve vale, "Abater o vale agora" já marcado.
+  - Caixa travado: operador do caixa (balcão sem gerente) não sai do Modo Caixa sem o PIN do gerente ou do dono (4 h);
+    servidor dá 403 nas rotas de gestão do /api/pdv, /api/estoque (menos venda e devolver) e /api/carrinhos.
+  - Equipe da loja: o dono toca no nome e vê e-mail/senha protegida, define nova senha ou zera o PIN (não Google, não outra loja).
+  - Estoque de hoje: ➖ Retirar, ➕ Adicionar, ✏️ Contar com quantidade e motivo; nunca negativo (409); "📜 Ajustes de hoje".
+  - "Modo Cozinha" virou "Modo separador" nos textos; atalho no topo de Produtos e preços. Rotas e ids iguais.
+  - Juntado com a v266 (publicada 08:22 UTC pela sessão app pizzaria); conflito só no fim do css/styles.css.
+  - Testes: vale-abater 20/20, caixa-travado 36/36 + tela 12/12, senhas-equipe 16/16, estoque-ajuste 12/12, modo-separador 7/7,
+    equipe-vale tela 22/22, caixa-acerto tela 28/28; servidores antigos e telas jsdom iguais à v266. Sem Playwright (sem Chromium).
+    Regras do Firestore: nada muda. sw.js delivery-pro-v267.
+  Antes de publicar: conferido no ar Worker 274 com sha 9e29ddfd… = repositório (v266).
+  Publicado por PUT do script com keep_bindings, aplicando 98 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 275 (a7bb8ca3-b84a-4336-9245-0810148dd67c), worker.js sha 1aba58667506118d77f1d89b117bf2215d221c895169c606dd5a61aa49b61d22.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v267 dentro do script.
+  Voltar: Worker versão 274 (b65d2b73-3806-47d7-8c5e-667fc96ec245).
