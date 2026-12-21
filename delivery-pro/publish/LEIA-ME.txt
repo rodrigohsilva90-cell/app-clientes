@@ -1978,3 +1978,19 @@ v271 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono
   worker.js sha c9fbe2f2b1f2b92de902d35f6dab936770669afb97cf8c43d96449e6550d1a5b.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
   Voltar: Worker versão 278 (86feca28-5a2d-44bc-a618-b8923d6d629d).
+
+v272 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono respondeu "sim" a "Posso publicar como v272?")
+  - Conta Google sem endereço guardado: /api/conta enderecos agora recebe o slug da loja e, se a conta não tem endereço
+    nenhum, traz o endereço do último pedido de entrega nesta loja (sem outro recebedor, não cancelado) como "Casa"
+    principal, uma vez só (importouPedidos; apagado não volta). Aparece no finalizar pedido (com a lixeira) e em
+    Minha conta › Meus endereços (Tornar principal / Apagar). Antes o dono via só "Endereços dos seus pedidos aqui",
+    sem botão. Arquivos: worker/index.js, js/vitrine.js, js/conta-cliente.js. Regras do Firestore: nada muda.
+    sw.js delivery-pro-v272.
+  - Testes: endereco-conta servidor 27/27, tela 16/16, checkout 23/23; beneficios 19/19, cashback 11/11; servidores
+    conta-cliente 23, carteirinha 15, travas-equipe 20, beneficios-conta 21, escolher-loja 23; telas conta-cliente 16, carteirinha 8.
+  Antes de publicar: conferido no ar Worker 279 com sha c9fbe2f2… = repositório (v271).
+  Publicado por PUT do script com keep_bindings, aplicando 7 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 280 (5a377ef5-247f-41ba-b8d8-8982508c1fc3, implantação f1c5f95f-7570-4f7e-8a67-f1fa9137b55a),
+  worker.js sha a7e0e09cc8729cdacecd348a4d2b47a6c83870d666d83dac74d315e36323c47f.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *; site com sw v272.
+  Voltar: Worker versão 279 (d882f9eb-0717-44a7-be18-7ba515dd6ba9).

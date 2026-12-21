@@ -18,7 +18,7 @@ const box = { innerHTML: '', classes: new Set(['hidden']), classList: { add: c =
 let lista = null, chamadas = [];
 const ctx = {
   calcularFrete: frete.calcularFrete, coordsValidas: frete.coordsValidas, esc, formatarCentavos, APELIDOS: ['Casa', 'Trabalho', 'Outro'],
-  ehAparelhoDaLoja: () => false, contaAtual: () => ({ uid: 'ana' }), showToast: () => {},
+  AppState: { slug: 'loja-teste' }, ehAparelhoDaLoja: () => false, contaAtual: () => ({ uid: 'ana' }), showToast: () => {},
   enderecosConta: async (acao, extra) => { chamadas.push([acao, extra]); return lista; }
 };
 globalThis.document = { getElementById: id => (id === 'vt-entregar-em' ? Object.assign(box, { querySelector: () => ({ onclick: null, classList: { toggle() {} } }), querySelectorAll: () => [] }) : null) };
@@ -65,7 +65,7 @@ f.marcarTemporario('');
 f.set([]); f.desenharEntregarEm(loja);
 c('conta sem endereço: caixa some', box.classes.has('hidden'));
 lista = [perto]; await f.carregarEnderecosDaConta(loja);
-c('ao entrar com o Google: busca os endereços e mostra', chamadas.length === 1 && !chamadas[0][0] && !box.classes.has('hidden'));
+c('ao entrar com o Google: busca os endereços e mostra', chamadas.length === 1 && chamadas[0][0] === 'enderecos' && chamadas[0][1].slug === 'loja-teste' && !box.classes.has('hidden'));
 ctx.contaAtual = () => null;
 console.log(`\n${ok} de ${ok + falhas} ok`);
 process.exit(falhas ? 1 : 0);
