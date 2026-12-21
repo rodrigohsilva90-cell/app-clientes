@@ -5082,3 +5082,6 @@ button.eq-nome-btn { background: none; border: 0; padding: 0; margin: 0; font: i
 button.es2-hist-bt { width: 100%; margin: 8px 0 0; }
 button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .es2-hist { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px; margin-top: 6px; font-size: 13px; }
+/* 📦 Atalho "Modo separador" na tela de produtos (21/12/2026) */
+.gc2-topo .gc2-separador { width: auto; white-space: nowrap; margin-left: auto; }
+@media (max-width: 520px) { .gc2-topo .gc2-separador { padding: 6px 8px; font-size: 12px; } .gc-janela.editando .gc2-separador { display: none; } }

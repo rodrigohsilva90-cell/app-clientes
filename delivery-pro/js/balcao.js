@@ -95,7 +95,7 @@ export async function iniciarBalcao(opcoes = {}) {
   if (!assinatura.ativa) return telaBloqueio(assinatura, papel === 'dono');
   // Conta que passou do limite de funcionários do plano
   if (foraDoLimite) return telaSoEquipe(root, 'plano', opcoes.cozinha);
-  // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
+  // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 📦 Modo separador)
   // Garçom: só a tela das mesas. Dono e balcão também abrem em /garcom (ou no botão 🍽 Mesas)
   // 🎛 Recurso desligado pelo suporte (Master): cozinha e mesas mostram o aviso em vez da tela
   // 🔒 Operador do caixa (21/12/2026): balcão sem ser gerente, com "Balcão entra direto no Modo Caixa" ligado, fica só no caixa.
@@ -159,7 +159,7 @@ export async function iniciarBalcao(opcoes = {}) {
       <div class="painel-botoes pt-grade">
         <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
         ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLoja('mesas') ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
-        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>` : ''}
+        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>📦</i><span>Modo separador</span></a>` : ''}
         <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
         ${veIndicadores ? '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>' : ''}
         <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
@@ -2357,9 +2357,9 @@ async function cancelarAceito(p) {
 
 // Painel e cozinha são só da equipe: sem login (ou com uma conta de fora), mostra a porta de entrada
 function telaSoEquipe(root, motivo, cozinha) {
-  const area = cozinha ? textoLoja('Cozinha', AppState.lojaDados) : motivo === 'recurso-mesas' ? 'Mesas' : 'Painel da loja';
+  const area = cozinha ? 'Modo separador' : motivo === 'recurso-mesas' ? 'Mesas' : 'Painel da loja';
   const msg = motivo === 'recurso-kds' || motivo === 'recurso-mesas'
-    ? `${motivo === 'recurso-kds' ? 'A tela da cozinha' : 'As mesas e o app do garçom'} não ${motivo === 'recurso-kds' ? 'está liberada' : 'estão liberados'} para a <strong>${esc(AppState.lojaDados.nome)}</strong>. Fale com o suporte para liberar.`
+    ? `${motivo === 'recurso-kds' ? 'O Modo separador' : 'As mesas e o app do garçom'} não ${motivo === 'recurso-kds' ? 'está liberado' : 'estão liberados'} para a <strong>${esc(AppState.lojaDados.nome)}</strong>. Fale com o suporte para liberar.`
     : motivo === 'login'
     ? `Esta é a área da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Entre com o e-mail e a senha que o dono cadastrou para você.`
     : motivo === 'plano'
