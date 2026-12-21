@@ -3,7 +3,7 @@ import { AppState } from './router.js';
 import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
 import { abrirGestaoCardapio } from './gestao-cardapio.js';
 import { abrirConfigEntrega } from './config-entrega.js';
-import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento, baixaLonge } from './turno.js';
+import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento, baixaLonge, apiCaixa } from './turno.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { ligarAvisosEntrega } from './entrega-motoboy.js';
 import { iniciarKds } from './kds.js';
@@ -113,6 +113,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <!-- Dono/gerente: divergências (passagem de caixa, entrega concluída longe do endereço) com o caminho para ver -->
     <div id="dp-avisos-dono" class="dp-avisos-dono hidden" role="alert"></div>
     ${ehDono ? '<div id="dp-pagar-equipe" class="dp-pagar-equipe hidden" role="status"></div>' : ''}
+    ${veIndicadores ? '<div id="dp-caixas-parados" class="dp-caixas-parados" hidden role="status"></div>' : ''}
     <div class="card painel-topo pt2">
       <div class="pt-cabeca">
         <div class="pt-ident">
@@ -252,7 +253,7 @@ export async function iniciarBalcao(opcoes = {}) {
     const mais = [
       { icone: '📈', nome: comPro(cadeadoPro('Como está a loja')), dica: 'Indicadores: tempo de entrega, alertas, mais vendidos', abrir: () => { if (!exigirPro('Indicadores da loja')) return; telaCheiaNaProxima(); abrirTelaIndicadores(); } },
       ...(ehDono ? [
-        { icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora', abrir: () => abrirPainelPdv('aovivo') },
+        { icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora', abrir: () => abrirPainelPdv('aovivo', { meuNome }) },
         { icone: '📥', nome: esc('Planilhas do mês (CSV)'), dica: 'Vendas e auditoria para o contador', abrir: () => abrirPainelPdv('csv') },
         { icone: '📇', nome: esc('Clientes'), dica: 'Quem compra mais e quem sumiu', abrir: () => abrirClientes() },
         { icone: '⭐', nome: esc('Avaliações'), dica: 'O que os clientes acharam dos pedidos', abrir: () => abrirAvaliacoes() }
@@ -294,7 +295,7 @@ export async function iniciarBalcao(opcoes = {}) {
         equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar(),
         semPro: !lojaTemPro(),
         // Histórico e auditoria abrem em 📊 Relatórios (na aba certa); o resto continua no painel dos caixas
-        painelCaixas: (aba) => (aba === 'geral' ? abrirMenuRelatorios('caixas') : aba === 'auditoria' ? abrirMenuRelatorios('auditoria') : abrirPainelPdv(aba, { gerente: !ehDono }))
+        painelCaixas: (aba) => (aba === 'geral' ? abrirMenuRelatorios('caixas') : aba === 'auditoria' ? abrirMenuRelatorios('auditoria') : abrirPainelPdv(aba, { gerente: !ehDono, meuNome, ...(ehDono ? {} : { pedirPinGerencial: pedirPinDono }) }))
       });
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };
@@ -317,6 +318,33 @@ export async function iniciarBalcao(opcoes = {}) {
     // 🤝 Acertos dos motoboys (dono e gerente): o mesmo da Central do caixa, sem passar por ela
     document.getElementById('btn-acertos').onclick = () => exigirPro('O acerto dos motoboys') && abrirAcertos();
   }
+  // ⏸ Caixa parado há mais de 1 hora (pedido do dono, 20/12/2026): abrir e fechar é do operador do caixa, mas um caixa sem
+  // venda nem lançamento há mais de 1 hora ganha o botão "Fechar caixa X" para o dono e o gerente (o servidor confere o tempo)
+  if (veIndicadores) {
+    const caixa = (c) => (c.terminalId ? `Caixa ${String(c.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja');
+    const tempo = (min) => (min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`);
+    const vigiarParados = async () => {
+      const box = document.getElementById('dp-caixas-parados');
+      if (!box) return;
+      let lista = [];
+      try { lista = ((await apiCaixa({ acao: 'caixasParados' })).caixas || []).filter(c => c.podeFechar); } catch (_) { return; }
+      box.hidden = !lista.length;
+      box.innerHTML = lista.map(c => `<div class="dp-parado"><span>⏸ <b>${esc(caixa(c))}</b>${c.operadorNome ? ` (${esc(String(c.operadorNome).split(/\s+/)[0])})` : ''} está aberto e sem venda nem lançamento há ${tempo(c.paradoMin)}.</span>
+          <button type="button" class="btn-primary" data-fechar-parado="${esc(c.turnoId)}">🔒 Fechar ${esc(caixa(c).toLowerCase())}</button></div>`).join('');
+      box.querySelectorAll('[data-fechar-parado]').forEach(b => b.onclick = async () => {
+        const c = lista.find(x => x.turnoId === b.dataset.fecharParado);
+        if (!c) return;
+        b.disabled = true;
+        await fecharCaixa({ turnoId: c.turnoId, terminalId: c.terminalId, numeroTurno: c.numeroTurno, operadorNome: c.operadorNome, fundoTrocoCentavos: c.fundoTrocoCentavos,
+          abertoEm: c.abertoEmMs ? Timestamp.fromMillis(c.abertoEmMs) : null },
+          { dono: ehDono, secundario: !(estadoCaixa && estadoCaixa.turnoId === c.turnoId), operadorNome: meuNome, pedirPinGerencial: pedirPinDono });
+        vigiarParados();
+      });
+    };
+    vigiarParados();
+    setInterval(vigiarParados, 5 * 60000);
+    window.addEventListener('dp:turno-fechado', () => setTimeout(vigiarParados, 1500));
+  }
   // 📌 Mural de avisos (cada aviso com caminho leva para a tela certa)
   import('./mural.js').then(m => {
     const el = document.getElementById('dp-mural');
@@ -332,7 +360,7 @@ export async function iniciarBalcao(opcoes = {}) {
   if (ehDono) import('./avisos-celular.js').then(m => m.montarChipAviso(document.getElementById('status-aviso-cel'))).catch(err => console.error('aviso celular', err));
   if (ehDono) montarOnboarding(document.getElementById('dp-onboarding'), {
     endereco: () => abrirConfigEntrega(), horario: () => abrirConfigHorarios(), pix: () => abrirConfigPixLoja(),
-    aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(),
+    aparencia: () => abrirConfigAparencia(), produtos: () => abrirGestaoCardapio(), frete: () => abrirConfigEntrega(), equipe: () => abrirEquipe(),
     caixa: () => showToast('Quem abre o caixa é o operador do balcão: cadastre a conta dele em 👥 Equipe e peça para ele entrar e abrir o turno.', 8000)
   });
   const abrirCaixaPdv = () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque });

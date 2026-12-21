@@ -5029,6 +5029,19 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
   return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
 }
 
+// ⏸ Caixa parado (pedido do dono, 20/12/2026): abrir e fechar o caixa é só do operador, mas um caixa sem venda nem
+// lançamento há mais de 1 hora pode ser fechado pelo dono ou pelo gerente (botão "Fechar caixa X" no painel).
+// Atividade = a mais recente entre: abertura do turno, lançamentos da gaveta e pedidos do turno (a contagem de quem fecha não conta)
+// (criado, aceito, concluído ou mudado). Um turno reaberto para recontar não entra nessa regra.
+const CAIXA_PARADO_MS = 60 * 60000;
+async function atividadeDoTurno(fs, base, tu, turnoId) {
+  let ult = msDe(tu.abertoEm) || msDe(tu.reabertoEm);
+  for (const m of Array.isArray(tu.movimentos) ? tu.movimentos : []) ult = Math.max(ult, msDe(m && m.em));
+  const peds = await fs.consultarIgual(base, 'pedidos', 'turnoId', turnoId, 2000).catch(() => []);
+  for (const p of peds) for (const k of ['criadoEm', 'aceitoEm', 'concluidoEm', 'atualizadoEm', 'pagoEm', 'canceladoEm']) ult = Math.max(ult, msDe(p[k]));
+  return { ultimaMs: ult || null, paradoMs: ult ? Math.max(0, Date.now() - ult) : null };
+}
+const operadorDoTurno = (tu) => tu.operadorId || tu.abertoPor || null;
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -5438,6 +5451,13 @@ async function pdvApi(request, env) {
         throw new ErroPedido('Este turno já foi fechado.', 409);
       }
       if (Number(s.versao) !== versao) throw new ErroPedido('O fechamento mudou em outro aparelho. Feche esta tela e comece de novo.', 409);
+      // 🔒 Dono e gerente podem fechar o caixa de outra pessoa a qualquer hora (pedido do dono, 20/12/2026: não travar a operação).
+      // Fica marcado na Auditoria quem fechou no lugar do operador e há quanto tempo o caixa estava sem movimento.
+      let porOutro = null;
+      if ((papel === 'dono' || gerente) && operadorDoTurno(tu) && operadorDoTurno(tu) !== uid && tu.reaberto !== true) {
+        const a = await atividadeDoTurno(fs, base, tu, turnoId).catch(() => ({ paradoMs: null }));
+        porOutro = { fechouPorOutro: true, operadorDoCaixa: textoLimpo(tu.operadorNome || '', 40) || null, paradoMin: a.paradoMs === null ? null : Math.floor(a.paradoMs / 60000) };
+      }
       const financeiro = snapshotLimpo(corpo.financeiro || null);
       const publico = semGerencial({ ...s, chave, versao });
       // Conferência do servidor: a mesma conta, refeita com os pedidos e movimentos gravados
@@ -5523,7 +5543,7 @@ async function pdvApi(request, env) {
         if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${tu.terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
       }
       await gravarLogPdv(fs, lojaId, { ...quem, terminalId: tu.terminalId || corpo.terminalId, turnoId, acao: 'FECHAMENTO_TURNO', autorizadoPor: pinFechamento.diferencaAutorizadaPor || null, detalhes: {
-        pinCaixa: pinFechamento.pinCaixa, naoBateu: pinFechamento.naoBateu,
+        pinCaixa: pinFechamento.pinCaixa, naoBateu: pinFechamento.naoBateu, ...(porOutro || {}),
         ...(pinFechamento.supervisorGerenteNome ? { supervisorGerente: pinFechamento.supervisorGerenteNome } : {}),
         ...(pinFechamento.dentroTolerancia ? { dentroTolerancia: pinFechamento.dentroTolerancia } : {}),
         numeroTurno: tu.numeroTurno || null, versao, snapshotId: textoLimpo(s.snapshotId, 40), esperado: Number(s.esperadoCentavos) || 0,
@@ -5759,6 +5779,21 @@ async function pdvApi(request, env) {
       await fs.atualizar(caminho, { devolucaoCartao });
       await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CARTAO', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago } });
       return jsonResponse({ ok: true, valorCentavos: valor });
+    }
+
+    if (acao === 'caixasParados') {
+      if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente veem os caixas parados.', 403);
+      const abertos = await fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []);
+      const out = [];
+      for (const t of abertos) {
+        const a = await atividadeDoTurno(fs, base, t, t.id);
+        const meu = operadorDoTurno(t) === uid;
+        out.push({ turnoId: t.id, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null, operadorNome: textoLimpo(t.operadorNome || '', 40) || null,
+          abertoEmMs: msDe(t.abertoEm) || null, fundoTrocoCentavos: Math.round(Number(t.fundoTrocoCentavos) || 0), ultimaAtividadeMs: a.ultimaMs,
+          paradoMin: a.paradoMs === null ? null : Math.floor(a.paradoMs / 60000), reaberto: t.reaberto === true,
+          podeFechar: !meu && t.reaberto !== true && a.paradoMs !== null && a.paradoMs >= CAIXA_PARADO_MS });
+      }
+      return jsonResponse({ caixas: out, limiteMin: CAIXA_PARADO_MS / 60000 });
     }
 
     if (acao === 'fluxoDia') {

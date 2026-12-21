@@ -5,7 +5,7 @@ import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { exigirPro, lojaTemPro } from './assinatura.js';
 import { partesDoPagamento, dinheiroAReceber, reabrirFechamento, fecharCaixa } from './turno.js';
-import { collection, query, where, onSnapshot, getDocs, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, onSnapshot, getDocs, getDoc, doc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reais = (c) => formatarCentavos(c);
 const NOME_ACAO = {
@@ -28,16 +28,16 @@ async function apiPdv(corpo) {
 }
 
 export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
-  // Gerente (balcão): só o histórico/consolidado. Auditoria, planilhas e configuração ficam com o dono.
+  // Gerente (balcão): Caixa ao vivo (com o botão de fechar caixa) e histórico/consolidado. Auditoria, planilhas e configuração ficam com o dono.
   const soGeral = Boolean(opcoes.gerente);
-  if (soGeral) abaInicial = 'geral';
+  if (soGeral && abaInicial !== 'aovivo') abaInicial = 'geral';
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
     <div class="card gc-form pa-janela cfg-janela">
       ${cabecalhoCfg('🖥', 'Caixas (PDV)', 'Caixa ao vivo, histórico, auditoria, planilhas e os aparelhos de caixa.')}
       <div class="rl-periodos pa-abas">
-        ${soGeral ? '<button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>' : `
+        ${soGeral ? '<button type="button" class="rl-chip" data-aba="aovivo">📺 Caixa ao vivo</button><button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>' : `
         <button type="button" class="rl-chip" data-aba="aovivo">📺 Caixa ao vivo</button>
         <button type="button" class="rl-chip" data-aba="geral">📊 Histórico e consolidado</button>
         <button type="button" class="rl-chip" data-aba="auditoria">📜 Auditoria${lojaTemPro() ? '' : ' 🔒'}</button>
@@ -56,7 +56,7 @@ export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
     if (aba === 'auditoria' && !exigirPro('A auditoria')) return;
     limpar();
     overlay.querySelectorAll('[data-aba]').forEach(b => b.classList.toggle('ativo', b.dataset.aba === aba));
-    if (aba === 'aovivo') parar = caixaAoVivo(box);
+    if (aba === 'aovivo') parar = caixaAoVivo(box, { dono: !soGeral, pedirPinGerencial: opcoes.pedirPinGerencial || null, meuNome: opcoes.meuNome || null });
     else if (aba === 'auditoria') auditoria(box);
     else if (aba === 'csv') planilhas(box);
     else if (aba === 'geral') fechamentoGeral(box);
@@ -67,20 +67,39 @@ export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
 }
 
 // ===================== Caixa ao vivo: cada turno aberto, atualizando sozinho =====================
-function caixaAoVivo(box) {
+function caixaAoVivo(box, { dono = true, pedirPinGerencial = null, meuNome: nomeQuemFecha = null } = {}) {
   const turnos = new Map();     // id → dados do turno
   const pedidos = new Map();    // turnoId → pedidos
   const ouvintes = new Map();   // turnoId → parar
-  let alertas = null;
+  let alertas = dono ? null : [];
+  const fechando = new Set();
+  // 🔒 Fechar o caixa de outra pessoa a qualquer hora (pedido do dono, 20/12/2026): o fechamento normal, com contagem cega,
+  // PIN e supervisor. O servidor marca na Auditoria quem fechou no lugar do operador.
+  box.onclick = async (e) => {
+    const b = e.target.closest('[data-fechar-turno]');
+    if (!b) return;
+    const t = turnos.get(b.dataset.fecharTurno);
+    if (!t || fechando.has(t.id)) return;
+    const nomeCx = `${t.terminalId || 'Caixa'}${t.operadorNome ? ` de ${String(t.operadorNome).split(/\s+/)[0]}` : ''}`;
+    if (!confirm(`Fechar agora o caixa ${nomeCx}?\n\nVocê conta a gaveta e confirma com o seu PIN. Se não bater, entra o supervisor. Na tela do caixa ele aparece como fechado, e o operador precisa abrir de novo para vender.`)) return;
+    fechando.add(t.id); b.disabled = true; b.textContent = 'Fechando...';
+    let principal = false;
+    try { const est = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'estado')); principal = est.exists() && est.data().turnoId === t.id; } catch (_) {}
+    const meuNome = nomeQuemFecha || (auth.currentUser && auth.currentUser.displayName) || null;
+    try {
+      await fecharCaixa({ turnoId: t.id, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno, operadorNome: t.operadorNome, fundoTrocoCentavos: t.fundoTrocoCentavos, abertoEm: t.abertoEm || null },
+        { dono, secundario: !principal, operadorNome: meuNome, ...(pedirPinGerencial ? { pedirPinGerencial } : {}) });
+    } finally { fechando.delete(t.id); render(); }
+  };
   box.innerHTML = '<p class="gc-dica">Carregando...</p>';
   const render = () => {
     if (!box.isConnected) return;
     const lista = [...turnos.values()].sort((a, b) => String(a.terminalId || 'CX0').localeCompare(String(b.terminalId || 'CX0'), 'pt-BR', { numeric: true }));
     box.innerHTML = `
       <p class="gc-dica">Atualiza sozinho a cada venda. O dinheiro esperado é o fundo de troco + vendas em dinheiro − sangrias/despesas/pagamentos de motoboy + suprimentos ± dinheiro passado entre caixas.</p>
-      ${lista.length ? lista.map(t => cartaoTurno(t, pedidos.get(t.id) || [])).join('') : '<p class="gc-dica">Nenhum caixa aberto agora.</p>'}
-      <h4 class="gc-subtitulo">🚨 Alertas das últimas 24 horas</h4>
-      <div data-alertas>${alertas === null ? '<p class="gc-dica">Carregando...</p>' : alertas.length ? alertas.slice(0, 30).map(linhaLog).join('') : '<p class="gc-dica">Nada fora do normal.</p>'}</div>`;
+      ${lista.length ? lista.map(t => cartaoTurno(t, pedidos.get(t.id) || [], { fechavel: t.reaberto !== true && (t.operadorId || t.abertoPor) !== (auth.currentUser && auth.currentUser.uid), fechando: fechando.has(t.id) })).join('') : '<p class="gc-dica">Nenhum caixa aberto agora.</p>'}
+      ${dono ? `<h4 class="gc-subtitulo">🚨 Alertas das últimas 24 horas</h4>
+      <div data-alertas>${alertas === null ? '<p class="gc-dica">Carregando...</p>' : alertas.length ? alertas.slice(0, 30).map(linhaLog).join('') : '<p class="gc-dica">Nada fora do normal.</p>'}</div>` : ''}`;
   };
   const pararTurnos = onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('status', '==', 'aberto')), (s) => {
     const vivos = new Set();
@@ -95,12 +114,12 @@ function caixaAoVivo(box) {
     }
     render();
   }, (err) => { console.error(err); box.innerHTML = '<p class="gc-dica">Não foi possível acompanhar os caixas agora.</p>'; });
-  apiPdv({ acao: 'logs', deMs: Date.now() - 86400000 }).then(d => { alertas = (d.logs || []).filter(l => ALERTA.has(l.acao) || (l.acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false)); render(); })
+  if (dono) apiPdv({ acao: 'logs', deMs: Date.now() - 86400000 }).then(d => { alertas = (d.logs || []).filter(l => ehAlerta(l)); render(); })
     .catch(() => { alertas = []; render(); });
   return [pararTurnos, () => ouvintes.forEach(f => f())];
 }
 
-function cartaoTurno(t, lista) {
+function cartaoTurno(t, lista, { fechavel = false, fechando = false } = {}) {
   const validos = lista.filter(p => !['cancelado', 'aguardando_pagamento', 'agendado', 'ocorrencia'].includes(p.status));
   const porForma = {};
   let consumo = 0, descontos = 0;
@@ -130,13 +149,15 @@ function cartaoTurno(t, lista) {
       </div>
       <p class="gc-dica">${Object.entries(porForma).map(([f, v]) => `${esc(nomes[f] || f)} ${reais(v)}`).join(' · ') || 'Sem vendas ainda.'}</p>
       ${descontos || soma('sangria') || lista.some(p => p.estornado) ? `<p class="gc-dica">${descontos ? `Descontos ${reais(descontos)} · ` : ''}${soma('sangria') ? `Sangrias ${reais(soma('sangria'))} · ` : ''}${lista.filter(p => p.estornado).length ? `Estornos ${lista.filter(p => p.estornado).length}` : ''}</p>` : ''}
+      ${fechavel ? `<div class="pa-turno-acoes"><button type="button" class="btn-outline-sm" data-fechar-turno="${esc(t.id)}"${fechando ? ' disabled' : ''}>${fechando ? 'Fechando...' : `🔒 Fechar ${esc(t.terminalId || 'caixa')}`}</button></div>` : t.reaberto === true ? '<p class="gc-dica">Reaberto para recontar: feche em Histórico e consolidado.</p>' : ''}
     </div>`;
 }
 
+const ehAlerta = (l) => ALERTA.has(l.acao) || (l.acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false) || (l.acao === 'FECHAMENTO_TURNO' && l.detalhes && l.detalhes.fechouPorOutro);
 function linhaLog(l) {
   const quando = l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '?');
-  return `<div class="pa-log${ALERTA.has(acao) || (acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false) ? ' alerta' : ''}">
+  return `<div class="pa-log${ehAlerta({ ...l, acao }) ? ' alerta' : ''}">
     <span><strong>${esc(NOME_ACAO[acao] || acao)}</strong> <small>${esc(quando)} · ${esc(l.terminalId || '-')} · ${esc(String(l.operadorNome || l.papel || '').split(/\s+/)[0])}${l.autorizadoPorSupervisor ? ` · ✔ ${esc(l.autorizadoPorSupervisor)}` : ''}</small></span>
     <small>${esc(resumoDetalhes(acao, l.detalhes || {}))}</small>
   </div>`;
@@ -156,6 +177,7 @@ function resumoDetalhes(acao, d) {
   if (Array.isArray(d.itens)) partes.push(d.itens.join(', '));
   if (Array.isArray(d.faltas)) partes.push(d.faltas.map(f => `${f.nome || f.produtoId}: faltou ${f.faltou}`).join(', '));
   if (d.motivo) partes.push(d.motivo);
+  if (acao === 'FECHAMENTO_TURNO' && d.fechouPorOutro) partes.push(`fechou no lugar de ${d.operadorDoCaixa || 'outro operador'}${d.paradoMin != null ? ` (sem movimento havia ${d.paradoMin >= 60 ? `${Math.floor(d.paradoMin / 60)}h${String(d.paradoMin % 60).padStart(2, '0')}` : `${d.paradoMin} min`})` : ''}`);
   if (acao === 'FECHAMENTO_TURNO' && d.diferenca != null) partes.push(`diferença ${reais(d.diferenca)}`);
   if (acao === 'ABERTURA_DIVERGENTE' && d.esperado != null) partes.push(`esperado ${reais(d.esperado)}, abriu com ${reais(d.informado)}${d.obs ? ` · “${d.obs}”` : ''}`);
   if (acao === 'PIN') partes.push(d.autorizado ? 'certo' : 'ERRADO');
