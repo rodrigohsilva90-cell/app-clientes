@@ -977,7 +977,14 @@ function atualizarBarraCarrinho() {
 // Enquanto a tela de finalizar está aberta, o que foi digitado fica só na memória (rascunho).
 const CHAVE_CLIENTE = 'dados_cliente_v1';
 let rascunho = null;
-const ehAparelhoDaLoja = () => Boolean(auth.currentUser);
+// 21/12/2026: quem está logado na equipe com a MESMA conta Google com que entrou como cliente está comprando para si
+// (o dono testando a loja, alguém da equipe pedindo): vale como cliente e vê nome, WhatsApp e endereço da conta.
+const ehAparelhoDaLoja = () => {
+  const eq = auth.currentUser;
+  if (!eq) return false;
+  const cli = contaAtual();
+  return !(cli && cli.uid === eq.uid);
+};
 function esquecerCliente() {
   try { localStorage.removeItem(CHAVE_CLIENTE); localStorage.removeItem(CHAVE_ENDERECOS); } catch (_) {}
 }

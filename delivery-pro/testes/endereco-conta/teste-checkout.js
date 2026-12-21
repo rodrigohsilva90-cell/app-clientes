@@ -23,7 +23,7 @@ export class GoogleAuthProvider { setCustomParameters() {} }
 export const EmailAuthProvider = { credential: () => ({}) };
 export const browserLocalPersistence = {};
 export const initializeApp = () => ({}); export const getApps = () => [];
-export const getAuth = () => ({ currentUser: null }); export const onAuthStateChanged = (a, cb) => { setTimeout(() => cb(null), 0); return () => {}; };
+export const getAuth = () => ({ currentUser: window.__EQUIPE ? { uid: window.__EQUIPE } : null }); export const onAuthStateChanged = (a, cb) => { setTimeout(() => cb(null), 0); return () => {}; };
 export const getFirestore = () => ({}); export const initializeFirestore = () => ({});
 export const persistentLocalCache = () => ({}); export const persistentMultipleTabManager = () => ({});
 export const doc = (a, ...p) => ({ path: caminho(a, p) }); export const collection = (a, ...p) => ({ path: caminho(a, p) });
@@ -58,10 +58,10 @@ const CARDAPIO = { categorias: [{ id: 'c1', nome: 'Pizzas' }], produtos: [{ id: 
 const CASA = { apelido: 'Casa', principal: true, endereco: 'Rua Casemiro de Abreu, 48 - Cruz das Almas',
   campos: { cep: '08940000', rua: 'Rua Casemiro de Abreu', numero: '48', bairro: 'Cruz das Almas', compl: '', cidade: 'Biritiba Mirim', uf: 'SP', tipoLocal: 'casa' },
   destino: { lat: -23.5863181, lng: -46.0428028 } };
-const PAGINA = (atraso) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+const PAGINA = (atraso, equipe = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/css/design-tokens.css"><link rel="stylesheet" href="/css/styles.css"></head>
 <body><div id="app-root"></div><script>
-window.__ATRASO = ${atraso}; window.__ENDERECOS = ${JSON.stringify([CASA])};
+window.__ATRASO = ${atraso}; window.__EQUIPE = ${JSON.stringify(equipe)}; window.__ENDERECOS = ${JSON.stringify([CASA])};
 window.__APPSTATE = { lojaId: 'L1', slug: 'loja-teste', lojaDados: ${JSON.stringify(LOJA)},
   pacoteVitrine: { lojaId: 'L1', cardapio: ${JSON.stringify(CARDAPIO)}, estado: null, extra: {} } };
 try { localStorage.setItem('carrinho_L1', JSON.stringify([{ produtoId: 'p1', nome: 'Mussarela', quantidade: 1, unitarioCentavos: 4000, selecoes: {} }])); } catch (_) {}
@@ -72,7 +72,7 @@ import('/js/vitrine.js').then(m => m.iniciarVitrine()).catch(e => { window.__err
 
 (async () => {
   const nav = await chromium.launch();
-  const abrir = async (atraso) => {
+  const abrir = async (atraso, equipe = '') => {
     const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } });
     const p = await ctx.newPage(); p.setDefaultTimeout(4000);
     const erros = []; p.on('pageerror', e => erros.push(e.message));
@@ -82,7 +82,7 @@ import('/js/vitrine.js').then(m => m.iniciarVitrine()).catch(e => { window.__err
       if (u.origin === HOST) {
         if (u.pathname === '/js/router.js') return route.fulfill({ contentType: 'application/javascript', body: 'export const AppState = window.__APPSTATE; export function navegar() {}' });
         if (u.pathname === '/js/conta-cliente.js') return route.fulfill({ contentType: 'application/javascript', body: CONTA_FALSA });
-        if (u.pathname === '/loja-teste') return route.fulfill({ contentType: 'text/html', body: PAGINA(atraso) });
+        if (u.pathname === '/loja-teste') return route.fulfill({ contentType: 'text/html', body: PAGINA(atraso, equipe) });
         const arq = path.join(RAIZ, u.pathname);
         if (fs.existsSync(arq) && fs.statSync(arq).isFile()) return route.fulfill({ path: arq, contentType: arq.endsWith('.js') ? 'application/javascript' : arq.endsWith('.css') ? 'text/css' : undefined });
         if (u.pathname.startsWith('/api/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
@@ -156,6 +156,23 @@ import('/js/vitrine.js').then(m => m.iniciarVitrine()).catch(e => { window.__err
   await p.fill('#chk-rua', 'Rua Que Eu Digitei');
   await espera(1500);
   ok(await rua(p) === 'Rua Que Eu Digitei', 'digitou antes: o que digitou fica', await rua(p));
+  await ctx.close();
+
+  // 5) Logado no painel da equipe com a MESMA conta Google (o dono testando a própria loja): vale como cliente
+  ({ p, ctx, erros } = await abrir(0, 'ana'));
+  await espera(300);
+  await p.click('#barra-carrinho'); await p.waitForSelector('#chk-rua', { state: 'attached' });
+  await espera(300);
+  ok(await rua(p) === 'Rua Casemiro de Abreu' && await p.locator('#chk-dados-conta').count() === 1, 'equipe com a mesma conta Google: dados e endereço aparecem', await rua(p));
+  ok(!erros.length, 'sem erro na página (mesma conta)', erros.join(' | '));
+  await ctx.close();
+
+  // 6) Celular da loja logado com OUTRA conta (balcão anotando pedido de cliente): continua sem os dados guardados
+  ({ p, ctx, erros } = await abrir(0, 'balcao'));
+  await espera(300);
+  await p.click('#barra-carrinho'); await p.waitForSelector('#chk-rua', { state: 'attached' });
+  await espera(300);
+  ok(await rua(p) === '' && await p.locator('#chk-dados-conta').count() === 0, 'celular da loja com outra conta: nada preenchido', await rua(p));
   await ctx.close();
 
   await nav.close();
