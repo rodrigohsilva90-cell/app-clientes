@@ -1801,3 +1801,27 @@ v261 — 20/12/2026 ~23:52 UTC (Claude Duet, o dono pediu "Publicar a equipe")
   Worker versão 269 (a552bd34-2644-45b4-8007-4dc99ecad28e), worker.js sha 125185b2ac5f4e4d5dc6da819841047bc00ca479b0ad10724131b9b302954843.
   Conferido no ar: sha = repositório, 9 bindings, crons 17 7 * * * e 7 12 * * *.
   Voltar: Worker versão 268 (dd26be5c-36ad-4dce-9d99-bde286e6f7bf).
+
+v262 — 21/12/2026 00:08 UTC (sessão "app pizzaria", o dono pediu "Publicar v257" e depois "Publicar v260"; os números 257 a 261
+  foram usados pelo Claude Duet nesse meio tempo, então saiu como v262)
+  - Motoboy: "▶️ Iniciar turno de novo" depois de encerrar (/api/turno-motoboy acao 'reabrir'). Ao encerrar escolhe o caixa aberto
+    (nome + operador) e informa 💵 dinheiro e 💳 comprovantes da maquininha (turnosMotoboy.entregaCaixa).
+  - Caixa (PDV e painel, js/entrega-motoboy.js): aviso "Acerto do motoboy X — o valor confere?" (/api/acertos avisosCaixa,
+    confirmarEntrega, recusarEntrega). "Sim" só quando bate com o sistema: acerto sem PIN no caixa escolhido. "Não confere" volta ao
+    motoboy com o motivo (log ENTREGA_MOTOBOY_NAO_CONFERE).
+  - PDV: "Sair do Modo Caixa" virou "🔒 Fechar turno" (dono e gerente veem "✕ Sair"); "📜 Histórico" de pagamentos do turno com
+    PIN do supervisor (/api/pdv historicoPagamentos, turno.historicoVisto, log HISTORICO_PAGAMENTOS).
+  - Checkout: nome e WhatsApp da conta Google preenchidos, com "Usar dados da conta" / "Preencher manualmente".
+  - Sons ligados por padrão (js/som.js) em caixa, cozinha, garçom e motoboy; a pessoa só desliga/liga.
+  - App do motoboy: botão 🌓 Auto / ☀️ Claro / 🌙 Noite. Caixa e motoboy: cor da loja ajustada ao fundo (js/tema.js corLegivel,
+    4,5:1); 11 lugares com letra branca fixa sobre a cor da loja passaram a usar --primary-text.
+  - Junto: v257 a v261 do Claude Duet (já no ar). Regras do Firestore: nada muda. sw.js delivery-pro-v262.
+  - Testes: entrega-caixa 35/35, cores-telas 14/14, caixa-parado 16/16 e todos os servidores e telas da pasta testes (0 falhas).
+    Não testado num celular ou caixa de verdade.
+  Antes de publicar: conferido no ar Worker 269 com sha 125185b2ac5f4e4d… = repositório (v261).
+  Publicado por PUT do script com keep_bindings, aplicando os trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 270 (6c0fd2f9-6dc2-4aab-a3bc-606ef2de8996, implantação 05e7d093-a6d8-4368-be0b-179dd6ea2e9a),
+  worker.js sha b52da8b97a996d177d890eaa4a7ecbd589f46ab1593ba94fa38ce4b60493270e.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v262,
+  js/som.js, js/entrega-motoboy.js e js/tema.js novos respondem; /api/acertos sem login responde "Sessão inválida".
+  Voltar: Worker versão 269 (a552bd34-2644-45b4-8007-4dc99ecad28e).
