@@ -46,7 +46,7 @@ const PAGINA = (modo) => `<!doctype html><html><head><meta charset="utf-8"><meta
 <link rel="stylesheet" href="/css/design-tokens.css"><link rel="stylesheet" href="/css/styles.css"></head>
 <body><div id="app-root"></div><script>
 window.__DADOS = { 'lojas/L1/entregadores/u-moto': { nome: 'Rodrigo', telefone: '' } };
-window.__AUTH = { currentUser: { uid: 'u-moto', displayName: 'Rodrigo', email: 'x@t', getIdToken: async () => 't' } };
+window.__AUTH = { currentUser: { uid: 'u-moto', displayName: 'Rodrigo', email: 'x@t', photoURL: ${JSON.stringify(process.env.FOTO_GOOGLE ? 'https://lh3.googleusercontent.com/a/foto-teste' : '')} || null, getIdToken: async () => 't' } };
 window.__APPSTATE = { lojaId: 'L1', slug: 'la-dolce-massa', papelLoja: 'motoboy', lojaDados: { nome: 'La dolce massa', corPrimaria: '#ffff00', plano: 'pro', localizacao: { lat: -23.55, lng: -46.63 }, repasse: { tipo: 'fixo', porEntregaCentavos: 500 } } };
 try { localStorage.setItem('mb_tema', '${modo}'); } catch (_) {}
 </script>
@@ -60,10 +60,11 @@ const ACERTO = { entregas: 1, dinheiroRecebidoCentavos: 9510, fundoTrocoCentavos
   const nav = await chromium.launch();
   for (const modo of (process.env.MODOS || 'claro,noite').split(',')) {
     const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
-    const p = await ctx.newPage(); p.setDefaultTimeout(3000); const erros = []; p.on('console', m => { if (m.type() === 'error') erros.push('console: ' + m.text()); }); p.on('requestfailed', r => erros.push('falhou ' + r.url()));
+    const p = await ctx.newPage(); p.setDefaultTimeout(3000); const erros = []; p.on('console', m => { if (m.type() === 'error' && !(process.env.FOTO_GOOGLE === 'quebrada' && /404/.test(m.text()))) erros.push('console: ' + m.text()); }); p.on('requestfailed', r => erros.push('falhou ' + r.url()));
     p.on('pageerror', e => erros.push(e.message));
     await p.route('**/*', async (route) => {
       const u = new URL(route.request().url());
+      if (u.hostname.endsWith('googleusercontent.com')) return process.env.FOTO_GOOGLE === 'quebrada' ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#2563eb"/><circle cx="5" cy="4" r="2" fill="#fde68a"/><rect x="2" y="7" width="6" height="3" fill="#fde68a"/></svg>' });
       if (u.hostname === 'www.gstatic.com') return route.fulfill({ contentType: 'application/javascript', body: FIREBASE_FALSO });
       if (u.origin === HOST) {
         if (u.pathname === '/js/router.js') return route.fulfill({ contentType: 'application/javascript', body: ROUTER_FALSO });

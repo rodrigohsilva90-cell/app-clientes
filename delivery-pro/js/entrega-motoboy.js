@@ -42,6 +42,7 @@ function apito() {
 export function htmlAvisoEntrega(a, caixaNome = '') {
   const dif = !a.confere;
   return `<div class="pdv-ent-aviso" role="alertdialog" aria-labelledby="ent-${esc(a.uid)}" data-aviso="${esc(a.uid)}">
+    <button type="button" class="pdv-ent-min" data-min title="Ver depois" aria-label="Ver depois">—</button>
     <h4 id="ent-${esc(a.uid)}">🛵 Acerto do motoboy ${esc(a.nome)}${caixaNome ? ` · ${esc(caixaNome)}` : ''}</h4>
     <div class="pdv-ent-val">
       <span>💵 Dinheiro: <b>${formatarCentavos(a.dinheiroCentavos)}</b></span>
@@ -56,6 +57,11 @@ export function htmlAvisoEntrega(a, caixaNome = '') {
   </div>`;
 }
 
+// Aviso minimizado: um botão pequeno que reabre o cartão (exportado para o teste)
+export function htmlAvisoMinimizado(a) {
+  return `<button type="button" class="pdv-ent-pilula" data-abrir="${esc(a.uid)}">🔔 Acerto do motoboy ${esc(a.nome)} · ${formatarCentavos(a.dinheiroCentavos)} <b>Abrir</b></button>`;
+}
+
 // Liga o aviso no caixa. turnoId() e caixaNome() leem o estado atual do caixa. Devolve a função que desliga.
 export function ligarAvisosEntrega({ turnoId, caixaNome = () => '', aoConfirmar = null, intervaloMs = 20000 }) {
   const box = document.createElement('div');
@@ -63,14 +69,19 @@ export function ligarAvisosEntrega({ turnoId, caixaNome = () => '', aoConfirmar 
   box.setAttribute('aria-live', 'assertive');
   document.body.appendChild(box);
   let vistos = new Set();
+  const minimizados = new Set(); // chave uid_em: o caixa tocou em "Ver depois"
+  let ultimos = [];
   let ocupado = false;
   let ligado = true;
   const desenhar = (avisos) => {
     const tid = turnoId();
-    box.innerHTML = avisos.map(a => htmlAvisoEntrega(a, caixaNome())).join('');
+    ultimos = avisos;
+    box.innerHTML = avisos.map(a => (minimizados.has(`${a.uid}_${a.em}`) ? htmlAvisoMinimizado(a) : htmlAvisoEntrega(a, caixaNome()))).join('');
+    box.querySelectorAll('[data-abrir]').forEach(b => { b.onclick = () => { const a = avisos.find(x => x.uid === b.dataset.abrir); if (a) minimizados.delete(`${a.uid}_${a.em}`); desenhar(ultimos); }; });
     box.querySelectorAll('[data-aviso]').forEach(el => {
       const a = avisos.find(x => x.uid === el.dataset.aviso);
       const sim = el.querySelector('[data-sim]'), nao = el.querySelector('[data-nao]');
+      el.querySelector('[data-min]').onclick = () => { minimizados.add(`${a.uid}_${a.em}`); desenhar(ultimos); };
       sim.onclick = async () => {
         sim.disabled = true; nao.disabled = true; sim.textContent = '⏳ Gravando...';
         try {
@@ -104,6 +115,7 @@ export function ligarAvisosEntrega({ turnoId, caixaNome = () => '', aoConfirmar 
     try {
       const { avisos = [] } = await chamar('/api/acertos', { acao: 'avisosCaixa', turnoId: tid });
       const novos = avisos.filter(a => !vistos.has(`${a.uid}_${a.em}`));
+      for (const k of [...minimizados]) if (!avisos.some(a => `${a.uid}_${a.em}` === k)) minimizados.delete(k);
       vistos = new Set(avisos.map(a => `${a.uid}_${a.em}`));
       desenhar(avisos);
       if (novos.length) { apito(); try { navigator.vibrate && navigator.vibrate([150, 80, 150]); } catch (_) {} }

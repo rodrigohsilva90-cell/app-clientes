@@ -86,6 +86,14 @@ export async function iniciarMotoboy() {
   iniciarTelaMotoboy();
 }
 
+// Foto da conta Google do motoboy (só endereço do Google); sem foto ou se não carregar, fica o 🛵
+export function avatarMotoboy(user) {
+  const foto = String((user && user.photoURL) || '');
+  const ok = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(foto);
+  if (!ok) return '<span class="mb2-ic" aria-hidden="true">🛵</span>';
+  return `<span class="mb2-ic mb2-foto" aria-hidden="true"><img src="${esc(foto)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('mb2-foto');this.replaceWith('🛵')"></span>`;
+}
+
 function iniciarTelaMotoboy() {
   const root = document.getElementById('app-root');
   const user = auth.currentUser;
@@ -103,10 +111,10 @@ function iniciarTelaMotoboy() {
   root.innerHTML = `
     <!-- Topo: loja, saudação, GPS e troco para os clientes da rota -->
     <div class="mb2-topo">
-      <span class="mb2-ic" aria-hidden="true">🛵</span>
+      ${avatarMotoboy(user)}
       <div class="mb2-tit">
-        <strong>Entregas · ${esc(AppState.lojaDados.nome)}</strong>
         <div id="mb-saudacao">${saudacao(user.displayName || '', 'motoboy')}</div>
+        <small class="mb2-loja">🛵 Entregas · ${esc(AppState.lojaDados.nome)}</small>
       </div>
       <div class="mb2-dir">
         <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
