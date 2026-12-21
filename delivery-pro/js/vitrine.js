@@ -2160,7 +2160,26 @@ function abrirModalCheckout() {
   if (campoWhats.value) atualizarWhats();
   // 👤 Conta Google (20/12/2026): nome e WhatsApp da conta já vêm preenchidos, com a escolha "usar os dados da conta"
   // ou "preencher manualmente" (pedido para outra pessoa). O cashback e o cartão fidelidade aparecem sozinhos.
-  if (!daLoja && contaAtual()) ligarDadosDaConta(contaAtual(), campoWhats, atualizarWhats);
+  // 📍 21/12/2026: o endereço da conta também aparece nesse quadro, com 🗑️ para apagar da conta e digitar outro
+  if (!daLoja && contaAtual()) ligarDadosDaConta(contaAtual(), campoWhats, atualizarWhats, {
+    atual: () => enderecoEscolhidoDaConta(),
+    usar: (e) => { const b = content.querySelector(`[data-end="${CSS.escape(e.apelido)}"]`); if (b) b.click(); },
+    limpar: () => { const b = content.querySelector('[data-end="_novo"]'); if (b) b.click(); },
+    apagar: async (e) => {
+      if (!confirm(`Apagar o endereço "${e.apelido}" da sua conta Google?\n\n${e.endereco}\n\nDepois é só digitar o endereço novo. Ao enviar o pedido ele fica guardado na conta.`)) return;
+      guardarCampos();
+      const l = await enderecosConta('apagarEndereco', { apelido: e.apelido });
+      if (!l) return; // sem internet: o aviso já apareceu
+      enderecosDaConta = l;
+      marcarTemporario('');
+      desenharEntregarEm(loja);
+      Object.assign(rascunho, { campos: { ...(rascunho.campos || {}), cep: '', rua: '', numero: '', bairro: '', compl: '' }, destino: null, pinoConfirmado: false, pinoManual: false, enderecoContaUsado: true, salvarNaConta: true });
+      if (mapa) { mapa.remove(); mapa = null; }
+      abrirModalCheckout();
+      showToast('📍 Endereço apagado da sua conta. Digite o endereço novo.', 5000);
+      const rua = document.getElementById('chk-rua'); if (rua) rua.focus();
+    }
+  });
 
   // 💸 Cashback: saldo do cliente (só o "quero usar" vai no pedido; o Worker tira o valor do saldo)
   async function consultarCb(digitos) {
@@ -2698,7 +2717,7 @@ function abrirJanelaEntrar(loja) {
 }
 
 // 👤 Dados da conta Google no checkout: preenche o que está vazio e mostra "Usar dados da conta" / "Preencher manualmente"
-export function ligarDadosDaConta(u, campoWhats, aoMudarWhats) {
+export function ligarDadosDaConta(u, campoWhats, aoMudarWhats, end = null) {
   const campoNome = document.getElementById('chk-nome');
   if (!campoNome || !campoWhats || document.getElementById('chk-dados-conta')) return;
   const nomeConta = String((u && u.displayName) || '').trim().slice(0, 60);
@@ -2709,10 +2728,18 @@ export function ligarDadosDaConta(u, campoWhats, aoMudarWhats) {
   let whatsConta = '';
   let modo = 'conta';
   const desenhar = () => {
-    const dados = [nomeConta, whatsConta ? mascaraWhats(whatsConta) : ''].filter(Boolean).map(esc).join(' · ');
-    if (!dados) { box.hidden = true; return; }
+    const e = end ? end.atual() : null;
+    if (!nomeConta && !whatsConta && !e) { box.hidden = true; return; }
     box.hidden = false;
-    box.innerHTML = `<span>👤 ${modo === 'conta' ? 'Usando os dados da sua conta Google' : 'Dados da conta Google'}: <strong>${dados}</strong></span>
+    const linha = (ic, rot, v) => `<div class="chk-dc-linha"><i aria-hidden="true">${ic}</i><span><small>${rot}</small><strong>${v}</strong></span></div>`;
+    box.innerHTML = `<span class="chk-dc-tit">👤 ${modo === 'conta' ? 'Usando os dados da sua conta Google' : 'Dados da sua conta Google'}</span>
+      <div class="chk-dc-lista">
+        ${nomeConta ? linha('🙂', 'Nome', esc(nomeConta)) : ''}
+        ${whatsConta ? linha('📱', 'WhatsApp', esc(mascaraWhats(whatsConta))) : ''}
+        ${end ? (e ? `<div class="chk-dc-linha"><i aria-hidden="true">📍</i><span><small>Endereço (${esc(e.apelido)})</small><strong>${esc(e.endereco)}</strong></span>
+            <button type="button" class="chk-dc-lixo" data-dc-lixo title="Apagar este endereço da conta" aria-label="Apagar o endereço ${esc(e.apelido)} da conta Google">🗑️</button></div>`
+          : linha('📍', 'Endereço', '<em>nenhum guardado na conta</em>')) : ''}
+      </div>
       <div class="chk-dados-bts">
         <button type="button" class="${modo === 'conta' ? 'ativo' : ''}" data-dc="conta" aria-pressed="${modo === 'conta'}">✓ Usar dados da conta</button>
         <button type="button" class="${modo === 'manual' ? 'ativo' : ''}" data-dc="manual" aria-pressed="${modo === 'manual'}">✏️ Preencher manualmente</button>
@@ -2721,14 +2748,18 @@ export function ligarDadosDaConta(u, campoWhats, aoMudarWhats) {
       modo = 'conta';
       if (nomeConta) campoNome.value = nomeConta;
       if (whatsConta) { campoWhats.value = mascaraWhats(whatsConta); aoMudarWhats && aoMudarWhats(); }
+      if (e) end.usar(e);
       desenhar();
     };
     box.querySelector('[data-dc="manual"]').onclick = () => {
       modo = 'manual';
+      if (e) end.limpar();
       campoNome.value = ''; campoWhats.value = '';
       aoMudarWhats && aoMudarWhats();
       desenhar(); campoNome.focus();
     };
+    const lixo = box.querySelector('[data-dc-lixo]');
+    if (lixo) lixo.onclick = async () => { lixo.disabled = true; await end.apagar(e); lixo.disabled = false; };
   };
   if (nomeConta && !campoNome.value) campoNome.value = nomeConta;
   desenhar();

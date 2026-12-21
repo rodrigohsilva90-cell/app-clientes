@@ -42,7 +42,10 @@ const u = { uid: 'ana', displayName: 'Ana Teste', email: 'ana@t', getIdToken: as
 export const contaAtual = () => u;
 export const onConta = (cb) => { setTimeout(() => cb(u), 0); return () => {}; };
 export const cabecalhoConta = async () => ({});
-export const enderecosConta = async () => { await new Promise(r => setTimeout(r, window.__ATRASO || 0)); return window.__ENDERECOS; };
+export const enderecosConta = async (acao = 'enderecos', extra = {}) => {
+  (window.__CHAMADAS = window.__CHAMADAS || []).push([acao, extra]);
+  if (acao === 'apagarEndereco') { window.__ENDERECOS = window.__ENDERECOS.filter(e => e.apelido !== extra.apelido); return window.__ENDERECOS; }
+  await new Promise(r => setTimeout(r, window.__ATRASO || 0)); return window.__ENDERECOS; };
 export const beneficiosConta = async () => ({ whatsapp: '11987654321' });
 export const acessosConta = async () => ({});
 export const linksTrabalho = () => []; export const ligarLinksTrabalho = () => {};
@@ -102,6 +105,30 @@ import('/js/vitrine.js').then(m => m.iniciarVitrine()).catch(e => { window.__err
   ok(await p.evaluate(() => document.getElementById('chk-numero').value) === '48', 'número preenchido');
   ok(await p.evaluate(() => document.getElementById('chk-nome').value) === 'Ana Teste', 'nome da conta preenchido');
   ok(!erros.length, 'sem erro na página', erros.join(' | '));
+  // Quadro da conta Google: nome, WhatsApp e endereço com a lixeira
+  await p.waitForFunction(() => /98765-4321/.test((document.getElementById('chk-dados-conta') || {}).textContent || ''));
+  const quadro = await p.evaluate(() => document.getElementById('chk-dados-conta').textContent.replace(/\s+/g, ' '));
+  ok(/Ana Teste/.test(quadro) && /\(11\) 98765-4321/.test(quadro) && /Rua Casemiro de Abreu, 48 - Cruz das Almas/.test(quadro), 'quadro da conta mostra nome, WhatsApp e endereço', quadro);
+  ok(await p.locator('[data-dc-lixo]').count() === 1, 'endereço tem a lixeira');
+  if (process.env.FOTOS) await p.locator('#chk-dados-conta').screenshot({ path: path.join(process.env.FOTOS, 'quadro-conta.png') });
+  // Preencher manualmente limpa o endereço também; Usar dados da conta põe de volta
+  await p.click('[data-dc="manual"]');
+  ok(await rua(p) === '' && await p.evaluate(() => document.getElementById('chk-nome').value) === '', 'preencher manualmente: nome e rua vazios');
+  await p.click('[data-dc="conta"]');
+  ok(await rua(p) === 'Rua Casemiro de Abreu' && await p.evaluate(() => document.getElementById('chk-nome').value) === 'Ana Teste', 'usar dados da conta: nome e rua de volta', await rua(p));
+  // Lixeira: cancelar não apaga; confirmar apaga da conta e deixa a rua vazia para digitar
+  p.once('dialog', d => d.dismiss());
+  await p.click('[data-dc-lixo]'); await espera(300);
+  ok(!(await p.evaluate(() => (window.__CHAMADAS || []).some(c => c[0] === 'apagarEndereco'))) && await rua(p) === 'Rua Casemiro de Abreu', 'lixeira e cancelar: nada apagado');
+  p.once('dialog', d => d.accept());
+  await p.click('[data-dc-lixo]'); await espera(500);
+  const ch = await p.evaluate(() => (window.__CHAMADAS || []).filter(c => c[0] === 'apagarEndereco'));
+  ok(ch.length === 1 && ch[0][1].apelido === 'Casa', 'lixeira e confirmar: apaga "Casa" da conta', JSON.stringify(ch));
+  ok(await rua(p) === '' && await p.evaluate(() => document.getElementById('chk-numero').value) === '', 'depois de apagar: rua e número vazios para digitar');
+  const q2 = await p.evaluate(() => document.getElementById('chk-dados-conta').textContent);
+  ok(/nenhum guardado na conta/.test(q2) && /Ana Teste/.test(q2), 'quadro diz que não há endereço na conta e mantém o nome', q2.replace(/\s+/g, ' '));
+  ok(await p.evaluate(() => document.getElementById('chk-salvar-conta') && document.getElementById('chk-salvar-conta').checked), '"Guardar na conta" marcado para o endereço novo');
+  ok(!erros.length, 'sem erro na página (lixeira)', erros.join(' | '));
   await ctx.close();
 
   // 2) Abriu o carrinho ANTES de os endereços chegarem (o caso do dono)
