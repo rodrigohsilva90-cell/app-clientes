@@ -479,7 +479,7 @@ function planilhas(box) {
     <label>Mês<input type="month" data-mes value="${mesAtual}" max="${mesAtual}" /></label>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0;">
       <button type="button" class="btn-primary" data-vendas>📥 Vendas do mês</button>
-      <button type="button" class="btn-outline-sm" data-logs>📥 Auditoria do mês</button>
+      <button type="button" class="btn-outline-sm" data-logs>📥 Auditoria do mês${lojaTemPro() ? '' : ' 🔒'}</button>
     </div>
     <p class="gc-dica">Abre no Excel ou no Google Planilhas. As vendas trazem o recibo (CX1-000123), o caixa, o operador, a forma de pagamento e, quando você cadastrou o custo do produto, o lucro bruto de cada venda.</p>
     <p class="gc-dica" data-status></p>`;
@@ -501,6 +501,7 @@ function planilhas(box) {
     e.target.disabled = false;
   };
   box.querySelector('[data-logs]').onclick = async (e) => {
+    if (!exigirPro('A auditoria')) return;
     const p = periodo(); if (!p) return showToast('Escolha o mês.');
     e.target.disabled = true; status.textContent = 'Juntando a auditoria...';
     try {

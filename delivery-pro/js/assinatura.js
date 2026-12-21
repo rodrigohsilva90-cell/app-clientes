@@ -1,7 +1,7 @@
 // Faixa de "teste grátis" no painel e tela de bloqueio persuasiva quando o teste/plano vence.
 import { db, auth, formatarCentavos, esc } from './config.js';
 import { AppState } from './router.js';
-import { temPro, LIMITES_PLANO, DIAS_TESTE, recursoLiberado } from './plano.js';
+import { temPro, LIMITES_PLANO, DIAS_TESTE, recursoLiberado, COMPARA_PLANOS } from './plano.js';
 import { collection, query, where, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -25,14 +25,9 @@ function linkAssinar(cfg, plano) {
 
 // ---- Pagamento da mensalidade por Pix (Mercado Pago do RH Delivery) ----
 const nomePlano = (p) => (p === 'pro' ? 'Pro' : 'Essencial');
-// O que cada plano tem: [texto, Essencial, Pro]. Os limites vêm de LIMITES_PLANO (plano.js).
-const RECURSOS_PLANO = [
-  ['Cardápio online e pedidos ilimitados', true, true],
-  ['Painel, cozinha, caixa e app do motoboy', true, true],
-  ['Relatórios, indicadores e auditoria', false, true],
-  ['Acerto e repasse dos motoboys', false, true],
-  ['CPF na nota e NFC-e', false, true]
-];
+// O que cada plano tem: [texto, Essencial, Pro]. Vem de COMPARA_PLANOS (plano.js), o mesmo do site.
+// Grupo que os dois têm vira uma linha só (o resumo); o que é só do Pro aparece item por item.
+const RECURSOS_PLANO = COMPARA_PLANOS.flatMap(g => (g.resumo && g.itens.every(i => i[1] && i[2]) ? [[g.resumo, true, true]] : g.itens));
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const textoLimites = (p) => { const l = LIMITES_PLANO[p]; return `${plural(l.equipe, 'funcionário', 'funcionários')} · ${plural(l.motoboys, 'motoboy', 'motoboys')} · ${plural(l.caixas, 'caixa', 'caixas')}`; };
 const precoPlano = (cfg, p) => (p === 'pro' ? cfg.precoProCentavos : cfg.precoEssencialCentavos);
@@ -77,8 +72,8 @@ export async function abrirPagamentoAssinatura(plano) {
     const opcoes = ['essencial', 'pro'].filter(p => precoPlano(cfg, p));
     let marcado = opcoes.includes('pro') ? 'pro' : opcoes[0];
     const resumo = {
-      essencial: ['Pedidos ilimitados, caixa e motoboy', textoLimites('essencial')],
-      pro: ['Tudo do Essencial + relatórios', 'Acerto dos motoboys e NFC-e', textoLimites('pro')]
+      essencial: ['Pedidos ilimitados, caixa, cozinha e app do motoboy', textoLimites('essencial')],
+      pro: ['Tudo do Essencial + gestão: relatórios, fluxo de caixa e contas a pagar', 'Acerto dos motoboys, equipe, mesas e CPF na nota', textoLimites('pro')]
     };
     box.innerHTML = `
       <div class="pl-opcoes" role="radiogroup" aria-label="Plano">

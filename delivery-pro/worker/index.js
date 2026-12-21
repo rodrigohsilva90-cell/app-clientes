@@ -3456,6 +3456,10 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   return { pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa };
 }
 
+const ACERTOS_LIVRES_ESSENCIAL = new Set(['historico', 'equipeLista', 'equipeFreq', 'avisoDonoPedidos', 'avisoDonoTeste', 'avisoDonoInscrever', 'avisoDonoSair', 'avisoDonoStatus',
+  'fundoTroco', 'caixasAbertos', 'trocoOpcoes', 'enviarTroco',
+  // Motoboy entrega o dinheiro no caixa (v262): o caixa confere e o ganho fica "A pagar". Faz parte do caixa, fica livre.
+  'avisosCaixa', 'confirmarEntrega', 'recusarEntrega']);
 async function acertosMotoboy(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -3464,6 +3468,9 @@ async function acertosMotoboy(request, env) {
     const lojaId = String(corpo.lojaId || '');
     const { fs, uid: quem, papel, nome: nomeQuem, gerente } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
     const loja = await fs.ler(`lojas/${lojaId}`);
+    // Plano (21/12/2026): acerto e repasse dos motoboys e pagamento da equipe são do Pro, agora conferido aqui também.
+    // Ficam livres no Essencial só o que o caixa e o cadastro usam (troco, entrega do motoboy no caixa, lista da equipe, combinado, avisos) e o histórico (só leitura).
+    if (!temPro(loja) && !ACERTOS_LIVRES_ESSENCIAL.has(String(corpo.acao || 'listar'))) throw new ErroPedido(MSG_PRO, 403);
     // 🛵🏧 Motoboy encerrou e disse que vai entregar neste caixa (20/12/2026): o caixa vê o aviso e responde "confere" ou "não confere"
     if (corpo.acao === 'avisosCaixa') {
       const turnoId = String(corpo.turnoId || '');
@@ -4867,7 +4874,7 @@ async function muralApi(request, env) {
       loja && loja.salao && loja.salao.ativo ? pegar(fs.consultarIgual(base, 'mesas', 'status', 'aberta', 200)) : Promise.resolve([]),
       pegar(fs.listar(`${base}/terminais`)),
       pegar(fs.listar(`${base}/equipe`)),
-      ehDono ? pegar(fs.consultarIgual(base, 'contas_pagar', 'status', 'aberta', 300)) : Promise.resolve([])
+      ehDono && temPro(loja) ? pegar(fs.consultarIgual(base, 'contas_pagar', 'status', 'aberta', 300)) : Promise.resolve([])
     ]);
     const nomeTerminal = (id) => { const t = terminais.find(x => x.id === id); return (t && t.nome) || (id ? `Caixa ${String(id).replace(/^CX/, '').padStart(2, '0')}` : 'Caixa da loja'); };
     const papelDe = new Map(equipe.map(e => [e.id, e.papel || 'balcao']));
@@ -5055,7 +5062,7 @@ async function pdvApi(request, env) {
     // Plano: quantos caixas a loja pode usar; auditoria só no Pro
     const lojaPlano = await fs.ler(base);
     const limCaixas = limitesLoja(lojaPlano).caixas || 1;
-    if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes' || acao === 'fluxoDia')) throw new ErroPedido(MSG_PRO, 403);
+    if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes' || acao === 'fluxoDia' || acao === 'indicadores')) throw new ErroPedido(MSG_PRO, 403);
 
     // ---------- Terminal: na primeira vez cria o Caixa 01 (com gaveta). Cada aparelho guarda o seu ID. ----------
     if (acao === 'terminal') {
@@ -6352,6 +6359,8 @@ async function acompanharPedido(request, env) {
     if (!dono) for (const k of CAMPOS_PESSOAIS) delete saida[k];
     // o chat só precisa saber que há um entregador
     if (saida.motoboyId) saida.motoboyId = 'sim';
+    // 📍 Rastreio desligado pelo Master (loja.recursos.gps = 'off'): a posição do motoboy não sai daqui (antes só a tela travava)
+    if (saida.motoboyCoords && !recursoLiberado(await fs.ler(`lojas/${lojaId}`), 'gps')) { delete saida.motoboyCoords; delete saida.gpsAtualizadoEm; }
     // ⏱ Previsão de chegada: o app do motoboy manda "faltam X s" contados do envio da posição (gpsAtualizadoEm).
     // Aqui vira a hora prevista (previsaoEm), pelo relógio do servidor. Posição com mais de 15 min: sem previsão.
     if (saida.motoboyCoords) {
