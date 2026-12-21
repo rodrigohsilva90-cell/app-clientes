@@ -1950,3 +1950,17 @@ v269 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono
   worker.js sha e667fd999a0a0aca83e398877d1320051b90805aa23b9ced624a6326f4d9beaf.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
   Voltar: Worker versão 276 (e5afc6a3-47b0-47a2-94e0-598a1965d06d).
+
+v270 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono pediu "Publicar v270")
+  - Finalizar pedido: o quadro "Usando os dados da sua conta Google" mostra nome, WhatsApp e endereço guardados na conta.
+    No endereço, 🗑️ apaga da conta (pergunta antes) e deixa os campos vazios para digitar o novo, com "Guardar na conta"
+    marcado. "Usar dados da conta" põe o endereço de volta; "Preencher manualmente" limpa também o endereço.
+    Só js/vitrine.js e o fim do css/styles.css. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v270.
+  - Testes: endereco-conta/teste-checkout.js (Playwright) 20/20, endereco-conta/teste-tela 16/16, beneficios-conta 19/19,
+    cashback-sem-somar 11/11; build importa.
+  Antes de publicar: conferido no ar Worker 277 com sha e667fd99… = repositório (v269).
+  Publicado por PUT do script com keep_bindings, aplicando 9 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 278 (86feca28-5a2d-44bc-a618-b8923d6d629d, implantação d11fbb51-6805-4a39-98e4-13217691a827),
+  worker.js sha cbfbd470efc8c36e2492481d011c842169c352445320edfc2fd728aaf31c8bc0.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
+  Voltar: Worker versão 277 (64749e39-7c54-4348-9adf-a757efb5f77d).
