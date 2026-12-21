@@ -1825,3 +1825,24 @@ v262 — 21/12/2026 00:08 UTC (sessão "app pizzaria", o dono pediu "Publicar v2
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v262,
   js/som.js, js/entrega-motoboy.js e js/tema.js novos respondem; /api/acertos sem login responde "Sessão inválida".
   Voltar: Worker versão 269 (a552bd34-2644-45b4-8007-4dc99ecad28e).
+
+v263 — 21/12/2026 ~00:16 UTC (Claude Duet, o dono pediu "Publicar os planos"; ramo claude/planos-travas-261 juntado com a v262 no ar)
+  PLANOS ESSENCIAL X PRO:
+  - Servidor: /api/acertos recusa no Essencial (403, "Este recurso é do plano Pro") acerto, prévia, listar, presença, corridas antigas,
+    divergência, lançamentos e pagamento da equipe; livres: histórico, lista da equipe, combinado, avisos do dono, troco, caixas abertos
+    e a entrega do motoboy no caixa (avisosCaixa, confirmarEntrega, recusarEntrega). /api/pdv indicadores = Pro. /api/acompanhar sem a
+    posição do motoboy quando o Master desliga o GPS da loja. /api/mural: contas a vencer só no Pro.
+  - App: Contas e fluxo virou aba Pro; botões Contas a pagar pedem o Pro; selo PRO em Fluxo de caixa, Contas a pagar e Acertos;
+    "Auditoria do mês" (planilha) com cadeado. Lista única COMPARA_PLANOS (js/plano.js) para a janela do Pro, a tela de assinar e o site.
+  - Site: cartões dos planos mais curtos + tabela "Compare os planos" (✓/✕ e limites). NFC-e "em breve" em todo lugar.
+  - sw.js delivery-pro-v263.
+  Testes: testes/planos servidor 32/32, regras de contas 14/14 (emulador), teste-regras 56/56; todos os servidores e telas da pasta testes.
+  Antes de publicar: conferido no ar Worker 270 com sha b52da8b97a996d17… = repositório (v262).
+  Publicado por PUT do script com keep_bindings, aplicando 24 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 271 (542a7247-d7bb-4554-9834-aab9fb9b0cda, implantação 17bd06db-0179-47c5-a211-ce823e9ea850),
+  worker.js sha 49b08c2bb5171ca0e91c0dd5f845fe64d575e561c0a7689b62914decc31eddc3.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *; a página inicial
+  rhdelivery.com.br mostra os planos novos e a tabela "Compare os planos" (navegador, 21/12 00:17 UTC).
+  REGRAS DO FIRESTORE: AINDA NÃO PUBLICADAS (esta sessão não tem acesso ao Firebase). Falta publicar delivery-pro/firestore.rules
+  (função lojaTemPro e contas_pagar só no Pro). Enquanto isso, a tela e o mural já travam; só o acesso direto ao Firestore não.
+  Voltar: Worker versão 270 (6c0fd2f9-6dc2-4aab-a3bc-606ef2de8996).
