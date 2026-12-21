@@ -5008,7 +5008,7 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .mb-ent-st { margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; display: grid; gap: 3px; }
 .mb-ent-st.recusado { background: #fee2e2; color: #7f1d1d; }
 .mb-ent-st small { font-size: 13px; }
-.pdv-ent-avisos { position: fixed; right: 16px; bottom: 72px; z-index: 60; display: grid; gap: 10px; max-width: min(420px, calc(100vw - 32px)); }
+.pdv-ent-avisos { position: fixed; right: 16px; bottom: 72px; z-index: 990; display: grid; gap: 10px; max-width: min(420px, calc(100vw - 32px)); }
 .pdv-ent-aviso { background: var(--surface, #fff); color: var(--text, #111); border: 3px solid #f59e0b; border-radius: 14px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); display: grid; gap: 8px; }
 .pdv-ent-aviso h4 { margin: 0; font-size: 17px; }
 .pdv-ent-aviso .pdv-ent-val { display: grid; gap: 2px; font-size: 16px; }
@@ -5085,3 +5085,48 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 /* 📦 Atalho "Modo separador" na tela de produtos (21/12/2026) */
 .gc2-topo .gc2-separador { width: auto; white-space: nowrap; margin-left: auto; }
 @media (max-width: 520px) { .gc2-topo .gc2-separador { padding: 6px 8px; font-size: 12px; } .gc-janela.editando .gc2-separador { display: none; } }
+
+/* 🛵 Topo do motoboy (21/12/2026): foto da conta Google e boas-vindas com o nome em destaque */
+.mb2-topo .mb2-ic { width: 56px; height: 56px; border-radius: 50%; font-size: 26px; }
+.mb2-ic.mb2-foto { padding: 0; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 3px var(--primary, #f97316); }
+.mb2-ic.mb2-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mb2-tit .saudacao-ola { font-size: 15px; font-weight: 600; color: var(--text-muted); display: block; line-height: 1.25; }
+.mb2-tit .saudacao-ola strong { font-size: 22px; font-weight: 800; line-height: 1.15; color: var(--text); }
+.mb2-tit .saudacao-frase { display: block; font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+.mb2-loja { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-top: 3px; }
+
+/* 🔔 Aviso do acerto do motoboy na tela do caixa (21/12/2026): ficava atrás do Modo Caixa (z-index 60 x 950). Agora fica na frente
+   do caixa (990) e abaixo das janelas de PIN (1000). "—" minimiza para um botão pequeno que reabre o cartão. */
+.pdv-ent-aviso { position: relative; }
+.pdv-ent-min { position: absolute; top: 6px; right: 8px; width: 36px; height: 32px; border: 0; border-radius: 8px; background: rgba(0,0,0,.08); color: inherit; font-size: 18px; font-weight: 800; cursor: pointer; }
+.pdv-ent-aviso h4 { padding-right: 40px; }
+.pdv-ent-pilula { justify-self: end; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 10px 16px; border: 3px solid #f59e0b; border-radius: 999px; background: #fffbeb; color: #422006; font-size: 15px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.3); cursor: pointer; animation: pdv-ent-pulsa 1.6s ease-in-out infinite; }
+.pdv-ent-pilula b { background: #f59e0b; color: #1f1300; border-radius: 99px; padding: 2px 10px; }
+@keyframes pdv-ent-pulsa { 50% { box-shadow: 0 0 0 6px rgba(245,158,11,.35), 0 8px 24px rgba(0,0,0,.3); } }
+@media (prefers-reduced-motion: reduce) { .pdv-ent-pilula { animation: none; } }
+
+/* 🔔 Acerto do motoboy no Modo Caixa (21/12/2026): não aparece por cima da venda; o botão Delivery ganha o número e um contorno
+   piscando, e os cartões ficam no topo da gaveta Delivery. */
+.pdv .pdv-btn-delivery.tem-acerto { opacity: 1; box-shadow: 0 0 0 3px #facc15; animation: pdv-ent-pulsa 1.6s ease-in-out infinite; }
+.pdv-del-acertos { display: grid; gap: 10px; margin-bottom: 12px; }
+.pdv-del-acertos .pdv-ent-aviso { box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .pdv .pdv-btn-delivery.tem-acerto { animation: none; } }
+
+/* 🛵 Topo do motoboy em 3 partes (21/12/2026, pedido do dono: "gps, ao vivo, troco... ocupam muito espaço. faça categoria.
+   troco e recebidos têm destaque"): saudação; dinheiro (Troco e Recebido, grandes); status pequeno em 2 grupos (Conexão e Ajustes). */
+.mb2-topo { display: grid; gap: 10px; }
+.mb2-ola { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mb2-ola .mb2-tit { min-width: 0; }
+.mb2-dinheiro { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mb2-din { border-radius: 14px; padding: 8px 12px; display: grid; gap: 2px; min-width: 0; }
+.mb2-din small { font-size: 12.5px; font-weight: 700; }
+.mb2-din strong { font-size: 22px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
+.mb2-din-troco { background: #fef3c7; color: #78350f; border: 2px solid #f59e0b; }
+.mb2-din-receb { background: #dcfce7; color: #14532d; border: 2px solid #22c55e; }
+.mb2-din strong, :root.mb-noite .mb2-din #carteira-troco-valor, :root.mb-dia .mb2-din #carteira-troco-valor { color: inherit !important; }
+.mb2-status { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.mb2-cat { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; background: rgba(148,163,184,.10); border-radius: 99px; padding: 3px 4px 3px 10px; }
+.mb2-cat > small { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin-right: 2px; }
+.mb2-cat .mb2-gps, .mb2-cat .mb-ao-vivo, .mb2-chip { font-size: 11.5px; padding: 3px 8px; border-radius: 99px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+.mb2-chip { background: rgba(148,163,184,.18); color: var(--text); }
+@media (min-width: 700px) { .mb2-topo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; } .mb2-status { grid-column: 1 / -1; } }

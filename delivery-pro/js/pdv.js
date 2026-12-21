@@ -44,6 +44,7 @@ let raiz = null;
 let produtos = [], categorias = [];
 let estado = { caixaAberto: false };
 let pedidosAbertos = [];
+let avisosMotoboy = null; // 🛵 acertos dos motoboys que escolheram este caixa (entram pelo botão 🔔 Delivery)
 let venda = null;
 let catAtiva = 'todos';
 let destaque = 0;
@@ -244,7 +245,15 @@ export function abrirPdv(opcoes) {
   try { ligarMesasPdv(); } catch (err) { console.error('mesas', err); }
   try { ligarProntosCozinha(); } catch (err) { console.error('prontos da cozinha', err); }
   // 🛵 Motoboy que encerrou e vai entregar neste caixa: "o valor confere?"
-  try { desligar.push(ligarAvisosEntrega({ turnoId: () => (estado.caixaAberto ? estado.turnoId : null), caixaNome: () => (terminal ? nomeCurto(terminal) : '') })); } catch (err) { console.error('avisos do motoboy', err); }
+  // Não aparece por cima da venda: o número soma no botão 🔔 Delivery e o cartão fica dentro dele (pedido do dono, 21/12/2026)
+  try {
+    avisosMotoboy = ligarAvisosEntrega({
+      turnoId: () => (estado.caixaAberto ? estado.turnoId : null),
+      caixaNome: () => (terminal ? nomeCurto(terminal) : ''),
+      aoMudar: () => { renderQtdDelivery(); const g = document.querySelector('.pdv-delivery'); if (g && g.__render) g.__render(); },
+    });
+    desligar.push(avisosMotoboy, () => { avisosMotoboy = null; });
+  } catch (err) { console.error('avisos do motoboy', err); }
   focarBusca();
 }
 
@@ -553,9 +562,12 @@ function renderRede() {
 }
 function renderQtdDelivery() {
   if (!raiz) return;
-  const n = retiradasParaCobrar().length + pedidosAbertos.filter(p => p.status === 'entrega').length + entregasNaLoja().length;
+  const acertos = avisosMotoboy ? avisosMotoboy.avisos().length : 0;
+  const n = retiradasParaCobrar().length + pedidosAbertos.filter(p => p.status === 'entrega').length + entregasNaLoja().length + acertos;
   $('[data-qtd-delivery]').textContent = n;
   $('[data-delivery]').classList.toggle('tem', n > 0);
+  $('[data-delivery]').classList.toggle('tem-acerto', acertos > 0);
+  $('[data-delivery]').title = acertos ? `🛵 ${acertos} acerto${acertos === 1 ? '' : 's'} de motoboy esperando você conferir` : '';
 }
 const retiradasParaCobrar = () => pedidosAbertos.filter(p => p.tipoEntrega === 'retirada' && ['novo', 'preparo'].includes(p.status));
 // Pedidos de entrega (site, telefone ou balcão) que ainda estão na loja: novo → em preparo → pronto p/ motoboy.
@@ -1706,6 +1718,7 @@ function abrirDelivery() {
     };
     box.innerHTML = `
       <div class="pdv-del-topo"><h3>🔔 Delivery</h3><button type="button" class="btn-outline-sm" data-fechar-modal>✕</button></div>
+      ${avisosMotoboy && avisosMotoboy.avisos().length ? `<h4 class="pdv-del-acerto-tit">🛵 Motoboy entregando no caixa (${avisosMotoboy.avisos().length})</h4><div class="pdv-del-acertos" data-acertos-moto></div>` : ''}
       <h4>🛵 Pedidos de entrega na loja (${naLoja.length})</h4>
       <div class="pdv-del-contadores" role="group" aria-label="Mostrar só">
         ${contador('novo', '🆕')}<span class="pdv-del-seta" aria-hidden="true">→</span>${contador('preparo', '🍳')}<span class="pdv-del-seta" aria-hidden="true">→</span>${contador('pronto', '📦')}
@@ -1739,6 +1752,7 @@ function abrirDelivery() {
         <span class="pdv-del-botoes"><button type="button" class="btn-outline-sm" data-reimp="${esc(p.id)}">🖨 Reimprimir</button><button type="button" class="btn-outline-sm gc-perigo" data-estornar="${esc(p.id)}">Estornar</button></span>
       </div>`).join('') || '<p class="pdv-del-vazio">Nenhuma venda ainda.</p>') : ''}`}`;
     box.querySelector('[data-fechar-modal]').onclick = () => m.fechar();
+    if (avisosMotoboy) avisosMotoboy.desenharEm(box.querySelector('[data-acertos-moto]'));
     box.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { const f = b.dataset.filtro || null; filtro = filtro === f ? null : f; render(); });
     box.querySelectorAll('[data-itens]').forEach(b => b.onclick = () => { const id = b.dataset.itens; if (abertosItens.has(id)) abertosItens.delete(id); else abertosItens.add(id); render(); });
     const bv = box.querySelector('[data-ver-vendas]');
