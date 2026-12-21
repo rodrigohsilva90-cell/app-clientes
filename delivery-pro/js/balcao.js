@@ -86,6 +86,8 @@ export async function iniciarBalcao(opcoes = {}) {
       souGerente = snap.exists() && (snap.data().papel || 'balcao') === 'balcao' && snap.data().gerente === true;
       foraDoLimite = snap.exists() && snap.data().foraDoLimite === true && papel !== 'dono';
       AppState.gerenteLoja = souGerente;
+      // 🔒 Saída do Modo Caixa liberada pelo gerente/dono (o servidor grava; vale 4 horas)
+      AppState.saidaCaixaAteMs = snap.exists() ? Number(snap.data().saidaCaixaLiberadaAteMs) || 0 : 0;
     } catch (_) { papel = null; erroLeitura = true; }
   }
   if (!papel) return telaSoEquipe(root, erroLeitura ? 'erro' : 'fora', opcoes.cozinha);
@@ -96,6 +98,10 @@ export async function iniciarBalcao(opcoes = {}) {
   // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
   // Garçom: só a tela das mesas. Dono e balcão também abrem em /garcom (ou no botão 🍽 Mesas)
   // 🎛 Recurso desligado pelo suporte (Master): cozinha e mesas mostram o aviso em vez da tela
+  // 🔒 Operador do caixa (21/12/2026): balcão sem ser gerente, com "Balcão entra direto no Modo Caixa" ligado, fica só no caixa.
+  // /cozinha e /garcom também abrem o caixa. Sair só com o PIN do gerente ou do dono (o servidor confere e trava as outras áreas).
+  const travadoCaixa = papel === 'balcao' && !souGerente && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !(Number(AppState.saidaCaixaAteMs) > Date.now());
+  if (travadoCaixa && (opcoes.cozinha || opcoes.garcom)) { opcoes = { ...opcoes, cozinha: false, garcom: false, pdv: true }; history.replaceState(null, '', `/${AppState.slug}/pdv`); }
   if ((papel === 'garcom' || opcoes.garcom) && !recursoLoja('mesas')) return telaSoEquipe(root, 'recurso-mesas');
   if ((papel === 'cozinha' || opcoes.cozinha) && !recursoLoja('kds')) return telaSoEquipe(root, 'recurso-kds', true);
   if (papel === 'garcom' || opcoes.garcom) {
@@ -375,8 +381,9 @@ export async function iniciarBalcao(opcoes = {}) {
   // Quem sai do caixa para o painel fica no painel até fechar o navegador (recarregar não manda de volta).
   const chavePainel = `dp_painel_${AppState.lojaId}`;
   const lerPainel = () => { try { return sessionStorage.getItem(chavePainel) === '1'; } catch (_) { return false; } };
-  const direto = opcoes.pdv || (papel === 'balcao' && !souGerente && !foraDoLimite && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !lerPainel());
-  if (direto) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => { try { sessionStorage.setItem(chavePainel, '1'); } catch (_) {} history.replaceState(null, '', `/${AppState.slug}/painel`); } });
+  const direto = opcoes.pdv || travadoCaixa || (papel === 'balcao' && !souGerente && !foraDoLimite && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !lerPainel());
+  // Operador do caixa liberado pelo gerente: recarrega para o painel abrir já sem a trava
+  if (direto) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => { try { sessionStorage.setItem(chavePainel, '1'); } catch (_) {} if (travadoCaixa) { location.replace(`/${AppState.slug}/painel`); return; } history.replaceState(null, '', `/${AppState.slug}/painel`); } });
   document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
   document.getElementById('btn-frota').onclick = async () => {
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }

@@ -2657,8 +2657,18 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
   if (eu.foraDoLimite === true && papel !== 'dono') throw new ErroPedido(MSG_LIMITE, 403);
-  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0, suporte: eu.suporte === true };
+  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0, suporte: eu.suporte === true,
+    saidaCaixaAteMs: Number(eu.saidaCaixaLiberadaAteMs) || 0 };
 }
+// 🔒 Operador do caixa (pedido do dono, 21/12/2026): balcão que não é gerente, com "Balcão entra direto no Modo Caixa" ligado
+// (padrão), só usa o fluxo do caixa. Relatórios, configurações, gestão, estoque manual e carrinhos abandonados voltam 403,
+// mesmo chamando o servidor direto. O gerente ou o dono liberam a saída com o PIN (/api/pdv liberarSaidaCaixa): vale 4 horas.
+const MSG_SO_CAIXA = '🔒 Operador do caixa: esta área é do gerente ou do dono. Peça para o gerente liberar a saída do Modo Caixa.';
+const SAIDA_CAIXA_HORAS = 4;
+function travadoNoCaixa(ctx, loja) {
+  return Boolean(ctx && ctx.papel === 'balcao' && !ctx.gerente && (!loja || loja.balcaoAbreNoCaixa !== false) && !(Number(ctx.saidaCaixaAteMs) > Date.now()));
+}
+function exigirForaDoCaixa(ctx, loja) { if (travadoNoCaixa(ctx, loja)) throw new ErroPedido(MSG_SO_CAIXA, 403); }
 // 🆘 Suporte remoto: coisas que o suporte NÃO faz, mesmo entrando como dono (equipe, Pix, assinatura, termos, PIN)
 const MSG_SUPORTE_BLOQUEADO = '🔒 O suporte não pode fazer isso. Só o dono da loja.';
 function semSuporte(ctx) { if (ctx && ctx.suporte) throw new ErroPedido(MSG_SUPORTE_BLOQUEADO, 403); return ctx; }
@@ -4235,8 +4245,11 @@ async function ajustarEstoque(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs, uid } = ctxEq;
     const loja = await fs.ler(`lojas/${lojaId}`);
+    // 🔒 Operador do caixa: só a baixa da venda e a devolução do cancelado (o resto é o "Estoque de hoje" do painel)
+    if (corpo.acao !== 'venda' && corpo.acao !== 'devolver') exigirForaDoCaixa(ctxEq, loja);
     if (corpo.acao === 'venda') {
       const limparSel = (sel) => Object.fromEntries(Object.entries(sel && typeof sel === 'object' ? sel : {}).slice(0, 20).map(([k, v]) => [k, (Array.isArray(v) ? v : []).slice(0, 20).map(n => Math.round(Number(n))).filter(n => Number.isInteger(n) && n >= 0)]));
       const brutos = Array.isArray(corpo.itens) ? corpo.itens : [];
@@ -4430,13 +4443,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -4899,7 +4912,8 @@ async function muralApi(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid, papel, nome, gerente } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao', 'cozinha', 'garcom']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao', 'cozinha', 'garcom']);
+    const { fs, uid, papel, nome, gerente } = ctxEq;
     const base = `lojas/${lojaId}`;
     const loja = await fs.ler(base);
     const fuso = (loja && loja.fusoHorario) || 'America/Sao_Paulo';
@@ -5125,18 +5139,33 @@ async function atividadeDoTurno(fs, base, tu, turnoId) {
   return { ultimaMs: ult || null, paradoMs: ult ? Math.max(0, Date.now() - ult) : null };
 }
 const operadorDoTurno = (tu) => tu.operadorId || tu.abertoPor || null;
+// Ações do /api/pdv que não são do fluxo do caixa (o operador do caixa recebe 403 nelas)
+const PDV_FORA_DO_CAIXA = new Set(['indicadores', 'fechamento', 'configTerminal', 'fecharDia', 'statusDia', 'reabrirTurno', 'excecoes', 'selarSemContagem',
+  'devolucaoPix', 'devolucaoCartao', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos']);
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid, papel, nome, gerente } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs, uid, papel, nome, gerente } = ctxEq;
     const base = `lojas/${lojaId}`;
     const quem = { operadorId: uid, operadorNome: nome, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId };
     const acao = corpo.acao;
     // Plano: quantos caixas a loja pode usar; auditoria só no Pro
     const lojaPlano = await fs.ler(base);
+    // 🔒 Operador do caixa: relatórios, configuração dos caixas, fechar o dia, reabrir fechamento, custos e auditoria ficam fora
+    if (PDV_FORA_DO_CAIXA.has(acao)) exigirForaDoCaixa(ctxEq, lojaPlano);
+    // 🔓 Gerente ou dono liberam a saída do Modo Caixa (PIN do supervisor). Vale SAIDA_CAIXA_HORAS horas.
+    if (acao === 'liberarSaidaCaixa') {
+      if (!travadoNoCaixa(ctxEq, lojaPlano)) return jsonResponse({ ok: true, livre: true });
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'liberar a saída do Modo Caixa', quem);
+      const ateMs = Date.now() + SAIDA_CAIXA_HORAS * 3600000;
+      await fs.atualizar(`${base}/equipe/${uid}`, { saidaCaixaLiberadaAteMs: ateMs, saidaCaixaLiberadaEm: new Date() });
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'SAIDA_CAIXA_LIBERADA', autorizadoPor: autorizado, detalhes: { ateMs, horas: SAIDA_CAIXA_HORAS } }).catch(() => {});
+      return jsonResponse({ ok: true, ateMs });
+    }
     const limCaixas = limitesLoja(lojaPlano).caixas || 1;
     if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes' || acao === 'fluxoDia' || acao === 'indicadores')) throw new ErroPedido(MSG_PRO, 403);
 
@@ -6864,7 +6893,9 @@ async function painelCarrinhos(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs } = ctxEq;
+    if (ctxEq.papel === 'balcao') exigirForaDoCaixa(ctxEq, await fs.ler(`lojas/${lojaId}`));
     if (corpo.acao === 'remover') {
       const wa = String(corpo.whatsapp || '').replace(/\D/g, '');
       if (wa.length < 10) throw new ErroPedido('WhatsApp inválido.');
