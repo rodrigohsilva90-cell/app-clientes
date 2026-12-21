@@ -2011,3 +2011,18 @@ v273 — 21/12/2026 ~09:40 UTC (Claude Duet, ramo claude/vale-garcom-272; o dono
   worker.js sha 62357522cbc10ca8bfc8ac90f3c505d5644512246de420dd63f1db961876e258.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v273 dentro do script.
   Voltar: Worker versão 280 (5a377ef5-247f-41ba-b8d8-8982508c1fc3).
+
+v274 — 21/12/2026 ~09:55 UTC (Claude Duet, ramo claude/vale-equipe-274; o dono pediu "Publicar", perguntado como v274)
+  - Vale do balcão e do separador (Pro): aba "🧾 Balcão e separador" em Equipe: a pagar; Dar vale e "✂ Descontar do salário"
+    (ação equipeDescontarVale, PIN do dono ou de gerente; baixa o vale sem tirar dinheiro, pagoComo 'salario').
+  - De onde saiu o dinheiro (todos os pagamentos e vales da equipe): dinheiro (caixa), Pix ou Banco (novo). Dinheiro pelo
+    painel com 2+ caixas com gaveta abertos pergunta de qual caixa sai (409 escolherCaixa, nada gravado). Grava
+    origemDinheiro, caixaNome e caixaOperadorNome no pagamento e no log; Auditoria, histórico, Relatórios e Fluxo do dia mostram.
+  - Testes: vale-equipe servidor 27/27 e tela 17/17; vale-garcom 17/17 e 12/12, equipe-vale 22/22, caixa-acerto 37/37,
+    fluxo-caixa 16/16; outros servidores iguais. Regras do Firestore: nada muda. sw.js delivery-pro-v274.
+  Antes de publicar: conferido no ar Worker 281 com sha 62357522… = repositório (v273).
+  Publicado por PUT do script com keep_bindings, aplicando 41 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 282 (7280fa73-ff11-431c-910c-04c393c43ef6, implantação 13d5b265-9042-4239-a491-19794a589034),
+  worker.js sha d941fad7039dd58dc02949c4f9d6f5ec53a3ae6d703f96ffb140eb561c1654f3.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v274 dentro do script.
+  Voltar: Worker versão 281 (9f03b8aa-ef87-408b-a3e3-ac66ce40ad4c).
