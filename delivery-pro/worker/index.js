@@ -4247,6 +4247,7 @@ async function ajustarEstoque(request, env) {
     const lojaId = String(corpo.lojaId || '');
     const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
     const { fs, uid } = ctxEq;
+    const porNome = textoLimpo(ctxEq.nome, 60) || null;
     const loja = await fs.ler(`lojas/${lojaId}`);
     // 🔒 Operador do caixa: só a baixa da venda e a devolução do cancelado (o resto é o "Estoque de hoje" do painel)
     if (corpo.acao !== 'venda' && corpo.acao !== 'devolver') exigirForaDoCaixa(ctxEq, loja);
@@ -4286,37 +4287,60 @@ async function ajustarEstoque(request, env) {
       if (!/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
       return jsonResponse({ ok: true, ...(await devolverPedidoCancelado(fs, lojaId, loja, pedidoId)) });
     }
+    // 📜 Ajustes de hoje (21/12/2026): quem tirou ou pôs, quanto, por quê e quando (Estoque de hoje)
+    if (corpo.acao === 'ajustes') {
+      const inicio = instanteNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', diaDaLoja(loja), 0);
+      const [lista, cardapio, equipe] = await Promise.all([fs.consultarMaiorIgual(`lojas/${lojaId}`, 'estoqueAjustes', 'em', new Date(inicio), 300).catch(() => []),
+        fs.ler(`lojas/${lojaId}/publico/cardapio_completo`), fs.listar(`lojas/${lojaId}/equipe`).catch(() => [])]);
+      const nomeProd = (id) => (((cardapio && cardapio.produtos) || []).find(p => p.id === id) || {}).nome || 'Produto';
+      const nomeEq = (id) => ((equipe.find(e => e.id === id) || {}).nome) || null;
+      const ajustes = lista.filter(a => a.produtoId && (a.acao === 'delta' || a.acao === 'definir'))
+        .sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 40)
+        .map(a => ({ produtoId: a.produtoId, nome: nomeProd(a.produtoId), variacao: a.variacao || null, acao: a.acao, delta: a.delta == null ? null : Number(a.delta), valor: a.valor == null ? null : Number(a.valor),
+          antes: a.antes == null ? null : Number(a.antes), depois: a.depois == null ? null : Number(a.depois), motivo: a.motivo || null, porNome: a.porNome || nomeEq(a.por) || null, em: a.em }));
+      return jsonResponse({ ajustes });
+    }
     const produtoId = String(corpo.produtoId || '');
     if (!/^[A-Za-z0-9_-]{1,60}$/.test(produtoId)) throw new ErroPedido('Produto inválido.');
-    const motivo = ['quebra', 'consumo', 'brinde', 'acerto', 'reposicao'].includes(corpo.motivo) ? corpo.motivo : 'acerto';
+    // venda_balcao (21/12/2026): saiu no balcão sem passar pelo caixa
+    const motivo = ['quebra', 'consumo', 'brinde', 'acerto', 'reposicao', 'venda_balcao'].includes(corpo.motivo) ? corpo.motivo : 'acerto';
     const variacao = typeof corpo.variacao === 'string' ? corpo.variacao.slice(0, 80) : '';
     if (variacao) {
       let res;
       const v = Math.round(Number(corpo.acao === 'definir' ? corpo.valor : corpo.delta));
       if (!Number.isFinite(v) || Math.abs(v) > 100000 || (corpo.acao === 'definir' && v < 0) || (corpo.acao !== 'definir' && !v)) throw new ErroPedido('Quantidade inválida.');
-      const r = await mexerNoEstoque(fs, lojaId, loja, { calc: () => undefined, grade: (p) => {
+      // 🚫 Tirar mais do que tem: recusa (antes o estoque ia para 0 sem avisar)
+      const faltasV = [];
+      let antesV = null;
+      const r = await mexerNoEstoque(fs, lojaId, loja, { calc: () => undefined, faltas: faltasV, tudoOuNada: corpo.acao !== 'definir', grade: (p) => {
         if (p.id !== produtoId || !(variacao in p.estoqueGrade)) return null;
-        return { [variacao]: corpo.acao === 'definir' ? v - (Number(p.estoqueGrade[variacao]) || 0) : v };
+        antesV = Number(p.estoqueGrade[variacao]) || 0;
+        return { [variacao]: corpo.acao === 'definir' ? v - antesV : v };
       } });
+      if (faltasV.length) throw new ErroPedido(`Só tem ${antesV ?? 0} un. nesta variação. Não dá para tirar ${Math.abs(v)}.`, 409);
       res = r && r[produtoId] ? r[produtoId][variacao] : undefined;
       if (res === undefined) throw new ErroPedido('Variação não encontrada.', 409);
-      try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, variacao, acao: corpo.acao || 'delta', delta: corpo.acao === 'definir' ? null : v, valor: corpo.acao === 'definir' ? v : null, motivo, por: uid, em: new Date(), resultado: res }); } catch (_) {}
+      try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, variacao, acao: corpo.acao || 'delta', delta: corpo.acao === 'definir' ? null : v, valor: corpo.acao === 'definir' ? v : null, antes: antesV, depois: res, porNome, motivo, por: uid, em: new Date(), resultado: res }); } catch (_) {}
       return jsonResponse({ ok: true, estoque: res });
     }
     let calc;
+    let antes = null;
     if (corpo.acao === 'definir') {
       const v = Math.round(Number(corpo.valor));
       if (!Number.isFinite(v) || v < 0 || v > 100000) throw new ErroPedido('Quantidade inválida.');
-      calc = (p) => (p.id === produtoId ? v : undefined);
+      calc = (p, atual) => { if (p.id !== produtoId) return undefined; antes = atual; return v; };
     } else {
       const d = Math.round(Number(corpo.delta) || 0);
       if (!d || Math.abs(d) > 1000) throw new ErroPedido('Quantidade inválida.');
-      calc = (p, atual) => (p.id === produtoId ? atual + d : undefined);
+      calc = (p, atual) => { if (p.id !== produtoId) return undefined; antes = atual; return atual + d; };
     }
-    const r = await mexerNoEstoque(fs, lojaId, loja, { calc, forcar: corpo.acao === 'definir' ? [produtoId] : [] });
+    // 🚫 Tirar mais do que tem: recusa e não grava nada (antes o estoque ia para 0 sem avisar)
+    const faltas = [];
+    const r = await mexerNoEstoque(fs, lojaId, loja, { calc, forcar: corpo.acao === 'definir' ? [produtoId] : [], faltas, tudoOuNada: corpo.acao !== 'definir' });
+    if (faltas.length) throw new ErroPedido(`Só tem ${antes ?? 0} un. Não dá para tirar ${Math.abs(Math.round(Number(corpo.delta) || 0))}.`, 409);
     if (!r || r[produtoId] === undefined) throw new ErroPedido('Este produto não controla estoque.', 409);
     // Registro do ajuste (quem, quando, motivo) para o dono conferir perdas
-    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, acao: corpo.acao || 'delta', delta: Number(corpo.delta) || null, valor: corpo.acao === 'definir' ? Number(corpo.valor) : null, motivo, por: uid, em: new Date(), resultado: r[produtoId] }); } catch (_) {}
+    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, acao: corpo.acao || 'delta', delta: Number(corpo.delta) || null, valor: corpo.acao === 'definir' ? Number(corpo.valor) : null, antes, depois: r[produtoId], porNome, motivo, por: uid, em: new Date(), resultado: r[produtoId] }); } catch (_) {}
     return jsonResponse({ ok: true, estoque: r[produtoId] });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);

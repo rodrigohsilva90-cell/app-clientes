@@ -5078,3 +5078,7 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 button.eq-nome-btn { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
 .cfg-janela.eq-cred { max-width: 440px; }
 .eq-cred-form { margin-top: 8px; }
+/* 📦 Estoque de hoje: ajustes de hoje (21/12/2026) */
+button.es2-hist-bt { width: 100%; margin: 8px 0 0; }
+button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
+.es2-hist { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px; margin-top: 6px; font-size: 13px; }
