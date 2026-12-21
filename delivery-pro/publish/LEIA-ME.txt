@@ -1964,3 +1964,17 @@ v270 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono
   worker.js sha cbfbd470efc8c36e2492481d011c842169c352445320edfc2fd728aaf31c8bc0.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
   Voltar: Worker versão 277 (64749e39-7c54-4348-9adf-a757efb5f77d).
+
+v271 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono pediu "Publicar v271")
+  - Finalizar pedido: quem está logado na equipe com a MESMA conta Google com que entrou como cliente vale como cliente
+    (vê nome, WhatsApp, endereço e o quadro da conta). Antes, qualquer login da equipe no aparelho escondia tudo
+    (ehAparelhoDaLoja), e o dono, que usa a mesma conta Google no painel, não via os dados. Celular da loja com outra
+    conta continua sem preencher. Só js/vitrine.js. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v271.
+  - Testes: endereco-conta/teste-checkout.js 23/23 (código no ar 22/23), endereco-conta/teste-tela 16/16,
+    beneficios-conta 19/19, cashback-sem-somar 11/11.
+  Antes de publicar: conferido no ar Worker 278 com sha cbfbd470… = repositório (v270).
+  Publicado por PUT do script com keep_bindings, aplicando 2 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 279 (d882f9eb-0717-44a7-be18-7ba515dd6ba9, implantação 923cb241-5446-4fc4-a383-d364c415d4a8),
+  worker.js sha c9fbe2f2b1f2b92de902d35f6dab936770669afb97cf8c43d96449e6550d1a5b.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
+  Voltar: Worker versão 278 (86feca28-5a2d-44bc-a618-b8923d6d629d).
