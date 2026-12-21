@@ -4320,7 +4320,7 @@ async function ajustarEstoque(request, env) {
       if (faltasV.length) throw new ErroPedido(`Só tem ${antesV ?? 0} un. nesta variação. Não dá para tirar ${Math.abs(v)}.`, 409);
       res = r && r[produtoId] ? r[produtoId][variacao] : undefined;
       if (res === undefined) throw new ErroPedido('Variação não encontrada.', 409);
-      try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, variacao, acao: corpo.acao || 'delta', delta: corpo.acao === 'definir' ? null : v, valor: corpo.acao === 'definir' ? v : null, antes: antesV, depois: res, porNome, motivo, por: uid, em: new Date(), resultado: res }); } catch (_) {}
+      try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`, { produtoId, variacao, acao: corpo.acao || 'delta', delta: corpo.acao === 'definir' ? null : v, valor: corpo.acao === 'definir' ? v : null, antes: antesV, depois: res, porNome, motivo, por: uid, em: new Date(), resultado: res }); } catch (_) {}
       return jsonResponse({ ok: true, estoque: res });
     }
     let calc;
@@ -4340,7 +4340,7 @@ async function ajustarEstoque(request, env) {
     if (faltas.length) throw new ErroPedido(`Só tem ${antes ?? 0} un. Não dá para tirar ${Math.abs(Math.round(Number(corpo.delta) || 0))}.`, 409);
     if (!r || r[produtoId] === undefined) throw new ErroPedido('Este produto não controla estoque.', 409);
     // Registro do ajuste (quem, quando, motivo) para o dono conferir perdas
-    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, acao: corpo.acao || 'delta', delta: Number(corpo.delta) || null, valor: corpo.acao === 'definir' ? Number(corpo.valor) : null, antes, depois: r[produtoId], porNome, motivo, por: uid, em: new Date(), resultado: r[produtoId] }); } catch (_) {}
+    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`, { produtoId, acao: corpo.acao || 'delta', delta: Number(corpo.delta) || null, valor: corpo.acao === 'definir' ? Number(corpo.valor) : null, antes, depois: r[produtoId], porNome, motivo, por: uid, em: new Date(), resultado: r[produtoId] }); } catch (_) {}
     return jsonResponse({ ok: true, estoque: r[produtoId] });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
@@ -6379,7 +6379,7 @@ async function pdvApi(request, env) {
       });
       const res = r && r[produtoId] !== undefined ? (variacao ? r[produtoId][variacao] : r[produtoId]) : undefined;
       if (res === undefined) throw new ErroPedido('Produto não encontrado.', 404);
-      try { await fs.criarSeNaoExiste(`${base}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, ...(variacao ? { variacao } : {}), acao: 'delta', delta: qtd, motivo: 'reposicao', por: uid, em: new Date(), resultado: res }); } catch (_) {}
+      try { await fs.criarSeNaoExiste(`${base}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`, { produtoId, ...(variacao ? { variacao } : {}), acao: 'delta', delta: qtd, motivo: 'reposicao', por: uid, em: new Date(), resultado: res }); } catch (_) {}
       await gravarLogPdv(fs, lojaId, { ...quem, acao: 'ENTRADA_ESTOQUE', autorizadoPor: autorizado, detalhes: { produtoId, variacao: variacao || null, quantidade: qtd, ficou: res } });
       return jsonResponse({ ok: true, estoque: res });
     }
