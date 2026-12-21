@@ -1871,3 +1871,16 @@ REGRAS DO FIRESTORE DOS PLANOS (da v263) — PUBLICADAS em 21/12/2026 00:22 UTC 
   - Novo: ruleset 8d78fdc7-3567-490c-b538-3fa0b6ca7189, sha256 b42b0dd3a42f058c55c966f50b51cb2ee9231dad9f976bdcff97f927d43dd549
     (lido de novo no ar: igual ao arquivo).
   - Voltar: apontar a release cloud.firestore para o ruleset fffc6d60-ad88-49cf-8595-21dacb26ff83.
+
+v265 — 21/12/2026 00:35 UTC (sessão "app pizzaria", o dono pediu "Publicar v265")
+  - App do motoboy: o quadro "Turno encerrado" (fundo amarelo-claro fixo) ficava com letra branca no modo noite e não dava para ler
+    (foto do motoboy Rodrigo, La Dolce Massa, cor #ffff00). Agora .mb-encerrado, .mb-vale-box, .mb-referencia, .mb-alerta-pino e
+    .mb-recebedor têm letra escura em qualquer modo. Só CSS (fim de css/styles.css). sw.js delivery-pro-v265.
+  - Teste novo testes/motoboy-cores/teste-tela.js (Playwright, loja amarela, claro e noite, ST=aguardando_acerto): 2/2; falhava antes.
+    cores-telas 14/14. Servidor e regras do Firestore: nada muda.
+  Antes de publicar: conferido no ar Worker 272 com sha 397a386f… = repositório (v264).
+  Publicado por PUT do script com keep_bindings, aplicando 2 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 273 (874fb912-6c9e-40e6-9ce6-9ce3850eaf78, implantação 366f5ce2-b22b-4746-a1d8-e78b7e436bb2),
+  worker.js sha 966453fa57c1fa67ce92e1e37f6703948f13342f227628352481220acd4071f9.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v265, CSS novo no site.
+  Voltar: Worker versão 272 (d903ac95-173a-49f0-93c7-07b575c07a34).
