@@ -5065,3 +5065,7 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
   .st-compara td { width: 64px; }
   .st-compara tbody th[scope="row"] { padding: 8px 8px; }
 }
+/* 🟡 Quadros de fundo claro fixo no app do motoboy (21/12/2026): no modo noite a letra herdava o branco do tema e sumia
+   em cima do amarelo ("Turno encerrado", vale, referência). Agora a letra e as cores internas são sempre escuras. */
+.mb-encerrado, .mb-vale-box, .mb-referencia, .mb-alerta-pino, .mb-recebedor { color: #1f2937; --text: #1f2937; --text-muted: #4b5563; }
+.mb-encerrado, .mb-vale-box { color: #422006; --text: #422006; --text-muted: #713f12; }
