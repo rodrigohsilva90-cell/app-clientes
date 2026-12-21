@@ -3460,13 +3460,29 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   let partes = null;
   if (c.tipo === 'caixinha') {
     const lista = (Array.isArray(dividirEntre) ? dividirEntre : []).slice(0, 30)
-      .map(x => ({ id: idPessoa(x && x.id), nome: textoLimpo(x && x.nome, 40) || 'Garçom' })).filter(x => x.id);
+      .map(x => ({ id: idPessoa(x && x.id), nome: textoLimpo(x && x.nome, 40) || 'Garçom' })).filter((x, i, arr) => x.id && arr.findIndex(y => y.id === x.id) === i);
     if (!lista.length) throw new ErroPedido('Marque os garçons que vão dividir a caixinha.');
     const cada = Math.floor(valor / lista.length);
     let resto = valor - cada * lista.length;
     partes = lista.map(x => ({ ...x, centavos: cada + (resto-- > 0 ? 1 : 0) }));
   }
-  if (pagoComo === 'dinheiro') await conferirGaveta(fs, lojaId, turnoId, valor);
+  // 💸 Vale do garçom na caixinha (21/12/2026, pedido do dono: mesma lógica do motoboy): a parte de quem deve vale paga
+  // primeiro o vale dele (até o menor dos dois); só o resto sai em dinheiro/Pix. Tudo gravado junto (conta de cada garçom).
+  const contasGarcom = [];
+  let valeCaixinha = 0;
+  if (partes) {
+    for (const x of partes) {
+      const lg = await fs.lerComVersao(`lojas/${lojaId}/equipeConta/${x.id}`).catch(() => null);
+      const deve = Math.max(0, Number(lg && lg.dados && lg.dados.valeCentavos) || 0);
+      const ab = Math.min(deve, x.centavos);
+      x.recebeCentavos = x.centavos - ab;
+      if (ab) { x.valeAbatidoCentavos = ab; x.valeDepoisCentavos = deve - ab; valeCaixinha += ab; contasGarcom.push({ x, lg, deve, ab }); }
+    }
+  }
+  // O que sai de fato (dinheiro/Pix): na caixinha, descontados os vales dos garçons
+  const sai = partes ? partes.reduce((a, x) => a + x.recebeCentavos, 0) : valor;
+  if (partes && !sai) pagoComo = 'vale';
+  if (pagoComo === 'dinheiro') await conferirGaveta(fs, lojaId, turnoId, sai);
   const pagamentoId = idAleatorio('p_');
   const agora = new Date();
   const nome = String(c.nome || 'Equipe');
@@ -3483,19 +3499,21 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
         .filter(l => l.em && String(l.em) > corte).reduce((a, l) => a + (Number(l.entregas) || 0), 0);
     } catch (err) { console.error('entregas do pagamento', err && err.message); }
   }
-  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: valor, ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldoDepois,
-    ...(devia || valeDepois ? { valeAntesCentavos: devia, valeDepoisCentavos: valeDepois } : {}), ...(valeAbatido ? { valeAbatidoCentavos: valeAbatido } : {}), ...(valeNovo ? { vale: true, valeCentavos: valeNovo, ...(vale && vale.motivo ? { motivoVale: vale.motivo } : {}) } : {}),
+  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: sai, ...(partes ? { caixinhaCentavos: valor } : {}), ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldoDepois,
+    ...(devia || valeDepois ? { valeAntesCentavos: devia, valeDepoisCentavos: valeDepois } : {}), ...(valeAbatido || valeCaixinha ? { valeAbatidoCentavos: valeAbatido + valeCaixinha } : {}), ...(valeNovo ? { vale: true, valeCentavos: valeNovo, ...(vale && vale.motivo ? { motivoVale: vale.motivo } : {}) } : {}),
     ...(soVale ? { soVale: true, ...(quita ? { quitadoComVale: true } : {}) } : {}),
     pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null, terminalId: terminalId || null,
     desdeEm: c.ultimoPagamentoEm || c.cicloDesdeEm || null, ...(partes ? { partes } : {}), ...(origem || {}) };
   const ok = await fs.gravarJuntos([
     { caminho, dados: { ...(quita ? { aPagarCentavos: 0, ultimoPagamentoEm: agora, ultimoPagamentoCentavos: valor } : { aPagarCentavos: saldoDepois, ultimoParcialEm: agora, ultimoParcialCentavos: valor }),
       ...(devia || valeDepois ? { valeCentavos: valeDepois } : {}), ...(valeNovo ? { ultimoValeEm: agora, ultimoValeCentavos: valeNovo } : {}) }, mascara: true, versao: lido.versao },
-    { caminho: `lojas/${lojaId}/equipePagamentos/${pagamentoId}`, novo: true, dados: pagamento }]);
+    { caminho: `lojas/${lojaId}/equipePagamentos/${pagamentoId}`, novo: true, dados: pagamento },
+    ...contasGarcom.map(({ x, lg, deve, ab }) => ({ caminho: `lojas/${lojaId}/equipeConta/${x.id}`, mascara: true, versao: lg.versao,
+      dados: { valeCentavos: deve - ab, ultimoValeAbatidoEm: agora, ultimoValeAbatidoCentavos: ab } }))]);
   if (!ok) throw new ErroPedido('Alguém mexeu nesta conta agora. Abra de novo e confira.', 409);
   let noCaixa = false;
   if (pagoComo === 'dinheiro') {
-    noCaixa = await lancarNoCaixa(fs, lojaId, { tipo: 'pagamento_equipe', valorCentavos: valor, descricao: `${valeNovo ? 'Vale/pagamento' : 'Pagamento'} ${NOME_TIPO_EQUIPE[c.tipo] || 'equipe'} ${nome}${partes ? ` (${partes.length} garçons)` : ''}`,
+    noCaixa = await lancarNoCaixa(fs, lojaId, { tipo: 'pagamento_equipe', valorCentavos: sai, descricao: `${valeNovo ? 'Vale/pagamento' : 'Pagamento'} ${NOME_TIPO_EQUIPE[c.tipo] || 'equipe'} ${nome}${partes ? ` (${partes.length} garçons)` : ''}`,
       por: quem, pagamentoId, pessoaId, tipoPessoa: c.tipo || null, autorizadoPor: pagamento.autorizadoPor }, turnoId);
   }
   // Motoboy quitado por inteiro: as corridas guardadas viram "pagas"
@@ -3507,7 +3525,7 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
     } catch (err) { console.error('corridas pagas', err && err.message); }
   }
   await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, terminalId, turnoId, acao: 'PAGAMENTO_EQUIPE', autorizadoPor: autorizado,
-    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: valor, pagoComo, ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}),
+    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: sai, pagoComo, ...(partes ? { caixinhaCentavos: valor, ...(valeCaixinha ? { valeGarcons: valeCaixinha } : {}) } : {}), ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}),
       ...(soVale ? { soVale: true, deveDepois: valeDepois, aPagarDepois: saldoDepois } : {}) } });
   return { pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa };
 }

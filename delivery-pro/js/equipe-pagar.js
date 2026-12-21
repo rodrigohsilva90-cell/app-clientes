@@ -105,13 +105,29 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
   }
   // Vale: só o dono autoriza (logado ou com o PIN do dono). Caixinha não recebe vale. Limite por pessoa vem da loja.
   const podeDarVale = (p) => p.tipo !== 'caixinha' && (Number(dados.limiteValeCentavos) || 0) > Math.max(0, (Number(p.valeCentavos) || 0) - (Number(p.aPagarCentavos) || 0));
+  // 💸 Guardado, vale e líquido em linhas (21/12/2026, mesma lógica do acerto do motoboy, também para o garçom)
+  function contas(p) {
+    const g = Number(p.aPagarCentavos) || 0, v = Math.max(0, Number(p.valeCentavos) || 0);
+    if (p.tipo === 'caixinha') {
+      const comVale = (dados.pessoas || []).filter(x => x.tipo === 'garcom' && x.valeCentavos > 0);
+      return comVale.length ? `<p class="ep-vale-linha">💸 ${comVale.length} garçom(ns) com vale (${formatarCentavos(comVale.reduce((a, x) => a + x.valeCentavos, 0))}): no pagamento, o vale sai da parte de cada um.</p>` : '';
+    }
+    if (!v) return '';
+    const deveDepois = Math.max(0, v - g);
+    return `<div class="ac-linhas ep-contas">
+      ${g ? `<div class="ac-linha"><span>Guardado para pagar ${p.tipo === 'motoboy' ? '(ganho)' : '(10% das mesas)'}</span><b>${formatarCentavos(g)}</b></div>` : ''}
+      <div class="ac-linha ac-linha-menos"><span>💸 Saldo do vale (deve)</span><b>− ${formatarCentavos(v)}</b></div>
+      ${g ? `<div class="ac-linha ac-linha-tot"><span>Líquido a pagar</span><b>${formatarCentavos(liquido(p))}</b></div>` : ''}
+      <p class="ep-vale-nota">${!g ? (p.tipo === 'motoboy' ? 'Sai sozinho do próximo ganho dele.' : dados.divisaoTaxa === 'caixinha' ? 'Sai sozinho da parte dele na próxima caixinha.' : 'Sai sozinho do próximo 10% dele.') : liquido(p) > 0 ? 'O vale sai no pagamento.' : `O vale cobre tudo: toque em 💸 Abater o vale${deveDepois ? ` (ficam ${formatarCentavos(deveDepois)} de vale para o próximo)` : ''}.`}</p>
+    </div>`;
+  }
   function cartao(p) {
     const desde = p.ultimoPagamentoEm ? `último pagamento ${dataCurta(p.ultimoPagamentoEm)}` : p.cicloDesdeEm ? `guardando desde ${dataCurta(p.cicloDesdeEm)}` : 'ainda não recebeu por aqui';
     const freq = `<span class="ep-freq">${p.freq ? `Paga ${esc(textoCombinado(p))}` : ''}${souDono() ? ` <button type="button" class="tm-link" data-freq="${esc(p.id)}">${p.freq ? 'mudar' : 'combinar'}</button>` : ''}</span>`;
     return `
       <div class="ep-pessoa ${venceu(p) ? 'ep-vence' : ''}">
         <div class="ep-linha1"><div><strong>${ICONE[p.tipo] || '🧑'} ${esc(p.nome)}</strong><small>${desde}</small></div><span class="ep-valor">${formatarCentavos(liquido(p))}</span></div>
-        ${p.valeCentavos > 0 ? `<p class="ep-vale-linha">💸 Saldo do vale: ${formatarCentavos(p.valeCentavos)}${p.aPagarCentavos > 0 ? ` · guardado ${formatarCentavos(p.aPagarCentavos)}${liquido(p) > 0 ? `, a pagar ${formatarCentavos(liquido(p))} (o vale sai no pagamento)` : `. O vale cobre tudo: toque em 💸 Abater o vale para quitar${p.valeCentavos > p.aPagarCentavos ? ` (sobram ${formatarCentavos(p.valeCentavos - p.aPagarCentavos)} de vale para o próximo)` : ''}.`}` : '. É descontado do próximo ganho.'}</p>` : ''}
+        ${contas(p)}
         <div class="ep-linha2">${freq}${etiqueta(p)}</div>
         <div class="ep-acoes">
           ${p.lancamentos ? `<button class="btn-outline-sm" type="button" data-detalhe="${esc(p.id)}">📋 De onde veio</button>` : ''}
@@ -157,6 +173,7 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
     const maxVale = liquido(p) + Math.max(0, (Number(dados.limiteValeCentavos) || 0) - deveDepoisDoDesconto);
     const caixinha = p.tipo === 'caixinha';
     const garcons = dados.garcons || [];
+    const valeDe = (id) => { const x = (dados.pessoas || []).find(y => y.id === id); return Math.max(0, Number(x && x.valeCentavos) || 0); };
     const m = document.createElement('div');
     m.className = 'gc-overlay';
     m.innerHTML = `
@@ -168,7 +185,7 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
         <p class="cfg-ajuda">${vale ? `Vai além do que ${esc(String(p.nome).split(/\s+/)[0])} já ganhou: fica como vale e é descontado sozinho dos próximos pagamentos. Máximo agora: <strong>${formatarCentavos(maxVale)}</strong> (limite da loja ${formatarCentavos(dados.limiteValeCentavos)} por pessoa).` : 'Pode pagar menos (um adiantamento): o resto continua guardado. Para pagar além do que ganhou, use 💸 Dar vale.'}</p>
         ${vale ? '<label>Motivo do vale (obrigatório)<input name="motivo" maxlength="120" autocomplete="off" placeholder="Ex.: adiantamento para o aluguel" /></label>' : ''}
         ${caixinha ? `<p style="margin:10px 0 4px;"><b>Quem divide a caixinha (partes iguais)</b></p>
-          ${garcons.length ? garcons.map(g => `<label class="ac-opcao"><input type="checkbox" data-g="${esc(g.id)}" data-nome="${esc(g.nome)}" checked /> <span>🧑‍🍳 ${esc(g.nome)}</span></label>`).join('') : '<p class="gc-dica">Nenhum garçom cadastrado (⚙ Salão e mesas ou ⚙ Equipe).</p>'}
+          ${garcons.length ? garcons.map(g => `<label class="ac-opcao"><input type="checkbox" data-g="${esc(g.id)}" data-nome="${esc(g.nome)}" checked /> <span>🧑‍🍳 ${esc(g.nome)}${valeDe(g.id) ? ` <small class="ep-deve">deve ${formatarCentavos(valeDe(g.id))} de vale</small>` : ''}<br/><small data-parte="${esc(g.id)}"></small></span></label>`).join('') : '<p class="gc-dica">Nenhum garçom cadastrado (⚙ Salão e mesas ou ⚙ Equipe).</p>'}
           <p class="gc-dica" data-cada></p>` : ''}
         ${!vale && p.valeCentavos > 0 ? '<p class="ep-vale-conta" data-vale-conta></p>' : ''}
         <p style="margin:10px 0 4px;"><b>Como vai pagar?</b>${p.formaPagamento ? ` <small class="ep-combinado">combinado: ${FORMAS[p.formaPagamento]}</small>` : ''}</p>
@@ -187,8 +204,18 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
     const escolhidos = () => [...m.querySelectorAll('[data-g]:checked')].map(c => ({ id: c.dataset.g, nome: c.dataset.nome }));
     const atualizarCada = () => {
       if (!caixinha) return;
-      const n = escolhidos().length, v = centavos($('[name="valor"]').value);
-      $('[data-cada]').textContent = n ? `Cada um recebe ${formatarCentavos(Math.floor(v / n))}${v % n ? ' (os centavos que sobram vão para os primeiros)' : ''}.` : 'Marque pelo menos um garçom.';
+      const esc2 = escolhidos(), n = esc2.length, v = centavos($('[name="valor"]').value);
+      m.querySelectorAll('[data-parte]').forEach(el => { el.textContent = ''; });
+      if (!n) { $('[data-cada]').textContent = 'Marque pelo menos um garçom.'; return; }
+      // Mesma divisão do servidor: partes iguais, os centavos que sobram vão para os primeiros; o vale sai da parte de quem deve
+      const cada = Math.floor(v / n); let resto = v - cada * n, sai = 0, vales = 0;
+      for (const g of esc2) {
+        const parte = cada + (resto-- > 0 ? 1 : 0), ab = Math.min(valeDe(g.id), parte);
+        sai += parte - ab; vales += ab;
+        const el = [...m.querySelectorAll('[data-parte]')].find(x => x.dataset.parte === g.id);
+        if (el) el.textContent = ab ? `Parte ${formatarCentavos(parte)} − vale ${formatarCentavos(ab)} = recebe ${formatarCentavos(parte - ab)}` : `Recebe ${formatarCentavos(parte)}`;
+      }
+      $('[data-cada]').innerHTML = vales ? `Sai de fato <b>${formatarCentavos(sai)}</b> (${formatarCentavos(vales)} de vales descontados das partes, sem dinheiro).` : `Cada um recebe ${formatarCentavos(cada)}${v % n ? ' (os centavos que sobram vão para os primeiros)' : ''}.`;
     };
     // 💸 Conta ao vivo do vale: o que sai do vale, o que fica devendo e o que continua guardado
     const atualizarVale = () => {
@@ -276,11 +303,13 @@ function recibo(x) {
   const titulo = x.tipo === 'motoboy' ? 'PAGAMENTO DE MOTOBOY' : x.tipo === 'caixinha' ? 'CAIXINHA DOS GARÇONS (10%)' : 'PAGAMENTO DE GARÇOM (10%)';
   const linha = (a, b) => `<div style="display:flex;justify-content:space-between;gap:4px;"><span>${a}</span><span>${b}</span></div>`;
   const periodo = x.desdeEm ? `Período: ${dataCurta(x.desdeEm)} a ${dataCurta(x.em)}<br/>` : '';
-  const assinaturas = x.partes ? x.partes.map(y => `${linha(esc(y.nome), reais(y.centavos))}<br/>______________________________<br/>Assinatura<br/><br/>`).join('') : `______________________________<br/>Assinatura de ${esc(x.nome)}<br/><br/>`;
+  const recebe = (y) => (y.recebeCentavos != null ? y.recebeCentavos : y.centavos);
+  const assinaturas = x.partes ? x.partes.map(y => `${linha(esc(y.nome), reais(recebe(y)))}${y.valeAbatidoCentavos ? `<small>(parte ${reais(y.centavos)}, vale descontado ${reais(y.valeAbatidoCentavos)}${y.valeDepoisCentavos ? `, ainda deve ${reais(y.valeDepoisCentavos)}` : ''})</small>` : ''}<br/>______________________________<br/>Assinatura<br/><br/>`).join('') : `______________________________<br/>Assinatura de ${esc(x.nome)}<br/><br/>`;
   const via = (nome) => `
     <div class="c"><strong>${esc(loja)}</strong><br/>RECIBO NÃO FISCAL<br/>${titulo}<br/>${esc(data)}<br/>OP: ${esc(String(x.porNome || '').split(/\s+/)[0] || '-')}</div>
     ------------------------------<br/>
     ${x.tipo === 'caixinha' ? '' : `Para: <strong>${esc(x.nome)}</strong><br/>`}${periodo}
+    ${x.caixinhaCentavos ? linha('Caixinha dividida', reais(x.caixinhaCentavos)) : ''}
     ${linha('<strong>Valor pago</strong>', `<strong>${reais(x.valorCentavos)}</strong>`)}
     ${x.valeAbatidoCentavos ? linha('Vale descontado', reais(x.valeAbatidoCentavos)) : ''}
     ${x.valeCentavos ? linha('<strong>Vale (adiantamento)</strong>', reais(x.valeCentavos)) : ''}
@@ -291,7 +320,7 @@ function recibo(x) {
     ------------------------------<br/><br/>${assinaturas}
     <div class="c">Via ${nome}</div>`;
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page { size: 58mm auto; margin: 0; } body { width: 48mm; margin: 0 auto; padding: 2mm 0; font: 11px/1.35 'Courier New', monospace; } .c { text-align: center; } .corte { border-top: 1px dashed #000; margin: 6mm 0; }</style></head><body>${via('da loja')}<div class="corte"></div>${via(x.tipo === 'motoboy' ? 'do motoboy' : 'do garçom')}</body></html>`;
-  const texto = `*${titulo}*\n${AppState.lojaDados.nome || ''}\n${data}\n\n${x.partes ? x.partes.map(y => `${y.nome}: R$ ${reais(y.centavos)}`).join('\n') : `Para: ${x.nome}`}\nTotal: R$ ${reais(x.valorCentavos)}${x.valeCentavos ? `\nVale (adiantamento): R$ ${reais(x.valeCentavos)}` : ''}${x.valeDepoisCentavos ? `\nFica devendo de vale: R$ ${reais(x.valeDepoisCentavos)}` : ''}\n${x.pagoComo === 'vale' ? `Vale descontado: R$ ${reais(x.valeAbatidoCentavos)} (sem dinheiro)` : `Pago em: ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}`}\n(recibo não fiscal)`;
+  const texto = `*${titulo}*\n${AppState.lojaDados.nome || ''}\n${data}\n\n${x.partes ? x.partes.map(y => `${y.nome}: R$ ${reais(recebe(y))}${y.valeAbatidoCentavos ? ` (vale descontado R$ ${reais(y.valeAbatidoCentavos)})` : ''}`).join('\n') : `Para: ${x.nome}`}\nTotal: R$ ${reais(x.valorCentavos)}${x.valeCentavos ? `\nVale (adiantamento): R$ ${reais(x.valeCentavos)}` : ''}${x.valeDepoisCentavos ? `\nFica devendo de vale: R$ ${reais(x.valeDepoisCentavos)}` : ''}\n${x.pagoComo === 'vale' ? `Vale descontado: R$ ${reais(x.valeAbatidoCentavos)} (sem dinheiro)` : `Pago em: ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}`}\n(recibo não fiscal)`;
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   ov.innerHTML = `
