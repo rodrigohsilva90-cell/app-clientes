@@ -22,6 +22,13 @@ globalThis.fetch = async (url, op = {}) => {
     }
     return res(200, { writeResults: body.writes.map(() => ({})) });
   }
+  if (u.endsWith(':runQuery')) {
+    const pai = decodeURIComponent(u.split('/documents/')[1].replace(':runQuery', ''));
+    const q = body.structuredQuery; const col = q.from[0].collectionId; const f = q.where.fieldFilter; const val = fromV(f.value);
+    const docs = [...DB.entries()].filter(([k, d]) => k.startsWith(pai + '/' + col + '/') && k.split('/').length === pai.split('/').length + 2 && d.fields[f.field.fieldPath] === val)
+      .slice(0, q.limit || 999).map(([k, d]) => ({ document: enc(k, d) }));
+    return res(200, docs);
+  }
   if (u.includes('/documents/')) {
     const path = decodeURIComponent(u.split('/documents/')[1].split('?')[0]);
     const d = DB.get(path);
@@ -73,5 +80,28 @@ r = await api('g:caio', { acao: 'enderecos' });
 conf('lista estranha: um por apelido, um principal', r.d.enderecos.length === 1 && r.d.enderecos[0].campos.rua === 'Rua A' && r.d.enderecos[0].principal, r.d);
 r = await api('g:ana', { acao: 'resumo', slug: 'nao-existe' });
 conf('resumo continua pedindo a loja', r.st >= 400, r);
+// 21/12/2026: conta sem endereço guardado, com pedido de entrega na loja aberta: traz o endereço do último pedido
+set('slugs/pizzaria', { lojaId: 'L1' });
+const ped = (id, dados) => set(`lojas/L1/pedidos/${id}`, { clienteUid: 'dani', tipoEntrega: 'entrega', status: 'concluido', ...dados });
+ped('p1', { criadoEm: '2026-12-10T10:00:00Z', enderecoPartes: { rua: 'Rua Velha', numero: '1', bairro: 'Centro', compl: '', cep: '', apelido: 'Casa' }, enderecoTexto: 'Rua Velha, 1 - Centro' });
+ped('p2', { criadoEm: '2026-12-20T10:00:00Z', enderecoPartes: { rua: 'Rua Casemiro de Abreu', numero: '48', bairro: 'Cruz das Almas', compl: '', cep: '08940000', apelido: '' }, enderecoTexto: 'Rua Casemiro de Abreu, 48 - Cruz das Almas', destinoCoords: { lat: -23.586, lng: -46.042 }, tipoLocal: 'casa' });
+ped('p3', { criadoEm: '2026-12-21T10:00:00Z', enderecoPartes: { rua: 'Rua da Mãe', numero: '9', bairro: 'Vila', compl: '', cep: '', apelido: 'Outro' }, enderecoTexto: 'Rua da Mãe, 9', recebedorNome: 'Mãe' });
+ped('p4', { criadoEm: '2026-12-21T11:00:00Z', tipoEntrega: 'retirada', enderecoPartes: null });
+ped('p5', { criadoEm: '2026-12-21T12:00:00Z', status: 'cancelado', enderecoPartes: { rua: 'Rua Cancelada', numero: '2', bairro: 'X', compl: '', cep: '', apelido: '' }, enderecoTexto: 'Rua Cancelada, 2' });
+r = await api('g:dani', { acao: 'enderecos' });
+conf('sem a loja: não procura nos pedidos', r.st === 200 && r.d.enderecos.length === 0 && !get('contasGoogle/dani'), r.d);
+r = await api('g:dani', { acao: 'enderecos', slug: 'pizzaria' });
+conf('com a loja: traz o do último pedido de entrega (não o de outra pessoa, nem retirada, nem cancelado)', r.st === 200 && r.d.enderecos.length === 1 && r.d.enderecos[0].campos.rua === 'Rua Casemiro de Abreu' && r.d.enderecos[0].apelido === 'Casa' && r.d.enderecos[0].principal, r.d);
+conf('pino e CEP do pedido vêm junto', r.d.enderecos[0].destino && r.d.enderecos[0].destino.lat === -23.586 && r.d.enderecos[0].campos.cep === '08940000', r.d.enderecos[0]);
+conf('fica guardado na conta, marcado como importado', get('contasGoogle/dani').enderecos.length === 1 && get('contasGoogle/dani').importouPedidos === true, get('contasGoogle/dani'));
+r = await api('g:dani', { acao: 'apagarEndereco', apelido: 'Casa' });
+r = await api('g:dani', { acao: 'enderecos', slug: 'pizzaria' });
+conf('apagou: não volta sozinho', r.st === 200 && r.d.enderecos.length === 0, r.d);
+r = await api('g:ana', { acao: 'enderecos', slug: 'pizzaria' });
+conf('conta que já tem endereço: não muda nada', r.d.enderecos.length === 2 && !get('contasGoogle/ana').importouPedidos, r.d);
+r = await api('g:edu', { acao: 'enderecos', slug: 'pizzaria' });
+conf('conta sem pedido: lista vazia e nada gravado', r.d.enderecos.length === 0 && !get('contasGoogle/edu'), r.d);
+r = await api('g:edu', { acao: 'enderecos', slug: 'loja-que-nao-existe' });
+conf('loja que não existe: não quebra', r.st === 200 && r.d.enderecos.length === 0, r);
 console.log(`${ok} de ${ok + falhas} ok`);
 process.exit(falhas ? 1 : 0);

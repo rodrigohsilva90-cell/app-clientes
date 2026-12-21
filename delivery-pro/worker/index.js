@@ -1483,7 +1483,9 @@ async function contaClienteApi(request, env) {
     const fs = await firestore(env);
     // 📍 Endereços da conta Google (20/12/2026): valem em todas as lojas e em qualquer aparelho
     if (['enderecos', 'salvarEndereco', 'apagarEndereco', 'principalEndereco'].includes(corpo.acao)) {
-      return jsonResponse(await enderecosDaConta(fs, conta.uid, corpo));
+      // A leitura pode mandar a loja aberta (slug): serve para trazer o endereço dos pedidos quando a conta não tem nenhum
+      const lojaEnd = corpo.acao === 'enderecos' && corpo.slug ? await lojaPeloSlug(fs, corpo.slug).catch(() => null) : null;
+      return jsonResponse(await enderecosDaConta(fs, conta.uid, corpo, lojaEnd));
     }
     // 🪪 Carteirinha (20/12/2026): cashback, carimbos e agendados em todas as lojas onde a conta já pediu
     if (corpo.acao === 'carteirinha') return jsonResponse({ lojas: await carteirinhaDaConta(fs, conta.uid) });
@@ -1564,7 +1566,7 @@ function limparEnderecoConta(e) {
   const texto = String(e.endereco || '').trim().slice(0, 240) || [campos.rua, campos.numero, campos.bairro].filter(Boolean).join(', ');
   return { apelido: e.apelido, campos, endereco: texto, destino: coordsValidas(d) ? d : null, principal: e.principal === true };
 }
-async function enderecosDaConta(fs, uid, corpo) {
+async function enderecosDaConta(fs, uid, corpo, lojaId = null) {
   const caminho = `contasGoogle/${uid}`;
   const doc = (await fs.ler(caminho)) || {};
   let lista = (Array.isArray(doc.enderecos) ? doc.enderecos : []).map(limparEnderecoConta).filter(Boolean);
@@ -1573,7 +1575,25 @@ async function enderecosDaConta(fs, uid, corpo) {
     const p = unicos.find(x => x.principal) || unicos[0];
     return unicos.map(x => ({ ...x, principal: x === p }));
   };
-  if (corpo.acao === 'enderecos') return { enderecos: arrumar(lista) };
+  if (corpo.acao === 'enderecos') {
+    // 21/12/2026: conta sem endereço guardado, mas com pedido de entrega nesta loja: o endereço do último pedido
+    // (que não foi para outra pessoa) entra na conta como principal. Uma vez só (importouPedidos): apagou, não volta.
+    if (!lista.length && !doc.importouPedidos && lojaId) {
+      const pedidos = (await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'clienteUid', uid, 30).catch(() => []))
+        .filter(p => p.tipoEntrega === 'entrega' && p.enderecoPartes && !p.recebedorNome && !p.anonimizadoEm && p.status !== 'cancelado')
+        .sort((a, b) => msDe(b.criadoEm) - msDe(a.criadoEm));
+      const p = pedidos[0];
+      const novo = p && limparEnderecoConta({
+        apelido: APELIDOS_END.includes(p.enderecoPartes.apelido) ? p.enderecoPartes.apelido : 'Casa',
+        campos: { ...p.enderecoPartes, tipoLocal: p.tipoLocal }, endereco: p.enderecoTexto, destino: p.destinoCoords, principal: true
+      });
+      if (novo) {
+        lista = [novo];
+        await fs.gravarJuntos([{ caminho, dados: { enderecos: lista, importouPedidos: true, atualizadoEm: new Date() } }]);
+      }
+    }
+    return { enderecos: arrumar(lista) };
+  }
   const apelido = String(corpo.apelido || (corpo.endereco && corpo.endereco.apelido) || '');
   if (!APELIDOS_END.includes(apelido)) throw new ErroPedido('Escolha Casa, Trabalho ou Outro.');
   if (corpo.acao === 'salvarEndereco') {
@@ -1590,7 +1610,7 @@ async function enderecosDaConta(fs, uid, corpo) {
     lista = lista.map(x => ({ ...x, principal: x.apelido === apelido }));
   }
   lista = arrumar(lista);
-  await fs.gravarJuntos([{ caminho, dados: { enderecos: lista, atualizadoEm: new Date() } }]);
+  await fs.gravarJuntos([{ caminho, dados: { enderecos: lista, ...(doc.importouPedidos ? { importouPedidos: true } : {}), atualizadoEm: new Date() } }]);
   return { ok: true, enderecos: lista };
 }
 

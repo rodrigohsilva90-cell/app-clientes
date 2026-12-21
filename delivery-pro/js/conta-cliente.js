@@ -279,7 +279,7 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
       <span><b>${feitos}</b><small>${feitos === 1 ? 'pedido' : 'pedidos'}</small></span>
       ${ganhoTotal ? `<span><b>${formatarCentavos(ganhoTotal)}</b><small>ganhou de volta</small></span>` : ''}
       <span><b>${esc(dataDM(pedidos[0].em || ''))}</b><small>último pedido</small></span></div>` : '';
-  let daConta = (await enderecosConta()) || [];
+  let daConta = (await enderecosConta('enderecos', { slug })) || [];
   corpo.innerHTML = `
     <div id="cc-acessos"></div>
     ${saldoHtml}

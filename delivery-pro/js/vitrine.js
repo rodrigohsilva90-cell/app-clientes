@@ -1168,7 +1168,7 @@ function desenharBeneficios(loja) {
 }
 async function carregarEnderecosDaConta(loja) {
   if (!contaAtual() || ehAparelhoDaLoja()) { enderecosDaConta = null; desenharEntregarEm(loja); return; }
-  const l = await enderecosConta();
+  const l = await enderecosConta('enderecos', { slug: AppState.slug });
   if (!contaAtual()) return;
   enderecosDaConta = l;
   desenharEntregarEm(loja);
