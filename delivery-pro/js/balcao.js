@@ -86,6 +86,8 @@ export async function iniciarBalcao(opcoes = {}) {
       souGerente = snap.exists() && (snap.data().papel || 'balcao') === 'balcao' && snap.data().gerente === true;
       foraDoLimite = snap.exists() && snap.data().foraDoLimite === true && papel !== 'dono';
       AppState.gerenteLoja = souGerente;
+      // 🔒 Saída do Modo Caixa liberada pelo gerente/dono (o servidor grava; vale 4 horas)
+      AppState.saidaCaixaAteMs = snap.exists() ? Number(snap.data().saidaCaixaLiberadaAteMs) || 0 : 0;
     } catch (_) { papel = null; erroLeitura = true; }
   }
   if (!papel) return telaSoEquipe(root, erroLeitura ? 'erro' : 'fora', opcoes.cozinha);
@@ -93,9 +95,13 @@ export async function iniciarBalcao(opcoes = {}) {
   if (!assinatura.ativa) return telaBloqueio(assinatura, papel === 'dono');
   // Conta que passou do limite de funcionários do plano
   if (foraDoLimite) return telaSoEquipe(root, 'plano', opcoes.cozinha);
-  // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 🍳 Cozinha)
+  // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 📦 Modo separador)
   // Garçom: só a tela das mesas. Dono e balcão também abrem em /garcom (ou no botão 🍽 Mesas)
   // 🎛 Recurso desligado pelo suporte (Master): cozinha e mesas mostram o aviso em vez da tela
+  // 🔒 Operador do caixa (21/12/2026): balcão sem ser gerente, com "Balcão entra direto no Modo Caixa" ligado, fica só no caixa.
+  // /cozinha e /garcom também abrem o caixa. Sair só com o PIN do gerente ou do dono (o servidor confere e trava as outras áreas).
+  const travadoCaixa = papel === 'balcao' && !souGerente && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !(Number(AppState.saidaCaixaAteMs) > Date.now());
+  if (travadoCaixa && (opcoes.cozinha || opcoes.garcom)) { opcoes = { ...opcoes, cozinha: false, garcom: false, pdv: true }; history.replaceState(null, '', `/${AppState.slug}/pdv`); }
   if ((papel === 'garcom' || opcoes.garcom) && !recursoLoja('mesas')) return telaSoEquipe(root, 'recurso-mesas');
   if ((papel === 'cozinha' || opcoes.cozinha) && !recursoLoja('kds')) return telaSoEquipe(root, 'recurso-kds', true);
   if (papel === 'garcom' || opcoes.garcom) {
@@ -153,7 +159,7 @@ export async function iniciarBalcao(opcoes = {}) {
       <div class="painel-botoes pt-grade">
         <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
         ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLoja('mesas') ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
-        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🍳</i><span>${textoLoja('Cozinha', AppState.lojaDados)}</span></a>` : ''}
+        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>📦</i><span>Modo separador</span></a>` : ''}
         <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
         ${veIndicadores ? '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>' : ''}
         <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
@@ -375,8 +381,9 @@ export async function iniciarBalcao(opcoes = {}) {
   // Quem sai do caixa para o painel fica no painel até fechar o navegador (recarregar não manda de volta).
   const chavePainel = `dp_painel_${AppState.lojaId}`;
   const lerPainel = () => { try { return sessionStorage.getItem(chavePainel) === '1'; } catch (_) { return false; } };
-  const direto = opcoes.pdv || (papel === 'balcao' && !souGerente && !foraDoLimite && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !lerPainel());
-  if (direto) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => { try { sessionStorage.setItem(chavePainel, '1'); } catch (_) {} history.replaceState(null, '', `/${AppState.slug}/painel`); } });
+  const direto = opcoes.pdv || travadoCaixa || (papel === 'balcao' && !souGerente && !foraDoLimite && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !lerPainel());
+  // Operador do caixa liberado pelo gerente: recarrega para o painel abrir já sem a trava
+  if (direto) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => { try { sessionStorage.setItem(chavePainel, '1'); } catch (_) {} if (travadoCaixa) { location.replace(`/${AppState.slug}/painel`); return; } history.replaceState(null, '', `/${AppState.slug}/painel`); } });
   document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
   document.getElementById('btn-frota').onclick = async () => {
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }
@@ -1690,7 +1697,9 @@ async function abrirEstoqueRapido() {
           <button type="button" class="es2-at es2-at-ent" data-mov="entrada"><span aria-hidden="true">➕</span><b>Entrada</b><small>Chegou mercadoria</small></button>
           <button type="button" class="es2-at es2-at-bx" data-mov="baixa"><span aria-hidden="true">➖</span><b>Baixa</b><small>Saiu sem ser venda</small></button>
         </div>
-        <p class="es2-dica">Chegou mercadoria? <strong>➕ Entrada</strong>. Estragou, quebrou ou a equipe usou? <strong>➖ Baixa</strong>. As vendas descontam sozinhas.</p>
+        <button type="button" class="btn-outline-sm es2-hist-bt" data-historico hidden>📜 Ajustes de hoje (quem, quando e por quê)</button>
+        <div data-hist class="es2-hist" hidden></div>
+        <p class="es2-dica">Em cada produto: <strong>➕ Adicionar</strong> (chegou mercadoria) ou <strong>➖ Retirar</strong> (perda, avaria, venda no balcão), com a quantidade e o motivo. As vendas do caixa e do site descontam sozinhas. O estoque nunca fica negativo.</p>
         <div data-lista class="es2-lista"><p class="gc-dica">Carregando...</p></div>
       </div>
     </div>`;
@@ -1730,8 +1739,8 @@ async function abrirEstoqueRapido() {
           <div class="es2-vars">${Object.entries(p.estoqueGrade).map(([k, q]) => `
             <div class="es2-vl es2-${situacao(q)}">
               <span class="es2-vn">${esc(k.split('|').filter(x => x !== '-').join(' · '))} <small>${q <= 0 ? 'esgotado' : q + ' un.'}</small></span>
-              <button type="button" class="es2-b es2-perda" data-perda="${esc(p.id)}" data-var="${esc(k)}" ${q <= 0 ? 'disabled' : ''} aria-label="Menos 1 (perda)">−1</button>
-              <button type="button" class="es2-b es2-mais" data-mais="${esc(p.id)}" data-var="${esc(k)}" aria-label="Mais 1">+1</button>
+              <button type="button" class="es2-b es2-perda" data-tirar="${esc(p.id)}" data-var="${esc(k)}" ${q <= 0 ? 'disabled' : ''} aria-label="Retirar">➖</button>
+              <button type="button" class="es2-b es2-mais" data-por="${esc(p.id)}" data-var="${esc(k)}" aria-label="Adicionar">➕</button>
               <button type="button" class="es2-b es2-def" data-definir="${esc(p.id)}" data-var="${esc(k)}" aria-label="Definir quantidade">✏️</button>
             </div>`).join('')}</div>
         </div>`;
@@ -1741,15 +1750,16 @@ async function abrirEstoqueRapido() {
         <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt">${qtdTexto(q)}</span></div>
         ${Number(p.estoqueDiario) > 0 ? `<div class="es2-sub">repõe ${Number(p.estoqueDiario)} todo dia</div>` : ''}
         <div class="es2-bts">
-          <button type="button" class="es2-b es2-perda" data-perda="${esc(p.id)}" ${q <= 0 ? 'disabled' : ''}>−1 perda</button>
-          <button type="button" class="es2-b es2-mais" data-mais="${esc(p.id)}">+1</button>
-          <button type="button" class="es2-b es2-def" data-definir="${esc(p.id)}">✏️ Definir</button>
+          <button type="button" class="es2-b es2-perda" data-tirar="${esc(p.id)}" ${q <= 0 ? 'disabled' : ''}>➖ Retirar</button>
+          <button type="button" class="es2-b es2-mais" data-por="${esc(p.id)}">➕ Adicionar</button>
+          <button type="button" class="es2-b es2-def" data-definir="${esc(p.id)}">✏️ Contar</button>
         </div>
       </div>`;
     }).join('');
     const comVar = (b) => (b.dataset.var ? { variacao: b.dataset.var } : {});
-    lista.querySelectorAll('[data-perda]').forEach(b => b.onclick = () => escolherMotivo(b.dataset.perda, b.dataset.var));
-    lista.querySelectorAll('[data-mais]').forEach(b => b.onclick = () => mexer({ produtoId: b.dataset.mais, delta: 1, motivo: 'reposicao', ...comVar(b) }, b));
+    // ➕/➖ em cada produto (21/12/2026): abre a quantidade e o motivo já com o produto escolhido
+    lista.querySelectorAll('[data-tirar]').forEach(b => b.onclick = () => abrirMovimento('baixa', { produtoId: b.dataset.tirar, variacao: b.dataset.var }));
+    lista.querySelectorAll('[data-por]').forEach(b => b.onclick = () => abrirMovimento('entrada', { produtoId: b.dataset.por, variacao: b.dataset.var }));
     lista.querySelectorAll('[data-definir]').forEach(b => b.onclick = () => {
       const p = produtos.find(x => x.id === b.dataset.definir);
       const atual = b.dataset.var ? Number(p.estoqueGrade[b.dataset.var]) || 0 : estoqueAtual(p, AppState.lojaDados);
@@ -1763,10 +1773,13 @@ async function abrirEstoqueRapido() {
   overlay.querySelectorAll('[data-filtro]').forEach(b => { b.onclick = () => { filtro = filtro === b.dataset.filtro ? '' : b.dataset.filtro; desenhar(); }; });
   overlay.querySelectorAll('[data-mov]').forEach(b => { b.onclick = () => abrirMovimento(b.dataset.mov); });
   // ➕ Entrada / ➖ Baixa (v234): escolhe o produto, a quantidade e (na baixa) o motivo, numa tela só
-  const MOTIVOS_BAIXA = [['quebra', '💥 Caiu, quebrou ou estragou'], ['consumo', '🍽 Consumo da equipe'], ['brinde', '🎁 Brinde ou cortesia'], ['acerto', '🔢 Contagem errada']];
+  const MOTIVOS_BAIXA = [['quebra', '💥 Perda ou avaria'], ['venda_balcao', '🧾 Venda no balcão (sem passar no caixa)'], ['consumo', '🍽 Consumo da equipe'], ['brinde', '🎁 Brinde ou cortesia'], ['acerto', '🔢 Ajuste de contagem']];
+  const MOTIVOS_ENTRADA = [['reposicao', '📦 Reposição (chegou mercadoria)'], ['acerto', '🔢 Ajuste de contagem']];
+  const NOME_MOTIVO = Object.fromEntries([...MOTIVOS_BAIXA, ...MOTIVOS_ENTRADA].map(([m, t]) => [m, t.replace(/^\S+\s/, '')]));
   const nomeVar = (k) => k.split('|').filter(x => x !== '-').join(' · ');
-  function abrirMovimento(tipo) {
+  function abrirMovimento(tipo, pre = null) {
     const entrada = tipo === 'entrada';
+    const motivos = entrada ? MOTIVOS_ENTRADA : MOTIVOS_BAIXA;
     const caixa = document.createElement('div');
     caixa.className = 'gc-overlay';
     caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
@@ -1782,8 +1795,8 @@ async function abrirEstoqueRapido() {
           <input type="number" inputmode="numeric" min="1" max="1000" step="1" value="1" data-mqtd />
           <button type="button" class="es2-b" data-mmais aria-label="Mais">+</button>
         </div>
-        ${entrada ? '' : `<label class="es2-mov-l">O que aconteceu?</label>
-          <div class="es2-mov-mot">${MOTIVOS_BAIXA.map(([m, t], i) => `<label><input type="radio" name="es2-mot" value="${m}" ${i === 0 ? 'checked' : ''}/> ${t}</label>`).join('')}</div>`}
+        <label class="es2-mov-l">${entrada ? 'Motivo' : 'O que aconteceu?'}</label>
+          <div class="es2-mov-mot">${motivos.map(([m, t], i) => `<label><input type="radio" name="es2-mot" value="${m}" ${i === 0 ? 'checked' : ''}/> ${t}</label>`).join('')}</div>
         <p class="es2-mov-efeito" data-mefeito></p>
         <button type="button" class="btn-primary es2-mov-ok" data-mok>${entrada ? '➕ Dar entrada' : '➖ Dar baixa'}</button>
       </div></div>`;
@@ -1832,7 +1845,7 @@ async function abrirEstoqueRapido() {
     ok.onclick = async () => {
       const p = prod(), q = qtd();
       if (!p || ok.disabled) return;
-      const motivo = entrada ? 'reposicao' : (caixa.querySelector('input[name="es2-mot"]:checked')?.value || 'quebra');
+      const motivo = caixa.querySelector('input[name="es2-mot"]:checked')?.value || (entrada ? 'reposicao' : 'quebra');
       ok.disabled = true; ok.textContent = 'Salvando...';
       try {
         const d = await apiEstoque({ produtoId: p.id, delta: entrada ? q : -q, motivo, ...(usaGrade(p) ? { variacao: selV.value } : {}) });
@@ -1842,8 +1855,27 @@ async function abrirEstoqueRapido() {
       await carregar();
     };
     listar();
-    setTimeout(() => (busca || campoQ).focus(), 50);
+    // Veio do ➕/➖ do produto: já vem escolhido (e a variação, se tiver)
+    if (pre && pre.produtoId && produtos.some(x => x.id === pre.produtoId)) {
+      selP.value = pre.produtoId; variacoes();
+      if (pre.variacao && prod() && usaGrade(prod()) && pre.variacao in prod().estoqueGrade) { selV.value = pre.variacao; conta(); }
+      setTimeout(() => { campoQ.focus(); campoQ.select(); }, 50);
+    } else setTimeout(() => (busca || campoQ).focus(), 50);
   }
+  // 📜 Ajustes de hoje: quem tirou ou pôs, quanto, por quê e a hora (o servidor grava em cada ajuste)
+  const btHist = overlay.querySelector('[data-historico]'), boxHist = overlay.querySelector('[data-hist]');
+  btHist.onclick = async () => {
+    if (!boxHist.hidden) { boxHist.hidden = true; return; }
+    boxHist.hidden = false; boxHist.innerHTML = '<p class="gc-dica">Carregando...</p>';
+    try {
+      const { ajustes } = await apiEstoque({ acao: 'ajustes' });
+      boxHist.innerHTML = ajustes.length ? ajustes.map(a => {
+        const q = a.acao === 'definir' ? `contou ${a.valor} un.` : `${a.delta > 0 ? '➕' : '➖'} ${Math.abs(a.delta)} un.`;
+        const h = a.em ? new Date(a.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+        return `<div class="mb-bag-linha"><span>${esc(h)} · ${esc(a.nome)}${a.variacao ? ` (${esc(nomeVar(a.variacao))})` : ''} · ${esc(NOME_MOTIVO[a.motivo] || a.motivo || '')}${a.porNome ? ` · ${esc(String(a.porNome).split(/\s+/)[0])}` : ''}${a.antes != null && a.depois != null ? ` <small>(${a.antes} → ${a.depois})</small>` : ''}</span><b>${q}</b></div>`;
+      }).join('') : '<p class="gc-dica">Nenhum ajuste hoje.</p>';
+    } catch (err) { boxHist.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+  };
   campoBusca.oninput = desenhar;
   async function carregar() {
     try {
@@ -1853,25 +1885,9 @@ async function abrirEstoqueRapido() {
     if (!produtos.length) { lista.innerHTML = '<p class="gc-dica">Nenhum produto com controle de estoque. Ligue em ⚙ Configurações → Produtos e preços → produto → "Controlar estoque".</p>'; return; }
     overlay.querySelector('[data-resumo]').hidden = false;
     overlay.querySelector('[data-atalhos]').hidden = false;
+    btHist.hidden = false;
     campoBusca.hidden = produtos.length < 6;
     desenhar();
-  }
-  function escolherMotivo(produtoId, variacao) {
-    const p = produtos.find(x => x.id === produtoId);
-    const caixa = document.createElement('div');
-    caixa.className = 'gc-overlay';
-    const motivos = [['quebra', '💥', 'Caiu, quebrou ou estragou', 'vermelho'], ['consumo', '🍽', 'Consumo da equipe', 'laranja'], ['brinde', '🎁', 'Brinde ou cortesia', 'rosa'], ['acerto', '🔢', 'Contagem errada', 'azul']];
-    caixa.innerHTML = `<div class="card gc-form cfg-janela es2-motivo">
-      ${cabecalhoCfg('➖', esc(`−1 ${p.nome}${variacao ? ` (${variacao.split('|').filter(x => x !== '-').join(' · ')})` : ''}`), 'O que aconteceu?')}
-      <div class="cfg-rolagem cfg2-rolagem">
-        <div class="cfg2-lista">
-          ${motivos.map(([m, ic, nome, cor]) => `<button type="button" class="cfg-item cfg2-item es2-m-${cor}" data-m="${m}"><span class="cfg2-q" aria-hidden="true">${ic}</span><span class="cfg2-t"><strong>${nome}</strong></span><span class="cfg2-chev" aria-hidden="true">›</span></button>`).join('')}
-        </div>
-      </div></div>`;
-    document.body.appendChild(caixa);
-    caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => caixa.remove(); });
-    caixa.onclick = (e) => { if (e.target === caixa) caixa.remove(); };
-    caixa.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { caixa.remove(); mexer({ produtoId, delta: -1, motivo: b.dataset.m, ...(variacao ? { variacao } : {}) }); });
   }
   async function mexer(corpo, botao) {
     if (botao) botao.disabled = true;
@@ -2341,9 +2357,9 @@ async function cancelarAceito(p) {
 
 // Painel e cozinha são só da equipe: sem login (ou com uma conta de fora), mostra a porta de entrada
 function telaSoEquipe(root, motivo, cozinha) {
-  const area = cozinha ? textoLoja('Cozinha', AppState.lojaDados) : motivo === 'recurso-mesas' ? 'Mesas' : 'Painel da loja';
+  const area = cozinha ? 'Modo separador' : motivo === 'recurso-mesas' ? 'Mesas' : 'Painel da loja';
   const msg = motivo === 'recurso-kds' || motivo === 'recurso-mesas'
-    ? `${motivo === 'recurso-kds' ? 'A tela da cozinha' : 'As mesas e o app do garçom'} não ${motivo === 'recurso-kds' ? 'está liberada' : 'estão liberados'} para a <strong>${esc(AppState.lojaDados.nome)}</strong>. Fale com o suporte para liberar.`
+    ? `${motivo === 'recurso-kds' ? 'O Modo separador' : 'As mesas e o app do garçom'} não ${motivo === 'recurso-kds' ? 'está liberado' : 'estão liberados'} para a <strong>${esc(AppState.lojaDados.nome)}</strong>. Fale com o suporte para liberar.`
     : motivo === 'login'
     ? `Esta é a área da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Entre com o e-mail e a senha que o dono cadastrou para você.`
     : motivo === 'plano'

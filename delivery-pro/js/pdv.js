@@ -66,6 +66,13 @@ const reais = (c) => formatarCentavos(c);
 const ehDono = () => ctx && ctx.papel === 'dono';
 // 🔒 Abrir e fechar o caixa é só do operador do caixa (pedido do dono, 20/12/2026): dono e gerente não abrem nem fecham
 const soOperadorAbre = () => Boolean(ctx && (ctx.papel === 'dono' || AppState.gerenteLoja === true));
+// 🔒 Operador do caixa (21/12/2026): balcão sem ser gerente, com "Balcão entra direto no Modo Caixa" ligado. Não tem "Sair do Modo
+// Caixa": só sai com o PIN do gerente ou do dono (o servidor grava a liberação por 4 horas e trava as outras áreas sem ela).
+const travadoNoCaixa = () => Boolean(ctx && ctx.papel === 'balcao' && AppState.gerenteLoja !== true && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false
+  && !(Number(AppState.saidaCaixaAteMs) > Date.now()));
+const botaoSairPortao = (comTrocar = true) => (travadoNoCaixa()
+  ? `${comTrocar ? '<button type="button" class="btn-outline-sm pdv-largo" data-trocar>👥 Trocar operador</button>' : ''}<button type="button" class="pdv-link" data-sair-portao>🔐 Gerente ou dono: liberar a saída do caixa</button>`
+  : '<button type="button" class="btn-outline-sm pdv-largo" data-sair-portao>✕ Sair do Modo Caixa</button>');
 const MSG_SO_CAIXA = 'O caixa está fechado. Abrir e fechar o caixa é só do operador do caixa (entre com a conta do balcão).';
 const filaChave = () => `pdv_fila_offline_${AppState.lojaId}`;
 // Fila de vendas sem internet: fica no IndexedDB do aparelho (cabe muito mais que o localStorage), com cópia na memória.
@@ -429,9 +436,40 @@ function enviarTrocoMotoboy() {
 // Sair do Modo Caixa: funcionário precisa do PIN do supervisor; o dono só confirma
 async function sair() {
   if (venda.itens.length && !(await descartarVenda('Sair do caixa? A venda em andamento será descartada.'))) return;
-  if (quiosqueAtivo() && !ehDono() && !(await pedirSupervisor('sair do Modo Caixa'))) return;
+  if (travadoNoCaixa()) { if (!(await liberarSaidaCaixa())) return; }
+  else if (quiosqueAtivo() && !ehDono() && !(await pedirSupervisor('sair do Modo Caixa'))) return;
   desligarQuiosque();
   fecharPdv();
+}
+
+// 🔐 Saída do caixa do operador: o gerente ou o dono digita o PIN; o servidor confere e libera as outras telas por 4 horas
+function liberarSaidaCaixa() {
+  return new Promise((resolver) => {
+    const m = abrirModal(`
+      <form class="pdv-pin" novalidate>
+        <h3>🔐 Liberar a saída do caixa</h3>
+        <p class="gc-dica">O operador do caixa só usa o Modo Caixa. Para sair para o painel, o gerente ou o dono digita o PIN dele. A liberação vale 4 horas e fica na auditoria.</p>
+        <input data-pin type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" placeholder="••••" aria-label="PIN do gerente ou do dono" />
+        <p class="pdv-erro" data-erro></p>
+        <button class="btn-primary" type="submit">Liberar a saída</button>
+      </form>`, () => resolver(false));
+    const inp = m.el.querySelector('[data-pin]');
+    inp.focus();
+    m.el.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = m.el.querySelector('button[type="submit"]');
+      if (!/^\d{4,6}$/.test(inp.value.trim())) { m.el.querySelector('[data-erro]').textContent = 'Digite o PIN do gerente ou do dono.'; return; }
+      btn.disabled = true;
+      try {
+        const d = await apiPdv({ acao: 'liberarSaidaCaixa', pin: inp.value.trim() });
+        AppState.saidaCaixaAteMs = Number(d.ateMs) || Date.now() + 4 * 3600000;
+        m.fechar(true); resolver(true);
+      } catch (err) {
+        m.el.querySelector('[data-erro]').textContent = err instanceof TypeError ? 'Sem internet: o PIN precisa ser conferido online.' : err.message;
+        inp.value = ''; inp.focus(); btn.disabled = false;
+      }
+    };
+  });
 }
 
 // Descartar a venda inteira conta como cancelamento de itens (com PIN, se o caixa exigir)
@@ -503,7 +541,8 @@ function renderTurno() {
     if (soOperadorAbre()) { $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa'; }
     else { $('[data-sair]').innerHTML = '🔒 <span>Fechar turno</span>'; $('[data-sair]').title = 'Fechar o turno do caixa'; }
   } else {
-    $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa';
+    if (travadoNoCaixa()) { $('[data-sair]').innerHTML = '🔐 <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa: o gerente ou o dono libera com o PIN'; }
+    else { $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa'; }
     $('[data-turno]').hidden = soOperadorAbre();
     el.textContent = '● Caixa fechado';
     el.classList.add('fechado');
@@ -2225,14 +2264,14 @@ function mostrarPortao() {
       <div class="pdv-ok-icone">🔒</div>
       <h3>${esc(nomeCurto(terminal))} está fechado</h3>
       <p class="gc-dica">Abrir e fechar o caixa é só do operador do caixa. Peça para quem está no balcão entrar com a conta dele e abrir o turno. Você acompanha tudo no 📈 Fluxo de caixa do painel.</p>
-      <button type="button" class="btn-outline-sm pdv-largo" data-sair-portao>✕ Sair do Modo Caixa</button>
+      ${botaoSairPortao()}
     </div>` : outro ? `
     <div class="pdv-portao">
       <div class="pdv-ok-icone">🔒</div>
       <h3>${esc(nomeCurto(terminal))} está em uso</h3>
       <p class="gc-dica">Este caixa está com o turno de <strong>${esc(String(outro).split(/\s+/)[0])}</strong> aberto. Só essa pessoa vende aqui até fechar o turno. Cada caixa tem a sua gaveta e o seu fechamento.</p>
       <button type="button" class="btn-outline-sm pdv-largo" data-trocar>👥 Trocar operador</button>
-      <button type="button" class="btn-outline-sm pdv-largo" data-sair-portao>✕ Sair do Modo Caixa</button>
+      ${botaoSairPortao(false)}
     </div>` : `
     <form class="pdv-portao" novalidate>
       <div class="pdv-ok-icone">🔐</div>
@@ -2243,7 +2282,7 @@ function mostrarPortao() {
       ${pedePin ? '<label>Seu PIN<input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="pin-campo" placeholder="••••" /></label>' : '<p class="gc-dica">Crie o seu PIN rápido na janela ao lado para continuar.</p>'}
       <p class="pdv-erro" data-erro></p>
       <button class="pdv-finalizar" type="submit">🔓 ABRIR TURNO</button>
-      <button type="button" class="btn-outline-sm pdv-largo" data-sair-portao>✕ Sair do Modo Caixa</button>
+      ${botaoSairPortao()}
     </form>`, null, 'pdv-modal-trava pdv-modal-portao', { fixo: true });
   m.chave = chave;
   portao = m;

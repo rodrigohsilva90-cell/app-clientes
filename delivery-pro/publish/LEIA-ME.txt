@@ -1901,3 +1901,52 @@ v266 — 21/12/2026 ~00:55 UTC (sessão "app pizzaria", o dono pediu "Publicar v
   worker.js sha 9e29ddfd351dce6f7685d59824e57c5398e56ab90d805da84c7ea8a4f3143b97.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v266.
   Voltar: Worker versão 273 (874fb912-6c9e-40e6-9ce6-9ce3850eaf78).
+
+v267 — 21/12/2026 08:49 UTC (Claude Duet, ramo claude/cinco-ajustes-265; o dono pediu "Publicar")
+  - Vale no acerto: botão "💸 Abater o vale" (pagamento de R$ 0 com pagoComo 'vale', sem gaveta e sem lançamento no caixa;
+    sobra de vale fica para o próximo pagamento); no acerto do motoboy que deve vale, "Abater o vale agora" já marcado.
+  - Caixa travado: operador do caixa (balcão sem gerente) não sai do Modo Caixa sem o PIN do gerente ou do dono (4 h);
+    servidor dá 403 nas rotas de gestão do /api/pdv, /api/estoque (menos venda e devolver) e /api/carrinhos.
+  - Equipe da loja: o dono toca no nome e vê e-mail/senha protegida, define nova senha ou zera o PIN (não Google, não outra loja).
+  - Estoque de hoje: ➖ Retirar, ➕ Adicionar, ✏️ Contar com quantidade e motivo; nunca negativo (409); "📜 Ajustes de hoje".
+  - "Modo Cozinha" virou "Modo separador" nos textos; atalho no topo de Produtos e preços. Rotas e ids iguais.
+  - Juntado com a v266 (publicada 08:22 UTC pela sessão app pizzaria); conflito só no fim do css/styles.css.
+  - Testes: vale-abater 20/20, caixa-travado 36/36 + tela 12/12, senhas-equipe 16/16, estoque-ajuste 12/12, modo-separador 7/7,
+    equipe-vale tela 22/22, caixa-acerto tela 28/28; servidores antigos e telas jsdom iguais à v266. Sem Playwright (sem Chromium).
+    Regras do Firestore: nada muda. sw.js delivery-pro-v267.
+  Antes de publicar: conferido no ar Worker 274 com sha 9e29ddfd… = repositório (v266).
+  Publicado por PUT do script com keep_bindings, aplicando 98 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 275 (a7bb8ca3-b84a-4336-9245-0810148dd67c), worker.js sha 1aba58667506118d77f1d89b117bf2215d221c895169c606dd5a61aa49b61d22.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v267 dentro do script.
+  Voltar: Worker versão 274 (b65d2b73-3806-47d7-8c5e-667fc96ec245).
+
+v268 — 21/12/2026 09:09 UTC (Claude Duet, ramo claude/acerto-motoboy-268; o dono pediu "Publicar")
+  - Tela de acerto do motoboy reorganizada (o dono achou as informações confusas e misturadas). Só tela: js/repasse.js e o fim
+    do css/styles.css. Servidor e regras do Firestore: nada muda.
+  - Cartão do motoboy em 2 seções: "Acerto do turno" (devolve no caixa e ganho, com de onde vem cada número) e "Já acertado,
+    falta pagar" (guardado, saldo do vale, líquido e o botão Pagar agora / Abater o vale).
+  - Janela "Acerto de X" em 3 partes numeradas: 1 dinheiro que ele entrega no caixa, 2 ganho dele e como pagar (opções sempre
+    à vista, vale junto), 3 como a gaveta fica (entra, sai, fica) e em qual caixa.
+  - Testes: caixa-acerto/teste-tela 37/37 (9 novos), equipe-vale/teste-tela 22/22, motoboy-quinzena/teste-dia-digitado 8/8.
+    sw.js delivery-pro-v268.
+  Antes de publicar: conferido no ar Worker 275 com sha 1aba5866… = repositório (v267).
+  Publicado por PUT do script com keep_bindings, aplicando 23 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 276 (e5afc6a3-47b0-47a2-94e0-598a1965d06d, implantação d48f2ff5-27ea-427f-8c7f-7498d2744bb9),
+  worker.js sha d41b4e2b3679501df29882fa76052c7668b422ec6b8536c0c4eb6768489ad7fc.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v268 dentro do script.
+  Voltar: Worker versão 275 (a7bb8ca3-b84a-4336-9245-0810148dd67c).
+
+v269 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono pediu "Publicar v267", número já usado pela outra sessão)
+  - Finalizar pedido: o endereço principal da conta Google entra mesmo quando os endereços chegam depois de o cliente
+    abrir o carrinho (antes ficava vazio até o próximo pedido; o dono viu nome e WhatsApp, mas não o endereço).
+    Entra quando a rua está vazia, uma vez por pedido; o que a pessoa já digitou fica. Só js/vitrine.js.
+    Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v269.
+  - Juntado com a v268 no ar (Worker 276) antes de publicar; diferença para o ar só js/vitrine.js e sw.js.
+  - Testes: endereco-conta/teste-checkout.js (Playwright, novo) 10/10 (código antigo 7/10), endereco-conta/teste-tela 16/16,
+    beneficios-conta/teste-tela 19/19, cashback-sem-somar/teste-conta-tela 11/11; build importa.
+  Antes de publicar: conferido no ar Worker 276 com sha d41b4e2b… = repositório (v268).
+  Publicado por PUT do script com keep_bindings, aplicando 5 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 277 (64749e39-7c54-4348-9adf-a757efb5f77d, implantação e9906553-e4e8-4be3-a779-5cab912a9dd4),
+  worker.js sha e667fd999a0a0aca83e398877d1320051b90805aa23b9ced624a6326f4d9beaf.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *.
+  Voltar: Worker versão 276 (e5afc6a3-47b0-47a2-94e0-598a1965d06d).

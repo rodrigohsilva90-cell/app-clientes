@@ -2657,8 +2657,18 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
   if (eu.foraDoLimite === true && papel !== 'dono') throw new ErroPedido(MSG_LIMITE, 403);
-  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0, suporte: eu.suporte === true };
+  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0, suporte: eu.suporte === true,
+    saidaCaixaAteMs: Number(eu.saidaCaixaLiberadaAteMs) || 0 };
 }
+// 🔒 Operador do caixa (pedido do dono, 21/12/2026): balcão que não é gerente, com "Balcão entra direto no Modo Caixa" ligado
+// (padrão), só usa o fluxo do caixa. Relatórios, configurações, gestão, estoque manual e carrinhos abandonados voltam 403,
+// mesmo chamando o servidor direto. O gerente ou o dono liberam a saída com o PIN (/api/pdv liberarSaidaCaixa): vale 4 horas.
+const MSG_SO_CAIXA = '🔒 Operador do caixa: esta área é do gerente ou do dono. Peça para o gerente liberar a saída do Modo Caixa.';
+const SAIDA_CAIXA_HORAS = 4;
+function travadoNoCaixa(ctx, loja) {
+  return Boolean(ctx && ctx.papel === 'balcao' && !ctx.gerente && (!loja || loja.balcaoAbreNoCaixa !== false) && !(Number(ctx.saidaCaixaAteMs) > Date.now()));
+}
+function exigirForaDoCaixa(ctx, loja) { if (travadoNoCaixa(ctx, loja)) throw new ErroPedido(MSG_SO_CAIXA, 403); }
 // 🆘 Suporte remoto: coisas que o suporte NÃO faz, mesmo entrando como dono (equipe, Pix, assinatura, termos, PIN)
 const MSG_SUPORTE_BLOQUEADO = '🔒 O suporte não pode fazer isso. Só o dono da loja.';
 function semSuporte(ctx) { if (ctx && ctx.suporte) throw new ErroPedido(MSG_SUPORTE_BLOQUEADO, 403); return ctx; }
@@ -3169,7 +3179,7 @@ async function turnoMotoboy(request, env) {
     // O que ele já recebeu: acertos antigos (o ganho saía junto) + pagamentos da equipe (modelo novo)
     const recebidos = [
       ...meus.filter(a => a.confirmadoEm && !a.prestacao).map(a => ({ em: a.confirmadoEm, receberCentavos: Number(a.receberCentavos) || 0, entregas: Number(a.entregas) || 0, forma: a.pagoComo || null })),
-      ...pagos.map(x => ({ em: x.em, receberCentavos: Number(x.valorCentavos) || 0, entregas: Number(x.entregas) || 0, forma: x.pagoComo || null }))
+      ...pagos.map(x => ({ em: x.em, receberCentavos: Number(x.valorCentavos) || 0, entregas: Number(x.entregas) || 0, forma: x.pagoComo || null, ...(x.valeAbatidoCentavos ? { valeAbatidoCentavos: Number(x.valeAbatidoCentavos) || 0 } : {}) }))
     ].filter(x => x.em).sort((a, b) => String(b.em).localeCompare(String(a.em)));
     const doMes = recebidos.filter(a => diaDaLoja(loja, new Date(a.em)).slice(0, 7) === mes);
     ext = { ...ext, recebidoMesCentavos: doMes.reduce((a, x) => a + x.receberCentavos, 0), acertosMes: doMes.length, chavePix: entregador.chavePix || null,
@@ -3410,7 +3420,10 @@ async function exigirDonoParaVale(fs, lojaId, uid, papel, pin, extra = {}) {
 
 // Paga (no todo ou em parte) o que a pessoa tem em "A pagar". Grava o pagamento e, se for em dinheiro, a saída na gaveta.
 // Vale que a pessoa deve é descontado primeiro. `vale` (o dono autorizou) deixa pagar além do que ela ganhou, até o limite da loja.
-async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turnoId, terminalId, quem, nomeQuem, autorizado, dividirEntre, origem, vale = null, loja = null }) {
+// 💸 soVale (21/12/2026, pedido do dono): "Abater o vale" sem pagar nada. O que ela ganhou quita o vale que ela deve
+// (até o menor dos dois), sem dinheiro nem Pix e sem lançamento na gaveta. Sobra de vale continua para o próximo pagamento;
+// sobra de ganho continua em "A pagar" (paga depois do jeito normal).
+async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turnoId, terminalId, quem, nomeQuem, autorizado, dividirEntre, origem, vale = null, loja = null, soVale = false }) {
   const caminho = `lojas/${lojaId}/equipeConta/${pessoaId}`;
   let lido = await fs.lerComVersao(caminho);
   if (!lido && vale && vale.nova) {
@@ -3423,8 +3436,14 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   const saldo = Number(c.aPagarCentavos) || 0;
   const devia = Math.max(0, Number(c.valeCentavos) || 0);
   const liquido = Math.max(0, saldo - devia);
-  const valor = valorCentavos == null ? liquido : Math.round(Number(valorCentavos));
-  if (!Number.isInteger(valor) || valor < 1) throw new ErroPedido(devia && !liquido && valorCentavos == null ? `Nada a pagar: o vale de ${brl(devia)} ainda está sendo descontado.` : 'Valor inválido.');
+  if (soVale) {
+    if (!devia) throw new ErroPedido('Esta pessoa não deve vale.', 409);
+    if (!saldo) throw new ErroPedido(`Nada guardado para abater: o vale de ${brl(devia)} continua para o próximo pagamento.`, 409);
+    if (c.tipo === 'caixinha') throw new ErroPedido('A caixinha dos garçons não tem vale.', 409);
+    pagoComo = 'vale';
+  }
+  const valor = soVale ? 0 : valorCentavos == null ? liquido : Math.round(Number(valorCentavos));
+  if (!soVale && (!Number.isInteger(valor) || valor < 1)) throw new ErroPedido(devia && !liquido && valorCentavos == null ? `Nada a pagar em dinheiro: o vale de ${brl(devia)} cobre tudo o que está guardado. Use 💸 Abater o vale.` : 'Valor inválido.');
   // O vale que ela deve sai primeiro do que ela ganhou; pagar além do que sobra é vale novo (precisa do dono)
   const valeAbatido = Math.min(devia, saldo);
   const valeNovo = Math.max(0, valor - liquido);
@@ -3466,6 +3485,7 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   }
   const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: valor, ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldoDepois,
     ...(devia || valeDepois ? { valeAntesCentavos: devia, valeDepoisCentavos: valeDepois } : {}), ...(valeAbatido ? { valeAbatidoCentavos: valeAbatido } : {}), ...(valeNovo ? { vale: true, valeCentavos: valeNovo, ...(vale && vale.motivo ? { motivoVale: vale.motivo } : {}) } : {}),
+    ...(soVale ? { soVale: true, ...(quita ? { quitadoComVale: true } : {}) } : {}),
     pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null, terminalId: terminalId || null,
     desdeEm: c.ultimoPagamentoEm || c.cicloDesdeEm || null, ...(partes ? { partes } : {}), ...(origem || {}) };
   const ok = await fs.gravarJuntos([
@@ -3487,7 +3507,8 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
     } catch (err) { console.error('corridas pagas', err && err.message); }
   }
   await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, terminalId, turnoId, acao: 'PAGAMENTO_EQUIPE', autorizadoPor: autorizado,
-    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: valor, pagoComo, ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}) } });
+    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: valor, pagoComo, ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}),
+      ...(soVale ? { soVale: true, deveDepois: valeDepois, aPagarDepois: saldoDepois } : {}) } });
   return { pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa };
 }
 
@@ -3650,6 +3671,15 @@ async function acertosMotoboy(request, env) {
       if ('chavePix' in corpo) extra.chavePixCombinada = textoLimpo(corpo.chavePix, 80) || null;
       await fs.incrementar(`lojas/${lojaId}/equipeConta/${id}`, {}, { freq, nome: textoLimpo(corpo.nome, 40) || 'Equipe', tipo, ...extra });
       return jsonResponse({ ok: true });
+    }
+    // 💸 Abater o vale (21/12/2026): o ganho guardado quita o vale, sem dinheiro nem Pix. Supervisor (dono, PIN do dono ou do gerente).
+    if (corpo.acao === 'equipeAbaterVale') {
+      const id = idPessoa(corpo.pessoaId);
+      if (!id) throw new ErroPedido('Pessoa inválida.');
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'abater o vale da equipe', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const r = await pagarEquipe(fs, lojaId, { pessoaId: id, valorCentavos: 0, pagoComo: 'vale', turnoId: null, terminalId: TERMINAL_OK.test(String(corpo.terminalId || '')) ? String(corpo.terminalId) : null,
+        quem, nomeQuem, autorizado, soVale: true, loja });
+      return jsonResponse({ ok: true, ...r });
     }
     if (corpo.acao === 'equipePagar') {
       const id = idPessoa(corpo.pessoaId);
@@ -3974,7 +4004,16 @@ async function acertosMotoboy(request, env) {
       await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId, turnoId, acao: 'QUITACAO_MOTOBOY', autorizadoPor: autorizado,
         detalhes: { acertoId, nome, motoboyId: uid, entregas: ext.entregas, ocorrencias: ext.ocorrencias || 0, valorCentavos: ext.receberCentavos, pagoComo, periodo, naGavetaCentavos: naGaveta, incluiuAntigas: incluirAntigas,
           caixaNome: cxInfo ? cxInfo.nome : null, ...(escolhaMb && escolhaMb.turnoId !== turnoId ? { caixaEscolhidoMotoboy: escolhaMb.nome || escolhaMb.turnoId } : {}) } }).catch(() => {});
-      return jsonResponse({ ok: true, acertoId, noCaixa: noCaixa || (!movsProntos.length && Boolean(turnoId)), resumo: { ...resumo, confirmadoEm: agora.toISOString() } });
+      // 💸 Abater o vale junto com o acerto (21/12/2026): o ganho acabou de ir para "A pagar"; quita o vale que ele deve, sem dinheiro.
+      // Se der errado, o acerto continua valendo e o vale pode ser abatido depois em 💰 Equipe: a pagar.
+      let valeAcerto = null;
+      if (corpo.abaterVale === true && prestacao && pagoComo === 'a_pagar' && ext.receberCentavos > 0) {
+        try {
+          const rv = await pagarEquipe(fs, lojaId, { pessoaId: uid, valorCentavos: 0, pagoComo: 'vale', turnoId: null, terminalId: terminalId || null, quem, nomeQuem, autorizado, soVale: true, loja, origem: { acertoId } });
+          valeAcerto = { abatidoCentavos: rv.pagamento.valeAbatidoCentavos || 0, valeDepoisCentavos: rv.pagamento.valeDepoisCentavos || 0, aPagarDepoisCentavos: rv.pagamento.saldoDepoisCentavos || 0 };
+        } catch (err) { valeAcerto = { erro: err instanceof ErroPedido ? err.message : 'Não deu para abater o vale agora. Abata em 💰 Equipe: a pagar.' }; }
+      }
+      return jsonResponse({ ok: true, acertoId, noCaixa: noCaixa || (!movsProntos.length && Boolean(turnoId)), resumo: { ...resumo, confirmadoEm: agora.toISOString() }, ...(valeAcerto ? { vale: valeAcerto } : {}) });
     }
     // 🕰 Corridas com mais de 45 dias sem acerto que a loja já pagou fora do app: ficam marcadas como pagas (com PIN), sem mexer no caixa
     if (corpo.acao === 'antigasPagasFora') {
@@ -4206,8 +4245,12 @@ async function ajustarEstoque(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs, uid } = ctxEq;
+    const porNome = textoLimpo(ctxEq.nome, 60) || null;
     const loja = await fs.ler(`lojas/${lojaId}`);
+    // 🔒 Operador do caixa: só a baixa da venda e a devolução do cancelado (o resto é o "Estoque de hoje" do painel)
+    if (corpo.acao !== 'venda' && corpo.acao !== 'devolver') exigirForaDoCaixa(ctxEq, loja);
     if (corpo.acao === 'venda') {
       const limparSel = (sel) => Object.fromEntries(Object.entries(sel && typeof sel === 'object' ? sel : {}).slice(0, 20).map(([k, v]) => [k, (Array.isArray(v) ? v : []).slice(0, 20).map(n => Math.round(Number(n))).filter(n => Number.isInteger(n) && n >= 0)]));
       const brutos = Array.isArray(corpo.itens) ? corpo.itens : [];
@@ -4244,37 +4287,60 @@ async function ajustarEstoque(request, env) {
       if (!/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
       return jsonResponse({ ok: true, ...(await devolverPedidoCancelado(fs, lojaId, loja, pedidoId)) });
     }
+    // 📜 Ajustes de hoje (21/12/2026): quem tirou ou pôs, quanto, por quê e quando (Estoque de hoje)
+    if (corpo.acao === 'ajustes') {
+      const inicio = instanteNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', diaDaLoja(loja), 0);
+      const [lista, cardapio, equipe] = await Promise.all([fs.consultarMaiorIgual(`lojas/${lojaId}`, 'estoqueAjustes', 'em', new Date(inicio), 300).catch(() => []),
+        fs.ler(`lojas/${lojaId}/publico/cardapio_completo`), fs.listar(`lojas/${lojaId}/equipe`).catch(() => [])]);
+      const nomeProd = (id) => (((cardapio && cardapio.produtos) || []).find(p => p.id === id) || {}).nome || 'Produto';
+      const nomeEq = (id) => ((equipe.find(e => e.id === id) || {}).nome) || null;
+      const ajustes = lista.filter(a => a.produtoId && (a.acao === 'delta' || a.acao === 'definir'))
+        .sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 40)
+        .map(a => ({ produtoId: a.produtoId, nome: nomeProd(a.produtoId), variacao: a.variacao || null, acao: a.acao, delta: a.delta == null ? null : Number(a.delta), valor: a.valor == null ? null : Number(a.valor),
+          antes: a.antes == null ? null : Number(a.antes), depois: a.depois == null ? null : Number(a.depois), motivo: a.motivo || null, porNome: a.porNome || nomeEq(a.por) || null, em: a.em }));
+      return jsonResponse({ ajustes });
+    }
     const produtoId = String(corpo.produtoId || '');
     if (!/^[A-Za-z0-9_-]{1,60}$/.test(produtoId)) throw new ErroPedido('Produto inválido.');
-    const motivo = ['quebra', 'consumo', 'brinde', 'acerto', 'reposicao'].includes(corpo.motivo) ? corpo.motivo : 'acerto';
+    // venda_balcao (21/12/2026): saiu no balcão sem passar pelo caixa
+    const motivo = ['quebra', 'consumo', 'brinde', 'acerto', 'reposicao', 'venda_balcao'].includes(corpo.motivo) ? corpo.motivo : 'acerto';
     const variacao = typeof corpo.variacao === 'string' ? corpo.variacao.slice(0, 80) : '';
     if (variacao) {
       let res;
       const v = Math.round(Number(corpo.acao === 'definir' ? corpo.valor : corpo.delta));
       if (!Number.isFinite(v) || Math.abs(v) > 100000 || (corpo.acao === 'definir' && v < 0) || (corpo.acao !== 'definir' && !v)) throw new ErroPedido('Quantidade inválida.');
-      const r = await mexerNoEstoque(fs, lojaId, loja, { calc: () => undefined, grade: (p) => {
+      // 🚫 Tirar mais do que tem: recusa (antes o estoque ia para 0 sem avisar)
+      const faltasV = [];
+      let antesV = null;
+      const r = await mexerNoEstoque(fs, lojaId, loja, { calc: () => undefined, faltas: faltasV, tudoOuNada: corpo.acao !== 'definir', grade: (p) => {
         if (p.id !== produtoId || !(variacao in p.estoqueGrade)) return null;
-        return { [variacao]: corpo.acao === 'definir' ? v - (Number(p.estoqueGrade[variacao]) || 0) : v };
+        antesV = Number(p.estoqueGrade[variacao]) || 0;
+        return { [variacao]: corpo.acao === 'definir' ? v - antesV : v };
       } });
+      if (faltasV.length) throw new ErroPedido(`Só tem ${antesV ?? 0} un. nesta variação. Não dá para tirar ${Math.abs(v)}.`, 409);
       res = r && r[produtoId] ? r[produtoId][variacao] : undefined;
       if (res === undefined) throw new ErroPedido('Variação não encontrada.', 409);
-      try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, variacao, acao: corpo.acao || 'delta', delta: corpo.acao === 'definir' ? null : v, valor: corpo.acao === 'definir' ? v : null, motivo, por: uid, em: new Date(), resultado: res }); } catch (_) {}
+      try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`, { produtoId, variacao, acao: corpo.acao || 'delta', delta: corpo.acao === 'definir' ? null : v, valor: corpo.acao === 'definir' ? v : null, antes: antesV, depois: res, porNome, motivo, por: uid, em: new Date(), resultado: res }); } catch (_) {}
       return jsonResponse({ ok: true, estoque: res });
     }
     let calc;
+    let antes = null;
     if (corpo.acao === 'definir') {
       const v = Math.round(Number(corpo.valor));
       if (!Number.isFinite(v) || v < 0 || v > 100000) throw new ErroPedido('Quantidade inválida.');
-      calc = (p) => (p.id === produtoId ? v : undefined);
+      calc = (p, atual) => { if (p.id !== produtoId) return undefined; antes = atual; return v; };
     } else {
       const d = Math.round(Number(corpo.delta) || 0);
       if (!d || Math.abs(d) > 1000) throw new ErroPedido('Quantidade inválida.');
-      calc = (p, atual) => (p.id === produtoId ? atual + d : undefined);
+      calc = (p, atual) => { if (p.id !== produtoId) return undefined; antes = atual; return atual + d; };
     }
-    const r = await mexerNoEstoque(fs, lojaId, loja, { calc, forcar: corpo.acao === 'definir' ? [produtoId] : [] });
+    // 🚫 Tirar mais do que tem: recusa e não grava nada (antes o estoque ia para 0 sem avisar)
+    const faltas = [];
+    const r = await mexerNoEstoque(fs, lojaId, loja, { calc, forcar: corpo.acao === 'definir' ? [produtoId] : [], faltas, tudoOuNada: corpo.acao !== 'definir' });
+    if (faltas.length) throw new ErroPedido(`Só tem ${antes ?? 0} un. Não dá para tirar ${Math.abs(Math.round(Number(corpo.delta) || 0))}.`, 409);
     if (!r || r[produtoId] === undefined) throw new ErroPedido('Este produto não controla estoque.', 409);
     // Registro do ajuste (quem, quando, motivo) para o dono conferir perdas
-    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, acao: corpo.acao || 'delta', delta: Number(corpo.delta) || null, valor: corpo.acao === 'definir' ? Number(corpo.valor) : null, motivo, por: uid, em: new Date(), resultado: r[produtoId] }); } catch (_) {}
+    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`, { produtoId, acao: corpo.acao || 'delta', delta: Number(corpo.delta) || null, valor: corpo.acao === 'definir' ? Number(corpo.valor) : null, antes, depois: r[produtoId], porNome, motivo, por: uid, em: new Date(), resultado: r[produtoId] }); } catch (_) {}
     return jsonResponse({ ok: true, estoque: r[produtoId] });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
@@ -4401,13 +4467,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -4870,7 +4936,8 @@ async function muralApi(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid, papel, nome, gerente } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao', 'cozinha', 'garcom']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao', 'cozinha', 'garcom']);
+    const { fs, uid, papel, nome, gerente } = ctxEq;
     const base = `lojas/${lojaId}`;
     const loja = await fs.ler(base);
     const fuso = (loja && loja.fusoHorario) || 'America/Sao_Paulo';
@@ -5049,6 +5116,7 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
   // Pagamentos fora da gaveta (os com turno já entraram acima, como lançamento da gaveta)
   for (const p of pagamentos) {
     if (p.turnoId || diaDe(msDe(p.em)) !== dia) continue;
+    if (!(Number(p.valorCentavos) > 0)) continue; // 💸 vale abatido: não saiu dinheiro
     const moto = p.tipo === 'motoboy';
     if (!moto && !dono) { soDono++; continue; }
     add({ tipo: 'saida', categoria: moto ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: p.pagoComo === 'pix' ? 'pix' : p.pagoComo === 'dinheiro' ? 'dinheiro' : 'outro',
@@ -5095,18 +5163,33 @@ async function atividadeDoTurno(fs, base, tu, turnoId) {
   return { ultimaMs: ult || null, paradoMs: ult ? Math.max(0, Date.now() - ult) : null };
 }
 const operadorDoTurno = (tu) => tu.operadorId || tu.abertoPor || null;
+// Ações do /api/pdv que não são do fluxo do caixa (o operador do caixa recebe 403 nelas)
+const PDV_FORA_DO_CAIXA = new Set(['indicadores', 'fechamento', 'configTerminal', 'fecharDia', 'statusDia', 'reabrirTurno', 'excecoes', 'selarSemContagem',
+  'devolucaoPix', 'devolucaoCartao', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos']);
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs, uid, papel, nome, gerente } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs, uid, papel, nome, gerente } = ctxEq;
     const base = `lojas/${lojaId}`;
     const quem = { operadorId: uid, operadorNome: nome, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId };
     const acao = corpo.acao;
     // Plano: quantos caixas a loja pode usar; auditoria só no Pro
     const lojaPlano = await fs.ler(base);
+    // 🔒 Operador do caixa: relatórios, configuração dos caixas, fechar o dia, reabrir fechamento, custos e auditoria ficam fora
+    if (PDV_FORA_DO_CAIXA.has(acao)) exigirForaDoCaixa(ctxEq, lojaPlano);
+    // 🔓 Gerente ou dono liberam a saída do Modo Caixa (PIN do supervisor). Vale SAIDA_CAIXA_HORAS horas.
+    if (acao === 'liberarSaidaCaixa') {
+      if (!travadoNoCaixa(ctxEq, lojaPlano)) return jsonResponse({ ok: true, livre: true });
+      const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'liberar a saída do Modo Caixa', quem);
+      const ateMs = Date.now() + SAIDA_CAIXA_HORAS * 3600000;
+      await fs.atualizar(`${base}/equipe/${uid}`, { saidaCaixaLiberadaAteMs: ateMs, saidaCaixaLiberadaEm: new Date() });
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'SAIDA_CAIXA_LIBERADA', autorizadoPor: autorizado, detalhes: { ateMs, horas: SAIDA_CAIXA_HORAS } }).catch(() => {});
+      return jsonResponse({ ok: true, ateMs });
+    }
     const limCaixas = limitesLoja(lojaPlano).caixas || 1;
     if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes' || acao === 'fluxoDia' || acao === 'indicadores')) throw new ErroPedido(MSG_PRO, 403);
 
@@ -6296,7 +6379,7 @@ async function pdvApi(request, env) {
       });
       const res = r && r[produtoId] !== undefined ? (variacao ? r[produtoId][variacao] : r[produtoId]) : undefined;
       if (res === undefined) throw new ErroPedido('Produto não encontrado.', 404);
-      try { await fs.criarSeNaoExiste(`${base}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}`, { produtoId, ...(variacao ? { variacao } : {}), acao: 'delta', delta: qtd, motivo: 'reposicao', por: uid, em: new Date(), resultado: res }); } catch (_) {}
+      try { await fs.criarSeNaoExiste(`${base}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`, { produtoId, ...(variacao ? { variacao } : {}), acao: 'delta', delta: qtd, motivo: 'reposicao', por: uid, em: new Date(), resultado: res }); } catch (_) {}
       await gravarLogPdv(fs, lojaId, { ...quem, acao: 'ENTRADA_ESTOQUE', autorizadoPor: autorizado, detalhes: { produtoId, variacao: variacao || null, quantidade: qtd, ficou: res } });
       return jsonResponse({ ok: true, estoque: res });
     }
@@ -6834,7 +6917,9 @@ async function painelCarrinhos(request, env) {
     let corpo;
     try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
     const lojaId = String(corpo.lojaId || '');
-    const { fs } = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const ctxEq = await usuarioDaEquipe(request, env, lojaId, ['dono', 'balcao']);
+    const { fs } = ctxEq;
+    if (ctxEq.papel === 'balcao') exigirForaDoCaixa(ctxEq, await fs.ler(`lojas/${lojaId}`));
     if (corpo.acao === 'remover') {
       const wa = String(corpo.whatsapp || '').replace(/\D/g, '');
       if (wa.length < 10) throw new ErroPedido('WhatsApp inválido.');
@@ -7924,6 +8009,29 @@ async function firestore(env) {
       }
       return comGoogle;
     },
+    // Como a pessoa entra (21/12/2026, senhas da equipe): e-mail, se tem senha e se entra com Google. Nunca devolve a senha (a Google só guarda o hash).
+    async infoLogin(uid) {
+      const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts:lookup`, {
+        method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ localId: [uid] })
+      });
+      if (!resp.ok) throw new Error(`Auth lookup: ${resp.status} ${await resp.text()}`);
+      const u = ((await resp.json()).users || [])[0];
+      if (!u) return null;
+      const prov = (u.providerUserInfo || []).map(p => p && p.providerId).filter(Boolean);
+      return { email: u.email || null, google: prov.includes('google.com'), senha: Boolean(u.passwordHash) || prov.includes('password'), desativado: u.disabled === true };
+    },
+    async trocarSenhaLogin(uid, senha) {
+      const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts:update`, {
+        method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ localId: uid, password: senha })
+      });
+      const r = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const msg = (r.error && r.error.message) || '';
+        if (msg.includes('WEAK_PASSWORD')) throw new ErroPedido('Senha fraca: use pelo menos 6 caracteres.');
+        throw new Error(`Auth update: ${resp.status} ${JSON.stringify(r)}`);
+      }
+      return true;
+    },
     // Apaga logins (e-mail e senha) de vez. Até 1000 por vez. Devolve quantos a Google não conseguiu apagar.
     async apagarLogins(uids) {
       let falhas = 0;
@@ -8295,6 +8403,45 @@ async function gerenciarEquipe(request, env) {
     if (!slugLoja && /^[a-z0-9-]{2,40}$/.test(slugEnviado)) {
       const s = await fs.ler(`slugs/${slugEnviado}`);
       if (s && s.lojaId === lojaId) slugLoja = slugEnviado;
+    }
+
+    // 🔐 Senha e PIN da equipe (21/12/2026, pedido do dono). Senha e PIN ficam só como hash (a Google e o Firestore não guardam o texto):
+    // dá para ver COMO a pessoa entra e REDEFINIR, nunca ler a senha antiga. Conta Google: nada aqui (a senha é da conta Google dela).
+    // Conta usada em outra loja ou dona de loja: não troca (seria mexer no login dela fora desta loja); a pessoa usa "Esqueci minha senha".
+    if (corpo.acao === 'credenciais' || corpo.acao === 'trocarSenha' || corpo.acao === 'zerarPin') {
+      const uid = String(corpo.uid || '');
+      if (!/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Pessoa inválida.');
+      if (uid === usuario.sub) throw new ErroPedido('Para a sua própria senha, use "Esqueci minha senha" na tela de entrar.', 409);
+      const [membro, ent, acessos, perfil, pinOp] = await Promise.all([fs.ler(`lojas/${lojaId}/equipe/${uid}`), fs.ler(`lojas/${lojaId}/entregadores/${uid}`),
+        fs.ler(`acessosEquipe/${uid}`).catch(() => null), fs.ler(`usuarios/${uid}`).catch(() => null), fs.ler(`lojas/${lojaId}/segredos/pinOp_${uid}`)]);
+      const pessoa = membro || ent;
+      if (!pessoa || (membro && membro.suporte === true)) throw new ErroPedido('Pessoa não encontrada na equipe.', 404);
+      if (membro && membro.papel === 'dono') throw new ErroPedido('Não dá para mexer na senha de outro dono.', 403);
+      const info = await fs.infoLogin(uid);
+      const outrasLojas = (Array.isArray(acessos && acessos.lojas) ? acessos.lojas : []).filter(l => l !== lojaId);
+      const deOutraLoja = outrasLojas.length > 0 || Boolean(perfil && perfil.lojaId && perfil.lojaId !== lojaId);
+      const podeTrocarSenha = Boolean(info && info.senha && !info.google && !deOutraLoja);
+      const nome = textoLimpo(pessoa.nome, 60) || 'Equipe';
+      const ehBalcao = Boolean(membro && (membro.papel || 'balcao') === 'balcao');
+      if (corpo.acao === 'credenciais') {
+        return jsonResponse({ nome, email: (info && info.email) || pessoa.email || null, google: Boolean(info && info.google), temSenha: Boolean(info && info.senha),
+          podeTrocarSenha, motivo: !info ? 'semLogin' : info.google ? 'google' : deOutraLoja ? 'outraLoja' : !info.senha ? 'semSenha' : null,
+          pinCaixa: ehBalcao ? { temPin: Boolean(pinOp) } : null });
+      }
+      if (corpo.acao === 'trocarSenha') {
+        if (!podeTrocarSenha) throw new ErroPedido(info && info.google ? 'Esta pessoa entra com a conta Google: a senha é da conta Google dela.' : deOutraLoja ? 'Esta pessoa usa a mesma conta em outra loja. Ela troca a senha em "Esqueci minha senha", na tela de entrar.' : 'Esta conta não tem senha para trocar.', 409);
+        const senha = String(corpo.senha || '');
+        if (senha.length < 6 || senha.length > 100) throw new ErroPedido('A senha nova precisa ter pelo menos 6 caracteres.');
+        await fs.trocarSenhaLogin(uid, senha);
+        await gravarLogPdv(fs, lojaId, { operadorId: usuario.sub, operadorNome: eu.nome || 'Dono', papel: 'dono', acao: 'CREDENCIAL_EQUIPE', autorizadoPor: 'dono', detalhes: { pessoaId: uid, nome, oque: 'senha' } }).catch(() => {});
+        return jsonResponse({ ok: true });
+      }
+      // zerarPin: a pessoa cria um PIN novo na próxima vez que entrar no Modo Caixa
+      if (!ehBalcao) throw new ErroPedido('Só quem é do balcão tem PIN do caixa.', 409);
+      if (!pinOp) return jsonResponse({ ok: true, jaSemPin: true });
+      await fs.apagar([`lojas/${lojaId}/segredos/pinOp_${uid}`, `lojas/${lojaId}/segredos/pinErros_${uid}`]);
+      await gravarLogPdv(fs, lojaId, { operadorId: usuario.sub, operadorNome: eu.nome || 'Dono', papel: 'dono', acao: 'CREDENCIAL_EQUIPE', autorizadoPor: 'dono', detalhes: { pessoaId: uid, nome, oque: 'pin' } }).catch(() => {});
+      return jsonResponse({ ok: true });
     }
 
     if (corpo.acao === 'remover') {

@@ -4871,6 +4871,7 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 
 /* 💸 Vale da equipe (v249) */
 .ep-vale-linha { margin: 4px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
+.ep-vale-conta { margin: 6px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
 .ep-tag.ep-vale { background: #FEF3C7; color: #92400E; }
 .mb-vale-box { border-color: #F59E0B; background: #FFFBEB; }
 /* 🌙 Fechar o dia (20/12/2026) */
@@ -5069,6 +5070,21 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
    em cima do amarelo ("Turno encerrado", vale, referência). Agora a letra e as cores internas são sempre escuras. */
 .mb-encerrado, .mb-vale-box, .mb-referencia, .mb-alerta-pino, .mb-recebedor { color: #1f2937; --text: #1f2937; --text-muted: #4b5563; }
 .mb-encerrado, .mb-vale-box { color: #422006; --text: #422006; --text-muted: #713f12; }
+/* 💸 Vale no acerto do motoboy (21/12/2026) */
+.ac-vale { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: #FEF3C7; color: #78350F; }
+.ac-vale .ac-vale-tit { margin: 0 0 4px; font-size: .9rem; }
+.ac-vale small { color: #78350F; }
+/* 🔐 Equipe: tocar no nome abre senha e PIN (21/12/2026) */
+button.eq-nome-btn { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
+.cfg-janela.eq-cred { max-width: 440px; }
+.eq-cred-form { margin-top: 8px; }
+/* 📦 Estoque de hoje: ajustes de hoje (21/12/2026) */
+button.es2-hist-bt { width: 100%; margin: 8px 0 0; }
+button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
+.es2-hist { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px; margin-top: 6px; font-size: 13px; }
+/* 📦 Atalho "Modo separador" na tela de produtos (21/12/2026) */
+.gc2-topo .gc2-separador { width: auto; white-space: nowrap; margin-left: auto; }
+@media (max-width: 520px) { .gc2-topo .gc2-separador { padding: 6px 8px; font-size: 12px; } .gc-janela.editando .gc2-separador { display: none; } }
 
 /* 🛵 Topo do motoboy (21/12/2026): foto da conta Google e boas-vindas com o nome em destaque */
 .mb2-topo .mb2-ic { width: 56px; height: 56px; border-radius: 50%; font-size: 26px; }
@@ -5114,3 +5130,38 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .mb2-cat .mb2-gps, .mb2-cat .mb-ao-vivo, .mb2-chip { font-size: 11.5px; padding: 3px 8px; border-radius: 99px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
 .mb2-chip { background: rgba(148,163,184,.18); color: var(--text); }
 @media (min-width: 700px) { .mb2-topo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; } .mb2-status { grid-column: 1 / -1; } }
+
+/* Acerto do motoboy reorganizado (21/12/2026, v268): cartão em seções e janela em 3 partes numeradas */
+.ac-sec { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.ac-sec-tit { font-weight: 800; font-size: 14px; margin-bottom: 6px; }
+.ac-sec-tit small { font-weight: 400; color: var(--text-muted); }
+.ac-sec .ac-resumo { margin: 0 0 8px; }
+.ac-resumo small + strong + small { margin-top: 2px; }
+.ac-sec-pagar { border-color: #16a34a; background: rgba(22, 163, 74, .07); }
+.ac-sec-pagar .ac-pagar-bt { width: 100%; margin-top: 8px; min-height: 44px; }
+.ac-linhas { display: grid; gap: 2px; }
+.ac-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; padding: 3px 0; }
+.ac-linha b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ac-linha small { color: var(--text-muted); font-weight: 400; }
+.ac-linha-tot { border-top: 1px dashed var(--border); margin-top: 2px; padding-top: 6px; font-weight: 800; font-size: 15px; }
+.ac-linha-menos b { color: #B91C1C; }
+:root[data-theme="dark"] .ac-linha-menos b { color: #FCA5A5; }
+.ac-info { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; color: var(--text-secondary); }
+.ac-acoes { margin-top: 8px; flex-wrap: wrap; }
+.ac-janela h3 { margin: 0; }
+.ac-sub { margin: 4px 0 2px; color: var(--text-secondary); font-size: 14px; }
+.ac-passo { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.ac-passo-1 { border-left: 4px solid #16A34A; }
+.ac-passo-2 { border-left: 4px solid #2563EB; }
+.ac-passo-3 { border-left: 4px solid #64748B; }
+.ac-passo-tit { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; margin-bottom: 6px; }
+.ac-passo-valor { margin-left: auto; font-size: 17px; white-space: nowrap; }
+.ac-num { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 13px; font-weight: 900; background: var(--text-primary, #0f172a); color: var(--surface, #fff); }
+.ac-como { font-weight: 700; font-size: 14px; margin-top: 10px; }
+.ac-nota { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); }
+.ac-bloq { color: #B91C1C; }
+:root[data-theme="dark"] .ac-bloq { color: #FCA5A5; }
+.ac-janela .ac-opcao { margin-top: 6px; padding: 8px 10px; }
+.ac-janela .ac-opcao:has(input:disabled) { opacity: .6; cursor: not-allowed; }
+.ac-passo-3 .ac-q-final { margin-top: 8px; font-size: 15px; }
+.ac-janela [hidden] { display: none !important; }

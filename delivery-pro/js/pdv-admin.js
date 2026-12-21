@@ -15,7 +15,7 @@ const NOME_ACAO = {
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
   TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor',
   TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy', REABERTURA_TURNO: '↺ Reabriu um fechamento (v2)', PAGAMENTO_EQUIPE: '💰 Pagou a equipe',
-  PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente', FECHAMENTO_DIA: '🌙 Fechou o dia'
+  PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente', FECHAMENTO_DIA: '🌙 Fechou o dia', SAIDA_CAIXA_LIBERADA: '🔓 Gerente liberou a saída do caixa', CREDENCIAL_EQUIPE: '🔐 Dono trocou senha ou zerou PIN da equipe'
 };
 const ALERTA = new Set(['ABERTURA_DIVERGENTE', 'DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO', 'PRECO_ABAIXO']);
 
@@ -186,7 +186,7 @@ function resumoDetalhes(acao, d) {
   if (acao === 'QUITACAO_MOTOBOY') partes.push(`${d.entregas || 0} entrega(s) · ${d.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}${d.periodo === 'dia' ? ' · só o dia' : ''}`);
   if (acao === 'TRANSFERENCIA_PENDENCIAS') partes.push(`${d.pedidos || 0} pedido(s)${d.valorCentavos ? ` · ${reais(d.valorCentavos)} com motoboys` : ''}`);
   if (acao === 'AJUSTE_REPASSE' && d.de != null) partes.push(`corrida ${reais(d.de)} → ${reais(d.para)}`);
-  if (acao === 'PAGAMENTO_EQUIPE') partes.push(d.pagoComo === 'pix' ? 'Pix' : 'dinheiro da gaveta');
+  if (acao === 'PAGAMENTO_EQUIPE') partes.push(d.pagoComo === 'pix' ? 'Pix' : d.pagoComo === 'vale' ? `vale abatido (sem dinheiro)${d.valeAbatido ? ` R$ ${(d.valeAbatido / 100).toFixed(2).replace('.', ',')}` : ''}` : 'dinheiro da gaveta');
   if (d.numeroPedido) partes.push(`pedido #${d.numeroPedido}`);
   return partes.filter(Boolean).join(' · ').slice(0, 240);
 }

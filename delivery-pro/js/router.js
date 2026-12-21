@@ -107,7 +107,7 @@ export const AppState = {
 };
 
 // Descobre o modo pela URL logo no início (antes do login responder), para o topo já nascer certo
-const NOMES_MODO = { cliente: 'Modo Cliente', balcao: 'Modo Balcão', cozinha: 'Modo Cozinha', garcom: 'Modo Garçom', motoboy: 'Modo Entregador', master: 'Modo Master' };
+const NOMES_MODO = { cliente: 'Modo Cliente', balcao: 'Modo Balcão', cozinha: 'Modo separador', garcom: 'Modo Garçom', motoboy: 'Modo Entregador', master: 'Modo Master' };
 function modoDaUrl() {
   const partes = window.location.pathname.split('/').filter(Boolean);
   if (partes[0] === 'master') return 'master';

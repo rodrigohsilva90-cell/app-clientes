@@ -63,15 +63,15 @@ function modalidade(p) {
 export function iniciarKds(nome = '', { voltar = false } = {}) {
   const varejo = AppState.lojaDados.layoutVitrine === 'varejo';
   const P = varejo
-    ? { icone: '📦', area: 'Separação', iniciar: '▶ Iniciar separação', etapa: 'Separando' }
-    : { icone: '👨‍🍳', area: 'Cozinha', iniciar: '▶ Iniciar preparo', etapa: 'Preparo' };
+    ? { icone: '📦', area: 'Modo separador', iniciar: '▶ Iniciar separação', etapa: 'Separando' }
+    : { icone: '👨‍🍳', area: 'Modo separador', iniciar: '▶ Iniciar preparo', etapa: 'Preparo' };
   const ETAPAS = [
     { id: 'novo', titulo: 'Novos' },
     { id: 'preparo', titulo: P.etapa },
     { id: 'pronto', titulo: 'Prontos' }
   ];
 
-  // O topo geral (nome + "Modo Cozinha" + troca de modo) some: a cozinha tem a sua barra única
+  // O topo geral (nome + "Modo separador" + troca de modo) some: a cozinha tem a sua barra única
   document.getElementById('global-topbar')?.classList.add('hidden');
   document.documentElement.classList.add('kds-modo');
 

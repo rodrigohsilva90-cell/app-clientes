@@ -74,6 +74,7 @@ export async function abrirGestaoCardapio() {
           <h3><span class="gc2-tit-lista">Produtos e preços</span><span class="gc2-tit-prod" id="gc-tit-prod"></span></h3>
           <small><span class="gc2-tit-lista" id="gc-contagem"></span><span class="gc2-tit-prod" id="gc-sub-prod"></span></small>
         </div>
+        ${recursoLoja('kds') ? '<button class="btn-outline-sm gc2-separador" id="gc-separador" type="button" title="Abrir a tela que separa e prepara os pedidos">📦 Modo separador</button>' : ''}
         <button class="cfg-x" id="gc-fechar" type="button" aria-label="Fechar">✕</button>
       </header>
       <div class="gc-corpo">
@@ -96,6 +97,11 @@ export async function abrirGestaoCardapio() {
   document.body.appendChild(overlay);
   document.body.style.overflow = 'hidden';
   const $ = (sel) => overlay.querySelector(sel);
+  // 📦 Atalho para o Modo separador (21/12/2026): com mudança sem salvar, pergunta antes de sair
+  if ($('#gc-separador')) $('#gc-separador').onclick = () => {
+    if (alterado && !confirm('Há mudanças no cardápio sem salvar. Sair para o Modo separador mesmo assim?')) return;
+    window.location.href = `/${encodeURIComponent(AppState.slug)}/cozinha`;
+  };
 
   const marcarAlterado = () => {
     alterado = true;

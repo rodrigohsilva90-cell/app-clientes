@@ -131,7 +131,7 @@ export function abrirEquipe() {
             <div class="eq-topo">
               <span class="eq-avatar" aria-hidden="true">${f.icone}</span>
               <div class="eq-quem">
-                <strong>${esc(p.nome || 'Sem nome')}</strong>${souEu ? ' <small>(você)</small>' : ''}
+                ${souEu || p.papel === 'dono' ? `<strong>${esc(p.nome || 'Sem nome')}</strong>` : `<button type="button" class="eq-nome-btn" data-cred="${esc(p.uid)}" title="Ver e trocar a senha"><strong>${esc(p.nome || 'Sem nome')}</strong> <span aria-hidden="true">🔐</span></button>`}${souEu ? ' <small>(você)</small>' : ''}
                 <small>${esc(f.nome)}${p.papel === 'balcao' && p.gerente ? ' · 📈 Gerente' : ''}${p.email ? ` · ${esc(p.email)}` : ''}</small>
                 ${p.foraDoLimite ? '<small class="eq-fora">🔒 fora do limite do plano (não consegue entrar)</small>' : ''}
               </div>
@@ -145,6 +145,8 @@ export function abrirEquipe() {
           </div>`;
       }).join('') : '<p class="cfg-dica-box">Ninguém cadastrado ainda. Toque em ➕ Adicionar pessoa.</p>');
 
+      // 🔐 Toque no nome: senha e PIN da pessoa (só o dono abre esta tela)
+      lista.querySelectorAll('[data-cred]').forEach(btn => { btn.onclick = () => abrirCredenciais(btn.dataset.cred, carregarLista); });
       lista.querySelectorAll('[data-combinar]').forEach(btn => {
         btn.onclick = () => editarCombinado({ ...contaDe(btn.dataset.combinar), nome: btn.dataset.nome, tipo: 'motoboy', chavePix: (ent.docs.find(d => d.id === btn.dataset.combinar)?.data() || {}).chavePix || '' }, carregarLista);
       });
@@ -274,5 +276,67 @@ export function editarCombinado(pessoa, depois = null) {
       fechar();
       if (depois) depois(v);
     } catch (err) { showToast(err.message, 5000); btn.disabled = false; btn.textContent = 'Salvar combinado'; }
+  };
+}
+
+// 🔐 Senha e PIN de quem é da equipe (21/12/2026, pedido do dono). A senha e o PIN ficam guardados só embaralhados (hash):
+// nem o sistema consegue mostrar a senha antiga. O dono vê como a pessoa entra e define uma senha nova, ou zera o PIN do caixa.
+// Conta Google: a senha é da conta Google dela, não aparece nem muda aqui. O servidor confere tudo de novo (/api/equipe).
+export async function abrirCredenciais(uid, aoMudar = null) {
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.innerHTML = `<div class="card cfg-janela eq-cred">${cabecalhoCfg('🔐', 'Senha e PIN', 'Carregando...')}<div class="cfg-rolagem" data-corpo><p class="cfg-ajuda">Carregando...</p></div></div>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  ov.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
+  ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+  const corpo = ov.querySelector('[data-corpo]');
+  let c;
+  try { c = await chamarApi({ acao: 'credenciais', uid }); }
+  catch (err) { corpo.innerHTML = `<p class="cfg-dica-box">${esc(err.message)}</p>`; return; }
+  const sub = ov.querySelector('.cfg-cab small, .cfg-cab p, [data-sub]');
+  if (sub) sub.textContent = c.nome;
+  const primeiro = esc(String(c.nome || '').split(/\s+/)[0] || 'a pessoa');
+  const blocoSenha = c.google
+    ? `<p class="cfg-dica-box">🔒 ${primeiro} entra com a <strong>conta Google</strong>${c.email ? ` (${esc(c.email)})` : ''}. A senha é da conta Google dela: não aparece e não muda aqui.</p>`
+    : c.motivo === 'outraLoja'
+      ? `<p class="cfg-dica-box">🔒 ${primeiro} usa a mesma conta em outra loja. Para não mexer no login dela fora daqui, a troca é dela: na tela de entrar, “Esqueci minha senha”.</p>`
+      : !c.podeTrocarSenha
+        ? '<p class="cfg-dica-box">Esta conta não tem senha para trocar.</p>'
+        : `<p class="cfg-ajuda">Entra com <strong>${esc(c.email || 'e-mail e senha')}</strong>.</p>
+          <p class="cfg-dica-box">🔐 Senha protegida por criptografia: nem o sistema consegue ver a senha atual. Se ${primeiro} esqueceu, defina uma nova aqui e conte para ${primeiro}.</p>
+          <form class="gc-form eq-cred-form" data-form-senha novalidate>
+            <label>Definir nova senha (mínimo 6)<input name="senha" type="text" autocomplete="off" maxlength="100" placeholder="Nova senha" /></label>
+            <p class="gc-dica" data-erro-senha style="color:var(--danger); min-height:16px;"></p>
+            <button class="btn-primary" type="submit">Salvar nova senha</button>
+          </form>`;
+  const blocoPin = c.pinCaixa
+    ? `<p class="cfg-secao">🔑 PIN do caixa</p>
+      <p class="cfg-ajuda">${c.pinCaixa.temPin ? `${primeiro} já criou o PIN de 4 números. Ele também fica protegido por criptografia e não aparece aqui.` : `${primeiro} ainda não tem PIN: cria na próxima vez que entrar no Modo Caixa.`}</p>
+      ${c.pinCaixa.temPin ? `<button class="btn-outline-sm" type="button" data-zerar-pin>🔄 Zerar o PIN</button>
+      <p class="gc-dica">Zerado, ${primeiro} cria um PIN novo na próxima vez que entrar no Modo Caixa. Você não fica sabendo o PIN dela: assim a auditoria continua mostrando quem fez cada coisa.</p>` : ''}`
+    : '';
+  corpo.innerHTML = `<p class="cfg-secao">🔐 Senha de entrar</p>${blocoSenha}${blocoPin}`;
+  const f = corpo.querySelector('[data-form-senha]');
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const senha = f.senha.value;
+    const erro = corpo.querySelector('[data-erro-senha]');
+    if (senha.length < 6) { erro.textContent = 'Use pelo menos 6 caracteres.'; return; }
+    if (!confirm(`Trocar a senha de ${c.nome}? A senha antiga deixa de valer.`)) return;
+    const b = f.querySelector('button'); b.disabled = true;
+    try {
+      await chamarApi({ acao: 'trocarSenha', uid, senha });
+      f.innerHTML = `<p class="cfg-dica-box">✅ Senha trocada. Conte para ${primeiro} a senha nova que você digitou.</p>`;
+      showToast('Senha trocada.');
+      if (aoMudar) aoMudar();
+    } catch (err) { erro.textContent = err.message; b.disabled = false; }
+  };
+  const z = corpo.querySelector('[data-zerar-pin]');
+  if (z) z.onclick = async () => {
+    if (!confirm(`Zerar o PIN do caixa de ${c.nome}? Na próxima vez que entrar no Modo Caixa, ${c.nome} cria um PIN novo.`)) return;
+    z.disabled = true;
+    try { await chamarApi({ acao: 'zerarPin', uid }); z.outerHTML = '<p class="cfg-dica-box">✅ PIN zerado. Na próxima vez no Modo Caixa, a pessoa cria um novo.</p>'; showToast('PIN zerado.'); }
+    catch (err) { showToast(err.message); z.disabled = false; }
   };
 }

@@ -136,5 +136,64 @@ ok(await p === null, 'motoboy: Cancelar não escolhe nada');
 p = escolherCaixa([{ turnoId: 'x', nome: '<b>X</b>', operadorNome: '' }]);
 ok(!$$('.mb-cx-janela').pop().querySelector('.mb-cx-op b b'), 'motoboy: nome do caixa não vira HTML');
 $$('.mb-cx-janela').pop().querySelector('[data-cancelar]').click(); await p;
+// 7) 💸 Motoboy que deve vale (21/12/2026): saldo do vale, pagar na hora bloqueado e "Abater o vale agora"
+{
+  $$('.gc-overlay').forEach(o => o.remove());
+  const comVale = () => ({ ...moto(), freqPagamento: null, valeCentavos: 1000, aPagarCentavos: 0 });
+  globalThis.fetch = async (url, op) => {
+    const c = JSON.parse(op.body); pedidos.push(c);
+    const resp = (d, st = 200) => ({ ok: st < 300, status: st, json: async () => d });
+    if (c.acao === 'listar') return resp({ entregadores: [comVale()], caixaAberto: true, caixasAbertos: [CX[0]], repasse: { tipo: 'fixo' } });
+    if (c.acao === 'confirmar') return resp({ ok: true, noCaixa: true, resumo: { nome: 'Ruan Moto', entregas: 2, devolverCentavos: 9000, receberCentavos: 1400, corridas: [], em: new Date().toISOString() }, ...(c.abaterVale ? { vale: { abatidoCentavos: 1000, valeDepoisCentavos: 0, aPagarDepoisCentavos: 400 } } : {}) });
+    return resp({});
+  };
+  raiz.innerHTML = ''; montarAcertos(raiz, { terminalId: 'CX1', terminalNome: 'Caixa 1', turnoId: 'T1aaaaaa', gaveta: true, dono: true }); await espera();
+  ok(/Saldo do vale.*R\$ 10,00/.test(raiz.textContent), 'cartão do motoboy mostra o saldo do vale', raiz.textContent.slice(0, 300));
+  raiz.querySelector('[data-confirmar]').click(); await espera();
+  const jv = ultimaJanela();
+  ok(jv.querySelector('input[name="ganho"][value="pix"]').disabled && jv.querySelector('input[name="ganho"][value="dinheiro"]').disabled && jv.querySelector('input[name="ganho"][value="guardar"]').checked, 'deve vale: pagar na hora fica bloqueado e o ganho vai para "A pagar"');
+  ok(jv.querySelector('[data-abater-vale]').checked && /Abate R\$ 10,00/.test(jv.textContent) && /vale quitado/.test(jv.textContent) && /líquido a pagar R\$ 4,00/.test(jv.textContent), 'mostra quanto abate, que quita o vale e o líquido (R$ 14 − R$ 10)', jv.querySelector('.ac-vale') && jv.querySelector('.ac-vale').textContent);
+  jv.querySelector('[data-ok]').click(); await espera(40);
+  let ev = pedidos.filter(p => p.acao === 'confirmar').pop();
+  ok(ev && ev.abaterVale === true && !ev.pagarAgora, 'confirmar manda guardar + abater o vale', JSON.stringify(ev));
+  $$('.gc-overlay').forEach(o => o.remove());
+  raiz.querySelector('[data-confirmar]').click(); await espera();
+  const jv2 = ultimaJanela();
+  const chk = jv2.querySelector('[data-abater-vale]'); chk.checked = false; chk.onchange(); await espera();
+  ok(/Fica tudo guardado/.test(jv2.textContent), 'desmarcar: avisa que fica tudo guardado e o vale continua');
+  jv2.querySelector('[data-ok]').click(); await espera(40);
+  ev = pedidos.filter(p => p.acao === 'confirmar').pop();
+  ok(ev && !ev.abaterVale, 'desmarcado: não manda abater', JSON.stringify(ev));
+}
+// 8) Tela reorganizada (21/12/2026, v268): cartão em seções e janela em 3 partes (entrega, ganho, gaveta)
+{
+  $$('.gc-overlay').forEach(o => o.remove());
+  const devendo = () => ({ ...moto(), uid: 'motoA', nome: 'Ana Moto', freqPagamento: 'semana', aPagarCentavos: 2500, valeCentavos: 1000 });
+  const comTroco = () => ({ ...moto(), uid: 'motoB', nome: 'Beto Moto', freqPagamento: 'semana', fundoTrocoCentavos: 2000, devolverCentavos: 11000, diariaCentavos: 3000, receberCentavos: 4400, somaCorridasCentavos: 1400,
+    porForma: { dinheiro: { qtd: 2, centavos: 9000 }, online: { qtd: 1, centavos: 3500 } } });
+  globalThis.fetch = async (url, op) => {
+    const c = JSON.parse(op.body); pedidos.push(c);
+    const resp = (d, st = 200) => ({ ok: st < 300, status: st, json: async () => d });
+    if (c.acao === 'listar') return resp({ entregadores: [devendo(), comTroco()], caixaAberto: true, caixasAbertos: [CX[0]], repasse: { tipo: 'fixo' } });
+    return resp({});
+  };
+  raiz.innerHTML = ''; montarAcertos(raiz, { terminalId: 'CX1', terminalNome: 'Caixa 1', turnoId: 'T1aaaaaa', gaveta: true, dono: true }); await espera();
+  const [cA, cB] = [...raiz.querySelectorAll('.ac-motoboy')];
+  ok(/Acerto do turno/.test(cA.textContent) && /Já acertado, falta pagar/.test(cA.textContent), 'cartão: acerto do turno e o que falta pagar em seções separadas', cA.textContent.replace(/\s+/g, ' ').slice(0, 300));
+  ok(/Guardado para pagar a ele\s*R\$ 25,00/.test(cA.textContent) && /Líquido a pagar\s*R\$ 15,00/.test(cA.textContent) && cA.querySelector('[data-pagar-guardado]').textContent === 'Pagar agora', 'cartão: guardado R$ 25 − vale R$ 10 = líquido R$ 15 e botão Pagar agora');
+  ok(!cB.querySelector('.ac-sec-pagar') && /Ele devolve no caixa\s*R\$ 110,00\s*dinheiro dos clientes \+ troco/.test(cB.textContent) && /corridas \+ diária/.test(cB.textContent), 'cartão sem nada guardado: só o acerto do turno, com de onde vem cada número', cB.textContent.replace(/\s+/g, ' ').slice(0, 300));
+  cB.querySelector('[data-confirmar]').click(); await espera();
+  const j = ultimaJanela();
+  const passos = [...j.querySelectorAll('.ac-passo')];
+  ok(passos.length === 3 && /Dinheiro que ele entrega/.test(passos[0].textContent) && /Ganho dele/.test(passos[1].textContent) && /Como a gaveta fica/.test(passos[2].textContent), 'janela em 3 partes: entrega, ganho e gaveta');
+  ok(/Dinheiro dos clientes\s*R\$ 90,00/.test(passos[0].textContent) && /Troco que ele levou e devolve\s*R\$ 20,00/.test(passos[0].textContent) && /Ele entrega\s*R\$ 110,00/.test(passos[0].textContent) && /Não passa por ele: R\$ 35,00 pago no site/.test(passos[0].textContent), 'parte 1: clientes + troco = entrega, e o que não passa por ele', passos[0].textContent.replace(/\s+/g, ' '));
+  ok(j.querySelector('[data-ganho]').textContent === 'R$ 44,00' && /Corridas \(2\)\s*R\$ 14,00/.test(passos[1].textContent) && /Diária\s*R\$ 30,00/.test(passos[1].textContent), 'parte 2: ganho total e de onde vem', passos[1].textContent.replace(/\s+/g, ' ').slice(0, 200));
+  ok(j.querySelector('input[name="ganho"][value="guardar"]').checked && /fica guardado: não mexe na gaveta/.test(passos[2].textContent) && /R\$ 110,00 a mais/.test(passos[2].textContent), 'parte 3 (guardar): gaveta fica com os R$ 110');
+  const rd = j.querySelector('input[name="ganho"][value="dinheiro"]'); rd.checked = true; rd.onchange(); await espera();
+  ok(/Sai o ganho dele em dinheiro\s*− R\$ 44,00/.test(passos[2].textContent) && /R\$ 66,00 a mais/.test(passos[2].textContent), 'parte 3 (dinheiro): entra R$ 110, sai R$ 44, fica R$ 66', passos[2].textContent.replace(/\s+/g, ' '));
+  const rp = j.querySelector('input[name="ganho"][value="pix"]'); rp.checked = true; rp.onchange(); await espera();
+  ok(/vai por Pix: não mexe na gaveta/.test(passos[2].textContent) && /R\$ 110,00 a mais/.test(passos[2].textContent), 'parte 3 (Pix): o ganho não mexe na gaveta');
+  $$('.gc-overlay').forEach(o => o.remove());
+}
 console.log(`\n${passou} de ${passou + falhou} ok`);
 process.exit(falhou ? 1 : 0);
