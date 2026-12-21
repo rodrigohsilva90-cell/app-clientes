@@ -3169,7 +3169,7 @@ async function turnoMotoboy(request, env) {
     // O que ele já recebeu: acertos antigos (o ganho saía junto) + pagamentos da equipe (modelo novo)
     const recebidos = [
       ...meus.filter(a => a.confirmadoEm && !a.prestacao).map(a => ({ em: a.confirmadoEm, receberCentavos: Number(a.receberCentavos) || 0, entregas: Number(a.entregas) || 0, forma: a.pagoComo || null })),
-      ...pagos.map(x => ({ em: x.em, receberCentavos: Number(x.valorCentavos) || 0, entregas: Number(x.entregas) || 0, forma: x.pagoComo || null }))
+      ...pagos.map(x => ({ em: x.em, receberCentavos: Number(x.valorCentavos) || 0, entregas: Number(x.entregas) || 0, forma: x.pagoComo || null, ...(x.valeAbatidoCentavos ? { valeAbatidoCentavos: Number(x.valeAbatidoCentavos) || 0 } : {}) }))
     ].filter(x => x.em).sort((a, b) => String(b.em).localeCompare(String(a.em)));
     const doMes = recebidos.filter(a => diaDaLoja(loja, new Date(a.em)).slice(0, 7) === mes);
     ext = { ...ext, recebidoMesCentavos: doMes.reduce((a, x) => a + x.receberCentavos, 0), acertosMes: doMes.length, chavePix: entregador.chavePix || null,
@@ -3410,7 +3410,10 @@ async function exigirDonoParaVale(fs, lojaId, uid, papel, pin, extra = {}) {
 
 // Paga (no todo ou em parte) o que a pessoa tem em "A pagar". Grava o pagamento e, se for em dinheiro, a saída na gaveta.
 // Vale que a pessoa deve é descontado primeiro. `vale` (o dono autorizou) deixa pagar além do que ela ganhou, até o limite da loja.
-async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turnoId, terminalId, quem, nomeQuem, autorizado, dividirEntre, origem, vale = null, loja = null }) {
+// 💸 soVale (21/12/2026, pedido do dono): "Abater o vale" sem pagar nada. O que ela ganhou quita o vale que ela deve
+// (até o menor dos dois), sem dinheiro nem Pix e sem lançamento na gaveta. Sobra de vale continua para o próximo pagamento;
+// sobra de ganho continua em "A pagar" (paga depois do jeito normal).
+async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turnoId, terminalId, quem, nomeQuem, autorizado, dividirEntre, origem, vale = null, loja = null, soVale = false }) {
   const caminho = `lojas/${lojaId}/equipeConta/${pessoaId}`;
   let lido = await fs.lerComVersao(caminho);
   if (!lido && vale && vale.nova) {
@@ -3423,8 +3426,14 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   const saldo = Number(c.aPagarCentavos) || 0;
   const devia = Math.max(0, Number(c.valeCentavos) || 0);
   const liquido = Math.max(0, saldo - devia);
-  const valor = valorCentavos == null ? liquido : Math.round(Number(valorCentavos));
-  if (!Number.isInteger(valor) || valor < 1) throw new ErroPedido(devia && !liquido && valorCentavos == null ? `Nada a pagar: o vale de ${brl(devia)} ainda está sendo descontado.` : 'Valor inválido.');
+  if (soVale) {
+    if (!devia) throw new ErroPedido('Esta pessoa não deve vale.', 409);
+    if (!saldo) throw new ErroPedido(`Nada guardado para abater: o vale de ${brl(devia)} continua para o próximo pagamento.`, 409);
+    if (c.tipo === 'caixinha') throw new ErroPedido('A caixinha dos garçons não tem vale.', 409);
+    pagoComo = 'vale';
+  }
+  const valor = soVale ? 0 : valorCentavos == null ? liquido : Math.round(Number(valorCentavos));
+  if (!soVale && (!Number.isInteger(valor) || valor < 1)) throw new ErroPedido(devia && !liquido && valorCentavos == null ? `Nada a pagar em dinheiro: o vale de ${brl(devia)} cobre tudo o que está guardado. Use 💸 Abater o vale.` : 'Valor inválido.');
   // O vale que ela deve sai primeiro do que ela ganhou; pagar além do que sobra é vale novo (precisa do dono)
   const valeAbatido = Math.min(devia, saldo);
   const valeNovo = Math.max(0, valor - liquido);
@@ -3466,6 +3475,7 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   }
   const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: valor, ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldoDepois,
     ...(devia || valeDepois ? { valeAntesCentavos: devia, valeDepoisCentavos: valeDepois } : {}), ...(valeAbatido ? { valeAbatidoCentavos: valeAbatido } : {}), ...(valeNovo ? { vale: true, valeCentavos: valeNovo, ...(vale && vale.motivo ? { motivoVale: vale.motivo } : {}) } : {}),
+    ...(soVale ? { soVale: true, ...(quita ? { quitadoComVale: true } : {}) } : {}),
     pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null, terminalId: terminalId || null,
     desdeEm: c.ultimoPagamentoEm || c.cicloDesdeEm || null, ...(partes ? { partes } : {}), ...(origem || {}) };
   const ok = await fs.gravarJuntos([
@@ -3487,7 +3497,8 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
     } catch (err) { console.error('corridas pagas', err && err.message); }
   }
   await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, terminalId, turnoId, acao: 'PAGAMENTO_EQUIPE', autorizadoPor: autorizado,
-    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: valor, pagoComo, ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}) } });
+    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: valor, pagoComo, ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}),
+      ...(soVale ? { soVale: true, deveDepois: valeDepois, aPagarDepois: saldoDepois } : {}) } });
   return { pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa };
 }
 
@@ -3650,6 +3661,15 @@ async function acertosMotoboy(request, env) {
       if ('chavePix' in corpo) extra.chavePixCombinada = textoLimpo(corpo.chavePix, 80) || null;
       await fs.incrementar(`lojas/${lojaId}/equipeConta/${id}`, {}, { freq, nome: textoLimpo(corpo.nome, 40) || 'Equipe', tipo, ...extra });
       return jsonResponse({ ok: true });
+    }
+    // 💸 Abater o vale (21/12/2026): o ganho guardado quita o vale, sem dinheiro nem Pix. Supervisor (dono, PIN do dono ou do gerente).
+    if (corpo.acao === 'equipeAbaterVale') {
+      const id = idPessoa(corpo.pessoaId);
+      if (!id) throw new ErroPedido('Pessoa inválida.');
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'abater o vale da equipe', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const r = await pagarEquipe(fs, lojaId, { pessoaId: id, valorCentavos: 0, pagoComo: 'vale', turnoId: null, terminalId: TERMINAL_OK.test(String(corpo.terminalId || '')) ? String(corpo.terminalId) : null,
+        quem, nomeQuem, autorizado, soVale: true, loja });
+      return jsonResponse({ ok: true, ...r });
     }
     if (corpo.acao === 'equipePagar') {
       const id = idPessoa(corpo.pessoaId);
@@ -3974,7 +3994,16 @@ async function acertosMotoboy(request, env) {
       await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId, turnoId, acao: 'QUITACAO_MOTOBOY', autorizadoPor: autorizado,
         detalhes: { acertoId, nome, motoboyId: uid, entregas: ext.entregas, ocorrencias: ext.ocorrencias || 0, valorCentavos: ext.receberCentavos, pagoComo, periodo, naGavetaCentavos: naGaveta, incluiuAntigas: incluirAntigas,
           caixaNome: cxInfo ? cxInfo.nome : null, ...(escolhaMb && escolhaMb.turnoId !== turnoId ? { caixaEscolhidoMotoboy: escolhaMb.nome || escolhaMb.turnoId } : {}) } }).catch(() => {});
-      return jsonResponse({ ok: true, acertoId, noCaixa: noCaixa || (!movsProntos.length && Boolean(turnoId)), resumo: { ...resumo, confirmadoEm: agora.toISOString() } });
+      // 💸 Abater o vale junto com o acerto (21/12/2026): o ganho acabou de ir para "A pagar"; quita o vale que ele deve, sem dinheiro.
+      // Se der errado, o acerto continua valendo e o vale pode ser abatido depois em 💰 Equipe: a pagar.
+      let valeAcerto = null;
+      if (corpo.abaterVale === true && prestacao && pagoComo === 'a_pagar' && ext.receberCentavos > 0) {
+        try {
+          const rv = await pagarEquipe(fs, lojaId, { pessoaId: uid, valorCentavos: 0, pagoComo: 'vale', turnoId: null, terminalId: terminalId || null, quem, nomeQuem, autorizado, soVale: true, loja, origem: { acertoId } });
+          valeAcerto = { abatidoCentavos: rv.pagamento.valeAbatidoCentavos || 0, valeDepoisCentavos: rv.pagamento.valeDepoisCentavos || 0, aPagarDepoisCentavos: rv.pagamento.saldoDepoisCentavos || 0 };
+        } catch (err) { valeAcerto = { erro: err instanceof ErroPedido ? err.message : 'Não deu para abater o vale agora. Abata em 💰 Equipe: a pagar.' }; }
+      }
+      return jsonResponse({ ok: true, acertoId, noCaixa: noCaixa || (!movsProntos.length && Boolean(turnoId)), resumo: { ...resumo, confirmadoEm: agora.toISOString() }, ...(valeAcerto ? { vale: valeAcerto } : {}) });
     }
     // 🕰 Corridas com mais de 45 dias sem acerto que a loja já pagou fora do app: ficam marcadas como pagas (com PIN), sem mexer no caixa
     if (corpo.acao === 'antigasPagasFora') {
@@ -5049,6 +5078,7 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
   // Pagamentos fora da gaveta (os com turno já entraram acima, como lançamento da gaveta)
   for (const p of pagamentos) {
     if (p.turnoId || diaDe(msDe(p.em)) !== dia) continue;
+    if (!(Number(p.valorCentavos) > 0)) continue; // 💸 vale abatido: não saiu dinheiro
     const moto = p.tipo === 'motoboy';
     if (!moto && !dono) { soDono++; continue; }
     add({ tipo: 'saida', categoria: moto ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: p.pagoComo === 'pix' ? 'pix' : p.pagoComo === 'dinheiro' ? 'dinheiro' : 'outro',

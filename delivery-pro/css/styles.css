@@ -4871,6 +4871,7 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 
 /* 💸 Vale da equipe (v249) */
 .ep-vale-linha { margin: 4px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
+.ep-vale-conta { margin: 6px 0 0; font-size: .85rem; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 6px 8px; }
 .ep-tag.ep-vale { background: #FEF3C7; color: #92400E; }
 .mb-vale-box { border-color: #F59E0B; background: #FFFBEB; }
 /* 🌙 Fechar o dia (20/12/2026) */
@@ -5069,3 +5070,7 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
    em cima do amarelo ("Turno encerrado", vale, referência). Agora a letra e as cores internas são sempre escuras. */
 .mb-encerrado, .mb-vale-box, .mb-referencia, .mb-alerta-pino, .mb-recebedor { color: #1f2937; --text: #1f2937; --text-muted: #4b5563; }
 .mb-encerrado, .mb-vale-box { color: #422006; --text: #422006; --text-muted: #713f12; }
+/* 💸 Vale no acerto do motoboy (21/12/2026) */
+.ac-vale { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: #FEF3C7; color: #78350F; }
+.ac-vale .ac-vale-tit { margin: 0 0 4px; font-size: .9rem; }
+.ac-vale small { color: #78350F; }

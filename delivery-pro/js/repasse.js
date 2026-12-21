@@ -289,7 +289,8 @@ export function montarAcertos(raiz, ctx = null) {
         <div class="cl-topo"><div><strong>🛵 ${esc(e.nome)}</strong><small>${e.status === 'aguardando_acerto' ? `🧾 Encerrou o turno: faça o acerto${e.caixaEscolhido && e.caixaEscolhido.nome ? ` · 🏧 vai entregar no ${esc(e.caixaEscolhido.nome)}` : ''}` : e.emRota ? `🟢 Na rua agora (${e.emRota} na bag)` : e.corridas.length ? '🟢 Turno aberto' : '⚪ Sem corridas para acertar'}</small></div>
           <strong>${e.entregas} entrega(s)</strong></div>
         ${e.aPagarCentavos > 0 ? `<div class="ac-guardado"><span>💰 Guardado para pagar a ele: <strong>${formatarCentavos(e.aPagarCentavos)}</strong><small>Já acertado: falta a loja pagar${e.freqPagamento ? ` (recebe ${FREQ_NOME[e.freqPagamento] || ''})` : ''}.</small></span>
-          <button class="btn-primary" type="button" data-pagar-guardado="${esc(e.uid)}">Pagar agora</button></div>` : ''}
+          <button class="btn-primary" type="button" data-pagar-guardado="${esc(e.uid)}">${e.valeCentavos > 0 && e.valeCentavos >= e.aPagarCentavos ? '💸 Abater o vale' : 'Pagar agora'}</button></div>` : ''}
+        ${e.valeCentavos > 0 ? `<p class="ep-vale-linha">💸 Saldo do vale: ${formatarCentavos(e.valeCentavos)}${e.aPagarCentavos > 0 ? ` · líquido a pagar ${formatarCentavos(Math.max(0, e.aPagarCentavos - e.valeCentavos))}` : ''}</p>` : ''}
         ${pres.length ? `<p class="gc-dica">📅 Veio sem entrega (conta a diária): ${pres.map(x => diaBr(x.dia)).join(', ')}</p>` : ''}
         ${ah.acertos ? `<p class="gc-dica">Já acertado hoje: ${ah.entregas} entrega(s) · ganhou ${formatarCentavos(ah.receberCentavos)}</p>` : ''}
         ${e.disputas ? `<div class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) que o motoboy disse estar com valor/bairro errado. Confira antes de pagar:
@@ -315,7 +316,7 @@ export function montarAcertos(raiz, ctx = null) {
         ${e.corridas.length ? `
         <div data-lista="${esc(e.uid)}" class="hidden ac-detalhes">
           ${e.aPagarCentavos ? `<p class="gc-dica">💰 Já guardado para pagar a ele: <strong>${formatarCentavos(e.aPagarCentavos)}</strong>${e.freqPagamento ? ` · recebe ${FREQ_NOME[e.freqPagamento] || ''}` : ''}</p>` : ''}
-          ${e.valeCentavos > 0 ? `<p class="mb-alerta-pino">💸 Ele deve ${formatarCentavos(e.valeCentavos)} de vale: guarde o ganho em "A pagar" (o vale é descontado lá). Pagar na hora fica bloqueado.</p>` : ''}
+          ${e.valeCentavos > 0 ? `<p class="mb-alerta-pino">💸 Saldo do vale: ${formatarCentavos(e.valeCentavos)}. No acerto, o ganho vai para "A pagar" e dá para abater o vale na hora. Pagar na hora fica bloqueado.</p>` : ''}
           <div class="ac-bloco"><b>Como os clientes pagaram</b> <small>(vendido: ${formatarCentavos(e.vendidoCentavos)})</small>
             ${formas || '<p class="gc-dica">—</p>'}
             ${e.cancelados ? `<p class="gc-dica">${e.cancelados} cancelado(s) com corrida paga ao motoboy.</p>` : ''}
@@ -400,6 +401,10 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caix
   // Sem dia combinado: não vem nada marcado, o caixa tem que escolher "A pagar" ou "Pagar agora" (pedido do dono).
   const perguntar = !e0.freqPagamento;
   let e = e0, periodo = 'semana', ganho = e0.freqPagamento === 'dia' ? (gaveta ? 'dinheiro' : 'pix') : perguntar ? null : 'guardar';
+  // 💸 Deve vale (21/12/2026): pagar na hora fica bloqueado; o ganho vai para "A pagar" e já pode abater o vale aqui mesmo
+  const deveVale = Math.max(0, Number(e0.valeCentavos) || 0);
+  let abaterVale = deveVale > 0;
+  if (deveVale > 0) ganho = 'guardar';
   ov.innerHTML = `
     <div class="card gc-form" style="max-width:440px; width:100%; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center;"><h3>✅ Acerto de ${esc(e.nome)}</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button></div>
@@ -414,9 +419,13 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caix
       ${perguntar ? '<p class="mb-alerta-pino ac-pergunta" data-pergunta style="margin:6px 0;">❓ Este motoboy não tem dia de pagamento combinado. <strong>Escolha:</strong> guardar em “A pagar” ou pagar agora?</p>' : ''}
       <div data-opcoes-ganho ${perguntar ? '' : 'hidden'}>
       <label class="ac-opcao"><input type="radio" name="ganho" value="guardar" ${ganho === 'guardar' ? 'checked' : ''} /> <span>💰 ${perguntar ? 'A pagar (guardar)' : 'Guardar em “A pagar”'}<br/><small>${perguntar ? 'Fica guardado para pagar depois' : `Paga no dia combinado${e.freqPagamento ? ` (${FREQ_NOME[e.freqPagamento] || ''})` : ''}`}. Nada sai da gaveta agora.</small></span></label>
-      <label class="ac-opcao"><input type="radio" name="ganho" value="dinheiro" ${ganho === 'dinheiro' ? 'checked' : ''} ${gaveta ? '' : 'disabled'} /> <span>💵 Pagar agora com dinheiro da gaveta${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}</span></label>
-      <label class="ac-opcao"><input type="radio" name="ganho" value="pix" ${ganho === 'pix' ? 'checked' : ''} /> <span>📲 Pagar agora por Pix da loja<br/><small data-pix></small></span></label>
+      <label class="ac-opcao"><input type="radio" name="ganho" value="dinheiro" ${ganho === 'dinheiro' ? 'checked' : ''} ${gaveta && !deveVale ? '' : 'disabled'} /> <span>💵 Pagar agora com dinheiro da gaveta${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}</span></label>
+      <label class="ac-opcao"><input type="radio" name="ganho" value="pix" ${ganho === 'pix' ? 'checked' : ''} ${deveVale ? 'disabled' : ''} /> <span>📲 Pagar agora por Pix da loja<br/><small data-pix></small></span></label>
       </div>
+      ${deveVale ? `<div class="ac-vale">
+        <p class="ac-vale-tit">💸 Saldo do vale: <b>${formatarCentavos(deveVale)}</b>. Pagar na hora fica bloqueado: o ganho vai para “A pagar”.</p>
+        <label class="ac-opcao"><input type="checkbox" data-abater-vale checked /> <span><b>Abater o vale agora</b><br/><small data-vale-conta></small></span></label>
+      </div>` : ''}
       <div class="ac-caixa" data-caixa></div>
       <div class="ac-gaveta" data-gaveta hidden></div>
       ${caixaAberto ? '' : '<p class="mb-alerta-pino">🔒 O caixa está fechado: o dinheiro que ele devolve só entra na gaveta com o caixa aberto.</p>'}
@@ -447,6 +456,15 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caix
     $('[data-gaveta]').innerHTML = v > 0 ? `Entra na gaveta agora: <strong>${formatarCentavos(v)}</strong>` : v < 0 ? `Sai da gaveta agora: <strong>${formatarCentavos(-v)}</strong>` : 'A gaveta não muda.';
     $('[data-pix]').innerHTML = e.chavePix ? `Chave Pix dele: <strong>${esc(e.chavePix)}</strong>` : 'Ele ainda não cadastrou a chave Pix no app.';
     $('[data-ok]').disabled = (!e.corridas.length && !e.fundoTrocoCentavos && !e.diariaCentavos) || !ganho;
+    const vc = $('[data-vale-conta]');
+    if (vc) {
+      // Mesma conta do servidor: o que fica guardado depois do acerto quita o vale até o menor dos dois
+      const guardado = (Number(e.aPagarCentavos) || 0) + (Number(e.receberCentavos) || 0);
+      const ab = Math.min(deveVale, guardado);
+      vc.innerHTML = abaterVale
+        ? `Abate ${formatarCentavos(ab)} · ${deveVale - ab ? `fica ${formatarCentavos(deveVale - ab)} de vale para o próximo` : 'vale quitado'} · ${guardado - ab ? `líquido a pagar ${formatarCentavos(guardado - ab)}` : 'nada a pagar em dinheiro'}. Não sai dinheiro da gaveta.`
+        : `Fica tudo guardado (${formatarCentavos(guardado)}) e o vale continua ${formatarCentavos(deveVale)} até alguém abater ou pagar.`;
+    }
     desenharCaixa();
   };
   // 🏧 Em qual caixa o dinheiro entrou (20/12/2026). No caixa (PDV): é este caixa. No painel, com 2 ou mais
@@ -478,6 +496,8 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caix
     api({ acao: 'previa', uid: e0.uid, periodo, incluirAntigas: true }).then(x => { e = { ...e0, ...x }; desenhar(); }).catch(err => { $('[data-erro]').textContent = err.message; });
   }
   ov.querySelectorAll('input[name="ganho"]').forEach(r => r.onchange = () => { ganho = r.value; ov.dataset.escolheu = '1'; desenhar(); });
+  const chkVale = $('[data-abater-vale]');
+  if (chkVale) chkVale.onchange = () => { abaterVale = chkVale.checked; desenhar(); };
   if ($('[data-mudar-ganho]')) $('[data-mudar-ganho]').onclick = () => { const box = $('[data-opcoes-ganho]'); box.hidden = !box.hidden; };
   const btAbrir = $('[data-abrir-caixa]');
   if (btAbrir) btAbrir.onclick = () => { ov.remove(); document.querySelectorAll('.gc-overlay').forEach(o => { if (o.querySelector('#ac-caixa')) o.remove(); }); const b = document.getElementById('btn-caixa'); if (b && !b.disabled) b.click(); };
@@ -498,9 +518,11 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caix
     ev.target.disabled = true;
     try {
       const r = await api({ acao: 'confirmar', uid: e.uid, pagarAgora: ganho === 'guardar' ? null : ganho, periodo, incluirAntigas, pin: pin ? pin.value.trim() : '',
+        ...(deveVale && abaterVale && ganho === 'guardar' ? { abaterVale: true } : {}),
         ...(!(CTX && CTX.turnoId) && turnoCx && naGaveta() !== 0 ? { turnoId: turnoCx } : {}) });
       ov.remove();
-      showToast(ganho === 'guardar' ? `✅ Acerto feito. ${formatarCentavos(r.resumo.receberCentavos)} guardado em “A pagar”.` : r.noCaixa ? '✅ Acerto feito e motoboy pago.' : '✅ Acerto feito (caixa fechado: não entrou na gaveta).', 6000);
+      const v = r.vale || null;
+      showToast(ganho === 'guardar' ? `✅ Acerto feito. ${formatarCentavos(r.resumo.receberCentavos)} guardado em “A pagar”.${v && !v.erro ? ` 💸 ${formatarCentavos(v.abatidoCentavos)} abatidos do vale${v.valeDepoisCentavos ? ` (ainda deve ${formatarCentavos(v.valeDepoisCentavos)})` : ' (vale quitado)'}${v.aPagarDepoisCentavos ? `; líquido a pagar ${formatarCentavos(v.aPagarDepoisCentavos)}` : ''}.` : ''}${v && v.erro ? ` ⚠️ Vale: ${v.erro}` : ''}` : r.noCaixa ? '✅ Acerto feito e motoboy pago.' : '✅ Acerto feito (caixa fechado: não entrou na gaveta).', 8000);
       reciboAcerto(r.resumo, naGaveta());
       depois();
     } catch (err) {
