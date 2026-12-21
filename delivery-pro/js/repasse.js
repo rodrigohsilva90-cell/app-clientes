@@ -10,6 +10,9 @@ const centavos = (t) => Math.round((Number(String(t || '').replace(/\./g, '').re
 
 // Aberto pelo caixa (PDV): o dinheiro entra/sai da gaveta DESTE caixa. ctx = { terminalId, terminalNome, turnoId, gaveta, dono, operador }
 let CTX = null;
+// 🔐 Quem está no próprio caixa aberto (ou o gerente) confirma o acerto com o PIN dele (pedido do dono, 21/12/2026); o servidor diz qual
+let PIN_PROPRIO = false;
+const rotuloPin = () => (PIN_PROPRIO ? 'Seu PIN (o mesmo de entrar no caixa)' : 'PIN do supervisor');
 const souDono = () => (CTX ? Boolean(CTX.dono) : AppState.papelLoja === 'dono');
 async function api(corpo) {
   const u = auth.currentUser;
@@ -192,6 +195,7 @@ export function montarAcertos(raiz, ctx = null) {
     corpo.innerHTML = '<p class="gc-dica">Carregando...</p>';
     let d;
     try { d = await api({ acao: 'listar' }); } catch (err) { corpo.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; return; }
+    PIN_PROPRIO = d.pinProprio === true;
     const tot = d.entregadores.reduce((a, e) => ({ entregas: a.entregas + e.entregas + e.acertadoHoje.entregas, vendido: a.vendido + e.vendidoCentavos + e.acertadoHoje.vendidoCentavos, ganho: a.ganho + e.receberCentavos + e.acertadoHoje.receberCentavos, rua: a.rua + e.dinheiroRecebidoCentavos }), { entregas: 0, vendido: 0, ganho: 0, rua: 0 });
     corpo.innerHTML = `
       ${d.repasse && d.repasse.tipo ? '' : '<p class="gc-dica">ℹ️ Sem regra própria de pagamento: cada motoboy ganha a <strong>taxa de entrega que o cliente pagou</strong>. Para pagar diferente (valor fixo, por km, diária), configure em ⚙ Configurações → 🛵 Repasse dos motoboys.</p>'}
@@ -416,7 +420,7 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caix
       <div class="ac-caixa" data-caixa></div>
       <div class="ac-gaveta" data-gaveta hidden></div>
       ${caixaAberto ? '' : '<p class="mb-alerta-pino">🔒 O caixa está fechado: o dinheiro que ele devolve só entra na gaveta com o caixa aberto.</p>'}
-      ${souDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
+      ${souDono() ? '' : `<label>${rotuloPin()}<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>`}
       <p class="gc-dica" data-erro style="color:var(--danger); min-height:18px;"></p>
       ${caixaAberto || !document.getElementById('btn-caixa') ? '' : '<button class="btn-primary" type="button" data-abrir-caixa>🔓 Abrir o caixa</button>'}
       <button class="${caixaAberto || !document.getElementById('btn-caixa') ? 'btn-primary' : 'btn-outline-sm ac-mesmo-assim'}" type="button" data-ok>${caixaAberto || !document.getElementById('btn-caixa') ? 'Confirmar acerto' : 'Acertar mesmo assim (sem mexer na gaveta)'}</button>
@@ -488,7 +492,7 @@ function confirmarAcerto(e0, caixaAberto, depois, { incluirAntigas = false, caix
   $('[data-ok]').onclick = async (ev) => {
     const pin = ov.querySelector('[name="pin"]');
     if (!ganho) { $('[data-erro]').textContent = 'Escolha: guardar em “A pagar” ou pagar agora.'; return; }
-    if (pin && !/^\d{4}$/.test(pin.value.trim())) { $('[data-erro]').textContent = 'Digite o PIN do supervisor.'; return; }
+    if (pin && !/^\d{4,6}$/.test(pin.value.trim())) { $('[data-erro]').textContent = PIN_PROPRIO ? 'Digite o seu PIN.' : 'Digite o PIN do supervisor.'; return; }
     const precisaCx = !(CTX && CTX.turnoId) && listaCx && listaCx.length > 1 && naGaveta() !== 0;
     if (precisaCx && !turnoCx) { $('[data-erro]').textContent = 'Escolha em qual caixa ele entregou o dinheiro.'; return; }
     ev.target.disabled = true;

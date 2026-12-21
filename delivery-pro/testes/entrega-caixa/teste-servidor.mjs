@@ -181,5 +181,31 @@ conferir('outro operador não abre o histórico do caixa da Clea', r.st === 403 
 r = await pdv({ acao: 'historicoPagamentos', turnoId: 'T2bbbbbb' }, 'dono1');
 conferir('o dono abre sem PIN', r.st === 200 && r.linhas.length >= 4, JSON.stringify(r).slice(0, 200));
 
+// 7) Caixa ativo agora (21/12/2026): a tela do CX2 conferiu os avisos (acima) e ficou "ativa"; o CX1 da Maria também.
+set('lojas/L1/turnos/T1aaaaaa', { ...get('lojas/L1/turnos/T1aaaaaa'), caixaVivoEm: new Date(Date.now() - 20 * 60000).toISOString() });
+r = await mb({ acao: 'caixas' });
+const cx1 = (r.caixas || []).find(c => c.turnoId === 'T1aaaaaa'), cx2 = (r.caixas || []).find(c => c.turnoId === 'T2bbbbbb');
+conferir('motoboy vê o CX2 ativo agora e o CX1 parado há 20 min (ativo primeiro)', r.st === 200 && cx2 && cx2.ativo === true && cx1 && cx1.ativo === false && cx1.vivoMin === 20 && r.caixas[0].turnoId === 'T2bbbbbb', JSON.stringify(r));
+// 8) Acerto pela tela: a operadora do próprio caixa usa o PIN dela (não o do supervisor)
+set('lojas/L1/segredos/pinOp_balc01', { sal: 'sc', hash: hash('sc', '1111') });
+set('lojas/L1/segredos/pinOp_balc02', { sal: 'sm', hash: hash('sm', '2222') });
+r = await ac({ acao: 'listar', turnoId: 'T2bbbbbb', terminalId: 'CX2' });
+conferir('listar no caixa da Clea diz: PIN dela', r.st === 200 && r.pinProprio === true, JSON.stringify(r.pinProprio));
+set('lojas/L1/equipe/balc03', { papel: 'balcao', nome: 'Ana Sem Caixa' });
+r = await ac({ acao: 'listar' }, 'balc03');
+conferir('balcão sem caixa aberto: continua o PIN do supervisor', r.st === 200 && r.pinProprio === false, JSON.stringify(r.pinProprio));
+pedido({ turnoId: 'T2bbbbbb' });
+const antes8 = acertos().length;
+r = await ac({ acao: 'confirmar', uid: 'moto01', pagarAgora: null, periodo: 'semana', pin: '9999', turnoId: 'T2bbbbbb', terminalId: 'CX2' });
+conferir('PIN errado: recusado, nada gravado', r.st === 403 && /seu PIN/.test(r.erro) && acertos().length === antes8, JSON.stringify(r));
+r = await ac({ acao: 'confirmar', uid: 'moto01', pagarAgora: null, periodo: 'semana', pin: '1111', turnoId: 'T2bbbbbb', terminalId: 'CX2' });
+const ult8 = acertos().pop();
+conferir('a Clea confirma com o PIN dela: acerto no CX2, "Operador do caixa (PIN próprio)"', r.st === 200 && acertos().length === antes8 + 1 && ult8.turnoId === 'T2bbbbbb' && movs('T2bbbbbb').some(m => m.acertoId === r.acertoId && m.autorizadoPor === 'Operador do caixa (PIN próprio)'), JSON.stringify(r).slice(0, 300));
+pedido({ turnoId: 'T2bbbbbb' });
+r = await ac({ acao: 'confirmar', uid: 'moto01', pagarAgora: null, periodo: 'semana', pin: '2222', turnoId: 'T2bbbbbb', terminalId: 'CX2' }, 'balc02');
+conferir('a Maria pondo o dinheiro no caixa da Clea: o PIN dela não vale (pede o supervisor)', r.st === 403, JSON.stringify(r));
+r = await ac({ acao: 'confirmar', uid: 'moto01', pagarAgora: null, periodo: 'semana', pin: '4321', turnoId: 'T2bbbbbb', terminalId: 'CX2' }, 'balc02');
+conferir('com o PIN do supervisor a Maria consegue', r.st === 200, JSON.stringify(r).slice(0, 200));
+
 console.log(`\n${ok} de ${ok + falhas} ok`);
 process.exit(falhas ? 1 : 0);

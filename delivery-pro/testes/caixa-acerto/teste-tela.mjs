@@ -109,9 +109,21 @@ ok(/Caixa 1/.test(raiz.textContent) && /tinha dito outro caixa/.test(raiz.textCo
 // 6) App do motoboy: janela de escolher o caixa (função escolherCaixa de js/motoboy.js)
 const fsm = await import('node:fs');
 const srcMoto = fsm.readFileSync(RAIZ + '/js/motoboy.js', 'utf8');
-const fn = /function escolherCaixa[\s\S]*?\n}\n/.exec(srcMoto)[0];
+// Junto: o 🟢/⚪ "caixa ativo agora" (21/12/2026)
+const fn = /function statusCaixaHtml[\s\S]*?\n}\n/.exec(srcMoto)[0].replace(/^/, '') + /const caixaParado[\s\S]*?\n/.exec(srcMoto)[0]
+  + /const confirmarCaixaParado[\s\S]*?\n/.exec(srcMoto)[0] + /function escolherCaixa[\s\S]*?\n}\n/.exec(srcMoto)[0];
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const escolherCaixa = new Function('document', 'esc', fn + '; return escolherCaixa;')(w.document, esc);
+let confirmou = 0;
+const escolherCaixa = new Function('document', 'esc', 'confirm', fn + '; return escolherCaixa;')(w.document, esc, () => { confirmou++; return false; });
+{
+  const pa = escolherCaixa([{ turnoId: 'Tativo1', nome: 'CX1', operadorNome: 'Ana', ativo: true, vivoMin: 0 }, { turnoId: 'Tparad1', nome: 'CX2', operadorNome: 'Clea', ativo: false, vivoMin: 25 }]);
+  const ja = $$('.mb-cx-janela').pop();
+  ok(/Caixa ativo agora/.test(ja.textContent) && /fechada há 25 min/.test(ja.textContent), 'motoboy: mostra 🟢 ativo e ⚪ parado há 25 min', ja.textContent);
+  ja.querySelector('[data-turno="Tparad1"]').click();
+  ok(confirmou === 1 && $$('.mb-cx-janela').length, 'motoboy: caixa parado pergunta antes (e "não" não escolhe)');
+  ja.querySelector('[data-turno="Tativo1"]').click();
+  ok(await pa === 'Tativo1' && confirmou === 1, 'motoboy: caixa ativo escolhe direto');
+}
 let p = escolherCaixa(CX.filter(c => c.gaveta));
 let jm = $$('.mb-cx-janela').pop();
 ok(jm && jm.querySelectorAll('.mb-cx-op').length === 2 && /com Ana/.test(jm.textContent), 'motoboy: janela com um botão por caixa e quem está nele');

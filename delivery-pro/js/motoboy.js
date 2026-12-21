@@ -2102,6 +2102,18 @@ async function chamarTurno(acao, extra = {}) {
   return d;
 }
 
+// 🟢 O caixa está ativo? (pedido do dono, 21/12/2026): a tela do caixa (PDV ou painel com o caixa aberto) dá sinal a cada minuto.
+// Ativo = deu sinal nos últimos 3 min. Servidor antigo (sem a informação) não mostra nada.
+export function statusCaixaHtml(c) {
+  if (!c || typeof c.ativo !== 'boolean') return '';
+  if (c.ativo) return '<em class="mb-cx-st on">🟢 Caixa ativo agora</em>';
+  const m = Number(c.vivoMin);
+  const quando = c.vivoMin === null || c.vivoMin === undefined || !Number.isFinite(m) ? 'sem sinal da tela do caixa'
+    : m < 60 ? `tela do caixa fechada há ${m} min` : `tela do caixa fechada há ${Math.floor(m / 60)} h`;
+  return `<em class="mb-cx-st off">⚪ ${quando}</em>`;
+}
+const caixaParado = (c) => c && c.ativo === false;
+const confirmarCaixaParado = (c) => !caixaParado(c) || confirm(`O ${c.nome}${c.operadorNome ? ` (${c.operadorNome})` : ''} não está com a tela do caixa aberta agora: ninguém vai ver o seu aviso até alguém abrir o caixa. Entregar nele mesmo assim?`);
 // 🏧 Em qual caixa ele vai entregar o dinheiro (20/12/2026): janela com um botão grande por caixa aberto.
 // Devolve o turnoId escolhido, ou null se ele fechou a janela.
 function escolherCaixa(caixas, titulo = 'Em qual caixa você vai entregar o dinheiro?') {
@@ -2111,12 +2123,12 @@ function escolherCaixa(caixas, titulo = 'Em qual caixa você vai entregar o dinh
     ov.innerHTML = `<div class="card gc-form mb-cx-janela" role="dialog" aria-modal="true" aria-labelledby="mb-cx-tit">
       <h3 id="mb-cx-tit">🏧 ${esc(titulo)}</h3>
       <p class="gc-dica">A loja tem mais de um caixa aberto. Toque no caixa onde você vai entregar o dinheiro.</p>
-      <div class="mb-cx-lista">${caixas.map(c => `<button type="button" class="mb-cx-op" data-turno="${esc(c.turnoId)}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>com ${esc(c.operadorNome)}</small>` : ''}</button>`).join('')}</div>
+      <div class="mb-cx-lista">${caixas.map(c => `<button type="button" class="mb-cx-op" data-turno="${esc(c.turnoId)}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>com ${esc(c.operadorNome)}</small>` : ''}${statusCaixaHtml(c)}</button>`).join('')}</div>
       <button type="button" class="btn-outline-sm" data-cancelar style="width:100%;">Cancelar</button>
     </div>`;
     document.body.appendChild(ov);
     const fim = (v) => { ov.remove(); resolve(v); };
-    ov.querySelectorAll('[data-turno]').forEach(b => { b.onclick = () => fim(b.dataset.turno); });
+    ov.querySelectorAll('[data-turno]').forEach(b => { b.onclick = () => { if (confirmarCaixaParado(caixas.find(c => c.turnoId === b.dataset.turno))) fim(b.dataset.turno); }; });
     ov.querySelector('[data-cancelar]').onclick = () => fim(null);
     ov.onclick = (ev) => { if (ev.target === ov) fim(null); };
   });
@@ -2137,7 +2149,7 @@ export function janelaEntregaCaixa(caixas, e) {
     ov.innerHTML = `<div class="card gc-form mb-cx-janela" role="dialog" aria-modal="true" aria-labelledby="mb-ent-tit">
       <h3 id="mb-ent-tit">🧾 Encerrar e entregar no caixa</h3>
       <p class="gc-dica">${caixas.length > 1 ? 'Toque no caixa onde você vai entregar.' : 'Caixa aberto agora:'}</p>
-      <div class="mb-cx-lista">${caixas.map(c => `<button type="button" class="mb-cx-op ac-cx-op${c.turnoId === escolhido ? ' ativo' : ''}" data-turno="${esc(c.turnoId)}" aria-pressed="${c.turnoId === escolhido}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>${esc(c.operadorNome)}</small>` : ''}</button>`).join('')}</div>
+      <div class="mb-cx-lista">${caixas.map(c => `<button type="button" class="mb-cx-op ac-cx-op${c.turnoId === escolhido ? ' ativo' : ''}" data-turno="${esc(c.turnoId)}" aria-pressed="${c.turnoId === escolhido}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>${esc(c.operadorNome)}</small>` : ''}${statusCaixaHtml(c)}</button>`).join('')}</div>
       <label class="mb-ent-campo">💵 Entregar em dinheiro (R$)
         <input data-din inputmode="decimal" autocomplete="off" value="${reaisCampo(din)}" /></label>
       <small class="gc-dica">Dinheiro dos clientes ${formatarCentavos(Number(e && e.dinheiroRecebidoCentavos) || 0)}${Number(e && e.fundoTrocoCentavos) ? ` + troco levado ${formatarCentavos(e.fundoTrocoCentavos)}` : ''}.</small>
@@ -2160,6 +2172,7 @@ export function janelaEntregaCaixa(caixas, e) {
       if (!escolhido) return erro('Toque no caixa onde você vai entregar.');
       const d = lerReais(ov.querySelector('[data-din]').value), c = lerReais(ov.querySelector('[data-cart]').value || '0');
       if (d === null || c === null) return erro('Confira os valores (ex.: 132,00).');
+      if (!confirmarCaixaParado(caixas.find(x => x.turnoId === escolhido))) return;
       fim({ turnoId: escolhido, dinheiroCentavos: d, cartaoCentavos: c });
     };
     ov.querySelector('[data-cancelar]').onclick = () => fim(null);

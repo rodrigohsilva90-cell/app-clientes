@@ -489,10 +489,13 @@ function renderTurno() {
     el.textContent = `● Caixa aberto${n ? ` · Turno #${String(n).padStart(2, '0')}` : ''}${outro ? ` · turno de ${String(outro).split(/\s+/)[0]}` : ''}`;
     el.classList.remove('fechado');
     $('[data-turno]').textContent = '🔒 Fechar caixa';
+    // Um botão só para fechar: o do topo ("Fechar turno"). O link pequeno some quando ele já está lá.
+    $('[data-turno]').hidden = true;
     if (soOperadorAbre()) { $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa'; }
     else { $('[data-sair]').innerHTML = '🔒 <span>Fechar turno</span>'; $('[data-sair]').title = 'Fechar o turno do caixa'; }
   } else {
     $('[data-sair]').innerHTML = '✕ <span>Sair</span>'; $('[data-sair]').title = 'Sair do caixa';
+    $('[data-turno]').hidden = soOperadorAbre();
     el.textContent = '● Caixa fechado';
     el.classList.add('fechado');
     $('[data-turno]').textContent = '🔓 Abrir caixa';

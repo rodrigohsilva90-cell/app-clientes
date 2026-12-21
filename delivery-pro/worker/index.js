@@ -3109,7 +3109,8 @@ async function turnoMotoboy(request, env) {
     // 🏧 Caixas abertos (só os que têm gaveta): o motoboy escolhe em qual vai entregar o dinheiro
     if (corpo.acao === 'caixas') {
       const lista = (await caixasAbertosLista(fs, lojaId)).filter(c => c.gaveta);
-      return jsonResponse({ caixas: lista.map(c => ({ turnoId: c.turnoId, nome: c.nome, operadorNome: c.operadorNome })) });
+      return jsonResponse({ caixas: lista.map(c => ({ turnoId: c.turnoId, nome: c.nome, operadorNome: c.operadorNome, ativo: c.ativo, vivoMin: c.vivoMin }))
+        .sort((a, b) => Number(b.ativo) - Number(a.ativo)) });
     }
     // Caixa escolhido pelo motoboy (ao encerrar ou trocando depois): precisa estar aberto e ter gaveta
     let caixaEscolhido = null;
@@ -3235,6 +3236,35 @@ async function caixaAberto(fs, lojaId) {
 }
 // 🏧 Caixas abertos agora (20/12/2026): com 2 ou mais caixas o acerto do motoboy precisa dizer em qual entrou o dinheiro.
 // Devolve [{ turnoId, terminalId, nome, operadorNome, numeroTurno, gaveta }] (gaveta = tem gaveta de dinheiro).
+const CAIXA_VIVO_MIN = 3;
+// 🔐 Acerto do motoboy com o PIN de quem está no caixa (pedido do dono, 21/12/2026): a operadora do caixa aberto em nome dela
+// (e o gerente) confirma com o PIN dela, sem o supervisor. Quem não está num caixa aberto continua pedindo o supervisor.
+function pinProprioNoAcerto(abertos, quem, papel, gerente, turnoId) {
+  if (papel === 'dono') return null;
+  const meu = abertos.find(c => c.operadorId === quem) || null;
+  if (meu && (!turnoId || String(turnoId) === meu.turnoId)) return { turnoId: meu.turnoId };
+  if (gerente) return { turnoId: null };
+  return null;
+}
+async function conferirPinProprio(fs, lojaId, uid, papel, pin, motivo, extra = {}) {
+  if (papel === 'dono') return 'dono';
+  if (await pinBloqueadoFs(fs, lojaId, uid)) throw new ErroPedido('Muitas tentativas erradas. Aguarde 10 minutos ou chame o dono.', 429);
+  const p = String(pin || '').trim();
+  if (!p) throw new ErroPedido('Digite o seu PIN.', 403);
+  const meu = await fs.ler(`lojas/${lojaId}/segredos/pinOp_${uid}`);
+  const ok = Boolean(meu) && /^\d{4}$/.test(p) && (await hashPin(meu.sal, p)) === meu.hash;
+  // O PIN do supervisor (dono ou gerente) também vale: ele pode vir ajudar no caixa
+  const sup = ok ? null : await conferirPinSupervisorFs(fs, lojaId, uid, p).catch(() => null);
+  const supOk = Boolean(sup && sup.ok);
+  try { await gravarLogPdv(fs, lojaId, { acao: 'PIN', operadorId: uid, papel, ...extra, detalhes: { motivo: textoLimpo(motivo), autorizado: ok || supOk, proprio: ok, ...(supOk && sup.por === 'gerente' ? { supervisor: 'gerente', supervisorId: sup.supUid, supervisorNome: sup.supNome } : {}) } }); } catch (_) {}
+  if (supOk) return 'pin';
+  if (!ok) {
+    await anotarErroPinFs(fs, lojaId, uid);
+    if (!meu) throw new ErroPedido('Você ainda não tem o seu PIN. Crie o seu PIN no Modo Caixa (ou digite o PIN do supervisor).', 409);
+    throw new ErroPedido('O seu PIN está errado.', 403);
+  }
+  return 'pin_proprio';
+}
 async function caixasAbertosLista(fs, lojaId) {
   const base = `lojas/${lojaId}`;
   const [turnos, terminais] = await Promise.all([
@@ -3244,8 +3274,13 @@ async function caixasAbertosLista(fs, lojaId) {
   return turnos.map(t => {
     const tm = t.terminalId ? term.get(t.terminalId) : null;
     const nome = textoLimpo((tm && tm.nome) || (t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX/, '').padStart(2, '0')}` : 'Caixa da loja'), 40);
+    const vivo = msDe(t.caixaVivoEm);
+    const vivoMin = vivo ? Math.max(0, Math.floor((Date.now() - vivo) / 60000)) : null;
     return { turnoId: t.id, terminalId: t.terminalId || null, nome, operadorNome: textoLimpo(String(t.operadorNome || '').split(/\s+/)[0], 30) || null,
-      numeroTurno: Number(t.numeroTurno) || null, gaveta: !tm || tm.possuiGavetaDinheiro !== false };
+      operadorId: t.operadorId || t.abertoPor || null,
+      numeroTurno: Number(t.numeroTurno) || null, gaveta: !tm || tm.possuiGavetaDinheiro !== false,
+      // 🟢 Tela do caixa aberta agora (21/12/2026): o PDV/painel do caixa confere os avisos a cada 20 s e marca caixaVivoEm (no máx. 1 vez/min)
+      vivoMin, ativo: vivoMin !== null && vivoMin <= CAIXA_VIVO_MIN };
   }).sort((a, b) => a.nome.localeCompare(b.nome));
 }
 // Lança um movimento de dinheiro na gaveta do caixa aberto (troco do motoboy, acerto). Sem caixa aberto: não lança.
@@ -3468,6 +3503,10 @@ async function acertosMotoboy(request, env) {
     if (corpo.acao === 'avisosCaixa') {
       const turnoId = String(corpo.turnoId || '');
       if (!/^[A-Za-z0-9]{6,40}$/.test(turnoId)) return jsonResponse({ avisos: [] });
+      try {
+        const tu = await fs.ler(`lojas/${lojaId}/turnos/${turnoId}`);
+        if (tu && tu.status === 'aberto' && Date.now() - msDe(tu.caixaVivoEm) > 60000) await fs.atualizar(`lojas/${lojaId}/turnos/${turnoId}`, { caixaVivoEm: new Date() });
+      } catch (_) {}
       const lista = (await fs.listar(`lojas/${lojaId}/turnosMotoboy`).catch(() => []))
         .filter(t => t.status === 'aguardando_acerto' && t.entregaCaixa && t.entregaCaixa.turnoId === turnoId && t.entregaCaixa.status === 'aguardando');
       return jsonResponse({ avisos: lista.slice(0, 20).map(t => {
@@ -3783,7 +3822,13 @@ async function acertosMotoboy(request, env) {
         if (deve > 0) throw new ErroPedido(`Este motoboy deve um vale de ${brl(deve)}. Guarde o ganho em "A pagar" (o vale é descontado lá) e pague pela 💰 Equipe: a pagar. Nada foi gravado.`, 409);
       }
       // Caixa conferiu o que o motoboy entregou (valor igual ao do sistema, ganho guardado em "A pagar"): sem PIN
-      const autorizado = entregaConferida ? 'caixa' : await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar o motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      let autorizado = 'caixa';
+      if (!entregaConferida) {
+        const proprio = pinProprioNoAcerto(await caixasAbertosLista(fs, lojaId).catch(() => []), quem, papel, gerente, corpo.turnoId);
+        if (proprio && proprio.turnoId && !corpo.turnoId) corpo.turnoId = proprio.turnoId;
+        autorizado = proprio ? await conferirPinProprio(fs, lojaId, quem, papel, corpo.pin, 'acerto do motoboy no próprio caixa', { terminalId: corpo.terminalId, turnoId: corpo.turnoId })
+          : await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'pagar o motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      }
       // 🔒 Um acerto por motoboy de cada vez: se outro aparelho confirmar junto, só o primeiro paga
       const trava = `lojas/${lojaId}/acertosTrava/${uid}`;
       if (!(await fs.criarSeNaoExiste(trava, { em: new Date(), por: quem }))) {
@@ -3847,7 +3892,7 @@ async function acertosMotoboy(request, env) {
       const acertoId = 'a_' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
       const agora = new Date();
       const nome = (ent && ent.nome) || 'Entregador';
-      const autorizadoPor = autorizado === 'pin' ? 'Supervisor (PIN)' : autorizado === 'caixa' ? 'Caixa (conferiu o valor)' : 'Dono';
+      const autorizadoPor = autorizado === 'pin' ? 'Supervisor (PIN)' : autorizado === 'caixa' ? 'Caixa (conferiu o valor)' : autorizado === 'pin_proprio' ? 'Operador do caixa (PIN próprio)' : 'Dono';
       const resumo = { ...(entregaConferida ? { conferidoNoCaixa: true, comprovantesCartaoCentavos: Number(entregaConferida.cartaoCentavos) || 0 } : {}), uid, nome, confirmadoPor: quem, confirmadoPorNome: nomeQuem, confirmadoEm: agora, pagoComo, periodo, ...(prestacao ? { prestacao: true } : {}),
         ...(incluirAntigas ? { incluiuAntigas: true } : {}),
         terminalId, turnoId, caixaNome: cxInfo ? cxInfo.nome : null, caixaOperadorNome: cxInfo ? cxInfo.operadorNome : null,
@@ -3961,7 +4006,8 @@ async function acertosMotoboy(request, env) {
         acertadoHoje: { acertos: meus.length, entregas: meus.reduce((x, a) => x + (Number(a.entregas) || 0), 0), receberCentavos: meus.reduce((x, a) => x + (Number(a.receberCentavos) || 0), 0), vendidoCentavos: meus.reduce((x, a) => x + (Number(a.vendidoCentavos) || 0), 0) } };
     }));
     const caixasAbertos = await caixasAbertosLista(fs, lojaId).catch(() => []);
-    return jsonResponse({ entregadores: lista, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(turnoPdv || caixasAbertos.length || await caixaAberto(fs, lojaId)), caixasAbertos });
+    return jsonResponse({ entregadores: lista, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(turnoPdv || caixasAbertos.length || await caixaAberto(fs, lojaId)), caixasAbertos,
+      pinProprio: Boolean(pinProprioNoAcerto(caixasAbertos, quem, papel, gerente, corpo.turnoId)) });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('acertosMotoboy', err && err.stack || err);

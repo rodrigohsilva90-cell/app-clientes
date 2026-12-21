@@ -5038,3 +5038,9 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 /* 🔊 Botão do som (ligado por padrão) */
 .dp-som.dp-som-off { opacity: .85; outline: 2px dashed #f59e0b; outline-offset: -2px; }
 .mb2-som { cursor: pointer; border: 0; font: inherit; }
+/* 🟢 Caixa ativo agora? (app do motoboy, 21/12/2026) */
+.mb-cx-st { font-style: normal; font-size: 13px; font-weight: 700; }
+.mb-cx-st.on { color: #15803d; }
+.mb-cx-st.off { color: var(--text-muted); }
+:root.mb-noite .mb-cx-st.on { color: #4ade80; }
+.pdv-topo .pdv-link[data-turno][hidden] { display: none; }
