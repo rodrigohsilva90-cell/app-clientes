@@ -7,6 +7,7 @@ import { recursoLiberado } from './plano.js';
 import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { somLigado, contextoSom, botaoSom } from './som.js';
+import { aplicarCorDaTela } from './tema.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
 import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao, reguaDistancia, carregarDistanciasRuas, buscarTemposParadas, temposEmLinhaReta, previsaoDasParadas, faixaPrevisao } from './geo.js';
@@ -185,7 +186,8 @@ function iniciarTelaMotoboy() {
   avisarBaixasGuardadas();
   setInterval(sincronizarFilaOffline, 30000); // o "online" do celular nem sempre avisa quando o sinal volta
 
-  { const lugar = document.getElementById('mb-som'); if (lugar) lugar.replaceWith(botaoSom('motoboy', { classe: 'mb2-troco mb2-som' })); }
+  { const lugar = document.getElementById('mb-som'); if (lugar) { lugar.replaceWith(botaoSom('motoboy', { classe: 'mb2-troco mb2-som' })); } }
+  { const som = document.querySelector('.mb2-som'); if (som && !document.getElementById('mb-luz')) { som.after(botaoLuzMotoboy()); aplicarContrasteRua(); } }
   carregarExtrato();
   setInterval(carregarExtrato, 3 * 60 * 1000);
   escutarTrocoLevado(user.uid);
@@ -1570,12 +1572,33 @@ function ligarDeslizar(trilho, acao) {
   trilho.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); acao(); } });
 }
 
-// Alto contraste: escuro à noite (18h às 6h ou celular no modo escuro), claro e forte de dia (sol)
+// Alto contraste: o motoboy escolhe ☀️ Claro, 🌙 Noite ou 🌓 Automático (escuro das 18h às 6h ou com o celular no modo
+// escuro). A escolha fica neste aparelho. A cor da loja é ajustada para dar para ler no fundo escolhido.
+const MODOS_LUZ = ['auto', 'claro', 'noite'];
+function modoLuz() { try { const m = localStorage.getItem('mb_tema'); return MODOS_LUZ.includes(m) ? m : 'auto'; } catch (_) { return 'auto'; } }
 function aplicarContrasteRua() {
+  const m = modoLuz();
   const h = new Date().getHours();
-  const noite = h >= 18 || h < 6 || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const noite = m === 'noite' || (m === 'auto' && (h >= 18 || h < 6 || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)));
   document.documentElement.classList.toggle('mb-noite', noite);
   document.documentElement.classList.toggle('mb-dia', !noite);
+  aplicarCorDaTela(document.body, noite);
+  const b = document.getElementById('mb-luz');
+  if (b) {
+    b.textContent = m === 'claro' ? '☀️ Claro' : m === 'noite' ? '🌙 Noite' : '🌓 Auto';
+    b.title = m === 'auto' ? 'Automático: escuro das 18h às 6h. Toque para trocar.' : 'Toque para trocar entre Claro, Noite e Automático';
+  }
+}
+export function botaoLuzMotoboy() {
+  const b = document.createElement('button');
+  b.type = 'button'; b.id = 'mb-luz'; b.className = 'mb2-troco mb2-som';
+  b.onclick = () => {
+    const prox = MODOS_LUZ[(MODOS_LUZ.indexOf(modoLuz()) + 1) % MODOS_LUZ.length];
+    try { localStorage.setItem('mb_tema', prox); } catch (_) {}
+    aplicarContrasteRua();
+    showToast(prox === 'claro' ? '☀️ Tela clara' : prox === 'noite' ? '🌙 Tela escura (noite)' : '🌓 Automático: escuro das 18h às 6h');
+  };
+  return b;
 }
 
 // Motivos prontos (um toque, sem digitar na portaria). "Outro motivo" abre o campo de texto.

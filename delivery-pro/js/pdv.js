@@ -18,6 +18,7 @@ import { exigirPro, cadeadoPro, recursoLoja } from './assinatura.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { ligarAvisosEntrega, abrirHistoricoPagamentos } from './entrega-motoboy.js';
 import { somLigado, contextoSom, botaoSom } from './som.js';
+import { aplicarCorDaTela, limparCorDaTela } from './tema.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
 import { lojaPedeCpf, lojaEmiteNfce, lerDocumento, ligarMascaraDocumento, mascaraDigitando, blocoFiscal, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
@@ -252,6 +253,7 @@ function fecharPdv() {
   filaMem = null; filaSemIdb = false;
   document.body.classList.remove('pdv-aberto');
   document.body.classList.remove('pdv-tema-claro');
+  limparCorDaTela(document.body);
   if (/\/pdv$/.test(location.pathname)) history.replaceState(null, '', `/${AppState.slug}/painel`);
   if (ctx && ctx.aoSair) ctx.aoSair();
   ctx = null;
@@ -470,6 +472,7 @@ function acharPorCodigo(termo) {
 function temaPdv() { try { return localStorage.getItem('pdv_tema') === 'claro' ? 'claro' : 'escuro'; } catch (_) { return 'escuro'; } }
 function aplicarTemaPdv(tema) {
   document.body.classList.toggle('pdv-tema-claro', tema === 'claro');
+  aplicarCorDaTela(document.body, tema !== 'claro'); // cor da loja legível no fundo do caixa
   const b = raiz && raiz.querySelector('[data-tema]');
   if (b) { b.innerHTML = tema === 'claro' ? '🌙<span class="pdv2-tema-txt"> Escuro</span>' : '☀️<span class="pdv2-tema-txt"> Claro</span>'; b.setAttribute('aria-label', tema === 'claro' ? 'Mudar para tela escura' : 'Mudar para tela clara'); }
 }

@@ -29,6 +29,45 @@ function ajustarParaEscuro(hex) {
   return c;
 }
 
+// 🌓 Telas de trabalho (caixa e app do motoboy), claro ou noite: a cor da loja vira uma cor que dá para ler
+// em cima do fundo daquela tela (letra 4,5:1 contra o fundo E contra o cartão). O texto em cima da cor também é conferido.
+const FUNDOS_CLARO = ['#ffffff', '#e2e8f0'];
+const FUNDOS_ESCURO = ['#0b1220', '#1e293b'];
+const piorContraste = (c, fundos) => Math.min(...fundos.map(f => contraste(c, f)));
+export function corLegivel(hex, escuro) {
+  const c0 = HEX.test(hex || '') ? hex.toLowerCase() : '#ea1d2c';
+  const fundos = escuro ? FUNDOS_ESCURO : FUNDOS_CLARO;
+  const alvo = escuro ? '#ffffff' : '#000000';
+  let c = c0;
+  for (let i = 0; i < 20 && piorContraste(c, fundos) < 4.5; i++) c = misturar(c, alvo, 0.1);
+  return c;
+}
+const VARS_TELA = ['--primary', '--primary-dark', '--primary-text', '--brand-color', '--brand-text', '--brand-strong', '--brand-soft'];
+export function aplicarCorDaTela(el, escuro) {
+  if (!el) return;
+  const raiz = document.documentElement;
+  const base = raiz.dataset.corLoja || getComputedStyle(raiz).getPropertyValue('--primary').trim();
+  const c = corLegivel(base, escuro);
+  const t = textoSobre(c);
+  el.style.setProperty('--primary', c);
+  el.style.setProperty('--primary-dark', misturar(c, escuro ? '#ffffff' : '#000000', 0.15));
+  el.style.setProperty('--primary-text', t);
+  el.style.setProperty('--brand-color', c);
+  el.style.setProperty('--brand-text', t);
+  el.style.setProperty('--brand-strong', c);
+  el.style.setProperty('--brand-soft', `color-mix(in srgb, ${c} 14%, ${escuro ? '#1e293b' : '#ffffff'})`);
+  el.dataset.corTela = escuro ? 'escuro' : 'claro';
+}
+export function limparCorDaTela(el) {
+  if (!el) return;
+  VARS_TELA.forEach(v => el.style.removeProperty(v));
+  delete el.dataset.corTela;
+}
+// Quando a cor da loja carrega depois, as telas de trabalho abertas recalculam
+function reaplicarTelas() {
+  document.querySelectorAll('[data-cor-tela]').forEach(el => aplicarCorDaTela(el, el.dataset.corTela === 'escuro'));
+}
+
 export const PALETAS = [
   { nome: 'Pizzaria clássica', cor: '#c0392b', escuro: false },
   { nome: 'Hamburgueria', cor: '#f97316', escuro: true },
@@ -43,6 +82,7 @@ export function aplicarTema(loja, slug) {
   const escuro = Boolean(loja && loja.modoEscuro);
   const principal = escuro ? ajustarParaEscuro(cor) : cor;
   const raiz = document.documentElement;
+  raiz.dataset.corLoja = cor;
   raiz.style.setProperty('--primary', principal);
   raiz.style.setProperty('--primary-dark', misturar(principal, '#000000', 0.15));
   raiz.style.setProperty('--primary-text', textoSobre(principal));
@@ -51,5 +91,6 @@ export function aplicarTema(loja, slug) {
   raiz.classList.toggle('tema-escuro', escuro);
   raiz.setAttribute('data-theme', escuro ? 'dark' : 'light');
   document.getElementById('meta-theme-color')?.setAttribute('content', principal);
+  reaplicarTelas();
   if (slug) { try { localStorage.setItem(`tema_${slug}`, JSON.stringify({ c: principal, t: textoSobre(principal), d: misturar(principal, '#000000', 0.15), e: escuro })); } catch (_) {} }
 }
