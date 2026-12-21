@@ -5044,3 +5044,24 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .mb-cx-st.off { color: var(--text-muted); }
 :root.mb-noite .mb-cx-st.on { color: #4ade80; }
 .pdv-topo .pdv-link[data-turno][hidden] { display: none; }
+
+/* Site: tabela "Compare os planos" (21/12/2026) */
+.st-compara { max-width: 760px; margin: 28px auto 0; text-align: left; }
+.st-compara h3 { font-size: 22px; text-align: center; }
+.st-compara-sub, .st-compara-nota { color: var(--text-muted); font-size: 14px; text-align: center; margin: 6px 0 14px; }
+.st-compara-rolar { overflow-x: auto; border: 1.5px solid var(--border); border-radius: 16px; background: var(--surface); }
+.st-compara table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.st-compara thead th { position: sticky; top: 0; background: var(--surface); padding: 12px 10px; font-size: 14px; font-weight: 800; border-bottom: 1.5px solid var(--border); white-space: nowrap; }
+.st-compara thead th.pro { color: #F97316; }
+.st-compara tbody th[scope="row"] { font-weight: 500; padding: 9px 12px; }
+.st-compara td { text-align: center; width: 88px; padding: 9px 6px; }
+.st-compara tbody tr + tr { border-top: 1px solid var(--border); }
+.st-compara td.sim { color: #16a34a; font-weight: 900; font-size: 17px; }
+.st-compara td.nao { color: var(--text-muted); opacity: .55; font-size: 15px; }
+.st-compara td:last-child { background: rgba(249, 115, 22, .06); }
+.st-compara .st-compara-grupo th { text-align: left; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: var(--text-muted); padding: 14px 12px 6px; background: var(--bg, transparent); }
+@media (max-width: 560px) {
+  .st-compara table { font-size: 14px; }
+  .st-compara td { width: 64px; }
+  .st-compara tbody th[scope="row"] { padding: 8px 8px; }
+}

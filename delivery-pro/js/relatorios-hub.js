@@ -27,7 +27,7 @@ export function abrirRelatoriosHub(abaInicial = 'dinheiro', opcoes = {}) {
     ['equipe', '👥 Equipe', dono, true],
     ['auditoria', '📜 Auditoria', dono, true],
     ['excecoes', '⚠️ Exceções', dono, true],
-    ['contas', '🧾 Contas e fluxo', dono, false],
+    ['contas', '🧾 Contas e fluxo', dono, true],
     ['mais', '➕ Mais', (opcoes.mais || []).length > 0, false]
   ].filter(a => a[2]);
   if (!ABAS.some(a => a[0] === abaInicial)) abaInicial = 'dinheiro';
@@ -48,7 +48,7 @@ export function abrirRelatoriosHub(abaInicial = 'dinheiro', opcoes = {}) {
   document.addEventListener('keydown', teclas, true);
   ov.querySelector('[data-fechar]').onclick = fechar;
 
-  const NOME_PRO = { dinheiro: 'O relatório do dinheiro', vendas: 'O relatório de vendas', equipe: 'O relatório da equipe', auditoria: 'A auditoria', excecoes: 'O relatório de exceções' };
+  const NOME_PRO = { dinheiro: 'O relatório do dinheiro', vendas: 'O relatório de vendas', equipe: 'O relatório da equipe', auditoria: 'A auditoria', excecoes: 'O relatório de exceções', contas: 'As contas a pagar' };
   async function abrir(aba) {
     const def = ABAS.find(a => a[0] === aba);
     if (def && def[3] && !exigirPro(NOME_PRO[aba])) return;

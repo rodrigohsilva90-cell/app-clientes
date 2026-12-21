@@ -1,7 +1,7 @@
 // Site de vendas do RH Delivery (página inicial, sem loja na URL).
 // Preços e WhatsApp vêm da configuração do Master (/api/saas).
 import { esc, formatarCentavos } from './config.js';
-import { LIMITES_PLANO, DIAS_TESTE } from './plano.js';
+import { LIMITES_PLANO, DIAS_TESTE, COMPARA_PLANOS } from './plano.js';
 
 const RECURSOS = [
   ['🛍️', 'Cardápio com a sua marca', 'Link próprio e QR Code para Instagram, WhatsApp e mesa. Fotos, tamanhos, adicionais e ofertas do dia.', 'vermelho'],
@@ -301,9 +301,13 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
   if (cfg.guiaLancado === true && nav && !nav.querySelector('[data-guia]')) nav.insertAdjacentHTML('afterbegin', '<a href="/lojas" data-guia>🗺️ Lojas</a>');
   const zap = String(cfg.whatsappSuporte || '').replace(/\D/g, '');
   const linkZap = zap ? `https://wa.me/${zap.startsWith('55') ? zap : '55' + zap}?text=${encodeURIComponent('Olá! Quero saber mais sobre o RH Delivery.')}` : '';
+  // Cartões curtos (preço, limites e a frase que diferencia) + tabela "Compare os planos" com ✓ e ✕, linha a linha.
+  // A lista vem de COMPARA_PLANOS (plano.js), a mesma da janela "é do plano Pro" no painel.
   const planos = [
-    { nome: 'Essencial', ic: '🛵', subtitulo: 'Para começar ou operação enxuta', preco: cfg.precoEssencialCentavos, limites: LIMITES_PLANO.essencial, itens: ['Cardápio online com seu link e QR Code', 'Pedidos ilimitados, sem comissão', 'Painel do balcão, cozinha e caixa (PDV)', 'Pix automático e QR Pix com o valor', 'Frete por distância ou bairro', 'App do motoboy e cliente vendo a moto no mapa', 'Estoque, fidelidade e avaliações'], semItens: ['Relatórios, auditoria e acerto dos motoboys'] },
-    { nome: 'Pro', ic: '🚀', subtitulo: 'Para crescer com equipe e entregas', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro, itens: ['Tudo do Essencial', 'Relatórios e indicadores da loja', 'Auditoria do caixa e fechamento geral', 'Acerto e repasse dos motoboys', 'CPF na nota (emissão de NFC-e em breve)'] }
+    { id: 'essencial', nome: 'Essencial', ic: '🛵', subtitulo: 'Para vender e operar a loja', preco: cfg.precoEssencialCentavos, limites: LIMITES_PLANO.essencial,
+      itens: ['Cardápio online e pedidos sem comissão', 'Pix, cupom e fidelidade', 'Balcão, caixa, cozinha e app do motoboy'], semItens: ['Relatórios, fluxo de caixa e contas a pagar', 'Acerto dos motoboys e mesas'] },
+    { id: 'pro', nome: 'Pro', ic: '🚀', subtitulo: 'Tudo do Essencial + gestão e controle', preco: cfg.precoProCentavos, destaque: true, limites: LIMITES_PLANO.pro,
+      itens: ['Tudo do Essencial', 'Relatórios, fluxo de caixa e contas a pagar', 'Auditoria do caixa e acerto dos motoboys', 'Mesas e app do garçom', 'Mais equipe, motoboys e caixas'] }
   ];
   const elPlanos = $('st-planos');
   if (elPlanos) elPlanos.innerHTML = planos.map(p => `
@@ -321,6 +325,29 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       <ul>${p.itens.map(i => `<li>✔ ${i}</li>`).join('')}${(p.semItens || []).map(i => `<li class="nao"><span aria-hidden="true">✕</span> <span class="sr-only">Não inclui: </span>${i}</li>`).join('')}</ul>
       <button class="st-btn${p.destaque ? '' : ' st-btn-sec'}" type="button" data-cadastro>Começar teste grátis</button>
     </div>`).join('');
+  // Tabela de comparação, logo abaixo dos cartões
+  if (elPlanos && !document.getElementById('st-compara')) {
+    const cel = (v, plano) => (v === true ? `<td class="sim"><span aria-hidden="true">✓</span><span class="sr-only">${plano} tem</span></td>`
+      : v === false ? `<td class="nao"><span aria-hidden="true">✕</span><span class="sr-only">${plano} não tem</span></td>` : `<td><b>${v}</b></td>`);
+    const E = LIMITES_PLANO.essencial, P = LIMITES_PLANO.pro;
+    const limites = [['Funcionários (além do dono)', E.equipe, P.equipe], ['Motoboys', E.motoboys, P.motoboys], ['Caixas abertos ao mesmo tempo', E.caixas, P.caixas]];
+    const grupos = [...COMPARA_PLANOS, { grupo: '👥 Tamanho da equipe', itens: limites }];
+    elPlanos.insertAdjacentHTML('afterend', `
+      <div class="st-compara" id="st-compara">
+        <h3>Compare os planos</h3>
+        <p class="st-compara-sub">O Essencial já vende e opera a loja inteira. O Pro soma a gestão: relatórios, controle do dinheiro e da equipe.</p>
+        <div class="st-compara-rolar">
+          <table>
+            <thead><tr><th scope="col"><span class="sr-only">Recurso</span></th><th scope="col">🛵 Essencial</th><th scope="col" class="pro">🚀 Pro</th></tr></thead>
+            ${grupos.map(g => `<tbody>
+              <tr class="st-compara-grupo"><th scope="colgroup" colspan="3">${g.grupo}</th></tr>
+              ${g.itens.map(([t, e, pr]) => `<tr><th scope="row">${t}</th>${cel(e, 'Essencial')}${cel(pr, 'Pro')}</tr>`).join('')}
+            </tbody>`).join('')}
+          </table>
+        </div>
+        <p class="st-compara-nota">O teste grátis de ${DIAS_TESTE} dias vem com tudo do Pro. Pode mudar de plano quando quiser.</p>
+      </div>`);
+  }
   elPlanos?.querySelectorAll('[data-cadastro]').forEach(b => { b.onclick = abrirCadastro; });
   const elZap = $('st-whats');
   if (elZap && linkZap) elZap.innerHTML = `<a class="st-zap" href="${esc(linkZap)}" target="_blank" rel="noopener">💬 Tirar dúvidas no WhatsApp</a>`;

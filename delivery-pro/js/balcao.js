@@ -105,6 +105,8 @@ export async function iniciarBalcao(opcoes = {}) {
   if (papel === 'cozinha' || opcoes.cozinha) return iniciarKds(meuNome, { voltar: papel !== 'cozinha' });
   const ehDono = papel === 'dono';
   const veIndicadores = ehDono || souGerente;
+  // Selo PRO nos botões do Pro quando a loja está no Essencial (o toque abre a janela do plano)
+  const seloPro = lojaTemPro() ? '' : ' <em class="cfg2-pro">PRO</em>';
 
   // 📌 Mural: no computador fica numa coluna ao lado dos botões (Caixa / Loja); no celular, uma linha que abre ao tocar
   const muralLado = !window.matchMedia('(max-width: 760px)').matches;
@@ -139,12 +141,12 @@ export async function iniciarBalcao(opcoes = {}) {
       <div class="pt-grupo">${veIndicadores ? '💰 Financeiro e fluxo' : '💰 Caixa'}</div>
       <div class="painel-botoes pt-grade">
         ${veIndicadores ? '' : '<button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>'}
-        ${veIndicadores ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa</span><small class="pt-tile-sub">o que entrou e saiu, e como</small></button>' : ''}
+        ${veIndicadores ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa' + seloPro + '</span><small class="pt-tile-sub">o que entrou e saiu, e como</small></button>' : ''}
         ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
         ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
         ${veIndicadores ? '' : '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>'}
-        ${ehDono ? '<button id="btn-contas" class="pt-tile" type="button"><i>🧾</i><span>Contas a pagar</span><small class="pt-tile-sub">lançar boleto, aluguel, fornecedor</small></button>' : ''}
-        ${veIndicadores ? '<button id="btn-acertos" class="pt-tile" type="button"><i>🤝</i><span>Acertos dos motoboys</span><small class="pt-tile-sub">repasse e dinheiro das entregas</small></button>' : ''}
+        ${ehDono ? '<button id="btn-contas" class="pt-tile" type="button"><i>🧾</i><span>Contas a pagar' + seloPro + '</span><small class="pt-tile-sub">lançar boleto, aluguel, fornecedor</small></button>' : ''}
+        ${veIndicadores ? '<button id="btn-acertos" class="pt-tile" type="button"><i>🤝</i><span>Acertos dos motoboys' + seloPro + '</span><small class="pt-tile-sub">repasse e dinheiro das entregas</small></button>' : ''}
         ${veIndicadores ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
       </div>
       <div class="pt-grupo">🏪 Operação da loja</div>
@@ -307,7 +309,7 @@ export async function iniciarBalcao(opcoes = {}) {
     document.getElementById('btn-central-caixa').onclick = abrirCentral;
     // 🧾 Contas a pagar (só o dono): abre direto na tela de lançar; no dia do vencimento a conta aparece no 📌 Mural
     const btnContas = document.getElementById('btn-contas');
-    if (btnContas) btnContas.onclick = () => abrirMenuRelatorios('contas');
+    if (btnContas) btnContas.onclick = () => exigirPro('As contas a pagar') && abrirMenuRelatorios('contas');
     // 📈 Fluxo de caixa do dia (dono e gerente; o servidor confere): cada entrada e saída, sem editar nem apagar.
     // O dono também abre o fluxo do mês (Relatórios › Contas e fluxo), com as contas a vencer.
     document.getElementById('btn-fluxo').onclick = () => {
@@ -352,7 +354,7 @@ export async function iniciarBalcao(opcoes = {}) {
     m.montarMural(el, { dono: ehDono, modo: muralLado ? 'lado' : 'recolhivel', abrir: {
       acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
       caixas: () => abrirMenuRelatorios('caixas'),
-      ...(ehDono ? { contas: () => abrirMenuRelatorios('contas'), equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar() } : {})
+      ...(ehDono ? { contas: () => exigirPro('As contas a pagar') && abrirMenuRelatorios('contas'), equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar() } : {})
     } });
   }).catch(err => console.error('mural', err));
   document.querySelector('#bc-nav [data-nav="caixa"]').onclick = () => (veIndicadores ? abrirCentral() : document.getElementById('btn-caixa').click());
