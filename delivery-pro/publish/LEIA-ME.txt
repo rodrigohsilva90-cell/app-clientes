@@ -1919,3 +1919,19 @@ v267 — 21/12/2026 08:49 UTC (Claude Duet, ramo claude/cinco-ajustes-265; o don
   Worker versão 275 (a7bb8ca3-b84a-4336-9245-0810148dd67c), worker.js sha 1aba58667506118d77f1d89b117bf2215d221c895169c606dd5a61aa49b61d22.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v267 dentro do script.
   Voltar: Worker versão 274 (b65d2b73-3806-47d7-8c5e-667fc96ec245).
+
+v268 — 21/12/2026 09:09 UTC (Claude Duet, ramo claude/acerto-motoboy-268; o dono pediu "Publicar")
+  - Tela de acerto do motoboy reorganizada (o dono achou as informações confusas e misturadas). Só tela: js/repasse.js e o fim
+    do css/styles.css. Servidor e regras do Firestore: nada muda.
+  - Cartão do motoboy em 2 seções: "Acerto do turno" (devolve no caixa e ganho, com de onde vem cada número) e "Já acertado,
+    falta pagar" (guardado, saldo do vale, líquido e o botão Pagar agora / Abater o vale).
+  - Janela "Acerto de X" em 3 partes numeradas: 1 dinheiro que ele entrega no caixa, 2 ganho dele e como pagar (opções sempre
+    à vista, vale junto), 3 como a gaveta fica (entra, sai, fica) e em qual caixa.
+  - Testes: caixa-acerto/teste-tela 37/37 (9 novos), equipe-vale/teste-tela 22/22, motoboy-quinzena/teste-dia-digitado 8/8.
+    sw.js delivery-pro-v268.
+  Antes de publicar: conferido no ar Worker 275 com sha 1aba5866… = repositório (v267).
+  Publicado por PUT do script com keep_bindings, aplicando 23 trechos sobre o código no ar (sha conferido antes e depois).
+  Worker versão 276 (e5afc6a3-47b0-47a2-94e0-598a1965d06d, implantação d48f2ff5-27ea-427f-8c7f-7498d2744bb9),
+  worker.js sha d41b4e2b3679501df29882fa76052c7668b422ec6b8536c0c4eb6768489ad7fc.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v268 dentro do script.
+  Voltar: Worker versão 275 (a7bb8ca3-b84a-4336-9245-0810148dd67c).
