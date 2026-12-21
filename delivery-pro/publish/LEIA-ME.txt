@@ -1843,7 +1843,7 @@ v263 — 21/12/2026 ~00:16 UTC (Claude Duet, o dono pediu "Publicar os planos"; 
   worker.js sha 49b08c2bb5171ca0e91c0dd5f845fe64d575e561c0a7689b62914decc31eddc3.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *; a página inicial
   rhdelivery.com.br mostra os planos novos e a tabela "Compare os planos" (navegador, 21/12 00:17 UTC).
-  REGRAS DO FIRESTORE: AINDA NÃO PUBLICADAS (esta sessão não tem acesso ao Firebase). Falta publicar delivery-pro/firestore.rules
+  REGRAS DO FIRESTORE: publicadas depois, 21/12 00:22 UTC (ver o bloco das regras dos planos abaixo da v264). Falta publicar delivery-pro/firestore.rules
   (função lojaTemPro e contas_pagar só no Pro). Enquanto isso, a tela e o mural já travam; só o acesso direto ao Firestore não.
   Voltar: Worker versão 270 (6c0fd2f9-6dc2-4aab-a3bc-606ef2de8996).
 
@@ -1862,3 +1862,12 @@ v264 — 21/12/2026 00:20 UTC (sessão "app pizzaria", o dono pediu "Publicar v2
   worker.js sha 397a386faa9af95c95d845421363cf8ab920c2616bba3538e0378342721f51a6.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v264.
   Voltar: Worker versão 271 (542a7247-d7bb-4554-9834-aab9fb9b0cda).
+
+REGRAS DO FIRESTORE DOS PLANOS (da v263) — PUBLICADAS em 21/12/2026 00:22 UTC pela sessão "app pizzaria" (o Claude Duet pediu,
+  com o OK do dono). Projeto delivery-pro-38f75, pela Rules API.
+  - Antes: conferido no ar o ruleset fffc6d60-ad88-49cf-8595-21dacb26ff83 (sha256 0d7d5ad8… = firestore.rules do repositório antes dos
+    planos; nada mais novo no ar). Única mudança: lojaTemPro e contas_pagar só no Pro.
+  - Testes no emulador: testes/planos/teste-regras-contas 14/14, teste-regras 56/56.
+  - Novo: ruleset 8d78fdc7-3567-490c-b538-3fa0b6ca7189, sha256 b42b0dd3a42f058c55c966f50b51cb2ee9231dad9f976bdcff97f927d43dd549
+    (lido de novo no ar: igual ao arquivo).
+  - Voltar: apontar a release cloud.firestore para o ruleset fffc6d60-ad88-49cf-8595-21dacb26ff83.
