@@ -111,17 +111,25 @@ function iniciarTelaMotoboy() {
   root.innerHTML = `
     <!-- Topo: loja, saudação, GPS e troco para os clientes da rota -->
     <div class="mb2-topo">
-      ${avatarMotoboy(user)}
-      <div class="mb2-tit">
-        <div id="mb-saudacao">${saudacao(user.displayName || '', 'motoboy')}</div>
-        <small class="mb2-loja">🛵 Entregas · ${esc(AppState.lojaDados.nome)}</small>
+      <div class="mb2-ola">
+        ${avatarMotoboy(user)}
+        <div class="mb2-tit">
+          <div id="mb-saudacao">${saudacao(user.displayName || '', 'motoboy')}</div>
+          <small class="mb2-loja">🛵 Entregas · ${esc(AppState.lojaDados.nome)}</small>
+        </div>
       </div>
-      <div class="mb2-dir">
-        <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
-        <span id="mb-ao-vivo" class="mb-ao-vivo amarelo" role="status" title="Conectando à loja">🟡 Conectando…</span>
-        <span class="mb2-troco" title="Troco para os clientes da rota">💵 Troco <strong id="carteira-troco-valor">R$ 0,00</strong></span>
-        <span id="mb-som"></span>
-        <span class="mb2-troco mb2-recebido" id="mb-recebido-box" title="Dinheiro que você recebeu dos clientes neste turno (entrega no acerto com o caixa)">💰 Recebido <strong id="mb-recebido-valor">…</strong></span>
+      <!-- 💵 Dinheiro: o que importa para o motoboy, em destaque -->
+      <div class="mb2-dinheiro" role="group" aria-label="Dinheiro do turno">
+        <div class="mb2-din mb2-din-troco" title="Troco para os clientes da rota"><small>💵 Troco com você</small><strong id="carteira-troco-valor">R$ 0,00</strong></div>
+        <div class="mb2-din mb2-din-receb" id="mb-recebido-box" title="Dinheiro que você recebeu dos clientes neste turno (entrega no acerto com o caixa)"><small>💰 Recebido no turno</small><strong id="mb-recebido-valor">…</strong></div>
+      </div>
+      <!-- Status em 2 grupos pequenos: Conexão (GPS, ao vivo) e Ajustes (som, claro/noite) -->
+      <div class="mb2-status">
+        <div class="mb2-cat" role="group" aria-label="Conexão"><small>Conexão</small>
+          <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
+          <span id="mb-ao-vivo" class="mb-ao-vivo amarelo" role="status" title="Conectando à loja">🟡 Conectando…</span>
+        </div>
+        <div class="mb2-cat" role="group" aria-label="Ajustes"><small>Ajustes</small><span id="mb-som"></span></div>
       </div>
     </div>
 
@@ -194,7 +202,7 @@ function iniciarTelaMotoboy() {
   avisarBaixasGuardadas();
   setInterval(sincronizarFilaOffline, 30000); // o "online" do celular nem sempre avisa quando o sinal volta
 
-  { const lugar = document.getElementById('mb-som'); if (lugar) { lugar.replaceWith(botaoSom('motoboy', { classe: 'mb2-troco mb2-som' })); } }
+  { const lugar = document.getElementById('mb-som'); if (lugar) { lugar.replaceWith(botaoSom('motoboy', { classe: 'mb2-chip mb2-som' })); } }
   { const som = document.querySelector('.mb2-som'); if (som && !document.getElementById('mb-luz')) { som.after(botaoLuzMotoboy()); aplicarContrasteRua(); } }
   carregarExtrato();
   setInterval(carregarExtrato, 3 * 60 * 1000);
@@ -1599,7 +1607,7 @@ function aplicarContrasteRua() {
 }
 export function botaoLuzMotoboy() {
   const b = document.createElement('button');
-  b.type = 'button'; b.id = 'mb-luz'; b.className = 'mb2-troco mb2-som';
+  b.type = 'button'; b.id = 'mb-luz'; b.className = 'mb2-chip mb2-som';
   b.onclick = () => {
     const prox = MODOS_LUZ[(MODOS_LUZ.indexOf(modoLuz()) + 1) % MODOS_LUZ.length];
     try { localStorage.setItem('mb_tema', prox); } catch (_) {}

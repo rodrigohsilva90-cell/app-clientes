@@ -38,11 +38,11 @@ function apito() {
   } catch (_) {}
 }
 
-// Cartão de um aviso (exportado para o teste)
-export function htmlAvisoEntrega(a, caixaNome = '') {
+// Cartão de um aviso (exportado para o teste). semMinimizar: dentro da gaveta 🔔 Delivery do caixa não tem o "—".
+export function htmlAvisoEntrega(a, caixaNome = '', { semMinimizar = false } = {}) {
   const dif = !a.confere;
-  return `<div class="pdv-ent-aviso" role="alertdialog" aria-labelledby="ent-${esc(a.uid)}" data-aviso="${esc(a.uid)}">
-    <button type="button" class="pdv-ent-min" data-min title="Ver depois" aria-label="Ver depois">—</button>
+  return `<div class="pdv-ent-aviso" role="group" aria-labelledby="ent-${esc(a.uid)}" data-aviso="${esc(a.uid)}">
+    ${semMinimizar ? '' : '<button type="button" class="pdv-ent-min" data-min title="Ver depois" aria-label="Ver depois">—</button>'}
     <h4 id="ent-${esc(a.uid)}">🛵 Acerto do motoboy ${esc(a.nome)}${caixaNome ? ` · ${esc(caixaNome)}` : ''}</h4>
     <div class="pdv-ent-val">
       <span>💵 Dinheiro: <b>${formatarCentavos(a.dinheiroCentavos)}</b></span>
@@ -62,34 +62,40 @@ export function htmlAvisoMinimizado(a) {
   return `<button type="button" class="pdv-ent-pilula" data-abrir="${esc(a.uid)}">🔔 Acerto do motoboy ${esc(a.nome)} · ${formatarCentavos(a.dinheiroCentavos)} <b>Abrir</b></button>`;
 }
 
-// Liga o aviso no caixa. turnoId() e caixaNome() leem o estado atual do caixa. Devolve a função que desliga.
-export function ligarAvisosEntrega({ turnoId, caixaNome = () => '', aoConfirmar = null, intervaloMs = 20000 }) {
-  const box = document.createElement('div');
-  box.className = 'pdv-ent-avisos';
-  box.setAttribute('aria-live', 'assertive');
-  document.body.appendChild(box);
+// Liga o aviso no caixa. turnoId() e caixaNome() leem o estado atual do caixa. Devolve a função que desliga
+// (com .buscar, .avisos() e .desenharEm(caixa)).
+// Sem aoMudar: cartão flutuante no canto (painel). Com aoMudar(avisos): NÃO aparece nada por cima da tela; quem chamou
+// mostra o número (botão 🔔 Delivery do Modo Caixa, pedido do dono 21/12/2026: "evita aparecer a mensagem enquanto o caixa
+// está fazendo uma venda") e desenha os cartões com .desenharEm(caixa) quando a pessoa abre.
+export function ligarAvisosEntrega({ turnoId, caixaNome = () => '', aoConfirmar = null, aoMudar = null, intervaloMs = 20000 }) {
+  const flutuante = !aoMudar;
+  const box = flutuante ? document.createElement('div') : null;
+  if (box) { box.className = 'pdv-ent-avisos'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
   let vistos = new Set();
   const minimizados = new Set(); // chave uid_em: o caixa tocou em "Ver depois"
   let ultimos = [];
   let ocupado = false;
+  let gravando = false;
   let ligado = true;
-  const desenhar = (avisos) => {
+  const chave = (a) => `${a.uid}_${a.em}`;
+  const mudou = (avisos) => { ultimos = avisos; if (flutuante) desenharFlutuante(); else aoMudar(avisos); };
+  const tirar = (a) => mudou(ultimos.filter(x => chave(x) !== chave(a)));
+  function ligarBotoes(raiz) {
     const tid = turnoId();
-    ultimos = avisos;
-    box.innerHTML = avisos.map(a => (minimizados.has(`${a.uid}_${a.em}`) ? htmlAvisoMinimizado(a) : htmlAvisoEntrega(a, caixaNome()))).join('');
-    box.querySelectorAll('[data-abrir]').forEach(b => { b.onclick = () => { const a = avisos.find(x => x.uid === b.dataset.abrir); if (a) minimizados.delete(`${a.uid}_${a.em}`); desenhar(ultimos); }; });
-    box.querySelectorAll('[data-aviso]').forEach(el => {
-      const a = avisos.find(x => x.uid === el.dataset.aviso);
-      const sim = el.querySelector('[data-sim]'), nao = el.querySelector('[data-nao]');
-      el.querySelector('[data-min]').onclick = () => { minimizados.add(`${a.uid}_${a.em}`); desenhar(ultimos); };
+    raiz.querySelectorAll('[data-aviso]').forEach(el => {
+      const a = ultimos.find(x => x.uid === el.dataset.aviso);
+      if (!a) return;
+      const sim = el.querySelector('[data-sim]'), nao = el.querySelector('[data-nao]'), min = el.querySelector('[data-min]');
+      if (min) min.onclick = () => { minimizados.add(chave(a)); desenharFlutuante(); };
       sim.onclick = async () => {
-        sim.disabled = true; nao.disabled = true; sim.textContent = '⏳ Gravando...';
+        sim.disabled = true; nao.disabled = true; sim.textContent = '⏳ Gravando...'; gravando = true;
         try {
           const d = await chamar('/api/acertos', { acao: 'confirmarEntrega', uid: a.uid, turnoId: tid });
           showToast(`✅ Acerto de ${a.nome} feito: ${formatarCentavos(a.dinheiroCentavos)} entrou na gaveta.`, 6000);
-          el.remove();
+          gravando = false; tirar(a);
           if (aoConfirmar) aoConfirmar(d);
         } catch (err) {
+          gravando = false;
           showToast(err.message, 7000);
           sim.disabled = !a.confere; nao.disabled = false; sim.textContent = '✅ Sim, confere';
         }
@@ -97,27 +103,41 @@ export function ligarAvisosEntrega({ turnoId, caixaNome = () => '', aoConfirmar 
       nao.onclick = async () => {
         const motivo = prompt(`O que não confere no acerto de ${a.nome}? (opcional)\nEx.: faltaram R$ 10,00`);
         if (motivo === null) return;
-        sim.disabled = true; nao.disabled = true;
+        sim.disabled = true; nao.disabled = true; gravando = true;
         try {
           await chamar('/api/acertos', { acao: 'recusarEntrega', uid: a.uid, turnoId: tid, motivo: motivo.trim() });
           showToast(`${a.nome} vai ver no app que o valor não confere. Faça o acerto com o supervisor em 🧾 Acerto dos motoboys.`, 8000);
-          el.remove();
-        } catch (err) { showToast(err.message, 7000); sim.disabled = !a.confere; nao.disabled = false; }
+          gravando = false; tirar(a);
+        } catch (err) { gravando = false; showToast(err.message, 7000); sim.disabled = !a.confere; nao.disabled = false; }
       };
     });
-  };
+  }
+  function desenharFlutuante() {
+    if (!box) return;
+    box.innerHTML = ultimos.map(a => (minimizados.has(chave(a)) ? htmlAvisoMinimizado(a) : htmlAvisoEntrega(a, caixaNome()))).join('');
+    box.querySelectorAll('[data-abrir]').forEach(b => { b.onclick = () => { const a = ultimos.find(x => x.uid === b.dataset.abrir); if (a) minimizados.delete(chave(a)); desenharFlutuante(); }; });
+    ligarBotoes(box);
+  }
+  // Desenha os cartões dentro de outra caixa (gaveta 🔔 Delivery do caixa)
+  function desenharEm(raiz) {
+    if (!raiz) return;
+    if (gravando && raiz.querySelector('button:disabled')) return; // gravando: não redesenha no meio
+    raiz.innerHTML = ultimos.map(a => htmlAvisoEntrega(a, caixaNome(), { semMinimizar: true })).join('');
+    ligarBotoes(raiz);
+  }
   async function buscar() {
     if (!ligado || ocupado || !navigator.onLine || document.visibilityState === 'hidden') return;
     const tid = turnoId();
-    if (!tid) { box.innerHTML = ''; return; }
-    if (box.querySelector('button:disabled')) return; // gravando: não redesenha no meio
+    if (!tid) { if (ultimos.length) mudou([]); return; }
+    if (gravando) return;
     ocupado = true;
     try {
       const { avisos = [] } = await chamar('/api/acertos', { acao: 'avisosCaixa', turnoId: tid });
-      const novos = avisos.filter(a => !vistos.has(`${a.uid}_${a.em}`));
-      for (const k of [...minimizados]) if (!avisos.some(a => `${a.uid}_${a.em}` === k)) minimizados.delete(k);
-      vistos = new Set(avisos.map(a => `${a.uid}_${a.em}`));
-      desenhar(avisos);
+      const novos = avisos.filter(a => !vistos.has(chave(a)));
+      vistos = new Set(avisos.map(chave));
+      for (const k of [...minimizados]) if (!avisos.some(a => chave(a) === k)) minimizados.delete(k);
+      const igual = avisos.length === ultimos.length && avisos.every((a, i) => chave(a) === chave(ultimos[i]) && a.confere === ultimos[i].confere);
+      if (!igual) mudou(avisos);
       if (novos.length) { apito(); try { navigator.vibrate && navigator.vibrate([150, 80, 150]); } catch (_) {} }
     } catch (_) { /* tenta de novo no próximo ciclo */ }
     finally { ocupado = false; }
@@ -126,7 +146,8 @@ export function ligarAvisosEntrega({ turnoId, caixaNome = () => '', aoConfirmar 
   const ver = () => { if (document.visibilityState === 'visible') buscar(); };
   document.addEventListener('visibilitychange', ver);
   setTimeout(buscar, 1500);
-  return Object.assign(() => { ligado = false; clearInterval(timer); document.removeEventListener('visibilitychange', ver); box.remove(); }, { buscar });
+  return Object.assign(() => { ligado = false; clearInterval(timer); document.removeEventListener('visibilitychange', ver); if (box) box.remove(); },
+    { buscar, avisos: () => ultimos.slice(), desenharEm });
 }
 
 const hora = (ms) => (ms ? new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
