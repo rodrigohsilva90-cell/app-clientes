@@ -1016,6 +1016,7 @@ function removerEndereco(apelido) {
 // "Não é nesse endereço?": só neste pedido (fica nesta aba) ou como principal (vale em todas as lojas).
 let enderecosDaConta = null; // null = sem conta (ou ainda carregando)
 let aoMudarEnderecos = () => {};
+let refazerCheckoutComConta = null; // o "finalizar pedido" aberto põe aqui como se refazer com o endereço da conta
 const CHAVE_END_TEMP = 'dp_end_temp';
 function enderecoTemporario() { try { return sessionStorage.getItem(CHAVE_END_TEMP) || ''; } catch (_) { return ''; } }
 function marcarTemporario(apelido) { try { if (apelido) sessionStorage.setItem(CHAVE_END_TEMP, apelido); else sessionStorage.removeItem(CHAVE_END_TEMP); } catch (_) {} }
@@ -1164,6 +1165,7 @@ async function carregarEnderecosDaConta(loja) {
   if (!contaAtual()) return;
   enderecosDaConta = l;
   desenharEntregarEm(loja);
+  if (l && l.length && refazerCheckoutComConta) refazerCheckoutComConta();
 }
 // WhatsApp com máscara (11) 98765-4321
 function mascaraWhats(t) {
@@ -1369,10 +1371,13 @@ function abrirModalCheckout() {
   // Os campos começam VAZIOS. Dados salvos só entram quando a pessoa toca em "Sou eu".
   // 📍 Exceção: quem entrou com o Google começa no endereço escolhido em "Entregar em" (é da conta, não do aparelho)
   const daConta = !daLoja && contaAtual() ? (enderecosDaConta || []) : [];
-  if (!rascunho) {
-    rascunho = { campos: {}, lembrar: !daLoja, confirmado: false };
-    const e = daLoja ? null : enderecoEscolhidoDaConta();
-    if (e && contaAtual()) Object.assign(rascunho, { campos: { ...(e.campos || {}) }, destino: coordsValidas(e.destino) ? e.destino : null, pinoConfirmado: coordsValidas(e.destino), apelido: e.apelido });
+  if (!rascunho) rascunho = { campos: {}, lembrar: !daLoja, confirmado: false };
+  // 21/12/2026: o endereço da conta entra sempre que a rua ainda está vazia (uma vez por pedido), também quando
+  // o carrinho foi aberto antes de os endereços da conta chegarem, antes de entrar com o Google ou depois do "Sou eu".
+  {
+    const e = daLoja || !contaAtual() ? null : enderecoEscolhidoDaConta();
+    const ruaVazia = !String((rascunho.campos && rascunho.campos.rua) || '').trim();
+    if (e && ruaVazia && !rascunho.enderecoContaUsado) Object.assign(rascunho, { campos: { ...(e.campos || { rua: e.endereco || '' }) }, destino: coordsValidas(e.destino) ? e.destino : null, pinoConfirmado: coordsValidas(e.destino), pinoManual: false, apelido: e.apelido, enderecoContaUsado: true });
   }
   const salvo = rascunho.confirmado ? { ...guardado, ...rascunho } : { ...rascunho };
   const c0 = salvo.campos || {};
@@ -1596,6 +1601,13 @@ function abrirModalCheckout() {
 
   modal.classList.remove('hidden');
   prepararTurnstile(document.getElementById('chk-turnstile'));
+  refazerCheckoutComConta = () => {
+    const rua = document.getElementById('chk-rua');
+    if (modal.classList.contains('hidden') || !rua || rua.value.trim()) return;
+    guardarCampos();
+    if (mapa) { mapa.remove(); mapa = null; }
+    abrirModalCheckout();
+  };
   const fecharCheckout = () => { guardarCampos(); avisarCarrinhoAbandonado(false); modal.classList.add('hidden'); if (mapa) { mapa.remove(); mapa = null; } };
   document.getElementById('chk-whats').addEventListener('change', () => { guardarCampos(); avisarCarrinhoAbandonado(true); });
   document.getElementById('fechar-checkout').onclick = fecharCheckout;
