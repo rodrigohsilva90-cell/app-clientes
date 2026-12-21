@@ -287,7 +287,7 @@ async function abaEquipe(box, fecharHub) {
     </div>
     <button type="button" class="btn-primary rh-largo" data-abrir-equipe>💰 Abrir Equipe: a pagar</button>
     <h4 class="rh-tit">Pagamentos de ${MESES[h.getMonth()]}</h4>
-    ${doMes.length ? `<div class="rh-dia">${doMes.map(x => `<div class="rh-l"><span>${ICONE[x.tipo] || '🧑'} ${esc(x.nome)}<small>${new Date(x.em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} · ${x.pagoComo === 'pix' ? '📲 Pix' : x.pagoComo === 'vale' ? `💸 vale abatido ${reais(x.valeAbatidoCentavos)}` : '💵 gaveta'}${x.porNome ? ` · por ${esc(String(x.porNome).split(/\s+/)[0])}` : ''}</small></span><b>${reais(x.valorCentavos)}</b></div>`).join('')}</div>` : '<p class="gc-dica">Nenhum pagamento neste mês ainda.</p>'}
+    ${doMes.length ? `<div class="rh-dia">${doMes.map(x => `<div class="rh-l"><span>${ICONE[x.tipo] || '🧑'} ${esc(x.nome)}<small>${new Date(x.em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} · ${x.pagoComo === 'pix' ? '📲 Pix' : x.pagoComo === 'salario' ? `✂ descontado do salário ${reais(x.valeAbatidoCentavos)}` : x.pagoComo === 'vale' ? `💸 vale abatido ${reais(x.valeAbatidoCentavos)}` : x.pagoComo === 'banco' ? '🏦 banco' : `💵 ${x.caixaNome ? esc(x.caixaNome) : 'gaveta'}`}${x.porNome ? ` · por ${esc(String(x.porNome).split(/\s+/)[0])}` : ''}</small></span><b>${reais(x.valorCentavos)}</b></div>`).join('')}</div>` : '<p class="gc-dica">Nenhum pagamento neste mês ainda.</p>'}
     <p class="gc-dica">O histórico completo (últimos 4 meses) fica em 💰 Equipe: a pagar → 📜 Histórico.</p>`;
   box.querySelector('[data-abrir-equipe]').onclick = async () => { fecharHub(); (await import('./equipe-pagar.js')).abrirEquipeAPagar(); };
 }

@@ -186,7 +186,7 @@ function resumoDetalhes(acao, d) {
   if (acao === 'QUITACAO_MOTOBOY') partes.push(`${d.entregas || 0} entrega(s) · ${d.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}${d.periodo === 'dia' ? ' · só o dia' : ''}`);
   if (acao === 'TRANSFERENCIA_PENDENCIAS') partes.push(`${d.pedidos || 0} pedido(s)${d.valorCentavos ? ` · ${reais(d.valorCentavos)} com motoboys` : ''}`);
   if (acao === 'AJUSTE_REPASSE' && d.de != null) partes.push(`corrida ${reais(d.de)} → ${reais(d.para)}`);
-  if (acao === 'PAGAMENTO_EQUIPE') partes.push(d.pagoComo === 'pix' ? 'Pix' : d.pagoComo === 'vale' ? `vale abatido (sem dinheiro)${d.valeAbatido ? ` R$ ${(d.valeAbatido / 100).toFixed(2).replace('.', ',')}` : ''}` : 'dinheiro da gaveta');
+  if (acao === 'PAGAMENTO_EQUIPE') partes.push(d.pagoComo === 'pix' ? 'Pix' : d.pagoComo === 'salario' ? `vale descontado do salário (sem dinheiro)${d.valeAbatido ? ` R$ ${(d.valeAbatido / 100).toFixed(2).replace('.', ',')}` : ''}` : d.pagoComo === 'vale' ? `vale abatido (sem dinheiro)${d.valeAbatido ? ` R$ ${(d.valeAbatido / 100).toFixed(2).replace('.', ',')}` : ''}` : d.pagoComo === 'banco' ? 'banco (transferência)' : `dinheiro da gaveta${d.caixaNome ? ` do ${d.caixaNome}${d.caixaOperadorNome ? ` (${d.caixaOperadorNome})` : ''}` : ''}`);
   if (d.numeroPedido) partes.push(`pedido #${d.numeroPedido}`);
   return partes.filter(Boolean).join(' · ').slice(0, 240);
 }

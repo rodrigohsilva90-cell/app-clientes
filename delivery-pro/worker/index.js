@@ -3416,7 +3416,10 @@ function vencimentoCombinado(loja, c, agora = new Date()) {
   dt.setUTCDate(dt.getUTCDate() + ({ dia: 1, semana: 7, quinzena: 15, mes: 30 })[c.freq]);
   return iso(dt);
 }
-const NOME_TIPO_EQUIPE = { garcom: 'garçom', caixinha: 'caixinha dos garçons', motoboy: 'motoboy' };
+const NOME_TIPO_EQUIPE = { garcom: 'garçom', caixinha: 'caixinha dos garçons', motoboy: 'motoboy', balcao: 'balcão', cozinha: 'separador' };
+// 💸 Vale também para o balcão e o separador (21/12/2026, pedido do dono): eles não têm ganho guardado no app, então o vale
+// é descontado do salário pelo botão ✂ Descontar do salário (sem dinheiro, fica no histórico e na auditoria).
+const PAPEIS_VALE_EQUIPE = ['balcao', 'cozinha'];
 const idAleatorio = (pre) => pre + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
 // 💸 Vale (adiantamento além do que a pessoa já ganhou), pedido do dono em 20/12/2026: fica em equipeConta.valeCentavos e é
 // descontado sozinho dos próximos pagamentos. Limite por pessoa: lojas/{id}.limiteValeCentavos (padrão R$ 300; 0 = sem vale; máx R$ 5.000).
@@ -3519,7 +3522,9 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
         .filter(l => l.em && String(l.em) > corte).reduce((a, l) => a + (Number(l.entregas) || 0), 0);
     } catch (err) { console.error('entregas do pagamento', err && err.message); }
   }
-  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: sai, ...(partes ? { caixinhaCentavos: valor } : {}), ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldoDepois,
+  // 🧾 De onde saiu o dinheiro (auditoria): caixa (gaveta), Pix ou banco; vale abatido não tem saída
+  const origemDinheiro = sai > 0 ? ({ dinheiro: 'caixa', pix: 'pix', banco: 'banco' })[pagoComo] || null : null;
+  const pagamento = { pessoaId, nome, tipo: c.tipo || 'garcom', valorCentavos: sai, ...(origemDinheiro ? { origemDinheiro } : {}), ...(partes ? { caixinhaCentavos: valor } : {}), ...(entregas ? { entregas } : {}), saldoAntesCentavos: saldo, saldoDepoisCentavos: saldoDepois,
     ...(devia || valeDepois ? { valeAntesCentavos: devia, valeDepoisCentavos: valeDepois } : {}), ...(valeAbatido || valeCaixinha ? { valeAbatidoCentavos: valeAbatido + valeCaixinha } : {}), ...(valeNovo ? { vale: true, valeCentavos: valeNovo, ...(vale && vale.motivo ? { motivoVale: vale.motivo } : {}) } : {}),
     ...(soVale ? { soVale: true, ...(quita ? { quitadoComVale: true } : {}) } : {}),
     pagoComo, em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: pagoComo === 'dinheiro' ? turnoId : null, terminalId: terminalId || null,
@@ -3545,7 +3550,8 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
     } catch (err) { console.error('corridas pagas', err && err.message); }
   }
   await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, terminalId, turnoId, acao: 'PAGAMENTO_EQUIPE', autorizadoPor: autorizado,
-    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: sai, pagoComo, ...(partes ? { caixinhaCentavos: valor, ...(valeCaixinha ? { valeGarcons: valeCaixinha } : {}) } : {}), ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}),
+    detalhes: { pagamentoId, pessoaId, nome, tipo: c.tipo || null, valorCentavos: sai, pagoComo, ...(origemDinheiro ? { origemDinheiro } : {}),
+      ...(pagamento.caixaNome ? { caixaNome: pagamento.caixaNome, ...(pagamento.caixaOperadorNome ? { caixaOperadorNome: pagamento.caixaOperadorNome } : {}) } : {}), ...(partes ? { caixinhaCentavos: valor, ...(valeCaixinha ? { valeGarcons: valeCaixinha } : {}) } : {}), ...(valeNovo ? { vale: valeNovo, deveDepois: valeDepois } : {}), ...(valeAbatido ? { valeAbatido } : {}),
       ...(soVale ? { soVale: true, deveDepois: valeDepois, aPagarDepois: saldoDepois } : {}) } });
   return { pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa };
 }
@@ -3632,6 +3638,7 @@ async function acertosMotoboy(request, env) {
       const pessoa = (id, nome, tipo) => { if (!pessoas.has(id)) pessoas.set(id, { id, nome, tipo, aPagarCentavos: 0, freq: null, ultimoPagamentoEm: null, cicloDesdeEm: null, lancamentos: 0 }); return pessoas.get(id); };
       garcons.forEach(g => pessoa(g.id, g.nome, 'garcom'));
       entregadores.forEach(e => pessoa(e.id, e.nome || 'Entregador', 'motoboy'));
+      equipe.filter(m => PAPEIS_VALE_EQUIPE.includes(m.papel) && idPessoa(m.id)).forEach(m => pessoa(idPessoa(m.id), m.nome || (m.papel === 'cozinha' ? 'Separador' : 'Balcão'), m.papel));
       contas.forEach(c => Object.assign(pessoa(c.id, c.nome || 'Equipe', c.tipo || 'garcom'), {
         nome: c.nome || 'Equipe', tipo: c.tipo || 'garcom', aPagarCentavos: Number(c.aPagarCentavos) || 0, valeCentavos: Math.max(0, Number(c.valeCentavos) || 0), freq: FREQ_PAGAMENTO.includes(c.freq) ? c.freq : null,
         ultimoPagamentoEm: c.ultimoPagamentoEm || null, cicloDesdeEm: c.cicloDesdeEm || null, lancamentos: Number(c.lancamentos) || 0, ...combinadoDaConta(c) }));
@@ -3642,7 +3649,8 @@ async function acertosMotoboy(request, env) {
         pessoas: [...pessoas.values()], garcons, divisaoTaxa: salaoDaLoja(loja).divisaoTaxa, caixaAberto: Boolean(await caixaAberto(fs, lojaId)), limiteValeCentavos: limiteValeEquipe(loja),
         pagamentos: pagamentos.sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 200)
           .map(x => ({ id: x.id, pessoaId: x.pessoaId, nome: x.nome, tipo: x.tipo, valorCentavos: Number(x.valorCentavos) || 0, pagoComo: x.pagoComo, em: x.em, porNome: x.porNome || '', desdeEm: x.desdeEm || null, partes: x.partes || null, entregas: x.entregas || null,
-            valeCentavos: Number(x.valeCentavos) || 0, valeAbatidoCentavos: Number(x.valeAbatidoCentavos) || 0, motivoVale: x.motivoVale || null }))
+            valeCentavos: Number(x.valeCentavos) || 0, valeAbatidoCentavos: Number(x.valeAbatidoCentavos) || 0, motivoVale: x.motivoVale || null,
+            origemDinheiro: x.origemDinheiro || null, caixaNome: x.caixaNome || null, caixaOperadorNome: x.caixaOperadorNome || null, motivoDesconto: x.motivoDesconto || null }))
       });
     }
     if (corpo.acao === 'equipeLancamentos') {
@@ -3699,7 +3707,7 @@ async function acertosMotoboy(request, env) {
       if (papel !== 'dono') throw new ErroPedido('Só o dono muda o combinado de pagamento.', 403);
       const id = idPessoa(corpo.pessoaId);
       const freq = FREQ_PAGAMENTO.includes(corpo.freq) ? corpo.freq : null;
-      const tipo = ['garcom', 'motoboy', 'caixinha'].includes(corpo.tipo) ? corpo.tipo : 'garcom';
+      const tipo = ['garcom', 'motoboy', 'caixinha', ...PAPEIS_VALE_EQUIPE].includes(corpo.tipo) ? corpo.tipo : 'garcom';
       if (!id) throw new ErroPedido('Pessoa inválida.');
       // 💰 Combinado completo (v202): forma (Pix/dinheiro), dia da semana ou do mês e a chave Pix que o dono anotou
       const extra = {};
@@ -3719,10 +3727,41 @@ async function acertosMotoboy(request, env) {
         quem, nomeQuem, autorizado, soVale: true, loja });
       return jsonResponse({ ok: true, ...r });
     }
+    // ✂ Descontar o vale do salário (21/12/2026): para quem não tem ganho guardado no app (balcão, separador) ou quando a loja
+    // desconta no salário. Não sai dinheiro nem Pix e não mexe na gaveta. Supervisor (dono, PIN do dono ou do gerente).
+    if (corpo.acao === 'equipeDescontarVale') {
+      const id = idPessoa(corpo.pessoaId);
+      if (!id) throw new ErroPedido('Pessoa inválida.');
+      const valor = Math.round(Number(corpo.valorCentavos));
+      if (!Number.isInteger(valor) || valor < 1) throw new ErroPedido('Digite quanto foi descontado do salário.');
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'descontar o vale do salário', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const caminho = `lojas/${lojaId}/equipeConta/${id}`;
+      const lido = await fs.lerComVersao(caminho);
+      const deve = Math.max(0, Number(lido && lido.dados && lido.dados.valeCentavos) || 0);
+      if (!deve) throw new ErroPedido('Esta pessoa não deve vale.', 409);
+      if (lido.dados.tipo === 'caixinha') throw new ErroPedido('A caixinha dos garçons não tem vale.', 409);
+      if (valor > deve) throw new ErroPedido(`O vale é de ${brl(deve)}. Não dá para descontar mais do que isso.`, 409);
+      const agora = new Date();
+      const pagamentoId = idAleatorio('p_');
+      const c = lido.dados;
+      const pagamento = { pessoaId: id, nome: String(c.nome || 'Equipe'), tipo: c.tipo || 'garcom', valorCentavos: 0, pagoComo: 'salario', soVale: true, descontoSalario: true,
+        valeAntesCentavos: deve, valeAbatidoCentavos: valor, valeDepoisCentavos: deve - valor, ...(textoLimpo(corpo.motivo, 120) ? { motivoDesconto: textoLimpo(corpo.motivo, 120) } : {}),
+        saldoAntesCentavos: Number(c.aPagarCentavos) || 0, saldoDepoisCentavos: Number(c.aPagarCentavos) || 0,
+        em: agora, por: quem, porNome: nomeQuem || null, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', turnoId: null,
+        terminalId: TERMINAL_OK.test(String(corpo.terminalId || '')) ? String(corpo.terminalId) : null };
+      const ok = await fs.gravarJuntos([
+        { caminho, mascara: true, versao: lido.versao, dados: { valeCentavos: deve - valor, ultimoValeAbatidoEm: agora, ultimoValeAbatidoCentavos: valor } },
+        { caminho: `lojas/${lojaId}/equipePagamentos/${pagamentoId}`, novo: true, dados: pagamento }]);
+      if (!ok) throw new ErroPedido('Alguém mexeu nesta conta agora. Abra de novo e confira.', 409);
+      await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, terminalId: pagamento.terminalId, turnoId: null, acao: 'PAGAMENTO_EQUIPE', autorizadoPor: autorizado,
+        detalhes: { pagamentoId, pessoaId: id, nome: pagamento.nome, tipo: pagamento.tipo, valorCentavos: 0, pagoComo: 'salario', valeAbatido: valor, deveDepois: deve - valor, descontoSalario: true } });
+      return jsonResponse({ ok: true, pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa: false });
+    }
     if (corpo.acao === 'equipePagar') {
       const id = idPessoa(corpo.pessoaId);
       if (!id) throw new ErroPedido('Pessoa inválida.');
-      const pagoComo = corpo.pagoComo === 'pix' ? 'pix' : 'dinheiro';
+      // 🧾 De onde saiu o dinheiro (21/12/2026, pedido do dono, para a auditoria): gaveta de um caixa, Pix ou banco (transferência)
+      const pagoComo = corpo.pagoComo === 'pix' ? 'pix' : corpo.pagoComo === 'banco' ? 'banco' : 'dinheiro';
       // 💸 Vale além do que a pessoa ganhou: só o dono (logado ou o PIN do dono)
       const comVale = corpo.vale === true;
       const autorizado = comVale
@@ -3738,14 +3777,24 @@ async function acertosMotoboy(request, env) {
           const [ent, membro] = await Promise.all([fs.ler(`lojas/${lojaId}/entregadores/${id}`).catch(() => null), fs.ler(`lojas/${lojaId}/equipe/${id}`).catch(() => null)]);
           if (ent) nova = { nome: textoLimpo(ent.nome, 40) || 'Entregador', tipo: 'motoboy' };
           else if (membro && membro.papel === 'garcom') nova = { nome: textoLimpo(membro.nome, 40) || 'Garçom', tipo: 'garcom' };
+          else if (membro && PAPEIS_VALE_EQUIPE.includes(membro.papel)) nova = { nome: textoLimpo(membro.nome, 40) || (membro.papel === 'cozinha' ? 'Separador' : 'Balcão'), tipo: membro.papel };
           else if (/^g_/.test(id)) nova = { nome: textoLimpo(corpo.nome, 40) || 'Garçom', tipo: 'garcom' };
           else throw new ErroPedido('Pessoa não encontrada na equipe.', 404);
         }
         vale = { motivo, nova };
       }
+      // 🏧 Dinheiro pelo painel com 2 ou mais caixas com gaveta abertos: precisa dizer de qual caixa saiu (nada é gravado antes)
+      const abertosCx = pagoComo === 'dinheiro' ? await caixasAbertosLista(fs, lojaId) : [];
+      if (pagoComo === 'dinheiro' && !corpo.turnoId) {
+        const comGaveta = abertosCx.filter(c => c.gaveta);
+        if (comGaveta.length > 1) return jsonResponse({ erro: 'Escolha de qual caixa saiu o dinheiro. Nada foi gravado.', codigo: 'escolherCaixa', caixas: comGaveta }, 409);
+        if (comGaveta.length === 1) corpo.turnoId = comGaveta[0].turnoId;
+      }
       const { turnoId, terminalId } = await caixaDoAcerto(fs, lojaId, corpo, pagoComo === 'dinheiro');
+      const cxInfo = pagoComo === 'dinheiro' ? abertosCx.find(c => c.turnoId === turnoId) || null : null;
       const r = await pagarEquipe(fs, lojaId, { pessoaId: id, valorCentavos: corpo.valorCentavos == null ? null : corpo.valorCentavos, pagoComo, turnoId, terminalId,
-        quem, nomeQuem, autorizado, dividirEntre: corpo.dividirEntre, vale, loja });
+        quem, nomeQuem, autorizado, dividirEntre: corpo.dividirEntre, vale, loja,
+        origem: cxInfo ? { caixaNome: cxInfo.nome, ...(cxInfo.operadorNome ? { caixaOperadorNome: cxInfo.operadorNome } : {}) } : null });
       return jsonResponse({ ok: true, ...r });
     }
     const uid = String(corpo.uid || '');
@@ -5157,7 +5206,7 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
     if (!(Number(p.valorCentavos) > 0)) continue; // 💸 vale abatido: não saiu dinheiro
     const moto = p.tipo === 'motoboy';
     if (!moto && !dono) { soDono++; continue; }
-    add({ tipo: 'saida', categoria: moto ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: p.pagoComo === 'pix' ? 'pix' : p.pagoComo === 'dinheiro' ? 'dinheiro' : 'outro',
+    add({ tipo: 'saida', categoria: moto ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: p.pagoComo === 'pix' ? 'pix' : p.pagoComo === 'banco' ? 'banco' : p.pagoComo === 'dinheiro' ? 'dinheiro' : 'outro',
       oque: `${moto ? 'Motoboy' : 'Equipe'}: ${textoLimpo(p.nome, 40) || 'sem nome'}${p.vale ? ' (vale)' : ''}`, valorCentavos: p.valorCentavos, emMs: msDe(p.em),
       quem: textoLimpo(p.porNome || '', 40) || null, origemTipo: p.acertoId ? 'acerto' : 'pagamento', origemId: p.acertoId || p.id || null });
   }

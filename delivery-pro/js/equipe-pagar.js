@@ -10,12 +10,18 @@ const reais = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
 const centavos = (t) => Math.round((Number(String(t || '').replace(/\./g, '').replace(',', '.')) || 0) * 100);
 const FREQ = { dia: ['Todo dia', 1], semana: ['Toda semana', 7], quinzena: ['A cada 15 dias', 15], mes: ['A cada 30 dias', 30] };
 const dataCurta = (t) => (t ? new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '');
-const ICONE = { garcom: '🧑‍🍳', caixinha: '🫙', motoboy: '🛵' };
+const ICONE = { garcom: '🧑‍🍳', caixinha: '🫙', motoboy: '🛵', balcao: '🧾', cozinha: '📦' };
+// 💸 Balcão e separador (21/12/2026): sem ganho guardado no app, só vale, descontado do salário
+const OUTROS = ['balcao', 'cozinha'];
+const NOME_PAPEL = { balcao: 'Balcão', cozinha: 'Separador' };
+const abaDe = (p) => (p.tipo === 'motoboy' ? 'motoboy' : OUTROS.includes(p.tipo) ? 'outros' : 'garcom');
 // 💸 O que falta pagar de fato: o guardado menos o vale que a pessoa ainda deve (o servidor faz a mesma conta)
 const liquido = (p) => Math.max(0, (Number(p.aPagarCentavos) || 0) - Math.max(0, Number(p.valeCentavos) || 0));
 // 💸 Quanto do vale o que ela ganhou consegue quitar agora (o menor dos dois)
 const abativel = (p) => Math.min(Math.max(0, Number(p.valeCentavos) || 0), Math.max(0, Number(p.aPagarCentavos) || 0));
-const COMO_PAGO = { pix: '📲 Pix', dinheiro: '💵 gaveta', vale: '💸 abatido do vale' };
+const COMO_PAGO = { pix: '📲 Pix', banco: '🏦 banco', dinheiro: '💵 gaveta', vale: '💸 abatido do vale', salario: '✂ descontado do salário' };
+// 🧾 De onde saiu o dinheiro (21/12/2026): no dinheiro, o nome do caixa
+const comoPago = (x) => (x.pagoComo === 'dinheiro' && x.caixaNome ? `💵 ${esc(x.caixaNome)}` : COMO_PAGO[x.pagoComo] || '💵 gaveta');
 
 let CTX = null; // { terminalId, terminalNome, turnoId, gaveta, dono } quando vem do caixa (PDV)
 const souDono = () => (CTX && 'dono' in CTX ? Boolean(CTX.dono) : AppState.papelLoja === 'dono');
@@ -54,6 +60,7 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
       <div class="rl-periodos" role="tablist">
         <button type="button" class="rl-chip" data-aba="garcom" role="tab">🍽 Garçons</button>
         <button type="button" class="rl-chip" data-aba="motoboy" role="tab">🛵 Motoboys</button>
+        <button type="button" class="rl-chip" data-aba="outros" role="tab">🧾 Balcão e separador</button>
         <button type="button" class="rl-chip" data-aba="historico" role="tab">📜 Histórico</button>
       </div>
       <div data-corpo><p class="gc-dica">Carregando...</p></div>
@@ -70,7 +77,7 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
     try { dados = await api({ acao: 'equipeLista' }); }
     catch (err) { corpo.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; return; }
     if (!aba) {
-      const temG = dados.pessoas.some(p => p.tipo !== 'motoboy' && liquido(p) > 0);
+      const temG = dados.pessoas.some(p => abaDe(p) === 'garcom' && liquido(p) > 0);
       const temM = dados.pessoas.some(p => p.tipo === 'motoboy' && liquido(p) > 0);
       aba = temG || !temM ? 'garcom' : 'motoboy';
     }
@@ -83,19 +90,22 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
   function desenhar() {
     ov.querySelectorAll('[data-aba]').forEach(b => { b.classList.toggle('ativo', b.dataset.aba === aba); b.setAttribute('aria-selected', String(b.dataset.aba === aba)); });
     if (aba === 'historico') return historico();
-    const lista = dados.pessoas.filter(p => (aba === 'motoboy' ? p.tipo === 'motoboy' : p.tipo !== 'motoboy'))
+    const lista = dados.pessoas.filter(p => abaDe(p) === aba)
       .sort((a, b) => (venceu(b) - venceu(a)) || (liquido(b) - liquido(a)) || String(a.nome).localeCompare(String(b.nome)));
     const total = lista.reduce((a, p) => a + liquido(p), 0);
     const totalVale = lista.reduce((a, p) => a + (Number(p.valeCentavos) || 0), 0);
-    const vazio = aba === 'motoboy' ? 'Nenhum motoboy cadastrado. Cadastre em ⚙ Configurações → Equipe.' : 'Nenhum garçom ainda. O 10% das mesas aparece aqui assim que uma conta com serviço for paga.';
+    const vazio = aba === 'motoboy' ? 'Nenhum motoboy cadastrado. Cadastre em ⚙ Configurações → Equipe.' : aba === 'outros' ? 'Ninguém do balcão ou do separador cadastrado. Cadastre em ⚙ Configurações → Equipe.' : 'Nenhum garçom ainda. O 10% das mesas aparece aqui assim que uma conta com serviço for paga.';
     corpo.innerHTML = `
-      <div class="ep-total"><span>Total a pagar ${aba === 'motoboy' ? 'aos motoboys' : 'aos garçons'}${totalVale ? ` <small>(já descontados ${formatarCentavos(totalVale)} de vales)</small>` : ''}</span><strong>${formatarCentavos(total)}</strong></div>
-      ${aba !== 'motoboy' ? `<p class="gc-dica">Divisão do 10%: <strong>${dados.divisaoTaxa === 'caixinha' ? '🫙 caixinha para todos (partes iguais)' : '🧑 cada garçom recebe o das suas mesas'}</strong>${souDono() ? ' · muda em ⚙ Configurações → 🍽 Salão e mesas' : ''}.</p>` : ''}
+      ${aba === 'outros' ? `<div class="ep-total"><span>Vales em aberto do balcão e do separador</span><strong>${formatarCentavos(totalVale)}</strong></div>
+      <p class="gc-dica">Eles não têm ganho guardado aqui: o vale é descontado do salário em <strong>✂ Descontar do salário</strong>. Não sai dinheiro da gaveta no desconto.</p>`
+      : `<div class="ep-total"><span>Total a pagar ${aba === 'motoboy' ? 'aos motoboys' : 'aos garçons'}${totalVale ? ` <small>(já descontados ${formatarCentavos(totalVale)} de vales)</small>` : ''}</span><strong>${formatarCentavos(total)}</strong></div>`}
+      ${aba === 'garcom' ? `<p class="gc-dica">Divisão do 10%: <strong>${dados.divisaoTaxa === 'caixinha' ? '🫙 caixinha para todos (partes iguais)' : '🧑 cada garçom recebe o das suas mesas'}</strong>${souDono() ? ' · muda em ⚙ Configurações → 🍽 Salão e mesas' : ''}.</p>` : ''}
       ${dados.caixaAberto || (CTX && CTX.turnoId) ? '' : '<p class="mb-alerta-pino">🔒 O caixa está fechado: dá para pagar por Pix. Para pagar com dinheiro da gaveta, abra o caixa.</p>'}
       ${lista.length ? lista.map(cartao).join('') : `<p class="gc-dica">${vazio}</p>`}`;
     corpo.querySelectorAll('[data-pagar]').forEach(b => b.onclick = () => pagar(dados.pessoas.find(p => p.id === b.dataset.pagar)));
     corpo.querySelectorAll('[data-vale]').forEach(b => b.onclick = () => pagar(dados.pessoas.find(p => p.id === b.dataset.vale), { vale: true }));
     corpo.querySelectorAll('[data-abater]').forEach(b => b.onclick = () => abaterVale(dados.pessoas.find(p => p.id === b.dataset.abater)));
+    corpo.querySelectorAll('[data-descontar]').forEach(b => b.onclick = () => descontarVale(dados.pessoas.find(p => p.id === b.dataset.descontar)));
     corpo.querySelectorAll('[data-detalhe]').forEach(b => b.onclick = () => detalhe(dados.pessoas.find(p => p.id === b.dataset.detalhe), b));
     corpo.querySelectorAll('[data-freq]').forEach(b => b.onclick = async () => {
       const p = dados.pessoas.find(x => x.id === b.dataset.freq);
@@ -118,10 +128,11 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
       ${g ? `<div class="ac-linha"><span>Guardado para pagar ${p.tipo === 'motoboy' ? '(ganho)' : '(10% das mesas)'}</span><b>${formatarCentavos(g)}</b></div>` : ''}
       <div class="ac-linha ac-linha-menos"><span>💸 Saldo do vale (deve)</span><b>− ${formatarCentavos(v)}</b></div>
       ${g ? `<div class="ac-linha ac-linha-tot"><span>Líquido a pagar</span><b>${formatarCentavos(liquido(p))}</b></div>` : ''}
-      <p class="ep-vale-nota">${!g ? (p.tipo === 'motoboy' ? 'Sai sozinho do próximo ganho dele.' : dados.divisaoTaxa === 'caixinha' ? 'Sai sozinho da parte dele na próxima caixinha.' : 'Sai sozinho do próximo 10% dele.') : liquido(p) > 0 ? 'O vale sai no pagamento.' : `O vale cobre tudo: toque em 💸 Abater o vale${deveDepois ? ` (ficam ${formatarCentavos(deveDepois)} de vale para o próximo)` : ''}.`}</p>
+      <p class="ep-vale-nota">${!g ? (OUTROS.includes(p.tipo) ? 'Desconte do salário em ✂ Descontar do salário.' : p.tipo === 'motoboy' ? 'Sai sozinho do próximo ganho dele.' : dados.divisaoTaxa === 'caixinha' ? 'Sai sozinho da parte dele na próxima caixinha.' : 'Sai sozinho do próximo 10% dele.') : liquido(p) > 0 ? 'O vale sai no pagamento.' : `O vale cobre tudo: toque em 💸 Abater o vale${deveDepois ? ` (ficam ${formatarCentavos(deveDepois)} de vale para o próximo)` : ''}.`}</p>
     </div>`;
   }
   function cartao(p) {
+    if (OUTROS.includes(p.tipo)) return cartaoOutros(p);
     const desde = p.ultimoPagamentoEm ? `último pagamento ${dataCurta(p.ultimoPagamentoEm)}` : p.cicloDesdeEm ? `guardando desde ${dataCurta(p.cicloDesdeEm)}` : 'ainda não recebeu por aqui';
     const freq = `<span class="ep-freq">${p.freq ? `Paga ${esc(textoCombinado(p))}` : ''}${souDono() ? ` <button type="button" class="tm-link" data-freq="${esc(p.id)}">${p.freq ? 'mudar' : 'combinar'}</button>` : ''}</span>`;
     return `
@@ -137,6 +148,67 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
         </div>
         <div data-lanc="${esc(p.id)}" hidden></div>
       </div>`;
+  }
+  // 🧾 Balcão e separador: só vale (dar e descontar do salário)
+  function cartaoOutros(p) {
+    const v = Math.max(0, Number(p.valeCentavos) || 0);
+    return `
+      <div class="ep-pessoa">
+        <div class="ep-linha1"><div><strong>${ICONE[p.tipo] || '🧑'} ${esc(p.nome)}</strong><small>${NOME_PAPEL[p.tipo] || 'Equipe'}</small></div><span class="ep-valor">${v ? `− ${formatarCentavos(v)}` : formatarCentavos(0)}</span></div>
+        ${contas(p)}
+        <div class="ep-linha2"><span class="ep-freq"></span>${v ? '<span class="ep-tag ep-vale">💸 Com vale</span>' : '<span class="ep-tag ep-ok">Sem vale</span>'}</div>
+        <div class="ep-acoes">
+          ${podeDarVale(p) ? `<button class="btn-outline-sm" type="button" data-vale="${esc(p.id)}">💸 Dar vale</button>` : ''}
+          ${v ? `<button class="btn-primary" type="button" data-descontar="${esc(p.id)}">✂ Descontar do salário</button>` : ''}
+        </div>
+      </div>`;
+  }
+  // ---------- ✂ Descontar do salário: baixa o vale sem dinheiro (balcão, separador ou quem a loja desconta na folha) ----------
+  function descontarVale(p) {
+    if (!p) return;
+    const deve = Math.max(0, Number(p.valeCentavos) || 0);
+    const m = document.createElement('div');
+    m.className = 'gc-overlay';
+    m.innerHTML = `
+      <div class="card gc-form ep-pagar">
+        <div class="ep-topo"><h3>✂ Descontar do salário: ${esc(p.nome)}</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
+        <div class="mb-bag-linha"><span>Saldo do vale</span><b>${formatarCentavos(deve)}</b></div>
+        <label>Quanto foi descontado do salário (R$)<input name="valor" inputmode="decimal" value="${reais(deve)}" autocomplete="off" /></label>
+        <p class="ep-vale-conta" data-conta></p>
+        <label>Observação (opcional)<input name="motivo" maxlength="120" autocomplete="off" placeholder="Ex.: salário de dezembro" /></label>
+        <p class="cfg-ajuda">Não sai dinheiro da gaveta nem Pix: fica registrado que o vale foi descontado do salário. Fica no histórico e na auditoria.</p>
+        ${souDono() ? '' : '<label>PIN do supervisor (dono ou gerente)<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
+        <p class="gc-dica" data-erro style="color:var(--danger); min-height:18px;"></p>
+        <button class="btn-primary" type="button" data-ok>✂ Descontar do vale</button>
+      </div>`;
+    document.body.appendChild(m);
+    const $ = (q) => m.querySelector(q);
+    $('[data-fechar]').onclick = () => m.remove();
+    const conta = () => {
+      const v = centavos($('[name="valor"]').value);
+      $('[data-conta]').innerHTML = v > deve ? `O vale é de <b>${formatarCentavos(deve)}</b>: não dá para descontar mais.`
+        : v > 0 ? (deve - v ? `Fica devendo <b>${formatarCentavos(deve - v)}</b> de vale.` : 'O vale fica quitado.') : '';
+    };
+    conta();
+    $('[name="valor"]').oninput = conta;
+    $('[data-ok]').onclick = async (ev) => {
+      const v = centavos($('[name="valor"]').value);
+      const pin = m.querySelector('[name="pin"]');
+      const erro = (t) => { $('[data-erro]').textContent = t; };
+      if (!(v > 0)) return erro('Digite quanto foi descontado.');
+      if (v > deve) return erro(`O máximo é ${formatarCentavos(deve)}.`);
+      if (pin && !/^\d{4,6}$/.test(pin.value.trim())) return erro('Digite o PIN do supervisor.');
+      ev.target.disabled = true;
+      try {
+        const r = await api({ acao: 'equipeDescontarVale', pessoaId: p.id, valorCentavos: v, motivo: $('[name="motivo"]').value.trim(), pin: pin ? pin.value.trim() : '' });
+        m.remove();
+        const x = r.pagamento || {};
+        showToast(`✂ ${formatarCentavos(x.valeAbatidoCentavos)} descontados do salário.${x.valeDepoisCentavos ? ` Ainda deve ${formatarCentavos(x.valeDepoisCentavos)}.` : ' Vale quitado.'}`, 6000);
+        recibo(x);
+        try { window.dispatchEvent(new CustomEvent('dp:equipe-paga')); } catch (_) {}
+        carregar();
+      } catch (err) { erro(err.message); if (pin) pin.value = ''; ev.target.disabled = false; }
+    };
   }
   async function detalhe(p, botao) {
     const caixa = corpo.querySelector(`[data-lanc="${CSS.escape(p.id)}"]`);
@@ -155,7 +227,7 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
     const total = lista.reduce((a, x) => a + x.valorCentavos, 0);
     corpo.innerHTML = lista.length ? `
       <div class="ep-total"><span>Pago nos últimos 4 meses</span><strong>${formatarCentavos(total)}</strong></div>
-      ${lista.map(x => `<div class="mb-bag-linha"><span>${dataCurta(x.em)} · ${ICONE[x.tipo] || '🧑'} ${esc(x.nome)}${x.valeCentavos ? ` <small>💸 vale ${formatarCentavos(x.valeCentavos)}${x.motivoVale ? `: ${esc(x.motivoVale)}` : ''}</small>` : ''}${x.valeAbatidoCentavos ? ` <small>(descontado vale de ${formatarCentavos(x.valeAbatidoCentavos)})</small>` : ''}${x.partes ? ` <small>(${x.partes.map(y => esc(y.nome)).join(', ')})</small>` : ''} · ${COMO_PAGO[x.pagoComo] || '💵 gaveta'}${x.porNome ? ` · por ${esc(String(x.porNome).split(/\s+/)[0])}` : ''}</span><b>${formatarCentavos(x.valorCentavos)}</b></div>`).join('')}`
+      ${lista.map(x => `<div class="mb-bag-linha"><span>${dataCurta(x.em)} · ${ICONE[x.tipo] || '🧑'} ${esc(x.nome)}${x.valeCentavos ? ` <small>💸 vale ${formatarCentavos(x.valeCentavos)}${x.motivoVale ? `: ${esc(x.motivoVale)}` : ''}</small>` : ''}${x.valeAbatidoCentavos ? ` <small>(descontado vale de ${formatarCentavos(x.valeAbatidoCentavos)})</small>` : ''}${x.partes ? ` <small>(${x.partes.map(y => esc(y.nome)).join(', ')})</small>` : ''} · ${comoPago(x)}${x.porNome ? ` · por ${esc(String(x.porNome).split(/\s+/)[0])}` : ''}</span><b>${formatarCentavos(x.valorCentavos)}</b></div>`).join('')}`
       : '<p class="gc-dica">Nenhum pagamento ainda.</p>';
   }
   ov.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; if (dados) desenhar(); });
@@ -179,10 +251,10 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
     m.innerHTML = `
       <div class="card gc-form ep-pagar">
         <div class="ep-topo"><h3>${vale ? `💸 Dar vale para ${esc(p.nome)}` : `Pagar ${esc(p.nome)}`}</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
-        <div class="mb-bag-total"><span>Guardado ${p.ultimoPagamentoEm ? `desde ${dataCurta(p.ultimoPagamentoEm)}` : p.cicloDesdeEm ? `desde ${dataCurta(p.cicloDesdeEm)}` : ''}${p.lancamentos ? ` (${p.lancamentos} lançamento${p.lancamentos === 1 ? '' : 's'})` : ''}</span><strong>${formatarCentavos(p.aPagarCentavos)}</strong></div>
-        ${p.valeCentavos > 0 ? `<div class="mb-bag-linha"><span>− Saldo do vale abatido</span><b>${formatarCentavos(abativel(p))}</b></div><div class="mb-bag-linha"><span><b>Líquido a pagar</b></span><b>${formatarCentavos(liquido(p))}</b></div>` : ''}
+        ${OUTROS.includes(p.tipo) ? `<div class="mb-bag-total"><span>${NOME_PAPEL[p.tipo]}${p.valeCentavos > 0 ? ' · já deve de vale' : ''}</span><strong>${p.valeCentavos > 0 ? formatarCentavos(p.valeCentavos) : ''}</strong></div>` : `<div class="mb-bag-total"><span>Guardado ${p.ultimoPagamentoEm ? `desde ${dataCurta(p.ultimoPagamentoEm)}` : p.cicloDesdeEm ? `desde ${dataCurta(p.cicloDesdeEm)}` : ''}${p.lancamentos ? ` (${p.lancamentos} lançamento${p.lancamentos === 1 ? '' : 's'})` : ''}</span><strong>${formatarCentavos(p.aPagarCentavos)}</strong></div>`}
+        ${p.valeCentavos > 0 && !OUTROS.includes(p.tipo) ? `<div class="mb-bag-linha"><span>− Saldo do vale abatido</span><b>${formatarCentavos(abativel(p))}</b></div><div class="mb-bag-linha"><span><b>Líquido a pagar</b></span><b>${formatarCentavos(liquido(p))}</b></div>` : ''}
         <label>${vale ? 'Valor do vale (R$)' : 'Valor a pagar agora (R$)'}<input name="valor" inputmode="decimal" value="${vale ? '' : reais(liquido(p))}" placeholder="0,00" autocomplete="off" /></label>
-        <p class="cfg-ajuda">${vale ? `Vai além do que ${esc(String(p.nome).split(/\s+/)[0])} já ganhou: fica como vale e é descontado sozinho dos próximos pagamentos. Máximo agora: <strong>${formatarCentavos(maxVale)}</strong> (limite da loja ${formatarCentavos(dados.limiteValeCentavos)} por pessoa).` : 'Pode pagar menos (um adiantamento): o resto continua guardado. Para pagar além do que ganhou, use 💸 Dar vale.'}</p>
+        <p class="cfg-ajuda">${vale ? `${OUTROS.includes(p.tipo) ? 'Fica como vale e é descontado do salário (✂ Descontar do salário).' : `Vai além do que ${esc(String(p.nome).split(/\s+/)[0])} já ganhou: fica como vale e é descontado sozinho dos próximos pagamentos.`} Máximo agora: <strong>${formatarCentavos(maxVale)}</strong> (limite da loja ${formatarCentavos(dados.limiteValeCentavos)} por pessoa).` : 'Pode pagar menos (um adiantamento): o resto continua guardado. Para pagar além do que ganhou, use 💸 Dar vale.'}</p>
         ${vale ? '<label>Motivo do vale (obrigatório)<input name="motivo" maxlength="120" autocomplete="off" placeholder="Ex.: adiantamento para o aluguel" /></label>' : ''}
         ${caixinha ? `<p style="margin:10px 0 4px;"><b>Quem divide a caixinha (partes iguais)</b></p>
           ${garcons.length ? garcons.map(g => `<label class="ac-opcao"><input type="checkbox" data-g="${esc(g.id)}" data-nome="${esc(g.nome)}" checked /> <span>🧑‍🍳 ${esc(g.nome)}${valeDe(g.id) ? ` <small class="ep-deve">deve ${formatarCentavos(valeDe(g.id))} de vale</small>` : ''}<br/><small data-parte="${esc(g.id)}"></small></span></label>`).join('') : '<p class="gc-dica">Nenhum garçom cadastrado (⚙ Salão e mesas ou ⚙ Equipe).</p>'}
@@ -191,7 +263,9 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
         <p style="margin:10px 0 4px;"><b>Como vai pagar?</b>${p.formaPagamento ? ` <small class="ep-combinado">combinado: ${FORMAS[p.formaPagamento]}</small>` : ''}</p>
         ${p.formaPagamento === 'dinheiro' && !(gaveta && temCaixa) ? '<p class="mb-alerta-pino">O combinado é dinheiro, mas o caixa está fechado. Abra o caixa ou pague por Pix.</p>' : ''}
         <label class="ac-opcao"><input type="radio" name="como" value="dinheiro" ${como === 'dinheiro' ? 'checked' : ''} ${gaveta && temCaixa ? '' : 'disabled'} /> <span>💵 Dinheiro da gaveta${CTX && CTX.terminalId ? ` (${esc(CTX.terminalNome || CTX.terminalId)})` : ''}<br/><small>Sai do caixa aberto hoje e aparece no fechamento dele.</small></span></label>
+        <div class="ep-cx" data-cx-escolha hidden></div>
         <label class="ac-opcao"><input type="radio" name="como" value="pix" ${como === 'pix' ? 'checked' : ''} /> <span>📲 Pix da conta da loja<br/><small>Não mexe na gaveta.${chavePix ? `</small><small class="ep-chave">Chave dele: <strong>${esc(chavePix)}</strong> <button type="button" class="tm-link" data-copiar-chave>copiar</button>` : ''}</small></span></label>
+        <label class="ac-opcao"><input type="radio" name="como" value="banco" /> <span>🏦 Banco (transferência ou TED)<br/><small>Saiu da conta da loja no banco. Não mexe na gaveta.</small></span></label>
         ${souDono() ? '' : `<label>${vale ? 'PIN do dono (o do gerente não vale para vale)' : 'PIN do supervisor (dono ou gerente)'}<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>`}
         <p class="gc-dica" data-erro style="color:var(--danger); min-height:18px;"></p>
         <button class="btn-primary" type="button" data-ok>${vale ? '💸 Confirmar vale' : '✅ Confirmar pagamento'}</button>
@@ -228,7 +302,18 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
     atualizarCada(); atualizarVale();
     m.querySelectorAll('[data-g]').forEach(c => c.onchange = atualizarCada);
     $('[name="valor"]').oninput = () => { atualizarCada(); atualizarVale(); };
-    m.querySelectorAll('[name="como"]').forEach(r => r.onchange = () => { como = r.value; });
+    // 🏧 Dinheiro pelo painel com 2 ou mais caixas com gaveta abertos: escolher de qual caixa saiu (fica na auditoria)
+    let caixasCx = null, turnoCx = null;
+    const desenharCx = () => {
+      const box = $('[data-cx-escolha]');
+      const mostrar = como === 'dinheiro' && !(CTX && CTX.turnoId) && caixasCx && caixasCx.length > 1;
+      box.hidden = !mostrar;
+      if (!mostrar) return;
+      box.innerHTML = `<strong class="ac-cx-perg">🏧 De qual caixa sai o dinheiro?</strong><div class="ac-cx-lista">${caixasCx.map(c => `<button type="button" class="ac-cx-op${c.turnoId === turnoCx ? ' ativo' : ''}" data-cx="${esc(c.turnoId)}" aria-pressed="${c.turnoId === turnoCx}"><b>${esc(c.nome)}</b>${c.operadorNome ? `<small>${esc(c.operadorNome)}</small>` : ''}</button>`).join('')}</div>`;
+      box.querySelectorAll('[data-cx]').forEach(b => { b.onclick = () => { turnoCx = b.dataset.cx; desenharCx(); }; });
+    };
+    if (!(CTX && CTX.turnoId)) api({ acao: 'caixasAbertos' }).then(d => { caixasCx = (d.caixas || []).filter(c => c.gaveta); desenharCx(); }).catch(() => {});
+    m.querySelectorAll('[name="como"]').forEach(r => r.onchange = () => { como = r.value; desenharCx(); });
     $('[data-ok]').onclick = async (ev) => {
       const valor = centavos($('[name="valor"]').value);
       const pin = m.querySelector('[name="pin"]');
@@ -241,16 +326,21 @@ export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = nul
       if (vale && motivo.length < 3) return erro('Escreva o motivo do vale.');
       if (caixinha && !escolhidos().length) return erro('Marque quem divide a caixinha.');
       if (pin && !/^\d{4,6}$/.test(pin.value.trim())) return erro(vale ? 'Digite o PIN do dono.' : 'Digite o PIN do supervisor.');
+      if (como === 'dinheiro' && !(CTX && CTX.turnoId) && caixasCx && caixasCx.length > 1 && !turnoCx) return erro('Escolha de qual caixa sai o dinheiro.');
       ev.target.disabled = true;
       try {
         const r = await api({ acao: 'equipePagar', pessoaId: p.id, valorCentavos: valor, pagoComo: como, pin: pin ? pin.value.trim() : '', ...(caixinha ? { dividirEntre: escolhidos() } : {}),
+          ...(como === 'dinheiro' && turnoCx && !(CTX && CTX.turnoId) ? { turnoId: turnoCx } : {}),
           ...(vale ? { vale: true, motivo, nome: p.nome } : {}) });
         m.remove();
-        showToast(como === 'dinheiro' ? (r.noCaixa ? '✅ Pago e lançado no caixa de hoje.' : '✅ Pago (não achei caixa aberto para lançar a saída).') : '✅ Pagamento por Pix registrado.', 5000);
+        showToast(como === 'dinheiro' ? (r.noCaixa ? `✅ Pago e lançado no ${r.pagamento && r.pagamento.caixaNome ? r.pagamento.caixaNome : 'caixa de hoje'}.` : '✅ Pago (não achei caixa aberto para lançar a saída).') : como === 'banco' ? '✅ Pagamento pelo banco registrado.' : '✅ Pagamento por Pix registrado.', 5000);
         recibo(r.pagamento);
         try { window.dispatchEvent(new CustomEvent('dp:equipe-paga')); } catch (_) {}
         carregar();
-      } catch (err) { erro(err.message); if (pin) pin.value = ''; ev.target.disabled = false; }
+      } catch (err) {
+        if (err.dados && err.dados.codigo === 'escolherCaixa') { caixasCx = (err.dados.caixas || []).filter(c => c.gaveta); turnoCx = null; desenharCx(); }
+        erro(err.message); if (pin) pin.value = ''; ev.target.disabled = false;
+      }
     };
   }
   // ---------- 💸 Abater o vale: o que ela ganhou quita o vale, sem dinheiro nem Pix ----------
@@ -300,7 +390,7 @@ function recibo(x) {
   if (!x) return;
   const loja = String(AppState.lojaDados.nome || '').toUpperCase();
   const data = new Date(x.em || Date.now()).toLocaleString('pt-BR');
-  const titulo = x.tipo === 'motoboy' ? 'PAGAMENTO DE MOTOBOY' : x.tipo === 'caixinha' ? 'CAIXINHA DOS GARÇONS (10%)' : 'PAGAMENTO DE GARÇOM (10%)';
+  const titulo = x.pagoComo === 'salario' ? 'VALE DESCONTADO DO SALÁRIO' : OUTROS.includes(x.tipo) ? `VALE (${(NOME_PAPEL[x.tipo] || 'EQUIPE').toUpperCase()})` : x.tipo === 'motoboy' ? 'PAGAMENTO DE MOTOBOY' : x.tipo === 'caixinha' ? 'CAIXINHA DOS GARÇONS (10%)' : 'PAGAMENTO DE GARÇOM (10%)';
   const linha = (a, b) => `<div style="display:flex;justify-content:space-between;gap:4px;"><span>${a}</span><span>${b}</span></div>`;
   const periodo = x.desdeEm ? `Período: ${dataCurta(x.desdeEm)} a ${dataCurta(x.em)}<br/>` : '';
   const recebe = (y) => (y.recebeCentavos != null ? y.recebeCentavos : y.centavos);
@@ -316,11 +406,12 @@ function recibo(x) {
     ${x.valeDepoisCentavos ? linha('Fica devendo de vale', reais(x.valeDepoisCentavos)) : ''}
     ${x.motivoVale ? `Motivo: ${esc(x.motivoVale)}<br/>` : ''}
     ${x.saldoDepoisCentavos > 0 ? linha('Continua guardado', reais(x.saldoDepoisCentavos)) : ''}
-    ${x.pagoComo === 'vale' ? 'Quitado com o vale (sem dinheiro)' : `Pago em: ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro da gaveta'}`}<br/>
+    ${x.motivoDesconto ? `Obs.: ${esc(x.motivoDesconto)}<br/>` : ''}
+    ${x.pagoComo === 'salario' ? 'Descontado do salário (sem dinheiro)' : x.pagoComo === 'vale' ? 'Quitado com o vale (sem dinheiro)' : `Pago em: ${x.pagoComo === 'pix' ? 'Pix' : x.pagoComo === 'banco' ? 'banco (transferência)' : `dinheiro da gaveta${x.caixaNome ? ` do ${esc(x.caixaNome)}` : ''}`}`}<br/>
     ------------------------------<br/><br/>${assinaturas}
     <div class="c">Via ${nome}</div>`;
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page { size: 58mm auto; margin: 0; } body { width: 48mm; margin: 0 auto; padding: 2mm 0; font: 11px/1.35 'Courier New', monospace; } .c { text-align: center; } .corte { border-top: 1px dashed #000; margin: 6mm 0; }</style></head><body>${via('da loja')}<div class="corte"></div>${via(x.tipo === 'motoboy' ? 'do motoboy' : 'do garçom')}</body></html>`;
-  const texto = `*${titulo}*\n${AppState.lojaDados.nome || ''}\n${data}\n\n${x.partes ? x.partes.map(y => `${y.nome}: R$ ${reais(recebe(y))}${y.valeAbatidoCentavos ? ` (vale descontado R$ ${reais(y.valeAbatidoCentavos)})` : ''}`).join('\n') : `Para: ${x.nome}`}\nTotal: R$ ${reais(x.valorCentavos)}${x.valeCentavos ? `\nVale (adiantamento): R$ ${reais(x.valeCentavos)}` : ''}${x.valeDepoisCentavos ? `\nFica devendo de vale: R$ ${reais(x.valeDepoisCentavos)}` : ''}\n${x.pagoComo === 'vale' ? `Vale descontado: R$ ${reais(x.valeAbatidoCentavos)} (sem dinheiro)` : `Pago em: ${x.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}`}\n(recibo não fiscal)`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page { size: 58mm auto; margin: 0; } body { width: 48mm; margin: 0 auto; padding: 2mm 0; font: 11px/1.35 'Courier New', monospace; } .c { text-align: center; } .corte { border-top: 1px dashed #000; margin: 6mm 0; }</style></head><body>${via('da loja')}<div class="corte"></div>${via(x.tipo === 'motoboy' ? 'do motoboy' : OUTROS.includes(x.tipo) ? 'do funcionário' : 'do garçom')}</body></html>`;
+  const texto = `*${titulo}*\n${AppState.lojaDados.nome || ''}\n${data}\n\n${x.partes ? x.partes.map(y => `${y.nome}: R$ ${reais(recebe(y))}${y.valeAbatidoCentavos ? ` (vale descontado R$ ${reais(y.valeAbatidoCentavos)})` : ''}`).join('\n') : `Para: ${x.nome}`}\nTotal: R$ ${reais(x.valorCentavos)}${x.valeCentavos ? `\nVale (adiantamento): R$ ${reais(x.valeCentavos)}` : ''}${x.valeDepoisCentavos ? `\nFica devendo de vale: R$ ${reais(x.valeDepoisCentavos)}` : ''}\n${x.pagoComo === 'salario' ? `Descontado do salário: R$ ${reais(x.valeAbatidoCentavos)} (sem dinheiro)` : x.pagoComo === 'vale' ? `Vale descontado: R$ ${reais(x.valeAbatidoCentavos)} (sem dinheiro)` : `Pago em: ${x.pagoComo === 'pix' ? 'Pix' : x.pagoComo === 'banco' ? 'banco (transferência)' : `dinheiro${x.caixaNome ? ` do ${x.caixaNome}` : ''}`}`}\n(recibo não fiscal)`;
   const ov = document.createElement('div');
   ov.className = 'gc-overlay';
   ov.innerHTML = `
