@@ -5074,3 +5074,7 @@ details.vt-simular[open] .vt-simular-abrir { display: none; }
 .ac-vale { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: #FEF3C7; color: #78350F; }
 .ac-vale .ac-vale-tit { margin: 0 0 4px; font-size: .9rem; }
 .ac-vale small { color: #78350F; }
+/* 🔐 Equipe: tocar no nome abre senha e PIN (21/12/2026) */
+button.eq-nome-btn { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
+.cfg-janela.eq-cred { max-width: 440px; }
+.eq-cred-form { margin-top: 8px; }

@@ -4443,13 +4443,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -7985,6 +7985,29 @@ async function firestore(env) {
       }
       return comGoogle;
     },
+    // Como a pessoa entra (21/12/2026, senhas da equipe): e-mail, se tem senha e se entra com Google. Nunca devolve a senha (a Google só guarda o hash).
+    async infoLogin(uid) {
+      const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts:lookup`, {
+        method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ localId: [uid] })
+      });
+      if (!resp.ok) throw new Error(`Auth lookup: ${resp.status} ${await resp.text()}`);
+      const u = ((await resp.json()).users || [])[0];
+      if (!u) return null;
+      const prov = (u.providerUserInfo || []).map(p => p && p.providerId).filter(Boolean);
+      return { email: u.email || null, google: prov.includes('google.com'), senha: Boolean(u.passwordHash) || prov.includes('password'), desativado: u.disabled === true };
+    },
+    async trocarSenhaLogin(uid, senha) {
+      const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${conta.project_id}/accounts:update`, {
+        method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ localId: uid, password: senha })
+      });
+      const r = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const msg = (r.error && r.error.message) || '';
+        if (msg.includes('WEAK_PASSWORD')) throw new ErroPedido('Senha fraca: use pelo menos 6 caracteres.');
+        throw new Error(`Auth update: ${resp.status} ${JSON.stringify(r)}`);
+      }
+      return true;
+    },
     // Apaga logins (e-mail e senha) de vez. Até 1000 por vez. Devolve quantos a Google não conseguiu apagar.
     async apagarLogins(uids) {
       let falhas = 0;
@@ -8356,6 +8379,45 @@ async function gerenciarEquipe(request, env) {
     if (!slugLoja && /^[a-z0-9-]{2,40}$/.test(slugEnviado)) {
       const s = await fs.ler(`slugs/${slugEnviado}`);
       if (s && s.lojaId === lojaId) slugLoja = slugEnviado;
+    }
+
+    // 🔐 Senha e PIN da equipe (21/12/2026, pedido do dono). Senha e PIN ficam só como hash (a Google e o Firestore não guardam o texto):
+    // dá para ver COMO a pessoa entra e REDEFINIR, nunca ler a senha antiga. Conta Google: nada aqui (a senha é da conta Google dela).
+    // Conta usada em outra loja ou dona de loja: não troca (seria mexer no login dela fora desta loja); a pessoa usa "Esqueci minha senha".
+    if (corpo.acao === 'credenciais' || corpo.acao === 'trocarSenha' || corpo.acao === 'zerarPin') {
+      const uid = String(corpo.uid || '');
+      if (!/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Pessoa inválida.');
+      if (uid === usuario.sub) throw new ErroPedido('Para a sua própria senha, use "Esqueci minha senha" na tela de entrar.', 409);
+      const [membro, ent, acessos, perfil, pinOp] = await Promise.all([fs.ler(`lojas/${lojaId}/equipe/${uid}`), fs.ler(`lojas/${lojaId}/entregadores/${uid}`),
+        fs.ler(`acessosEquipe/${uid}`).catch(() => null), fs.ler(`usuarios/${uid}`).catch(() => null), fs.ler(`lojas/${lojaId}/segredos/pinOp_${uid}`)]);
+      const pessoa = membro || ent;
+      if (!pessoa || (membro && membro.suporte === true)) throw new ErroPedido('Pessoa não encontrada na equipe.', 404);
+      if (membro && membro.papel === 'dono') throw new ErroPedido('Não dá para mexer na senha de outro dono.', 403);
+      const info = await fs.infoLogin(uid);
+      const outrasLojas = (Array.isArray(acessos && acessos.lojas) ? acessos.lojas : []).filter(l => l !== lojaId);
+      const deOutraLoja = outrasLojas.length > 0 || Boolean(perfil && perfil.lojaId && perfil.lojaId !== lojaId);
+      const podeTrocarSenha = Boolean(info && info.senha && !info.google && !deOutraLoja);
+      const nome = textoLimpo(pessoa.nome, 60) || 'Equipe';
+      const ehBalcao = Boolean(membro && (membro.papel || 'balcao') === 'balcao');
+      if (corpo.acao === 'credenciais') {
+        return jsonResponse({ nome, email: (info && info.email) || pessoa.email || null, google: Boolean(info && info.google), temSenha: Boolean(info && info.senha),
+          podeTrocarSenha, motivo: !info ? 'semLogin' : info.google ? 'google' : deOutraLoja ? 'outraLoja' : !info.senha ? 'semSenha' : null,
+          pinCaixa: ehBalcao ? { temPin: Boolean(pinOp) } : null });
+      }
+      if (corpo.acao === 'trocarSenha') {
+        if (!podeTrocarSenha) throw new ErroPedido(info && info.google ? 'Esta pessoa entra com a conta Google: a senha é da conta Google dela.' : deOutraLoja ? 'Esta pessoa usa a mesma conta em outra loja. Ela troca a senha em "Esqueci minha senha", na tela de entrar.' : 'Esta conta não tem senha para trocar.', 409);
+        const senha = String(corpo.senha || '');
+        if (senha.length < 6 || senha.length > 100) throw new ErroPedido('A senha nova precisa ter pelo menos 6 caracteres.');
+        await fs.trocarSenhaLogin(uid, senha);
+        await gravarLogPdv(fs, lojaId, { operadorId: usuario.sub, operadorNome: eu.nome || 'Dono', papel: 'dono', acao: 'CREDENCIAL_EQUIPE', autorizadoPor: 'dono', detalhes: { pessoaId: uid, nome, oque: 'senha' } }).catch(() => {});
+        return jsonResponse({ ok: true });
+      }
+      // zerarPin: a pessoa cria um PIN novo na próxima vez que entrar no Modo Caixa
+      if (!ehBalcao) throw new ErroPedido('Só quem é do balcão tem PIN do caixa.', 409);
+      if (!pinOp) return jsonResponse({ ok: true, jaSemPin: true });
+      await fs.apagar([`lojas/${lojaId}/segredos/pinOp_${uid}`, `lojas/${lojaId}/segredos/pinErros_${uid}`]);
+      await gravarLogPdv(fs, lojaId, { operadorId: usuario.sub, operadorNome: eu.nome || 'Dono', papel: 'dono', acao: 'CREDENCIAL_EQUIPE', autorizadoPor: 'dono', detalhes: { pessoaId: uid, nome, oque: 'pin' } }).catch(() => {});
+      return jsonResponse({ ok: true });
     }
 
     if (corpo.acao === 'remover') {
