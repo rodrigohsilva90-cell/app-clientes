@@ -2112,3 +2112,5 @@ v285 — 24/12/2026 (trava de 2 leituras fora da rota; aprovada, sem mudanca vis
   Arquivos: js/geo.js, js/motoboy.js. sw.js delivery-pro-v285. Testes 5/5 + anteriores.
   Simulacao 24/12: 3 rotas reais (3,8/7,1/13,9 km), 990 leituras: desvio medio 4-5m,
   95% <13m, aviso de curva erro medio 11m, 1 alarme falso (origem desta trava).
+  Antes: sha e45acb12… = repositório (v284). Publicado com keep_bindings.
+  worker.js sha 6d16821dc86283047e8486eeefee48808919e65bb3ad6cbf362c255588e5e85a; conferido no ar = repositório, site 200 v285.
