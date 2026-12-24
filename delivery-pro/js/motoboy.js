@@ -891,7 +891,65 @@ async function assumirEntregaAtomica(pedidoId, motoboyUid) {
   }
 }
 
+// Aviso antes de sair para Waze/Google Maps: fora do app o navegador pausa o GPS
+// e o cliente para de ver a moto andando no mapa (v275, pedido do dono).
+let avisoExternoLigado = false;
+function ligarAvisoExterno() {
+  if (avisoExternoLigado) return;
+  avisoExternoLigado = true;
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-aviso-externo]');
+    if (!a) return;
+    e.preventDefault();
+    mostrarAvisoExterno(a.href, a.dataset.avisoExterno || 'outro app');
+  }, true);
+}
+
+function mostrarAvisoExterno(url, nomeApp) {
+  document.querySelector('.mb-aviso-externo')?.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'gc-overlay mb-aviso-externo';
+  overlay.innerHTML = `
+    <div class="card mb-aviso-externo-card" role="dialog" aria-modal="true" aria-label="Aviso antes de sair do app">
+      <p class="mb-aviso-externo-titulo">⚠️ Se sair do app, o cliente para de ver você</p>
+      <p>Ao abrir o <strong>${esc(nomeApp)}</strong>, o celular pausa o GPS do RH Delivery e a sua moto fica <strong>parada no mapa do cliente</strong> até você voltar.</p>
+      <p>Para o cliente continuar vendo você em tempo real, use o <strong>mapa daqui</strong> ou a <strong>tela dividida</strong> (RH Delivery em cima, ${esc(nomeApp)} embaixo).</p>
+      <button type="button" class="btn-primary mb-aviso-externo-btn" data-ficar>🗺️ Usar o mapa do app</button>
+      <button type="button" class="btn-outline-sm mb-aviso-externo-btn" data-dividir>📱 Como dividir a tela</button>
+      <div class="mb-aviso-externo-passos hidden" data-passos>
+        <p><strong>Android:</strong></p>
+        <ol>
+          <li>Toque no botão <strong>□</strong> (apps recentes) do celular.</li>
+          <li>Toque no ícone do <strong>RH Delivery</strong> e escolha <strong>Tela dividida</strong>.</li>
+          <li>Na outra metade, escolha o <strong>${esc(nomeApp)}</strong>.</li>
+        </ol>
+        <p><strong>iPhone:</strong> não tem tela dividida para isso. Use o mapa do app, que já mostra a rota e fala onde virar.</p>
+      </div>
+      <button type="button" class="btn-outline-sm mb-aviso-externo-btn mb-aviso-externo-sair" data-sair>Abrir o ${esc(nomeApp)} mesmo assim</button>
+      <button type="button" class="mb-aviso-externo-voltar" data-voltar>Voltar</button>
+    </div>`;
+  document.body.appendChild(overlay);
+  const fechar = () => overlay.remove();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) fechar(); });
+  overlay.querySelector('[data-voltar]').addEventListener('click', fechar);
+  overlay.querySelector('[data-dividir]').addEventListener('click', () => {
+    overlay.querySelector('[data-passos]').classList.toggle('hidden');
+  });
+  overlay.querySelector('[data-ficar]').addEventListener('click', () => {
+    fechar();
+    const mapaCheio = document.getElementById('btn-mapa-cheio');
+    if (mapaCheio) mapaCheio.click();
+    else document.getElementById('mapa-motoboy')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  overlay.querySelector('[data-sair]').addEventListener('click', () => {
+    fechar();
+    window.open(url, '_blank', 'noopener');
+  });
+  overlay.querySelector('[data-ficar]').focus();
+}
+
 function renderizarEntregaAtiva(pedido, motoboyUid) {
+  ligarAvisoExterno();
   const box = document.getElementById('box-entrega-ativa');
   if (!pedido) {
     box.classList.add('hidden');
@@ -957,7 +1015,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         ${minhasEntregas.map((p, i) => `<div class="mb-bag-linha"><span>${i + 1}ª · #${esc(p.numeroPedido || p.id.slice(0, 4))} ${esc(String(p.clienteNome || '').split(/\s+/)[0])}${p.criadoEm && p.criadoEm.toMillis && Date.now() - p.criadoEm.toMillis() >= SLA_URGENTE_MS ? ` <span class="mb-cobrar">⏰ ${Math.round((Date.now() - p.criadoEm.toMillis()) / 60000)} min</span>` : ''}</span><span class="mb-bag-dir">${linhaCobranca(p)}<button type="button" class="mb-bag-chat" data-chat="${esc(p.id)}" aria-label="Chat com o cliente do pedido ${esc(p.numeroPedido || '')}">💬<b class="mb-chat-badge hidden" data-chat-badge="${esc(p.id)}">0</b></button></span></div>`).join('')}
         <div class="mb-bag-total"><span>Total a cobrar na rua</span><strong>${formatarCentavos(totalCobrar)}</strong></div>
         ${trocoBag ? `<div class="mb-bag-total"><span>Troco para levar</span><strong>${formatarCentavos(trocoBag)}</strong></div>` : ''}
-        ${rotaCompletaUrl ? `<a class="btn-primary" style="text-decoration:none; text-align:center; display:block; margin-top:8px;" href="${rotaCompletaUrl}" target="_blank" rel="noopener">🧭 Abrir rota completa no Google Maps (${comPino.length} paradas)</a>` : ''}
+        ${rotaCompletaUrl ? `<a class="btn-primary" style="text-decoration:none; text-align:center; display:block; margin-top:8px;" href="${rotaCompletaUrl}" target="_blank" rel="noopener" data-aviso-externo="Google Maps">🧭 Abrir rota completa no Google Maps (${comPino.length} paradas)</a>` : ''}
       </div>` : ''}
     <div class="card mb-ativo">
       <div class="mb2-hd">
@@ -1011,7 +1069,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       <p class="mb-distancia" id="mb-distancia">${pedido.destinoCoords ? '📍 Calculando a distância até o cliente...' : ''}</p>
       <div class="mb-atalhos">
         ${pedido.destinoCoords ? '<button type="button" class="mb-btn-mapa-cheio" id="btn-mapa-cheio">🗺️<span>Mapa cheio</span></button>' : ''}
-        <a href="${wazeUrl}" target="_blank" rel="noopener">🧭<span>Rota (Waze)</span></a>
+        <a href="${wazeUrl}" target="_blank" rel="noopener" data-aviso-externo="Waze">🧭<span>Rota (Waze)</span></a>
         <button type="button" class="mb-atalho-chat" data-chat="${esc(pedido.id)}">💬<span>Chat</span><b class="mb-chat-badge hidden" data-chat-badge="${esc(pedido.id)}">0</b></button>
         ${pedido.destinoCoords ? '' : `<span class="mb-atalho-off" title="Telefone protegido">📞<span>${zapContato ? esc(mascararTelefone(zapContato)) : 'Sem telefone'}</span></span>`}
       </div>
@@ -1020,7 +1078,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       <div class="mb-msg-rapidas" aria-label="Mensagens prontas para o cliente">
         ${MSG_RAPIDAS.map(([ic, curto, texto]) => `<button type="button" data-msg-rapida="${esc(texto)}" title="${esc(texto)}"><span aria-hidden="true">${ic}</span>${esc(curto)}</button>`).join('')}
       </div>
-      <a class="mb-maps" href="${mapsUrl}" target="_blank" rel="noopener">ou abrir no Google Maps</a>
+      <a class="mb-maps" href="${mapsUrl}" target="_blank" rel="noopener" data-aviso-externo="Google Maps">ou abrir no Google Maps</a>
       <div id="btn-concluir-entrega" class="mb-deslizar" role="slider" aria-label="Deslize para confirmar a entrega" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
         <span class="mb-deslizar-texto">Deslize para confirmar entrega →</span>
         <span class="mb-deslizar-bola">✅</span>
@@ -2072,7 +2130,7 @@ function aposBaixa(feito) {
       <div class="card mb-transicao-card">
         <p class="mb-transicao-ok">✅ Parada concluída!</p>
         <p>Próxima: <strong>#${esc(prox.numeroPedido || prox.id.slice(0, 4))} · ${esc(String(prox.clienteNome || '').split(/\s+/)[0])}</strong><br/><small>${esc(prox.enderecoPartes && prox.enderecoPartes.bairro ? prox.enderecoPartes.bairro : prox.enderecoTexto || '')}</small></p>
-        <a class="btn-primary mb-botao-gigante" href="${url}" target="_blank" rel="noopener" data-ir>🧭 Ir para a próxima parada</a>
+        <a class="btn-primary mb-botao-gigante" href="${url}" target="_blank" rel="noopener" data-ir data-aviso-externo="Google Maps">🧭 Ir para a próxima parada</a>
         <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Ver no painel</button>
       </div>`;
   } else {

@@ -5183,3 +5183,14 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .ep-vale-nota { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
 .ep-deve { color: #B91C1C; font-weight: 600; }
 :root[data-theme="dark"] .ep-deve { color: #FCA5A5; }
+
+/* v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app) */
+.mb-aviso-externo { align-items: flex-end; z-index: 1100; }
+.mb-aviso-externo-card { width: 100%; max-width: 480px; margin: 0; max-height: 92dvh; overflow-y: auto; }
+.mb-aviso-externo-titulo { font-size: 19px; font-weight: 800; margin: 0 0 8px; }
+.mb-aviso-externo-card p { margin: 0 0 10px; line-height: 1.45; }
+.mb-aviso-externo-btn { width: 100%; margin-top: 8px; padding: 14px; font-size: 16px; }
+.mb-aviso-externo-sair { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); }
+.mb-aviso-externo-passos { background: var(--bg, #f1f5f9); border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 14px; }
+.mb-aviso-externo-passos ol { margin: 4px 0 10px; padding-left: 20px; line-height: 1.5; }
+.mb-aviso-externo-voltar { width: 100%; margin-top: 10px; padding: 10px; background: none; border: none; color: var(--text-muted, #64748b); font-size: 15px; cursor: pointer; }

@@ -1995,34 +1995,10 @@ v272 — 21/12/2026 (sessão app pizzaria, ramo claude/motoboy-caixa-257; o dono
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *; site com sw v272.
   Voltar: Worker versão 279 (d882f9eb-0717-44a7-be18-7ba515dd6ba9).
 
-v273 — 21/12/2026 ~09:40 UTC (Claude Duet, ramo claude/vale-garcom-272; o dono pediu "Publicar", perguntado como v272)
-  - Vale do garçom com a mesma lógica do motoboy (Pro). Dar vale e Abater o vale por garçom já existiam; agora a CAIXINHA
-    desconta o vale de cada garçom: a parte de quem deve paga primeiro o vale (até o menor dos dois), só o resto sai da
-    gaveta ou no Pix; tudo gravado junto com a versão da conta de cada garçom; tudo abatido = pagoComo 'vale', sem gaveta.
-    equipePagamentos.valorCentavos = o que saiu de fato, caixinhaCentavos = a caixinha dividida, partes[] com recebe/vale.
-  - Tela Equipe: a pagar: cartão com guardado, saldo do vale e líquido em linhas; caixinha avisa quem tem vale; janela da
-    caixinha com "Parte − vale = recebe" e "Sai de fato"; recibo e WhatsApp com o vale descontado de cada um.
-  - Testes: vale-garcom servidor 17/17 (código no ar 7/17) e tela 12/12; equipe-vale tela 22/22, caixa-acerto tela 37/37;
-    todos os outros testes de servidor iguais ao código no ar. Regras do Firestore: nada muda. sw.js delivery-pro-v273.
-  Juntado com a v272 da sessão app pizzaria (Worker 280), sem conflito.
-  Antes de publicar: conferido no ar Worker 280 com sha a7e0e09c… = repositório (v272).
-  Publicado por PUT do script com keep_bindings, aplicando 16 trechos sobre o código no ar (sha conferido antes e depois).
-  Worker versão 281 (9f03b8aa-ef87-408b-a3e3-ac66ce40ad4c, implantação b24f295b-b0a3-45e8-aa27-75742ea82924),
-  worker.js sha 62357522cbc10ca8bfc8ac90f3c505d5644512246de420dd63f1db961876e258.
-  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v273 dentro do script.
-  Voltar: Worker versão 280 (5a377ef5-247f-41ba-b8d8-8982508c1fc3).
-
-v274 — 21/12/2026 ~09:55 UTC (Claude Duet, ramo claude/vale-equipe-274; o dono pediu "Publicar", perguntado como v274)
-  - Vale do balcão e do separador (Pro): aba "🧾 Balcão e separador" em Equipe: a pagar; Dar vale e "✂ Descontar do salário"
-    (ação equipeDescontarVale, PIN do dono ou de gerente; baixa o vale sem tirar dinheiro, pagoComo 'salario').
-  - De onde saiu o dinheiro (todos os pagamentos e vales da equipe): dinheiro (caixa), Pix ou Banco (novo). Dinheiro pelo
-    painel com 2+ caixas com gaveta abertos pergunta de qual caixa sai (409 escolherCaixa, nada gravado). Grava
-    origemDinheiro, caixaNome e caixaOperadorNome no pagamento e no log; Auditoria, histórico, Relatórios e Fluxo do dia mostram.
-  - Testes: vale-equipe servidor 27/27 e tela 17/17; vale-garcom 17/17 e 12/12, equipe-vale 22/22, caixa-acerto 37/37,
-    fluxo-caixa 16/16; outros servidores iguais. Regras do Firestore: nada muda. sw.js delivery-pro-v274.
-  Antes de publicar: conferido no ar Worker 281 com sha 62357522… = repositório (v273).
-  Publicado por PUT do script com keep_bindings, aplicando 41 trechos sobre o código no ar (sha conferido antes e depois).
-  Worker versão 282 (7280fa73-ff11-431c-910c-04c393c43ef6, implantação 13d5b265-9042-4239-a491-19794a589034),
-  worker.js sha d941fad7039dd58dc02949c4f9d6f5ec53a3ae6d703f96ffb140eb561c1654f3.
-  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, crons 17 7 * * * e 7 12 * * *, sw.js v274 dentro do script.
-  Voltar: Worker versão 281 (9f03b8aa-ef87-408b-a3e3-ac66ce40ad4c).
+v275 — 23/12/2026 (o dono pediu o aviso antes de sair para o Waze/Google Maps)
+  - App do motoboy: tocar em "Rota (Waze)", "ou abrir no Google Maps", "rota completa" ou "Ir para a próxima
+    parada" agora mostra um aviso antes de sair: fora do app o navegador pausa o GPS e o cliente para de ver
+    a moto no mapa. Botões: usar o mapa do app (abre o mapa cheio), como dividir a tela (passo a passo
+    Android; iPhone não tem, usa o mapa do app) e abrir o app externo mesmo assim.
+    Arquivos: js/motoboy.js, css/styles.css. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v275.
+  - Testes: aviso-externo-motoboy 12/12.
