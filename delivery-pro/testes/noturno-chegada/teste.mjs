@@ -1,0 +1,12 @@
+import { readFileSync } from 'node:fs';
+const mb = readFileSync(new URL('../../js/motoboy.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../css/styles.css', import.meta.url), 'utf8');
+const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+let ok=0, falhas=0; const conf=(n,c)=>{c?ok++:(falhas++,console.log('FALHOU:',n));};
+conf('noturno 18h-6h', mb.includes('h >= 18 || h < 6'));
+conf('noturno so tiles', css.includes('.mb-noturno .leaflet-tile-pane'));
+conf('chegada 35m', mb.includes('ateDestino <= 35) chegadaAutomatica'));
+conf('chegada uma vez por pedido', mb.includes('chegadaAbertaPara === pedidoId'));
+conf('chegada mostra deslize', mb.includes("getElementById('btn-concluir-entrega')"));
+conf('sw v284', sw.includes("const CACHE_NAME = 'delivery-pro-v284';"));
+console.log(`noturno-chegada: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

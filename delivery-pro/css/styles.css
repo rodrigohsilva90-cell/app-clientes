@@ -5246,3 +5246,8 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .mb-escura-dist { font-size: 34px; color: #e5e7eb; }
 .mb-escura-texto { font-size: 20px; }
 .mb-tela-escura small { opacity: .7; margin-top: 24px; }
+
+/* Modo noturno do mapa (v284): escurece só o desenho das ruas */
+#mapa-motoboy.mb-noturno .leaflet-tile-pane { filter: invert(90%) hue-rotate(180deg) brightness(.92) contrast(.9); }
+#mapa-motoboy.mb-noturno { background: #111827; }
+.mb-chegada-pulsa { animation: mb-nav-pulsa 1s ease-in-out infinite alternate; outline: 3px solid #22c55e; }

@@ -1171,6 +1171,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15, podeGirar ? { rotate: true, rotateControl: false, touchRotate: false, bearing: 0 } : {});
       ligarControleGiro(mapaMotoboy);
       ligarVelocimetro(mapaMotoboy);
+      aplicarModoNoturno();
       ligarCentralizar(mapaMotoboy);
       if (destinoCoords) L.marker([destinoCoords.lat, destinoCoords.lng]).addTo(mapaMotoboy).bindPopup(pedido.pinoAproximado ? 'Destino do Cliente (aproximado)' : 'Destino do Cliente');
       marcadorMoto = criarMarcadorMoto(mapaMotoboy, inicio);
@@ -1362,6 +1363,27 @@ function ligarControleGiro(mapa) {
   setTimeout(aplicarRumo, 50); // mapa novo (próxima parada) já nasce virado para onde a moto vai
 }
 
+// 🌙 Modo noturno automático: das 18h às 6h o desenho do mapa escurece (só os tiles;
+// rota, seta e botões continuam nas cores normais), para não ofuscar à noite.
+function aplicarModoNoturno() {
+  const el = document.getElementById('mapa-motoboy');
+  if (!el) return;
+  const h = new Date().getHours();
+  el.classList.toggle('mb-noturno', h >= 18 || h < 6);
+}
+// 🏁 Chegada automática: a ~30 m do cliente, sai do mapa cheio e já mostra o deslize de confirmar
+let chegadaAbertaPara = null;
+function chegadaAutomatica(pedidoId) {
+  if (!pedidoId || chegadaAbertaPara === pedidoId) return;
+  chegadaAbertaPara = pedidoId;
+  sairTelaEscura('');
+  if (telaCheiaMapa) document.getElementById('btn-sair-mapa-cheio')?.click();
+  setTimeout(() => {
+    const btn = document.getElementById('btn-concluir-entrega');
+    if (btn) { btn.scrollIntoView({ behavior: 'smooth', block: 'center' }); btn.classList.add('mb-chegada-pulsa'); setTimeout(() => btn.classList.remove('mb-chegada-pulsa'), 6000); }
+  }, 350);
+}
+
 // Câmera estilo Google Maps: a moto fica na parte de baixo e o centro do mapa vai adiantado
 // na direção do rumo, para enxergar mais rua à frente.
 function centroAdiantado(coords, zoom) {
@@ -1479,6 +1501,7 @@ function avaliarTelaEscura({ metros, faltaTotal, ateDestino, desvio = 0, recalcu
 
 function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false, semRota = false, desvio = 0 }) {
   navMetros = metros; navFalta = faltaTotal;
+  aplicarModoNoturno();
   const eta = document.getElementById('mb-cheio-eta');
   if (eta) eta.textContent = `Faltam ${fmtDist(faltaTotal)}${textoMinutos((pedidoEmRotaAtual || {}).id)} · `;
   const box = document.getElementById('mb-navegacao');
@@ -1503,6 +1526,7 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
     ligarBotaoVoz();
     const id = `chegou-${p.id || ''}`;
     if (ultimaFala.id !== id) { ultimaFala = { id, marcos: new Set(['agora']) }; falar('Você chegou ao cliente.'); try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch (_) {} }
+    if (ateDestino <= 35) chegadaAutomatica(p.id);
     return;
   }
   box.classList.remove('mb-nav-chegou');
