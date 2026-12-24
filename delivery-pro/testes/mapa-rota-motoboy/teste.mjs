@@ -13,6 +13,6 @@ conf('zoom de navegacao', mb.includes('const zoomNavegacao = () => (navMetros <=
 conf('abertura longe comeca na moto', mb.includes('else mapaMotoboy.setView([ultimaPosicao.lat, ultimaPosicao.lng], 16);'));
 conf('segue com zoom dinamico', mb.includes('const z = zoomNavegacao();'));
 conf('faixa avisa buscando ruas', mb.includes('Buscando o caminho pelas ruas'));
-conf('sw v282', sw.includes("const CACHE_NAME = 'delivery-pro-v282';"));
+conf('sw v283', sw.includes("const CACHE_NAME = 'delivery-pro-v283';"));
 console.log(`mapa-rota-motoboy: ${ok} ok, ${falhas} falhas`);
 process.exit(falhas ? 1 : 0);

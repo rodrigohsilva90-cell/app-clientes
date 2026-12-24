@@ -2091,3 +2091,10 @@ v282 — 24/12/2026 (mapa do motoboy estilo navegação/Google Maps; prévia apr
   - Testes: mapa-google 11/11 e os demais verdes.
   Antes: sha cf6418e7… = repositório (v281). Publicado com keep_bindings, implantação registrada no histórico.
   worker.js sha 192bb011af80ea4bce7fb5f08dfd8ee21f29ad8ba2ee3761c52fee409d9a2f20; conferido no ar = repositório, 9 bindings, site 200 v282.
+
+v283 — 24/12/2026 (tela escura em rota longa com voz; prévia aprovada)
+  - Mapa cheio, cliente >4 km e manobra >1,5 km: tela preta com seta/distância/instrução,
+    voz avisa; acorda vibrando e falando: manobra 300 m, cliente 500 m, desvio >40 m,
+    rota recalculada, parada longa ou toque (pausa de 2 min após toque).
+    Arquivos: js/motoboy.js, js/geo.js, css/styles.css. sw.js delivery-pro-v283.
+  - Testes: tela-escura 11/11 e os demais verdes.

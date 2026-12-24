@@ -477,7 +477,7 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
     // (o caminho de moto pode dar a volta no quarteirão por causa de mão única ou do pino perto de outra rua)
     const ateDestino = destinoUsado ? calcularDistanciaMetros(pos.lat, pos.lng, destinoUsado.lat, destinoUsado.lng) : Infinity;
     const rotaNova = recalculou; recalculou = false;
-    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, ateDestino, precisao: Number(pos.accuracy) || 0, recalculou: rotaNova, semRota });
+    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, desvio: proj.distancia, ateDestino, precisao: Number(pos.accuracy) || 0, recalculou: rotaNova, semRota });
   }
 
   function desenhar(proj) {

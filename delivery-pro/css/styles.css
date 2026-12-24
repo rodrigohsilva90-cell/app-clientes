@@ -5238,3 +5238,11 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .mb-velocimetro small { font-size: 11px; color: #555; }
 .mb-btn-centralizar { background: #fff; color: #1d4ed8; border: 2px solid rgba(0,0,0,.15); border-radius: 50%; width: 52px; height: 52px; font-size: 26px; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.35); margin-bottom: 76px; }
 #mapa-motoboy .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+
+/* Tela escura em rota longa (v283) */
+.mb-tela-escura { position: fixed; inset: 0; background: #000; color: #9ca3af; z-index: 1400; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; cursor: pointer; }
+.mb-tela-escura.hidden { display: none; }
+.mb-escura-seta { font-size: 72px; color: #4ade80; line-height: 1; }
+.mb-escura-dist { font-size: 34px; color: #e5e7eb; }
+.mb-escura-texto { font-size: 20px; }
+.mb-tela-escura small { opacity: .7; margin-top: 24px; }

@@ -1,0 +1,17 @@
+import { readFileSync } from 'node:fs';
+const mb = readFileSync(new URL('../../js/motoboy.js', import.meta.url), 'utf8');
+const geo = readFileSync(new URL('../../js/geo.js', import.meta.url), 'utf8');
+const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+let ok=0, falhas=0; const conf=(n,c)=>{c?ok++:(falhas++,console.log('FALHOU:',n));};
+conf('entra >4km e manobra >1,5km', mb.includes('ateDestino > 4000 && metros > 1500'));
+conf('so no mapa cheio', mb.includes('telaCheiaMapa && ateDestino > 4000'));
+conf('sai desvio >40', mb.includes('desvio > 40'));
+conf('sai manobra 300m', mb.includes('metros <= 300'));
+conf('sai cliente 500m', mb.includes('ateDestino <= 500'));
+conf('sai recalculou', mb.includes("sairTelaEscura('Rota recalculada."));
+conf('sai toque com pausa 2min', mb.includes('manual ? 120000 : 30000'));
+conf('voz ao entrar', mb.includes('Tela escurecida para economizar bateria'));
+conf('parada longa atencao', mb.includes('Atenção à frente'));
+conf('geo manda desvio', geo.includes('desvio: proj.distancia'));
+conf('sw v283', sw.includes("const CACHE_NAME = 'delivery-pro-v283';"));
+console.log(`tela-escura: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

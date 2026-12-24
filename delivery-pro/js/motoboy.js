@@ -482,7 +482,7 @@ async function iniciarTelemetriaGPS(motoboyUid) {
         if (!linhaRotaMoto) { linhaRotaMoto = criarLinhaRota(mapaMotoboy); linhaRotaMoto.aoInstrucao(mostrarNavegacao); } // GPS chegou depois do mapa
         linhaRotaMoto.acompanhar(coords, pedidoEmRotaAtual.destinoCoords, marcadorMoto, 1500); // moto anda pela linha azul
         // O mapa acompanha a moto (como no GPS de carro), a não ser que o motoboy tenha mexido no mapa agora há pouco
-        if (Date.now() - mapaMexidoEm > 15000) {
+        if (!telaEscura && Date.now() - mapaMexidoEm > 15000) {
           const z = zoomNavegacao();
           const centro = centroAdiantado(coords, z);
           if (mapaMotoboy.getZoom() !== z) mapaMotoboy.setView(centro, z, { animate: true, duration: 1 });
@@ -1069,6 +1069,12 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         <button type="button" class="btn-primary" id="btn-sair-mapa-cheio">✕ Sair do mapa</button>
       </div>` : ''}
 
+      ${pedido.destinoCoords ? `<div id="mb-tela-escura" class="mb-tela-escura hidden" role="button" aria-label="Tela escurecida para economizar bateria. Toque para voltar ao mapa.">
+        <div class="mb-escura-seta">⬆</div>
+        <strong class="mb-escura-dist"></strong>
+        <span class="mb-escura-texto"></span>
+        <small>🔋 Economizando bateria · toque para voltar ao mapa</small>
+      </div>` : ''}
       ${pedido.destinoCoords ? `<div id="mb-navegacao" class="mb-nav mb-nav-esperando">
         <div class="mb-nav-seta">🧭</div>
         <div class="mb-nav-texto"><strong>Calculando o caminho...</strong><small>A seta mostra onde virar quando o GPS pegar.</small></div>
@@ -1191,6 +1197,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   // Mapa em tela cheia: a seta e a rua ficam em cima, o endereço embaixo
   const alternarTelaCheia = (ligar) => {
     telaCheiaMapa = ligar;
+    if (!ligar) sairTelaEscura('');
     box.classList.toggle('mb-tela-cheia', ligar);
     document.body.classList.toggle('mb-mapa-aberto', ligar);
     try {
@@ -1209,6 +1216,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   document.getElementById('btn-pix-qr')?.addEventListener('click', () => abrirPixLoja({ valorCentavos: pedido.totalCentavos, txid: `PED${pedido.numeroPedido || ''}`, titulo: `Pix do pedido #${pedido.numeroPedido || ''}` }));
   document.getElementById('btn-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(true));
   document.getElementById('btn-sair-mapa-cheio')?.addEventListener('click', () => alternarTelaCheia(false));
+  document.getElementById('mb-tela-escura')?.addEventListener('click', () => sairTelaEscura('Você tocou na tela. Mapa de volta.', true));
   if (telaCheiaMapa && pedido.destinoCoords) { document.body.classList.add('mb-mapa-aberto'); setTimeout(() => { if (mapaMotoboy) mapaMotoboy.invalidateSize(); }, 300); }
   ligarDeslizar(document.getElementById('btn-concluir-entrega'), () => tentarFinalizarEntrega(pedido, 'concluido'));
   ligarBotaoVoz();
@@ -1429,7 +1437,47 @@ function textoMinutos(id) {
   return ` · uns ${faixaPrevisao(f).min} min (${horaPrevista(id)})`;
 }
 
-function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false, semRota = false }) {
+// 🔋 Tela escura em rota longa: cobre o mapa de preto (economia maior em OLED), mantém GPS+voz.
+// Entra: cliente a >4 km em linha reta E próxima manobra a >1,5 km, só no mapa cheio.
+// Sai sozinha: manobra a 300 m, cliente a 500 m, desvio >40 m, rota recalculada, parada longa ou toque.
+let telaEscura = false, escuraPausaAte = 0, escuraParadoDesde = 0;
+function entrarTelaEscura() {
+  const el = document.getElementById('mb-tela-escura');
+  if (!el || telaEscura) return;
+  telaEscura = true; escuraParadoDesde = 0;
+  el.classList.remove('hidden');
+  falar('Tela escurecida para economizar bateria. Aviso quando precisar virar.');
+}
+function sairTelaEscura(motivo, manual = false) {
+  const el = document.getElementById('mb-tela-escura');
+  if (!telaEscura) return;
+  telaEscura = false;
+  escuraPausaAte = Date.now() + (manual ? 120000 : 30000);
+  if (el) el.classList.add('hidden');
+  try { navigator.vibrate && navigator.vibrate(120); } catch (_) {}
+  if (motivo) falar(motivo);
+  if (mapaMotoboy) setTimeout(() => mapaMotoboy && mapaMotoboy.invalidateSize(), 60);
+}
+function avaliarTelaEscura({ metros, faltaTotal, ateDestino, desvio = 0, recalculou, frase, seta }) {
+  const el = document.getElementById('mb-tela-escura');
+  if (!el) { telaEscura = false; return; }
+  if (telaEscura) {
+    el.querySelector('.mb-escura-seta').textContent = seta;
+    el.querySelector('.mb-escura-dist').textContent = `Faltam ${fmtDist(faltaTotal)}`;
+    el.querySelector('.mb-escura-texto').textContent = `Em ${fmtDist(metros)}: ${frase}`;
+    if (velSuave < 5 && metros > 500) { if (!escuraParadoDesde) escuraParadoDesde = Date.now(); }
+    else escuraParadoDesde = 0;
+    if (desvio > 40) sairTelaEscura('Você saiu do caminho. Recalculando a rota.');
+    else if (recalculou) sairTelaEscura('Rota recalculada. Mapa de volta.');
+    else if (ateDestino <= 500) sairTelaEscura('Você está chegando ao cliente. Mapa de volta.');
+    else if (metros <= 300) sairTelaEscura(`Em ${fmtDist(metros).replace(' m', ' metros')}, ${frase.charAt(0).toLowerCase() + frase.slice(1)}.`);
+    else if (escuraParadoDesde && Date.now() - escuraParadoDesde > 60000) sairTelaEscura('Atenção à frente. Você está parado há um tempo.');
+    return;
+  }
+  if (telaCheiaMapa && ateDestino > 4000 && metros > 1500 && Date.now() > escuraPausaAte) entrarTelaEscura();
+}
+
+function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false, semRota = false, desvio = 0 }) {
   navMetros = metros; navFalta = faltaTotal;
   const eta = document.getElementById('mb-cheio-eta');
   if (eta) eta.textContent = `Faltam ${fmtDist(faltaTotal)}${textoMinutos((pedidoEmRotaAtual || {}).id)} · `;
@@ -1478,6 +1526,7 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
     </div>
     <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>`;
   ligarBotaoVoz();
+  avaliarTelaEscura({ metros, faltaTotal, ateDestino, desvio, recalculou, frase, seta: m.seta });
   const falaDaManobra = () => (chegando ? 'Siga até o cliente.' : metros <= 30 ? `${frase}.` : `Em ${fmtDist(metros).replace(' m', ' metros').replace(' km', ' quilômetros')}, ${frase.charAt(0).toLowerCase() + frase.slice(1)}.`);
   // Errou a rua: avisa "Recalculando a rota" já com a nova instrução (no máximo 1 vez a cada 20 s)
   if (recalculou && Date.now() - ultimoRecalculoFalado > 20000) {
