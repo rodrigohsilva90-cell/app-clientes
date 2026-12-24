@@ -211,6 +211,9 @@ export default {
       if (url.pathname === '/api/motoboy/imprevisto' && request.method === 'POST') {
         return imprevistoMotoboy(request, env);
       }
+      if (url.pathname === '/api/motoboy/pino' && request.method === 'POST') {
+        return corrigirPinoMotoboy(request, env);
+      }
       if (url.pathname === '/api/clientes' && request.method === 'POST') {
         return painelClientes(request, env);
       }
@@ -345,7 +348,7 @@ async function criarPedidoSeguro(request, env) {
     const whatsapp = String(corpo.clienteWhatsapp || '').replace(/\D/g, '');
     const tipoEntrega = corpo.tipoEntrega === 'retirada' ? 'retirada' : 'entrega';
     const endereco = tipoEntrega === 'retirada' ? 'Retirada na loja' : String(corpo.enderecoTexto || '').trim();
-    const destino = corpo.destinoCoords && coordsValidas({ lat: Number(corpo.destinoCoords.lat), lng: Number(corpo.destinoCoords.lng) })
+    let destino = corpo.destinoCoords && coordsValidas({ lat: Number(corpo.destinoCoords.lat), lng: Number(corpo.destinoCoords.lng) })
       ? { lat: Number(corpo.destinoCoords.lat), lng: Number(corpo.destinoCoords.lng) } : null;
     // Pino conferido pelo cliente; "manual" = ele arrastou o mapa (o motoboy é avisado para ligar se precisar)
     const pinoManual = Boolean(destino && corpo.destinoCoords.pinoManual === true);
@@ -484,6 +487,20 @@ async function criarPedidoSeguro(request, env) {
     if (subtotalCentavos <= 0) throw new ErroPedido('Total do pedido inválido.');
     const minimo = Number(loja.pedidoMinimoCentavos) || 0;
     if (subtotalCentavos < minimo) throw new ErroPedido(`O pedido mínimo desta loja é ${reais(minimo)}.`);
+
+    // 📍 Pino corrigido pelo motoboy numa entrega anterior neste endereço: vale mais que o pino
+    // automático do endereço (mas não mais que o pino que o próprio cliente arrastou no mapa).
+    let pinoCorrigido = false;
+    if (tipoEntrega === 'entrega' && !pinoManual) {
+      try {
+        const chavePino = await chaveEndereco(enderecoPartes);
+        const guardado = chavePino ? await fs.ler(`lojas/${lojaId}/pinosCorrigidos/${chavePino}`) : null;
+        if (guardado && coordsValidas({ lat: Number(guardado.lat), lng: Number(guardado.lng) })) {
+          destino = { lat: Number(guardado.lat), lng: Number(guardado.lng) };
+          pinoCorrigido = true;
+        }
+      } catch (err) { console.error('pino corrigido', err && err.message); }
+    }
 
     // ---- Frete recalculado no servidor ----
     let freteCentavos = 0;
@@ -733,6 +750,7 @@ async function criarPedidoSeguro(request, env) {
       destinoCoords: tipoEntrega === 'entrega' ? destino : null,
       pinoManual: tipoEntrega === 'entrega' ? pinoManual : false,
       pinoConfirmado: tipoEntrega === 'entrega' ? pinoConfirmado : false,
+      pinoCorrigido: tipoEntrega === 'entrega' ? pinoCorrigido : false,
       enderecoPartes,
       tipoLocal: tipoEntrega === 'entrega' ? tipoLocal : null,
       recebedorNome: recebedorNome || null,
@@ -3076,6 +3094,46 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
 // Motoboy na rua reserva o próximo pedido "para a volta": a cozinha segue normal (o pedido continua em preparo)
 // e, quando ele chega na loja, toca em "Peguei na loja" (aí sim vira "saiu para entrega").
 const RESERVA_VALIDA_MS = 90 * 60 * 1000;
+// 📍 Motoboy corrige o pino: marca onde ele está (achou a casa) e a correção fica guardada
+// para o endereço (hash rua+número, igual chaveEndereco) — o próximo pedido já nasce certo.
+// Travas: só o motoboy da entrega, só a até 500 m do pino original, registro de quem/quando.
+async function corrigirPinoMotoboy(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const pedidoId = String(corpo.pedidoId || '');
+    if (!/^[A-Za-z0-9_-]{2,60}$/.test(lojaId) || !/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+    const novo = { lat: Number(corpo.lat), lng: Number(corpo.lng) };
+    if (!coordsValidas(novo)) throw new ErroPedido('Sem GPS agora. Espere o sinal pegar e tente de novo.');
+    const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    let usuario;
+    try { usuario = await verificarTokenFirebase(token, conta.project_id); }
+    catch (_) { throw new ErroPedido('Sessão inválida. Entre de novo.', 401); }
+    const fs = await firestore(env);
+    const entregador = await fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`) || await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
+    if (!entregador) throw new ErroPedido('Sua conta não é de entregador desta loja.', 403);
+    const p = await fs.ler(`lojas/${lojaId}/pedidos/${pedidoId}`);
+    if (!p) throw new ErroPedido('Pedido não encontrado.', 404);
+    if (p.motoboyId !== usuario.sub) throw new ErroPedido('Só o motoboy desta entrega pode corrigir o pino.', 403);
+    if (!coordsValidas(p.destinoCoords)) throw new ErroPedido('Este pedido não tem pino para corrigir.', 409);
+    const metros = Math.round(distanciaRetaKm(p.destinoCoords, novo) * 1000);
+    if (metros > 500) throw new ErroPedido(`Você está a ${metros} m do pino. A correção só vale perto do endereço (até 500 m).`, 409);
+    const chave = await chaveEndereco(p.enderecoPartes);
+    if (!chave) throw new ErroPedido('Este endereço não tem rua e número para guardar a correção.', 409);
+    await fs.incrementar(`lojas/${lojaId}/pinosCorrigidos/${chave}`, { correcoes: 1 },
+      { lat: novo.lat, lng: novo.lng, corrigidoPor: usuario.sub, corrigidoPorNome: String(entregador.nome || 'Entregador').slice(0, 40), corrigidoEm: new Date(), pedidoId, pinoOriginal: { lat: p.destinoCoords.lat, lng: p.destinoCoords.lng } });
+    await fs.atualizar(`lojas/${lojaId}/pedidos/${pedidoId}`, { destinoCoords: novo, pinoCorrigido: true }).catch(() => {});
+    return jsonResponse({ ok: true, metros });
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('corrigirPinoMotoboy', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível guardar a correção agora.' }, 500);
+  }
+}
+
 async function reservaMotoboy(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);

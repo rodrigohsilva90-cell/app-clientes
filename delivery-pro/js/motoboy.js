@@ -1101,6 +1101,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       <button id="btn-imprevisto" class="btn-outline-sm mb-btn-imprevisto" type="button">🆘 Imprevisto na rota (queda, pneu, alagamento, risco)</button>
       ${proximas.length ? '<button id="btn-pular-entrega" class="btn-outline-sm mb-detalhe" type="button" style="width:100%; margin-top:8px;">⏭️ Cliente não atende — ir para a próxima e voltar depois</button>' : ''}
 
+      ${pedido.destinoCoords ? '<button id="btn-corrigir-pino" class="btn-outline-sm mb-detalhe" type="button" style="width:100%; margin-top:8px;">📍 Pino no lugar errado — marcar aqui onde estou</button>' : ''}
       <button id="btn-ocorrencia-entrega" class="btn-outline-sm mb-detalhe" style="width:100%; margin-top:8px; color:var(--danger); border-color:var(--danger);">
         ⚠️ Reportar Problema / Cliente Ausente
       </button>
@@ -1140,6 +1141,25 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   const btnChegada = document.getElementById('btn-avisar-chegada');
   if (btnChegada) btnChegada.onclick = () => avisarChegadaViaLoja(pedido, btnChegada);
   document.getElementById('btn-imprevisto')?.addEventListener('click', abrirImprevisto);
+  // 📍 Corrigir o pino: marca onde o motoboy está (achou a casa) e guarda pro próximo pedido
+  document.getElementById('btn-corrigir-pino')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (!ultimaPosicao) { showToast('Sem GPS agora. Espere o sinal pegar e tente de novo.'); return; }
+    if (!confirm('Marcar o endereço aqui onde você está?\n\nA correção fica guardada e o próximo pedido neste endereço já vem com o pino certo.')) return;
+    btn.disabled = true; btn.textContent = '📍 Guardando a correção...';
+    try {
+      const u = auth.currentUser;
+      const r = await fetch('/api/motoboy/pino', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, pedidoId: pedido.id, lat: ultimaPosicao.lat, lng: ultimaPosicao.lng }) });
+      const dados = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(dados.erro || 'Não foi possível guardar agora.');
+      btn.textContent = '✅ Pino corrigido e guardado pra próxima';
+      showToast('✅ Pino corrigido! O próximo pedido neste endereço já vem certo.', 3500);
+      try { navigator.vibrate && navigator.vibrate(60); } catch (_) {}
+    } catch (err) {
+      btn.disabled = false; btn.textContent = '📍 Pino no lugar errado — marcar aqui onde estou';
+      showToast(err.message || 'Não foi possível guardar agora.', 4000);
+    }
+  });
   atualizarEspera();
   minhasEntregas.forEach(p => chats.get(p.id)?.atualizarBadges());
   const ids = minhasEntregas.map(p => p.id);

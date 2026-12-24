@@ -1,0 +1,15 @@
+import { readFileSync } from 'node:fs';
+const w = readFileSync(new URL('../../worker/index.js', import.meta.url), 'utf8');
+const mb = readFileSync(new URL('../../js/motoboy.js', import.meta.url), 'utf8');
+const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+let ok=0, falhas=0; const conf=(n,c)=>{c?ok++:(falhas++,console.log('FALHOU:',n));};
+conf('rota pino', w.includes("'/api/motoboy/pino'"));
+conf('so motoboy da entrega', w.includes("p.motoboyId !== usuario.sub"));
+conf('trava 500m', w.includes('metros > 500'));
+conf('guarda por endereco', w.includes('pinosCorrigidos/${chave}'));
+conf('registra quem', w.includes('corrigidoPor: usuario.sub'));
+conf('proximo pedido usa', w.includes('pinoCorrigido = true'));
+conf('cliente manual prevalece', w.includes('!pinoManual'));
+conf('botao marcar aqui', mb.includes('btn-corrigir-pino') && mb.includes('marcar aqui onde estou'));
+conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v286';"));
+console.log(`corrigir-pino: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

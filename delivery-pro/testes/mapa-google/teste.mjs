@@ -14,5 +14,5 @@ conf('rota grossa', geo.includes("weight: 7, opacity: 0.95"));
 conf('trecho andado cinza', geo.includes("color: '#94a3b8'"));
 conf('css velocimetro', css.includes('.mb-velocimetro'));
 conf('zoom luva 44px', css.includes('#mapa-motoboy .leaflet-bar a { width: 44px'));
-conf('sw v285', sw.includes("const CACHE_NAME = 'delivery-pro-v285';"));
+conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v286';"));
 console.log(`mapa-google: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

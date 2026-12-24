@@ -2114,3 +2114,10 @@ v285 — 24/12/2026 (trava de 2 leituras fora da rota; aprovada, sem mudanca vis
   95% <13m, aviso de curva erro medio 11m, 1 alarme falso (origem desta trava).
   Antes: sha e45acb12… = repositório (v284). Publicado com keep_bindings.
   worker.js sha 6d16821dc86283047e8486eeefee48808919e65bb3ad6cbf362c255588e5e85a; conferido no ar = repositório, site 200 v285.
+
+v286 — 24/12/2026 (corrigir e guardar o pino; previa aprovada)
+  Botao nos Detalhes da entrega: motoboy marca onde esta, guarda em pinosCorrigidos
+  (hash rua+numero), proximo pedido online nasce com pino certo (frete incluso).
+  Travas: so motoboy da entrega, ate 500m do pino original, registra quem/quando;
+  pino manual do cliente prevalece. Arquivos: worker/index.js, js/motoboy.js.
+  sw.js delivery-pro-v286. Testes 9/9 + anteriores.
