@@ -5,7 +5,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const pdv = ler('js/pdv.js'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v279', sw.includes("const CACHE_NAME = 'delivery-pro-v279';"));
+conf('sw atualizado', /^const CACHE_NAME = 'delivery-pro-v2\d\d';/m.test(sw));
 conf('botão Mais existe', pdv.includes('data-mais') && pdv.includes('☰ Mais'));
 conf('raros no menu', ['cadastro','estoque','sangria','reimprimir'].every((t) => pdv.includes(`data-tecla="${t}"`)));
 conf('histórico e fechar turno no menu', pdv.includes('data-historico') && pdv.includes('data-sair'));

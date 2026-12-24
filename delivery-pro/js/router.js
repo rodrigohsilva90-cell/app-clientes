@@ -172,9 +172,8 @@ async function resolverRota() {
   const slug = pathParts[0].toLowerCase();
   let subRota = pathParts[1] || 'vitrine';
   if (subRota === 'kds') subRota = 'cozinha'; // /loja/kds = mesma tela da cozinha
-  // Modo Caixa não prende mais o aparelho no PDV: o caixa entra direto na tela de pedidos.
-  // Limpa a trava antiga de aparelhos que ficaram presos nela.
-  try { localStorage.removeItem('pdv_kiosk_lock'); } catch (_) {}
+  // A trava do Modo Caixa (pdv_kiosk_lock) é ligada pelo PDV só para o operador preso no caixa
+  // e desligada na saída com PIN. Não limpar aqui: recarregar a página não pode destravar.
   AppState.slug = slug;
   // Começa a baixar o código da tela já, junto com os dados da loja (não um depois do outro)
   (['painel', 'cozinha', 'pdv', 'garcom'].includes(subRota) ? telas.balcao() : subRota === 'motoboy' ? telas.motoboy() : subRota === 'pedido' ? telas.acompanhar() : telas.vitrine()).catch(() => {});

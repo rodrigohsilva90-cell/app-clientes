@@ -230,6 +230,9 @@ export function abrirPdv(opcoes) {
   desligar.push(() => { if (pararTurnoTerminal) pararTurnoTerminal(); pararTurnoTerminal = null; });
   iniciarTerminal();
   ligarInatividade();
+  // 🔒 Operador preso no caixa: liga a trava de tela (tela cheia, sem voltar/recarregar sem PIN).
+  // Dono e gerente não são presos. (A trava existia mas nunca era ligada — auditoria 23/12/2026.)
+  if (travadoNoCaixa()) ligarQuiosque();
   window.__pdvPodeAtualizar = () => !venda.itens.length;
   desligar.push(() => { delete window.__pdvPodeAtualizar; });
   desligar.push(onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('status', 'in', ['novo', 'preparo', 'entrega'])), (s) => {
@@ -2740,6 +2743,9 @@ function ligarQuiosque() {
     document.removeEventListener('fullscreenchange', mudouTela);
   });
   entrarTelaCheia();
+  const primeiroToque = () => { if (raiz && quiosqueAtivo() && !document.fullscreenElement) entrarTelaCheia(); };
+  document.addEventListener('pointerdown', primeiroToque);
+  desligar.push(() => document.removeEventListener('pointerdown', primeiroToque));
 }
 const quiosqueAtivo = () => { try { return localStorage.getItem(KIOSK) === AppState.slug; } catch (_) { return false; } };
 function entrarTelaCheia() {

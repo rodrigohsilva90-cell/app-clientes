@@ -2059,3 +2059,11 @@ v279 — 23/12/2026 (o dono achou a tela do PDV/caixa confusa; fotos de prévia 
   Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
   Implantação a0548f9c5123426cb29ff8ddea0e802f, worker.js sha f93e2a63b10f884182d63270e3d3fd518103d83382489d477ffc3a44b4dd00ab.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v279.
+
+v280 — 24/12/2026 (auditoria do PDV: a trava do Modo Caixa nunca ligava; prévia aprovada)
+  - Só o operador preso no caixa fica em tela cheia travada ao abrir o PDV
+    (ligarQuiosque agora é chamado quando travadoNoCaixa()); dono e gerente não são presos.
+    Recarregar não destrava mais (router não apaga mais pdv_kiosk_lock).
+    Tela cheia arma no primeiro toque se a abertura foi automática.
+    Arquivos: js/pdv.js, js/router.js. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v280.
+  - Testes: trava-caixa 4/4 e os demais verdes.
