@@ -5194,3 +5194,18 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .mb-aviso-externo-passos { background: var(--bg, #f1f5f9); border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 14px; }
 .mb-aviso-externo-passos ol { margin: 4px 0 10px; padding-left: 20px; line-height: 1.5; }
 .mb-aviso-externo-voltar { width: 100%; margin-top: 10px; padding: 10px; background: none; border: none; color: var(--text-muted, #64748b); font-size: 15px; cursor: pointer; }
+
+/* v276: ganhos de hoje e meta do dia no app do motoboy */
+.mb-ganhos-faixa { width: 100%; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; background: var(--surface, #fff); color: inherit; font-size: 15px; text-align: center; cursor: pointer; }
+.mf-ganhos { text-align: center; padding: 14px 10px 10px; }
+.mf-ganhos small { display: block; color: var(--text-muted, #64748b); font-size: 13px; }
+.mf-ganhos strong { display: block; font-size: 34px; line-height: 1.15; margin: 2px 0; }
+.mf-ganhos span { color: var(--text-muted, #64748b); font-size: 13px; }
+.mf-meta { margin: 4px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg, #f1f5f9); }
+.mf-meta-topo { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin-bottom: 6px; }
+.mf-meta-barra { height: 12px; border-radius: 999px; background: rgba(0,0,0,.12); overflow: hidden; margin-bottom: 6px; }
+.mf-meta-barra > div { height: 100%; border-radius: 999px; background: var(--success, #16a34a); transition: width .4s ease; }
+.mf-meta small { display: block; line-height: 1.45; }
+.mf-meta-vazia { text-align: center; }
+.mf-meta-vazia button { margin-top: 8px; }
+.mf-celebra { text-align: center; font-size: 18px; font-weight: 800; padding: 10px; margin-bottom: 8px; border-radius: 12px; background: var(--success, #16a34a); color: #fff; }

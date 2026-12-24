@@ -3046,8 +3046,13 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
       };
     })
     .sort((a, b) => String(b.saiuEm || b.em).localeCompare(String(a.saiuEm || a.em)));
+  // Ganhos de hoje para o card do app do motoboy (v276): corridas entregues hoje + diária do dia + bônus se a meta bateu
+  const corridasHojeCentavos = hojeLista.filter(c => c.etapa !== 'em_rota' && !c.cancelado && !c.ocorrencia).reduce((a, c) => a + (Number(c.repasseCentavos) || 0), 0);
+  const diariaHojeCentavos = dias.includes(hojeTrab) ? (Number(rep.diariaCentavos) || 0) : 0;
+  const bonusHojeCentavos = meta && entregasHoje >= meta ? (Number(rep.bonusMetaCentavos) || 0) : 0;
   return {
-    hoje, hojeLista,
+    hoje, hojeLista, corridasHojeCentavos, diariaHojeCentavos, bonusHojeCentavos,
+    ganhosHojeCentavos: corridasHojeCentavos + diariaHojeCentavos + bonusHojeCentavos,
     status: (turno && turno.status) || 'aberto', encerradoEm: (turno && turno.encerradoEm) || null,
     caixaEscolhido: (turno && turno.caixaEscolhido && turno.caixaEscolhido.turnoId) ? turno.caixaEscolhido : null,
     entregaCaixa: (turno && turno.status === 'aguardando_acerto' && turno.entregaCaixa && turno.entregaCaixa.turnoId) ? turno.entregaCaixa : null,

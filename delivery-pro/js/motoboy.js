@@ -133,6 +133,8 @@ function iniciarTelaMotoboy() {
       </div>
     </div>
 
+    <button type="button" id="mb-ganhos-faixa" class="mb-ganhos-faixa hidden" title="Ver ganhos de hoje"></button>
+
     <!-- Quatro abas grandes: o que pegar / a rota que está fazendo / ganhos de hoje / acerto com a loja -->
     <nav class="mb-abas mb-abas-4" id="mb-abas">
       <button type="button" class="ativa" data-aba="fila" title="Assumir entrega"><span class="mb2-aba-ic">📦</span>Assumir <b id="mb-cont-fila">0</b></button>
@@ -2321,6 +2323,16 @@ function desenharPlacar() {
   const recEl = document.getElementById('mb-recebido-valor');
   if (recEl && e) recEl.textContent = formatarCentavos(Number(e.dinheiroRecebidoCentavos) || 0);
   desenharHoje(document.getElementById('mb-hoje'), e, val);
+  const faixa = document.getElementById('mb-ganhos-faixa');
+  if (faixa && e) {
+    const entreguesHoje = e.entregasHoje ?? e.entregas ?? 0;
+    let metaPessoalFaixa = 0;
+    try { metaPessoalFaixa = Math.max(0, Math.round(Number(localStorage.getItem('motoboy_meta_pessoal')) || 0)); } catch (_) {}
+    const metaFaixa = Number(e.meta) || metaPessoalFaixa;
+    faixa.innerHTML = `💰 Hoje: <strong>${val(Number(e.ganhosHojeCentavos) || 0)}</strong> · ${entreguesHoje} entrega${entreguesHoje === 1 ? '' : 's'}${metaFaixa ? ` · 🎯 ${entreguesHoje}/${metaFaixa}${entreguesHoje >= metaFaixa ? ' 🎉' : ''}` : ''} <span aria-hidden="true">›</span>`;
+    faixa.classList.remove('hidden');
+    faixa.onclick = () => mostrarAbaMotoboy('hoje');
+  }
   if (!box || !e) return;
   const eraEncerrado = turnoEncerrado;
   turnoEncerrado = e.status === 'aguardando_acerto';

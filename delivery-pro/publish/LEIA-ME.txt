@@ -2006,3 +2006,13 @@ v275 — 23/12/2026 (o dono pediu o aviso antes de sair para o Waze/Google Maps)
   Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
   Implantação 9ed02b5a77c5455381ed69b4745a12c5, worker.js sha e714313ff6639f456aacc7586e845c01cb4bbe1e33dd467171094167bf3cf4e6.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v275.
+
+v276 — 23/12/2026 (o dono pediu ganhos e meta do dia no app do motoboy; foto de prévia aprovada antes de publicar)
+  - App do motoboy: faixa no topo da tela principal com ganhos de hoje, entregas e meta (toca e abre a aba Hoje).
+    Aba Hoje ganha card "Ganhos de hoje" (corridas + diária + bônus, média por entrega) e barra da meta do dia:
+    meta da loja com bônus quando configurada; sem meta da loja, o motoboy define a meta pessoal dele (salva no
+    aparelho, vale pros próximos dias). Bater a meta mostra comemoração uma vez por dia; não bater não perde nada;
+    o dia vira zerado (turno da noite conta até as 5h, como no acerto).
+    Arquivos: js/motoboy.js, js/motoboy-financeiro.js, css/styles.css, worker/index.js (extrato do turno passa
+    ganhosHojeCentavos, diariaHojeCentavos, bonusHojeCentavos, corridasHojeCentavos). sw.js delivery-pro-v276.
+  - Testes: ganhos-meta-motoboy 8/8, aviso-externo-motoboy 12/12.
