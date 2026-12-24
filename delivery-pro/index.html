@@ -19,6 +19,29 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
   <link rel="modulepreload" href="/js/router.js" />
+  <script>
+    // Acelera a abertura (v277): já começa a baixar o código da tela certa junto com o resto,
+    // em vez de esperar o roteador descobrir a tela para só então pedir os arquivos.
+    try {
+      var partes = location.pathname.split('/').filter(Boolean);
+      var tela = partes[1] || '';
+      var arquivos = tela === 'motoboy'
+        ? ['/js/config.js', '/js/motoboy.js', '/js/motoboy-financeiro.js', '/js/geo.js', '/js/chat-entrega.js', '/js/troco-motoboy.js', '/js/entrega-motoboy.js']
+        : ['painel', 'cozinha', 'pdv', 'garcom'].includes(tela)
+          ? ['/js/config.js', '/js/balcao.js']
+          : tela === 'pedido' ? ['/js/config.js', '/js/acompanhar.js'] : [];
+      arquivos.concat([
+        'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js',
+        'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js',
+        'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js'
+      ]).forEach(function (href) {
+        var l = document.createElement('link');
+        l.rel = 'modulepreload'; l.href = href;
+        if (href.indexOf('https://') === 0) l.crossOrigin = 'anonymous';
+        document.head.appendChild(l);
+      });
+    } catch (e) {}
+  </script>
 
   <!-- Leaflet CSS (Mapas OpenStreetMap gratuitos) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
@@ -62,7 +85,15 @@
   <main id="app-root" class="app-container">
     <div class="loader-screen">
       <div class="spinner"></div>
-      <p>Carregando sistema...</p>
+      <p id="texto-abertura">Carregando sistema...</p>
+      <script>
+        // Na tela do entregador, a abertura já diz o que está abrindo (v277)
+        try {
+          if (/^\/[^/]+\/motoboy/.test(location.pathname)) {
+            document.getElementById('texto-abertura').textContent = 'Abrindo o app do entregador...';
+          }
+        } catch (e) {}
+      </script>
     </div>
   </main>
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-pro-v276';
+const CACHE_NAME = 'delivery-pro-v277';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -108,7 +108,7 @@ self.addEventListener('activate', (event) => {
 // Estratégia para abrir rápido mesmo com 4G fraco:
 // - Código e estilo do app (/js, /css) e bibliotecas com versão fixa (Firebase, Leaflet): usa a cópia do aparelho na hora
 //   e atualiza por trás. Cada publicação troca o CACHE_NAME, então a versão nova entra inteira de uma vez.
-// - Páginas (HTML): tenta a internet por até 3 s; se demorar ou cair, abre a cópia guardada.
+// - Páginas (HTML): abre a cópia guardada na hora e atualiza por trás (v277).
 const ehBibliotecaVersionada = (url) =>
   (url.hostname === 'www.gstatic.com' && url.pathname.includes('/firebasejs/')) ||
   (url.hostname === 'unpkg.com' && /@\d+\.\d+\.\d+/.test(url.pathname)) ||
@@ -153,18 +153,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Páginas: internet com limite de 3 s, senão a cópia guardada
+  // Páginas (v277): abre a cópia guardada NA HORA e busca a nova por trás.
+  // Antes esperava a internet responder (até 3 s) a cada abertura, mesmo com tudo guardado no aparelho.
+  // A página é só a casca do app; os dados vêm do Firebase, sempre novos. A casca nova entra na próxima abertura.
   if (req.mode === 'navigate') {
-    event.respondWith(new Promise((resolve) => {
-      let respondeu = false;
-      const usarCopia = () => caches.match(req).then((c) => c || caches.match('/index.html')).then((c) => { if (c && !respondeu) { respondeu = true; resolve(c); } });
-      const t = setTimeout(usarCopia, 3000);
-      fetch(req).then((r) => {
-        clearTimeout(t);
-        guardar(req, r);
-        if (!respondeu) { respondeu = true; resolve(r); }
-      }).catch(() => { clearTimeout(t); usarCopia().then(() => { if (!respondeu) { respondeu = true; resolve(Response.error()); } }); });
-    }));
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const guardada = (await cache.match(req)) || (await cache.match('/index.html'));
+      const daRede = fetch(req).then((r) => guardar(req, r)).catch(() => null);
+      if (guardada) { event.waitUntil(daRede); return guardada; }
+      const nova = await daRede;
+      return nova || Response.error();
+    })());
     return;
   }
 

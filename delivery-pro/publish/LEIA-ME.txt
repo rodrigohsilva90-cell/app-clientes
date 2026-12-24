@@ -2020,3 +2020,12 @@ v276 — 23/12/2026 (o dono pediu ganhos e meta do dia no app do motoboy; foto d
   Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
   Implantação 9434cd0422ff4cbd9c641049ca562c7f, worker.js sha 8a9c706d854c8244b3be6adbfde2daf577d1e5de0be44e6385e9354e0899cad5.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v276.
+
+v277 — 23/12/2026 (o dono pediu para acelerar a abertura do app do motoboy; foto de prévia aprovada)
+  - Abertura rápida: o service worker abre a página guardada no aparelho na hora e busca a nova por trás
+    (antes esperava a internet responder, até 3 s, a cada abertura). Login e dados da loja conferidos ao
+    mesmo tempo no roteador (antes um depois do outro). index.html já começa a baixar o código da tela certa
+    (motoboy/painel/pedido + Firebase) junto com a página, e a abertura do entregador diz
+    "Abrindo o app do entregador...". Dados continuam vindo novos do servidor.
+    Arquivos: index.html, js/router.js, sw.js. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v277.
+  - Testes: abertura-rapida 7/7, ganhos-meta-motoboy 8/8, aviso-externo-motoboy 12/12.

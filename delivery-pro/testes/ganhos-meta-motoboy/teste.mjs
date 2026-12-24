@@ -9,7 +9,7 @@ let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
 conf('servidor manda ganhosHojeCentavos', worker.includes('ganhosHojeCentavos: corridasHojeCentavos + diariaHojeCentavos + bonusHojeCentavos'));
 conf('faixa no topo', mot.includes('mb-ganhos-faixa'));
-conf('sw v276', sw.includes('delivery-pro-v276'));
+conf('sw atualizado', /^const CACHE_NAME = 'delivery-pro-v27\d';/m.test(sw));
 
 // Roda desenharHoje de verdade com dados de mentira
 function pegar(src, nome) {

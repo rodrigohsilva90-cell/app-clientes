@@ -222,6 +222,8 @@ async function resolverRota() {
     // O alternador de modo pode ter sido montado antes de a loja carregar: monta de novo (para incluir o Modo Garçom)
     if (AppState.userProfile && auth.currentUser) { const sw = document.getElementById('profile-switcher'); if (sw) configurarAlternadorPerfil(sw, AppState.userProfile); }
 
+    // O login foi conferido ao mesmo tempo que os dados da loja (v277); aqui só espera ele terminar
+    await authPronto;
     // Aplica White-Label (cor com texto de contraste automático; modo escuro só nas telas do cliente)
     const telaDoCliente = !['painel', 'cozinha', 'motoboy', 'pdv', 'garcom'].includes(subRota);
     aplicarTema({ ...AppState.lojaDados, modoEscuro: telaDoCliente && AppState.lojaDados.modoEscuro }, telaDoCliente ? slug : null);
@@ -263,6 +265,7 @@ async function renderizarLandingSaaS(root) {
   const { renderizarSite } = await import('./site.js');
   renderizarSite(root, { abrirCadastro: abrirCadastroLoja, abrirLogin: abrirModalLogin }); // os planos chegam por trás
 
+  await authPronto;
   // Já logado e com loja: atalho para o painel
   if (auth.currentUser) {
     try {
@@ -586,5 +589,7 @@ function abrirModalLogin() {
   form.email.focus();
 }
 
-// Espera o Firebase dizer se há alguém logado antes de abrir a tela (o motoboy precisa disso)
-auth.authStateReady().then(resolverRota);
+// Conferir o login e carregar a loja ao mesmo tempo (v277): antes era um depois do outro
+// e a tela ficava no "Carregando sistema..." somando os dois tempos.
+const authPronto = auth.authStateReady();
+resolverRota();
