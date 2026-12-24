@@ -2002,3 +2002,7 @@ v275 — 23/12/2026 (o dono pediu o aviso antes de sair para o Waze/Google Maps)
     Android; iPhone não tem, usa o mapa do app) e abrir o app externo mesmo assim.
     Arquivos: js/motoboy.js, css/styles.css. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v275.
   - Testes: aviso-externo-motoboy 12/12.
+  Antes de publicar: conferido no ar sha d941fad7… = repositório (v274).
+  Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
+  Implantação 9ed02b5a77c5455381ed69b4745a12c5, worker.js sha e714313ff6639f456aacc7586e845c01cb4bbe1e33dd467171094167bf3cf4e6.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v275.
