@@ -2067,3 +2067,7 @@ v280 — 24/12/2026 (auditoria do PDV: a trava do Modo Caixa nunca ligava; prév
     Tela cheia arma no primeiro toque se a abertura foi automática.
     Arquivos: js/pdv.js, js/router.js. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v280.
   - Testes: trava-caixa 4/4 e os demais verdes.
+  Antes de publicar: conferido no ar sha f93e2a63… = repositório (v279).
+  Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
+  Implantação 03d7c03b214d4ec888979460b4d294f6, worker.js sha 40b75ef944b5de82c9c21bbb4ba754bf483312abebbd278ddc1de37a9fa3dec3.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v280.
