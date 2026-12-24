@@ -2042,3 +2042,7 @@ v278 — 23/12/2026 (o dono achou a aba Acerto do motoboy confusa; foto de prév
     (corridas antigas, acerto atrasado) continuam no topo. Nenhuma conta muda.
     Arquivos: js/motoboy.js, css/styles.css. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v278.
   - Testes: acerto-simples 6/6, abertura-rapida 7/7, ganhos-meta-motoboy 8/8, aviso-externo-motoboy 12/12.
+  Antes de publicar: conferido no ar sha 95925670… = repositório (v277).
+  Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
+  Implantação 339218a996694e62b9ebb2e2c705278f, worker.js sha 75372e8b7a87f0da1afcdf4cf353f959658ff897021f7ea00c87f45d79be6f85.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v278.
