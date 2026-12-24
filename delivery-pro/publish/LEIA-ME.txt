@@ -2071,3 +2071,11 @@ v280 — 24/12/2026 (auditoria do PDV: a trava do Modo Caixa nunca ligava; prév
   Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
   Implantação 03d7c03b214d4ec888979460b4d294f6, worker.js sha 40b75ef944b5de82c9c21bbb4ba754bf483312abebbd278ddc1de37a9fa3dec3.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v280.
+
+v281 — 24/12/2026 (mapa do motoboy: zoom de navegação e linha reta de reserva; prévia aprovada)
+  - Abre na moto no zoom de navegação (só enquadra moto+cliente se perto, <=700 m);
+    zoom sozinho: 17 perto da curva/cliente, 16 no meio, 15 em trecho longo.
+  - Servidor de rotas falhou: reta tracejada com aviso na faixa e nova tentativa em 10 s
+    (antes 90 s); rota boa nunca é trocada pela reta numa falha; uma busca por vez.
+    Arquivos: js/geo.js, js/motoboy.js. sw.js delivery-pro-v281.
+  - Testes: mapa-rota-motoboy 10/10 e os demais verdes.

@@ -424,6 +424,8 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
   let acumulado = [];       // distância acumulada até cada ponto do caminho
   let aoInstrucao = null;   // quem quer saber da próxima manobra (a faixa de navegação)
   let recalculou = false;   // a rota acabou de ser refeita porque a moto saiu do caminho
+  let semRota = false;      // servidor de rotas não respondeu: a linha é só a reta até o cliente (tracejada)
+  let buscando = null;      // uma busca por vez (GPS chama várias vezes; sem isso uma resposta velha sobrescreve a nova)
 
   function prepararDistancias() {
     acumulado = [0];
@@ -432,21 +434,35 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
   const aoLongo = (proj) => (acumulado[proj.i] || 0) + (pontos[proj.i + 1] ? calcularDistanciaMetros(pontos[proj.i].lat, pontos[proj.i].lng, pontos[proj.i + 1].lat, pontos[proj.i + 1].lng) * proj.t : 0);
 
   async function garantirRota(pos, destino) {
+    if (buscando) return buscando;
     const proj = pontos ? projetarNoCaminho(pontos, pos) : null;
     const destinoMudou = !destinoUsado || destinoUsado.lat !== destino.lat || destinoUsado.lng !== destino.lng;
     const pertoDoCliente = calcularDistanciaMetros(pos.lat, pos.lng, destino.lat, destino.lng) <= 70;
-    if (!pontos || destinoMudou || (!pertoDoCliente && (proj.distancia > 40 || Date.now() - buscadaEm > 90000))) {
-      // Saiu do caminho (errou a rua): avisa a navegação que a rota foi refeita
-      if (pontos && !destinoMudou && proj.distancia > 40) recalculou = true;
+    // Sem rota de verdade (só a reta), tenta de novo em 10 s — antes esperava 90 s e a reta ficava grudada.
+    // Com rota, refaz ao sair do caminho ou a cada 90 s (perto do cliente, não mexe).
+    const precisa = !pontos || destinoMudou || (semRota && Date.now() - buscadaEm > 10000)
+      || (!pertoDoCliente && !semRota && (proj.distancia > 40 || Date.now() - buscadaEm > 90000));
+    if (!precisa) return;
+    buscando = (async () => {
+      if (pontos && !semRota && !destinoMudou && proj.distancia > 40) recalculou = true;
       buscadaEm = Date.now();
       destinoUsado = destino;
       const r = await buscarRotaComPassos(pos, destino);
-      pontos = r ? r.pontos : [pos, destino];
-      prepararDistancias();
-      passos = r ? r.passos.map(p => ({ ...p, d: aoLongo(projetarNoCaminho(pontos, p)) })) : [];
+      if (r) {
+        pontos = r.pontos; semRota = false;
+        prepararDistancias();
+        passos = r.passos.map(p => ({ ...p, d: aoLongo(projetarNoCaminho(pontos, p)) }));
+      } else if (!pontos || semRota || destinoMudou) {
+        // Nunca teve rota (ou mudou o destino): reta tracejada até o servidor responder
+        pontos = [pos, destino]; semRota = true; passos = [];
+        prepararDistancias();
+      }
+      // Se já tinha rota pelas ruas e a nova busca falhou, mantém a rota antiga (nunca troca pela reta)
+      linha.setStyle({ dashArray: semRota ? '2 10' : null, opacity: semRota ? 0.7 : 0.95 });
       versao++;
       ultimaProj = null;
-    }
+    })();
+    try { await buscando; } finally { buscando = null; }
   }
 
   // Próxima manobra à frente da moto (e a seguinte, para "depois")
@@ -460,7 +476,7 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
     // (o caminho de moto pode dar a volta no quarteirão por causa de mão única ou do pino perto de outra rua)
     const ateDestino = destinoUsado ? calcularDistanciaMetros(pos.lat, pos.lng, destinoUsado.lat, destinoUsado.lng) : Infinity;
     const rotaNova = recalculou; recalculou = false;
-    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, ateDestino, precisao: Number(pos.accuracy) || 0, recalculou: rotaNova });
+    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, ateDestino, precisao: Number(pos.accuracy) || 0, recalculou: rotaNova, semRota });
   }
 
   function desenhar(proj) {
@@ -493,7 +509,7 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
   const atualizar = (pos, destino) => acompanhar(pos, destino, null);
 
   // Para o simulador: usa um caminho já conhecido
-  function definir(caminho) { pontos = caminho; prepararDistancias(); passos = []; buscadaEm = Date.now(); destinoUsado = caminho[caminho.length - 1]; versao++; ultimaProj = null; }
+  function definir(caminho) { pontos = caminho; semRota = false; prepararDistancias(); passos = []; buscadaEm = Date.now(); destinoUsado = caminho[caminho.length - 1]; versao++; ultimaProj = null; }
   function remover() { contorno.remove(); linha.remove(); }
 
   return { atualizar, acompanhar, definir, remover, caminho: () => pontos, aoInstrucao: (fn) => { aoInstrucao = fn; } };

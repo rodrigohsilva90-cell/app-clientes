@@ -1,0 +1,18 @@
+import { readFileSync } from 'node:fs';
+const geo = readFileSync(new URL('../../js/geo.js', import.meta.url), 'utf8');
+const mb = readFileSync(new URL('../../js/motoboy.js', import.meta.url), 'utf8');
+const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+let ok = 0, falhas = 0;
+const conf = (nome, cond) => { if (cond) ok++; else { falhas++; console.log('FALHOU:', nome); } };
+conf('reta tenta de novo em 10s', geo.includes('semRota && Date.now() - buscadaEm > 10000'));
+conf('falha nao troca rota boa pela reta', geo.includes('else if (!pontos || semRota || destinoMudou)'));
+conf('reta tracejada', geo.includes("dashArray: semRota ? '2 10' : null"));
+conf('uma busca por vez', geo.includes('if (buscando) return buscando;'));
+conf('avisa semRota pra faixa', geo.includes('semRota });'));
+conf('zoom de navegacao', mb.includes('const zoomNavegacao = () => (navMetros <= 250 || navFalta <= 400 ? 17 : navMetros <= 800 ? 16 : 15);'));
+conf('abertura longe comeca na moto', mb.includes('else mapaMotoboy.setView([ultimaPosicao.lat, ultimaPosicao.lng], 16);'));
+conf('segue com zoom dinamico', mb.includes('const z = zoomNavegacao();'));
+conf('faixa avisa buscando ruas', mb.includes('Buscando o caminho pelas ruas'));
+conf('sw v281', sw.includes("const CACHE_NAME = 'delivery-pro-v281';"));
+console.log(`mapa-rota-motoboy: ${ok} ok, ${falhas} falhas`);
+process.exit(falhas ? 1 : 0);

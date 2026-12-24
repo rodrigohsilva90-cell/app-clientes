@@ -482,7 +482,11 @@ async function iniciarTelemetriaGPS(motoboyUid) {
         if (!linhaRotaMoto) { linhaRotaMoto = criarLinhaRota(mapaMotoboy); linhaRotaMoto.aoInstrucao(mostrarNavegacao); } // GPS chegou depois do mapa
         linhaRotaMoto.acompanhar(coords, pedidoEmRotaAtual.destinoCoords, marcadorMoto, 1500); // moto anda pela linha azul
         // O mapa acompanha a moto (como no GPS de carro), a não ser que o motoboy tenha mexido no mapa agora há pouco
-        if (Date.now() - mapaMexidoEm > 15000) mapaMotoboy.panTo([coords.lat, coords.lng], { animate: true, duration: 1 });
+        if (Date.now() - mapaMexidoEm > 15000) {
+          const z = zoomNavegacao();
+          if (mapaMotoboy.getZoom() !== z) mapaMotoboy.setView([coords.lat, coords.lng], z, { animate: true, duration: 1 });
+          else mapaMotoboy.panTo([coords.lat, coords.lng], { animate: true, duration: 1 });
+        }
       } else if (marcadorMoto) marcadorMoto.moverSuavemente(coords, 1500);
 
       if (agora - ultimoEnvioTimestamp >= intervaloMinimo) {
@@ -1165,7 +1169,10 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         linhaRotaMoto = criarLinhaRota(mapaMotoboy); // caminho pelas ruas até o cliente
         linhaRotaMoto.aoInstrucao(mostrarNavegacao);
         linhaRotaMoto.acompanhar(ultimaPosicao, pedido.destinoCoords, marcadorMoto, 300);
-        mapaMotoboy.fitBounds(L.latLngBounds([[ultimaPosicao.lat, ultimaPosicao.lng], [destinoCoords.lat, destinoCoords.lng]]).pad(0.3));
+        // Cliente perto: enquadra os dois. Longe: começa na moto, no zoom de navegação (senão o mapa fica longe a rota toda)
+        if (calcularDistanciaMetros(ultimaPosicao.lat, ultimaPosicao.lng, destinoCoords.lat, destinoCoords.lng) <= 700)
+          mapaMotoboy.fitBounds(L.latLngBounds([[ultimaPosicao.lat, ultimaPosicao.lng], [destinoCoords.lat, destinoCoords.lng]]).pad(0.3));
+        else mapaMotoboy.setView([ultimaPosicao.lat, ultimaPosicao.lng], 16);
       }
     }
   }, 100);
@@ -1191,7 +1198,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       if (!mapaMotoboy) return;
       mapaMotoboy.invalidateSize();
       const aqui = ultimaLeitura || ultimaPosicao;
-      if (ligar && aqui) mapaMotoboy.setView([aqui.lat, aqui.lng], 17);
+      if (ligar && aqui) mapaMotoboy.setView([aqui.lat, aqui.lng], zoomNavegacao());
     }, 120);
   };
   document.getElementById('btn-pix-conferir')?.addEventListener('click', (e) => pedirConferenciaPix(pedido, e.currentTarget));
@@ -1335,6 +1342,10 @@ function ligarControleGiro(mapa) {
 
 // ===================== Navegação curva a curva (estilo GPS de carro) =====================
 let mapaMexidoEm = 0;
+let navMetros = Infinity, navFalta = Infinity; // distância até a próxima manobra e até o cliente (para o zoom)
+// Zoom de navegação: perto da curva/cliente aproxima (17), trecho longo afasta (15) sem perder a rua.
+// Antes o mapa abria enquadrando moto+cliente: destino longe = mapa longe o caminho inteiro.
+const zoomNavegacao = () => (navMetros <= 250 || navFalta <= 400 ? 17 : navMetros <= 800 ? 16 : 15);
 let ultimoRecalculoFalado = 0;
 let telaCheiaMapa = false;   // mapa grande (fica ligado entre uma parada e outra)
 let ultimaFala = { id: '', marcos: new Set() };
@@ -1356,7 +1367,8 @@ function textoMinutos(id) {
   return ` · uns ${faixaPrevisao(f).min} min (${horaPrevista(id)})`;
 }
 
-function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false }) {
+function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false, semRota = false }) {
+  navMetros = metros; navFalta = faltaTotal;
   const box = document.getElementById('mb-navegacao');
   if (!box) return;
   const p = pedidoEmRotaAtual || {};
@@ -1395,7 +1407,8 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
     <div class="mb-nav-texto">
       <span class="mb-nav-dist">${chegando ? (metros <= 30 ? 'Chegou' : 'Em ' + fmtDist(metros)) : 'Em ' + fmtDist(metros)}</span>
       <strong>${esc(chegando ? 'Destino: casa do cliente' : frase)}</strong>
-      <small>${voltaGrande ? `📍 O cliente fica a só ${fmtDist(ateDestino)} daqui (em linha reta). Se der, pare e vá a pé até ${porta}.`
+      <small>${semRota ? '⏳ Buscando o caminho pelas ruas... a linha tracejada é só a direção do cliente.'
+        : voltaGrande ? `📍 O cliente fica a só ${fmtDist(ateDestino)} daqui (em linha reta). Se der, pare e vá a pé até ${porta}.`
         : foraDaRota ? '🔄 Fora do caminho: recalculando...'
         : d && !chegando ? `Depois: ${esc(d.seta)} ${esc(d.texto)}${d.rua ? ' ' + esc(d.rua) : ''}` : `Faltam ${fmtDist(faltaTotal)} até o cliente${textoMinutos(p.id)}`}</small>
     </div>
