@@ -2079,3 +2079,6 @@ v281 — 24/12/2026 (mapa do motoboy: zoom de navegação e linha reta de reserv
     (antes 90 s); rota boa nunca é trocada pela reta numa falha; uma busca por vez.
     Arquivos: js/geo.js, js/motoboy.js. sw.js delivery-pro-v281.
   - Testes: mapa-rota-motoboy 10/10 e os demais verdes.
+  Antes: conferido no ar sha 40b75ef9… = repositório (v280). Publicado com keep_bindings.
+  Implantação 13dbad37ddab472b9381f4d0e09beabe, worker.js sha cf6418e7489a09943ba6f6f7ebc19ce6cafcd52b64695dad47e993ca52796e3a.
+  Conferido no ar: sha = repositório, 9 bindings, compat 2026-11-01, site 200 com sw v281.
