@@ -8,5 +8,5 @@ conf('noturno so tiles', css.includes('.mb-noturno .leaflet-tile-pane'));
 conf('chegada 35m', mb.includes('ateDestino <= 35) chegadaAutomatica'));
 conf('chegada uma vez por pedido', mb.includes('chegadaAbertaPara === pedidoId'));
 conf('chegada mostra deslize', mb.includes("getElementById('btn-concluir-entrega')"));
-conf('sw v284', sw.includes("const CACHE_NAME = 'delivery-pro-v284';"));
+conf('sw v285', sw.includes("const CACHE_NAME = 'delivery-pro-v285';"));
 console.log(`noturno-chegada: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

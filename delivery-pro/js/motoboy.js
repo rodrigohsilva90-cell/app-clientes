@@ -1462,7 +1462,7 @@ function textoMinutos(id) {
 // 🔋 Tela escura em rota longa: cobre o mapa de preto (economia maior em OLED), mantém GPS+voz.
 // Entra: cliente a >4 km em linha reta E próxima manobra a >1,5 km, só no mapa cheio.
 // Sai sozinha: manobra a 300 m, cliente a 500 m, desvio >40 m, rota recalculada, parada longa ou toque.
-let telaEscura = false, escuraPausaAte = 0, escuraParadoDesde = 0;
+let telaEscura = false, escuraPausaAte = 0, escuraParadoDesde = 0, desvioLeituras = 0;
 function entrarTelaEscura() {
   const el = document.getElementById('mb-tela-escura');
   if (!el || telaEscura) return;
@@ -1481,6 +1481,7 @@ function sairTelaEscura(motivo, manual = false) {
   if (mapaMotoboy) setTimeout(() => mapaMotoboy && mapaMotoboy.invalidateSize(), 60);
 }
 function avaliarTelaEscura({ metros, faltaTotal, ateDestino, desvio = 0, recalculou, frase, seta }) {
+  desvioLeituras = desvio > 40 ? desvioLeituras + 1 : 0; // trava: 2 leituras seguidas fora
   const el = document.getElementById('mb-tela-escura');
   if (!el) { telaEscura = false; return; }
   if (telaEscura) {
@@ -1489,7 +1490,7 @@ function avaliarTelaEscura({ metros, faltaTotal, ateDestino, desvio = 0, recalcu
     el.querySelector('.mb-escura-texto').textContent = `Em ${fmtDist(metros)}: ${frase}`;
     if (velSuave < 5 && metros > 500) { if (!escuraParadoDesde) escuraParadoDesde = Date.now(); }
     else escuraParadoDesde = 0;
-    if (desvio > 40) sairTelaEscura('Você saiu do caminho. Recalculando a rota.');
+    if (desvioLeituras >= 2) sairTelaEscura('Você saiu do caminho. Recalculando a rota.');
     else if (recalculou) sairTelaEscura('Rota recalculada. Mapa de volta.');
     else if (ateDestino <= 500) sairTelaEscura('Você está chegando ao cliente. Mapa de volta.');
     else if (metros <= 300) sairTelaEscura(`Em ${fmtDist(metros).replace(' m', ' metros')}, ${frase.charAt(0).toLowerCase() + frase.slice(1)}.`);

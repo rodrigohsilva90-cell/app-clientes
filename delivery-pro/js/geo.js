@@ -427,6 +427,7 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
   let recalculou = false;   // a rota acabou de ser refeita porque a moto saiu do caminho
   let semRota = false;      // servidor de rotas não respondeu: a linha é só a reta até o cliente (tracejada)
   let buscando = null;      // uma busca por vez (GPS chama várias vezes; sem isso uma resposta velha sobrescreve a nova)
+  let leiturasFora = 0;     // trava: só recalcula por desvio após 2 leituras seguidas fora (salto isolado do GPS não conta)
 
   function prepararDistancias() {
     acumulado = [0];
@@ -437,15 +438,16 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
   async function garantirRota(pos, destino) {
     if (buscando) return buscando;
     const proj = pontos ? projetarNoCaminho(pontos, pos) : null;
+    leiturasFora = proj && proj.distancia > 40 ? leiturasFora + 1 : 0;
     const destinoMudou = !destinoUsado || destinoUsado.lat !== destino.lat || destinoUsado.lng !== destino.lng;
     const pertoDoCliente = calcularDistanciaMetros(pos.lat, pos.lng, destino.lat, destino.lng) <= 70;
     // Sem rota de verdade (só a reta), tenta de novo em 10 s — antes esperava 90 s e a reta ficava grudada.
     // Com rota, refaz ao sair do caminho ou a cada 90 s (perto do cliente, não mexe).
     const precisa = !pontos || destinoMudou || (semRota && Date.now() - buscadaEm > 10000)
-      || (!pertoDoCliente && !semRota && (proj.distancia > 40 || Date.now() - buscadaEm > 90000));
+      || (!pertoDoCliente && !semRota && (leiturasFora >= 2 || Date.now() - buscadaEm > 90000));
     if (!precisa) return;
     buscando = (async () => {
-      if (pontos && !semRota && !destinoMudou && proj.distancia > 40) recalculou = true;
+      if (pontos && !semRota && !destinoMudou && leiturasFora >= 2) recalculou = true;
       buscadaEm = Date.now();
       destinoUsado = destino;
       const r = await buscarRotaComPassos(pos, destino);

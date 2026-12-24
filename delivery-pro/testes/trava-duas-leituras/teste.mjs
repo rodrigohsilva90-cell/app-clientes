@@ -1,0 +1,11 @@
+import { readFileSync } from 'node:fs';
+const geo = readFileSync(new URL('../../js/geo.js', import.meta.url), 'utf8');
+const mb = readFileSync(new URL('../../js/motoboy.js', import.meta.url), 'utf8');
+const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+let ok=0, falhas=0; const conf=(n,c)=>{c?ok++:(falhas++,console.log('FALHOU:',n));};
+conf('geo conta leituras fora', geo.includes('leiturasFora = proj && proj.distancia > 40 ? leiturasFora + 1 : 0'));
+conf('geo recalcula so com 2', geo.includes('leiturasFora >= 2 || Date.now()'));
+conf('escura conta desvio', mb.includes('desvioLeituras = desvio > 40 ? desvioLeituras + 1 : 0'));
+conf('escura acorda so com 2', mb.includes('if (desvioLeituras >= 2) sairTelaEscura'));
+conf('sw v285', sw.includes("const CACHE_NAME = 'delivery-pro-v285';"));
+console.log(`trava-duas-leituras: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);
