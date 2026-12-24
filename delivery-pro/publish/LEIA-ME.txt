@@ -2055,3 +2055,7 @@ v279 — 23/12/2026 (o dono achou a tela do PDV/caixa confusa; fotos de prévia 
     Busca com texto curto. No celular nada muda no fluxo (produtos + barra do recibo).
     Arquivos: js/pdv.js, css/styles.css. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v279.
   - Testes: pdv-simples 7/7 e os demais verdes.
+  Antes de publicar: conferido no ar sha 75372e8b… = repositório (v278).
+  Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
+  Implantação a0548f9c5123426cb29ff8ddea0e802f, worker.js sha f93e2a63b10f884182d63270e3d3fd518103d83382489d477ffc3a44b4dd00ab.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v279.
