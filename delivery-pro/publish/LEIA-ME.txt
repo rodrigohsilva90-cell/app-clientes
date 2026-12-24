@@ -2016,3 +2016,7 @@ v276 — 23/12/2026 (o dono pediu ganhos e meta do dia no app do motoboy; foto d
     Arquivos: js/motoboy.js, js/motoboy-financeiro.js, css/styles.css, worker/index.js (extrato do turno passa
     ganhosHojeCentavos, diariaHojeCentavos, bonusHojeCentavos, corridasHojeCentavos). sw.js delivery-pro-v276.
   - Testes: ganhos-meta-motoboy 8/8, aviso-externo-motoboy 12/12.
+  Antes de publicar: conferido no ar sha e714313f… = repositório (v275).
+  Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
+  Implantação 9434cd0422ff4cbd9c641049ca562c7f, worker.js sha 8a9c706d854c8244b3be6adbfde2daf577d1e5de0be44e6385e9354e0899cad5.
+  Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v276.
