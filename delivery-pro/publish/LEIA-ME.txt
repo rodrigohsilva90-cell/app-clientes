@@ -2104,3 +2104,5 @@ v283 — 24/12/2026 (tela escura em rota longa com voz; prévia aprovada)
 v284 — 24/12/2026 (modo noturno 18h-6h + chegada automática; prévia aprovada)
   Chegada: voz/vibração, sai do mapa cheio e volta à tela principal no deslize de confirmar.
   Arquivos: js/motoboy.js, css/styles.css. sw.js delivery-pro-v284. Testes 6/6 + anteriores.
+  Antes: sha b6d395ac… = repositório (v283). Publicado com keep_bindings.
+  worker.js sha e45acb1270b6caeb104dcc28906e8db7e0474b3e0f5f94ca16e64dde65979d6f; conferido no ar = repositório, site 200 v284.
