@@ -2046,3 +2046,12 @@ v278 — 23/12/2026 (o dono achou a aba Acerto do motoboy confusa; foto de prév
   Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
   Implantação 339218a996694e62b9ebb2e2c705278f, worker.js sha 75372e8b7a87f0da1afcdf4cf353f959658ff897021f7ea00c87f45d79be6f85.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v278.
+
+v279 — 23/12/2026 (o dono achou a tela do PDV/caixa confusa; fotos de prévia aprovadas, computador e celular)
+  - PDV simples: na tela ficam Pedido Balcão/Telefone, Delivery, Mesas e 6 atalhos
+    (Buscar, Cliente, Pagamento, Desconto, Troco Motoboy, Limpar). Cadastro rápido,
+    entrada de estoque, sangria/suprimento, reimprimir, histórico, som, tema e
+    fechar turno foram para o botão ☰ Mais. Atalhos de teclado continuam todos.
+    Busca com texto curto. No celular nada muda no fluxo (produtos + barra do recibo).
+    Arquivos: js/pdv.js, css/styles.css. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v279.
+  - Testes: pdv-simples 7/7 e os demais verdes.

@@ -156,10 +156,18 @@ export function abrirPdv(opcoes) {
         <button type="button" class="pdv-btn-delivery" data-delivery>🔔 Delivery <b class="pdv2-cont" data-qtd-delivery>0</b></button>
         <button type="button" class="pdv-btn-mesas" data-mesas hidden>🍽 Mesas <b class="pdv2-cont" data-qtd-mesas>0</b><span class="pdv2-sub"> abertas</span></button>
         <span class="pdv-rede" data-rede>● Online</span>
-        <span data-som-lugar></span>
-        <button type="button" class="pdv2-tema" data-tema title="Trocar entre tela escura e clara"></button>
-        <button type="button" class="pdv-btn-hist" data-historico title="Histórico de pagamentos (PIN do supervisor)">📜 <span>Histórico</span></button>
-        <button type="button" class="pdv-sair" data-sair title="Fechar o turno do caixa">🔒 <span>Fechar turno</span></button>
+        <span class="pdv-mais-wrap">
+          <button type="button" class="pdv-mais" data-mais aria-haspopup="true" aria-expanded="false">☰ Mais</button>
+          <span class="pdv-mais-menu" data-mais-menu hidden>
+            <button type="button" data-tecla="cadastro">➕ Cadastro rápido <kbd>Alt+1</kbd></button>
+            <button type="button" data-tecla="estoque">📦 Entrada de estoque <kbd>Alt+7</kbd></button>
+            <button type="button" data-tecla="sangria">💸 Sangria / Suprimento <kbd>Alt+5</kbd></button>
+            <button type="button" data-tecla="reimprimir">🖨 Reimprimir recibo <kbd>Alt+0</kbd></button>
+            <button type="button" data-historico>📜 Histórico de pagamentos</button>
+            <span class="pdv-mais-linha"><span data-som-lugar></span><button type="button" class="pdv2-tema" data-tema title="Trocar entre tela escura e clara"></button></span>
+            <button type="button" class="pdv-mais-fechar" data-sair>🔒 Fechar turno</button>
+          </span>
+        </span>
       </div>
     </header>
     <nav class="pdv-atalhos">
@@ -169,17 +177,12 @@ export function abrirPdv(opcoes) {
       <button type="button" data-tecla="ajuste"><kbd>Alt+6</kbd><small class="pdv-f">F6</small> Desconto/Acréscimo</button>
       <button type="button" data-troco-motoboy class="pdv-troco-motoboy"><kbd>Alt+8</kbd><small class="pdv-f">F8</small> 💵 Troco Motoboy</button>
       <button type="button" data-tecla="limpar"><kbd>Alt+9</kbd><small class="pdv-f">F9</small> Limpar carrinho</button>
-      <button type="button" data-tecla="Escape"><kbd>Esc</kbd> Fechar/Voltar</button>
-      <button type="button" data-tecla="cadastro" class="pdv-atalho-2"><kbd>Alt+1</kbd><small class="pdv-f">F1</small> Cadastro rápido</button>
-      <button type="button" data-tecla="estoque" class="pdv-atalho-2"><kbd>Alt+7</kbd><small class="pdv-f">F7</small> Entrada estoque</button>
-      <button type="button" data-tecla="sangria" class="pdv-atalho-2"><kbd>Alt+5</kbd> Sangria/Suprimento</button>
-      <button type="button" data-tecla="reimprimir" class="pdv-atalho-2"><kbd>Alt+0</kbd> Reimprimir</button>
-      <span class="pdv-dica-teclas">💡 Segure <b>Alt</b> e aperte o número (no notebook as teclas F são do Windows)</span>
+
     </nav>
     <main class="pdv-corpo">
       <section class="pdv-esq">
         <div class="pdv-busca">
-          <input id="pdv-busca" type="search" autocomplete="off" enterkeyhint="go" placeholder="Bipe o código, digite (ex: 3*789...), recibo CX1-000123 ou vale VT-..." aria-label="Buscar produto, código de barras, recibo ou vale-troca" />
+          <input id="pdv-busca" type="search" autocomplete="off" enterkeyhint="go" placeholder="Buscar produto ou bipar o código..." aria-label="Buscar produto, código de barras, recibo ou vale-troca" />
           <button type="button" class="pdv-camera" data-camera title="Ler código com a câmera">📷</button>
         </div>
         <div class="pdv-cats" data-cats></div>
@@ -293,6 +296,15 @@ function ligarEventos() {
   $('[data-abrir-gaveta]').onclick = () => $('[data-dir]').classList.add('aberta');
   $('[data-fechar-gaveta]').onclick = () => { $('[data-dir]').classList.remove('aberta'); focarBusca(); };
   raiz.querySelectorAll('[data-tecla]').forEach(b => b.onclick = () => tecla(b.dataset.tecla));
+  { // ☰ Mais: o que é raro sai da tela e mora aqui (atalhos de teclado continuam valendo)
+    const btnMais = $('[data-mais]'), menuMais = $('[data-mais-menu]');
+    const fecharMais = () => { menuMais.hidden = true; btnMais.setAttribute('aria-expanded', 'false'); };
+    btnMais.onclick = (e) => { e.stopPropagation(); menuMais.hidden = !menuMais.hidden; btnMais.setAttribute('aria-expanded', String(!menuMais.hidden)); };
+    menuMais.addEventListener('click', fecharMais);
+    const foraMais = (e) => { if (!menuMais.hidden && !e.target.closest('.pdv-mais-wrap')) fecharMais(); };
+    document.addEventListener('pointerdown', foraMais, true);
+    desligar.push(() => document.removeEventListener('pointerdown', foraMais, true));
+  }
   $('[data-troco-motoboy]').onclick = () => enviarTrocoMotoboy();
   raiz.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { venda.modo = b.dataset.modo; renderFormCliente(); renderRecibo(); });
 
