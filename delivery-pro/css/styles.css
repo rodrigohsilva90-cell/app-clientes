@@ -5229,3 +5229,12 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .pdv-mais-menu kbd { background: #0b1220; color: #9ca3af; border-radius: 5px; padding: 2px 7px; font-size: 12px; }
 .pdv-mais-linha { display: flex; gap: 8px; padding: 6px 10px; }
 .pdv-mais-menu .pdv-mais-fechar { color: #fca5a5; font-weight: 700; }
+
+/* Mapa do motoboy estilo navegação (v282): seta grande, velocímetro, centralizar, zoom p/ luva */
+#mapa-motoboy .moto-icone { width: 48px; height: 48px; border: 3px solid #1d4ed8; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+#mapa-motoboy.mb-girando .moto-icone::after { border-left-width: 13px; border-right-width: 13px; border-bottom-width: 26px; }
+.mb-velocimetro { background: #fff; color: #111; border-radius: 50%; width: 64px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(0,0,0,.35); border: 2px solid rgba(0,0,0,.15); margin-bottom: 76px; }
+.mb-velocimetro strong { font-size: 24px; line-height: 1; }
+.mb-velocimetro small { font-size: 11px; color: #555; }
+.mb-btn-centralizar { background: #fff; color: #1d4ed8; border: 2px solid rgba(0,0,0,.15); border-radius: 50%; width: 52px; height: 52px; font-size: 26px; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.35); margin-bottom: 76px; }
+#mapa-motoboy .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }

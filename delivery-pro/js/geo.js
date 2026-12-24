@@ -133,8 +133,8 @@ export function criarMarcadorMoto(map, coordsIniciais) {
   const motoIcon = L.divIcon({
     className: 'moto-marker-wrapper',
     html: '<div class="moto-icone"><span class="moto-emoji">🛵</span></div>',
-    iconSize: [40, 40],
-    iconAnchor: [20, 20]
+    iconSize: [48, 48],
+    iconAnchor: [24, 24]
   });
 
   const marker = L.marker([coordsIniciais.lat, coordsIniciais.lng], { icon: motoIcon, zIndexOffset: 1000 }).addTo(map);
@@ -413,8 +413,9 @@ export async function buscarRotaVarias(paradas) {
 // vira o ponto mais perto da rua, e a moto anda pelas curvas até lá.
 // cor: cor da linha (o mapa do dono usa a cor de cada motoboy). Padrão: azul.
 export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
-  const contorno = L.polyline([], { color: '#ffffff', weight: 9, opacity: 0.9, interactive: false }).addTo(map);
-  const linha = L.polyline([], { color: cor, weight: 5, opacity: 0.95, interactive: false }).addTo(map);
+  const andado = L.polyline([], { color: '#94a3b8', weight: 7, opacity: 0.85, interactive: false }).addTo(map);
+  const contorno = L.polyline([], { color: '#ffffff', weight: 12, opacity: 0.9, interactive: false }).addTo(map);
+  const linha = L.polyline([], { color: cor, weight: 7, opacity: 0.95, interactive: false }).addTo(map);
   let pontos = null;
   let buscadaEm = 0;
   let destinoUsado = null;
@@ -483,6 +484,7 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
     const resto = [[proj.ponto.lat, proj.ponto.lng], ...pontos.slice(proj.i + 1).map(p => [p.lat, p.lng])];
     contorno.setLatLngs(resto);
     linha.setLatLngs(resto);
+    andado.setLatLngs([...pontos.slice(0, proj.i + 1).map(p => [p.lat, p.lng]), [proj.ponto.lat, proj.ponto.lng]]);
   }
 
   // Atualiza a linha com a posição nova e move a moto POR CIMA dela
@@ -510,7 +512,7 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
 
   // Para o simulador: usa um caminho já conhecido
   function definir(caminho) { pontos = caminho; semRota = false; prepararDistancias(); passos = []; buscadaEm = Date.now(); destinoUsado = caminho[caminho.length - 1]; versao++; ultimaProj = null; }
-  function remover() { contorno.remove(); linha.remove(); }
+  function remover() { andado.remove(); contorno.remove(); linha.remove(); }
 
   return { atualizar, acompanhar, definir, remover, caminho: () => pontos, aoInstrucao: (fn) => { aoInstrucao = fn; } };
 }

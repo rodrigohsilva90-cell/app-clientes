@@ -2082,3 +2082,10 @@ v281 — 24/12/2026 (mapa do motoboy: zoom de navegação e linha reta de reserv
   Antes: conferido no ar sha 40b75ef9… = repositório (v280). Publicado com keep_bindings.
   Implantação 13dbad37ddab472b9381f4d0e09beabe, worker.js sha cf6418e7489a09943ba6f6f7ebc19ce6cafcd52b64695dad47e993ca52796e3a.
   Conferido no ar: sha = repositório, 9 bindings, compat 2026-11-01, site 200 com sw v281.
+
+v282 — 24/12/2026 (mapa do motoboy estilo navegação/Google Maps; prévia aprovada)
+  - Moto na parte de baixo (câmera adiantada), giro suave, seta maior, rota azul grossa
+    com trecho andado cinza, velocímetro no canto direito, ETA na barra de baixo,
+    botão centralizar e zoom maior p/ luva. Sem inclinação 3D (mapa 2D).
+    Arquivos: js/geo.js, js/motoboy.js, css/styles.css. sw.js delivery-pro-v282.
+  - Testes: mapa-google 11/11 e os demais verdes.

@@ -484,9 +484,11 @@ async function iniciarTelemetriaGPS(motoboyUid) {
         // O mapa acompanha a moto (como no GPS de carro), a não ser que o motoboy tenha mexido no mapa agora há pouco
         if (Date.now() - mapaMexidoEm > 15000) {
           const z = zoomNavegacao();
-          if (mapaMotoboy.getZoom() !== z) mapaMotoboy.setView([coords.lat, coords.lng], z, { animate: true, duration: 1 });
-          else mapaMotoboy.panTo([coords.lat, coords.lng], { animate: true, duration: 1 });
+          const centro = centroAdiantado(coords, z);
+          if (mapaMotoboy.getZoom() !== z) mapaMotoboy.setView(centro, z, { animate: true, duration: 1 });
+          else mapaMotoboy.panTo(centro, { animate: true, duration: 1 });
         }
+        atualizarVelocimetro(coords, speed);
       } else if (marcadorMoto) marcadorMoto.moverSuavemente(coords, 1500);
 
       if (agora - ultimoEnvioTimestamp >= intervaloMinimo) {
@@ -1063,7 +1065,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       <div id="mapa-motoboy" class="mb-detalhe" style="height:220px; border-radius:8px; margin:10px 0; z-index:1;"></div>
       ${pedido.destinoCoords ? `<div class="mb-cheio-barra">
         <div class="mb-cheio-end"><strong>#${esc(pedido.numeroPedido || '')} · ${esc(ep && ep.rua ? `${ep.rua}${ep.numero ? ', ' + ep.numero : ''}` : pedido.enderecoTexto || '')}</strong>
-          <small>${esc(ep && ep.compl ? ep.compl : ep && ep.bairro ? ep.bairro : '')}${pago(pedido) ? ' · ✅ pago' : pedido.formaPagamento === 'pix' ? ' · 💠 Pix: confirme com a loja' : pedido.formaPagamento ? ` · ${pedido.formaPagamento === 'dinheiro' ? '💵' : '💳'} cobrar ${formatarCentavos(pedido.totalCentavos)}` : ''}</small></div>
+          <small><span id="mb-cheio-eta"></span>${esc(ep && ep.compl ? ep.compl : ep && ep.bairro ? ep.bairro : '')}${pago(pedido) ? ' · ✅ pago' : pedido.formaPagamento === 'pix' ? ' · 💠 Pix: confirme com a loja' : pedido.formaPagamento ? ` · ${pedido.formaPagamento === 'dinheiro' ? '💵' : '💳'} cobrar ${formatarCentavos(pedido.totalCentavos)}` : ''}</small></div>
         <button type="button" class="btn-primary" id="btn-sair-mapa-cheio">✕ Sair do mapa</button>
       </div>` : ''}
 
@@ -1162,6 +1164,8 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       if (!inicio) { mapContainer.classList.add('hidden'); return; } // sem GPS, sem pino e sem loja no mapa: nada honesto para mostrar
       mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15, podeGirar ? { rotate: true, rotateControl: false, touchRotate: false, bearing: 0 } : {});
       ligarControleGiro(mapaMotoboy);
+      ligarVelocimetro(mapaMotoboy);
+      ligarCentralizar(mapaMotoboy);
       if (destinoCoords) L.marker([destinoCoords.lat, destinoCoords.lng]).addTo(mapaMotoboy).bindPopup(pedido.pinoAproximado ? 'Destino do Cliente (aproximado)' : 'Destino do Cliente');
       marcadorMoto = criarMarcadorMoto(mapaMotoboy, inicio);
       mapaMotoboy.on('dragstart zoomstart', () => { mapaMexidoEm = Date.now(); });
@@ -1302,12 +1306,22 @@ function desenharPrecisao(c) {
 let rumoAtual = null;   // para onde a moto está indo (graus, 0 = norte)
 let rumoDe = null;      // última posição usada para medir o rumo
 const girarLigado = () => lerJson('motoboy_girar', true);
+let rumoNaTela = 0, rumoAnim = null;
 function aplicarRumo() {
   const el = document.getElementById('mapa-motoboy');
   if (!mapaMotoboy || typeof mapaMotoboy.setBearing !== 'function') return;
   const girando = girarLigado() && rumoAtual !== null;
-  mapaMotoboy.setBearing(girando ? -rumoAtual : 0);
   if (el) el.classList.toggle('mb-girando', girando);
+  const alvo = girando ? rumoAtual : 0;
+  if (rumoAnim) cancelAnimationFrame(rumoAnim);
+  const passo = () => {
+    const dif = ((alvo - rumoNaTela + 540) % 360) - 180;
+    if (Math.abs(dif) < 1) { rumoNaTela = alvo; mapaMotoboy.setBearing(-rumoNaTela); return; }
+    rumoNaTela = (rumoNaTela + dif * 0.18 + 360) % 360;
+    mapaMotoboy.setBearing(-rumoNaTela);
+    rumoAnim = requestAnimationFrame(passo);
+  };
+  passo();
 }
 function atualizarRumo(c, rumoGps, velocidade) {
   if (!girarLigado()) return;
@@ -1340,6 +1354,54 @@ function ligarControleGiro(mapa) {
   setTimeout(aplicarRumo, 50); // mapa novo (próxima parada) já nasce virado para onde a moto vai
 }
 
+// Câmera estilo Google Maps: a moto fica na parte de baixo e o centro do mapa vai adiantado
+// na direção do rumo, para enxergar mais rua à frente.
+function centroAdiantado(coords, zoom) {
+  if (rumoAtual === null) return [coords.lat, coords.lng];
+  const metros = 90 * Math.pow(2, 17 - zoom);
+  const rad = rumoAtual * Math.PI / 180;
+  return [coords.lat + (metros * Math.cos(rad)) / 111320,
+          coords.lng + (metros * Math.sin(rad)) / (111320 * Math.cos(coords.lat * Math.PI / 180))];
+}
+// Velocímetro no canto direito (coords.speed do GPS; sem ele, distância ÷ tempo), suavizado
+let velSuave = 0, velUltima = null, elVelocimetro = null;
+function ligarVelocimetro(mapa) {
+  const Ctrl = L.Control.extend({ options: { position: 'bottomright' }, onAdd() {
+    const d = L.DomUtil.create('div', 'mb-velocimetro');
+    d.innerHTML = '<strong>0</strong><small>km/h</small>';
+    elVelocimetro = d.querySelector('strong');
+    return d;
+  }});
+  new Ctrl().addTo(mapa);
+}
+function atualizarVelocimetro(coords, speedGps) {
+  let kmh = null;
+  if (Number.isFinite(speedGps) && speedGps >= 0) kmh = speedGps * 3.6;
+  else if (velUltima) {
+    const dt = (Date.now() - velUltima.em) / 1000;
+    if (dt >= 1) kmh = (calcularDistanciaMetros(velUltima.lat, velUltima.lng, coords.lat, coords.lng) / dt) * 3.6;
+  }
+  velUltima = { ...coords, em: Date.now() };
+  if (kmh === null || !Number.isFinite(kmh)) return;
+  velSuave = velSuave * 0.6 + Math.min(kmh, 160) * 0.4;
+  if (elVelocimetro) elVelocimetro.textContent = String(velSuave < 3 ? 0 : Math.round(velSuave));
+}
+// Botão redondo de centralizar (volta a câmera para a moto na hora)
+function ligarCentralizar(mapa) {
+  const Ctrl = L.Control.extend({ options: { position: 'bottomright' }, onAdd() {
+    const b = L.DomUtil.create('button', 'mb-btn-centralizar');
+    b.type = 'button'; b.textContent = '◎'; b.title = 'Centralizar na moto';
+    L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => {
+      mapaMexidoEm = 0;
+      const aqui = ultimaLeitura || ultimaPosicao;
+      if (aqui) mapa.setView(centroAdiantado(aqui, zoomNavegacao()), zoomNavegacao(), { animate: true });
+    };
+    return b;
+  }});
+  new Ctrl().addTo(mapa);
+}
+
 // ===================== Navegação curva a curva (estilo GPS de carro) =====================
 let mapaMexidoEm = 0;
 let navMetros = Infinity, navFalta = Infinity; // distância até a próxima manobra e até o cliente (para o zoom)
@@ -1369,6 +1431,8 @@ function textoMinutos(id) {
 
 function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false, semRota = false }) {
   navMetros = metros; navFalta = faltaTotal;
+  const eta = document.getElementById('mb-cheio-eta');
+  if (eta) eta.textContent = `Faltam ${fmtDist(faltaTotal)}${textoMinutos((pedidoEmRotaAtual || {}).id)} · `;
   const box = document.getElementById('mb-navegacao');
   if (!box) return;
   const p = pedidoEmRotaAtual || {};

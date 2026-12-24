@@ -1,0 +1,18 @@
+import { readFileSync } from 'node:fs';
+const geo = readFileSync(new URL('../../js/geo.js', import.meta.url), 'utf8');
+const mb = readFileSync(new URL('../../js/motoboy.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../css/styles.css', import.meta.url), 'utf8');
+const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+let ok=0, falhas=0; const conf=(n,c)=>{c?ok++:(falhas++,console.log('FALHOU:',n));};
+conf('camera adiantada', mb.includes('function centroAdiantado'));
+conf('velocimetro speed x3.6', mb.includes('kmh = speedGps * 3.6'));
+conf('velocimetro suavizado zera <3', mb.includes('velSuave < 3 ? 0'));
+conf('botao centralizar', mb.includes('mb-btn-centralizar'));
+conf('giro suave', mb.includes('rumoNaTela + dif * 0.18'));
+conf('eta barra de baixo', mb.includes('mb-cheio-eta'));
+conf('rota grossa', geo.includes("weight: 7, opacity: 0.95"));
+conf('trecho andado cinza', geo.includes("color: '#94a3b8'"));
+conf('css velocimetro', css.includes('.mb-velocimetro'));
+conf('zoom luva 44px', css.includes('#mapa-motoboy .leaflet-bar a { width: 44px'));
+conf('sw v282', sw.includes("const CACHE_NAME = 'delivery-pro-v282';"));
+console.log(`mapa-google: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);
