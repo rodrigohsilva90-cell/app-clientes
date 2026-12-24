@@ -5209,3 +5209,12 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .mf-meta-vazia { text-align: center; }
 .mf-meta-vazia button { margin-top: 8px; }
 .mf-celebra { text-align: center; font-size: 18px; font-weight: 800; padding: 10px; margin-bottom: 8px; border-radius: 12px; background: var(--success, #16a34a); color: #fff; }
+
+/* v278: aba Acerto simples — quanto recebe, quanto entrega, quando recebe */
+.mb-acerto-hero { text-align: center; padding: 16px 10px 12px; }
+.mb-acerto-hero small, .mb-acerto-entregar small { display: block; color: var(--text-muted, #64748b); font-size: 14px; }
+.mb-acerto-hero strong { display: block; font-size: 38px; line-height: 1.15; margin: 2px 0; color: var(--success, #16a34a); }
+.mb-acerto-hero span, .mb-acerto-entregar span { display: block; color: var(--text-muted, #64748b); font-size: 13px; margin-bottom: 10px; }
+.mb-acerto-entregar { text-align: center; padding: 12px 10px 4px; margin: 4px 0 12px; border-radius: 12px; background: var(--bg, #f1f5f9); }
+.mb-acerto-entregar strong { display: block; font-size: 30px; line-height: 1.15; margin: 2px 0; }
+.mb-acerto-hero .mb-acerto-vale { color: #d97706; font-weight: 700; margin-top: -6px; }

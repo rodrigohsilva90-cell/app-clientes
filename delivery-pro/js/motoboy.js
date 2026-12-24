@@ -2370,28 +2370,36 @@ function desenharPlacar() {
   const hojeMN = new Date(); hojeMN.setHours(0, 0, 0, 0);
   const avisoProximo = e.freqPagamento ? `<div class="mb-prox-pag">📅 <span><strong>${proxPag ? (proxPag < hojeMN ? `Pagamento previsto: ${dataComDia(proxPag)}` : proxPag.getTime() === hojeMN.getTime() ? 'Hoje é dia de receber' : `Próximo pagamento: ${dataComDia(proxPag)}`) : 'Pagamento combinado'}${e.formaPagamento ? ` · por ${FORMAS[e.formaPagamento].replace(/^\S+\s/, '')}` : ''}</strong>
       <small>Combinado com a loja: ${textoCombinado(comb)}.${e.formaPagamento === 'pix' && !e.chavePix && !e.chavePixCombinada ? ' Cadastre sua chave Pix no menu para receber.' : ''}</small></span></div>` : '';
+  const receberAgora = Math.max(0, (Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0) - vale);
   box.innerHTML = `
-    ${avisoProximo}
-    ${avisoGuardado}
-    ${avisoVale}
     ${avisoAntigas}
-    ${avisoAcerto}
-    <div class="mb-placar-topo">
-      <div><small>A receber agora</small><strong>${val(Math.max(0, (Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0) - vale))}</strong>${vale ? `<small class="mb-guardado">já descontado o vale de ${val(vale)}</small>` : ''}${e.aPagarCentavos ? `<small class="mb-guardado">${val(e.aPagarCentavos)} já acertado, guardado para o dia do pagamento${e.freqPagamento ? ` (${({ dia: 'todo dia', semana: 'toda semana', quinzena: 'a cada 15 dias', mes: 'a cada 30 dias' })[e.freqPagamento] || ''})` : ''}</small>` : ''}</div>
-      <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar' : '🙈 Esconder'}</button>
+    ${atrasado ? avisoAcerto : ''}
+    <div class="mb-acerto-simples">
+      <div class="mb-acerto-hero">
+        <small>💰 Você vai receber</small>
+        <strong>${val(receberAgora)}</strong>
+        <span>${e.entregas} entrega${e.entregas === 1 ? '' : 's'} a acertar${Number(e.recebidoMesCentavos) ? ` · já recebeu ${val(e.recebidoMesCentavos)} no mês` : ''}</span>
+        ${vale > 0 ? `<span class="mb-acerto-vale">💸 Já descontado o vale de ${val(vale)}</span>` : ''}
+        <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar valores' : '🙈 Esconder valores'}</button>
+      </div>
+      <div class="mb-acerto-entregar">
+        <small>🏧 Você entrega no caixa</small>
+        <strong>${val(rua + troco)}</strong>
+        <span>${val(rua)} dos clientes + ${val(troco)} de troco</span>
+      </div>
+      ${avisoProximo || (guardado > 0 ? `<div class="mb-prox-pag">📅 <span><strong>${val(guardado)} já acertado, guardado para a loja pagar</strong><small>Combine com a loja o dia do pagamento.</small></span></div>` : '')}
+      ${e.chuvaAtiva ? '<div class="mb-placar-dados"><span>🌧 Adicional de chuva ligado</span></div>' : ''}
+      <details class="mb-extrato"><summary>Ver os detalhes da conta</summary>
+        <div class="mb-bag-linha"><span>Diária</span><strong>${val(e.diariaCentavos)}</strong></div>
+        <div class="mb-bag-linha"><span>Corridas (${e.entregas})</span><strong>${val(e.somaCorridasCentavos)}</strong></div>
+        ${e.bonusCentavos ? `<div class="mb-bag-linha"><span>Bônus da meta</span><strong>${val(e.bonusCentavos)}</strong></div>` : ''}
+        ${guardado > 0 ? `<div class="mb-bag-linha"><span>Já acertado, guardado</span><strong>${val(guardado)}</strong></div>` : ''}
+        ${vale > 0 ? `<div class="mb-bag-linha"><span>Vale a descontar</span><strong>− ${val(vale)}</strong></div>` : ''}
+        <div class="mb-bag-linha"><span><strong>Total que você vai receber</strong></span><strong>${val(receberAgora)}</strong></div>
+        ${(e.guardadoLista || []).length ? (e.guardadoLista || []).map(l => `<div class="mb-bag-linha"><span>Acerto guardado de ${quando(l.em)}${l.entregas ? ` · ${l.entregas} entrega${l.entregas > 1 ? 's' : ''}` : ''}</span><strong>${val(l.valorCentavos)}</strong></div>`).join('') : ''}
+        ${datas.length && !atrasado ? `<p class="gc-dica">⏳ ${datas.length} corrida${datas.length > 1 ? 's' : ''} esperando acerto desde ${quando(desde)}. O caixa confere no fim do turno.</p>` : ''}
+      </details>
     </div>
-    <div class="mb-ganhos mb-ganhos-3">
-      <div><small>Entregas a acertar</small><strong>${e.entregas}</strong></div>
-      <div><small>Já recebido no mês</small><strong>${val(e.recebidoMesCentavos || 0)}</strong></div>
-      <div class="mb-troco-levado" id="mb-troco-levado"><small>💵 Troco levado</small><strong>${val(troco)}</strong></div>
-    </div>
-    <div class="mb-conferencia" aria-label="Conferência do dinheiro a devolver">
-      <div class="mb-conf-linha"><span>Dinheiro recebido na rua</span><strong>${val(rua)}</strong></div>
-      <div class="mb-conf-linha"><span>+ Troco levado</span><strong>${val(troco)}</strong></div>
-      <div class="mb-conf-total"><span>= Total físico a devolver no caixa</span><strong>${val(rua + troco)}</strong></div>
-    </div>
-    ${e.chuvaAtiva ? '<div class="mb-placar-dados"><span>🌧 Adicional de chuva ligado</span></div>' : ''}
-    ${e.meta ? `<div class="mb-meta"><div class="mb-meta-barra"><div style="width:${pct}%"></div></div><small>${hojeQtd >= e.meta ? `🎉 Meta de hoje batida! Bônus de ${val(e.bonusMetaCentavos)} garantido.` : `Hoje: ${hojeQtd} / ${e.meta} entregas · faltam ${e.meta - hojeQtd} para o bônus de ${val(e.bonusMetaCentavos)}`}</small></div>` : ''}
     <details class="mb-extrato"><summary>Minhas corridas a receber (${e.corridas.length})</summary>
       ${e.corridas.length ? e.corridas.map(c => `<div class="mb-corrida">
         <div class="mb-bag-linha"><span>${quando(c.em)} · <strong>#${esc(c.numero || '')}</strong> ${esc(c.bairro || '')}</span><span class="mb-mais">${c.cancelado ? '⚠ Cancelado em rota ' : c.ocorrencia ? '↩️ Cliente não recebeu ' : ''}${c.subsidio ? '🎁' : '💵'} + ${val(c.repasseCentavos)}${c.chuva ? ' 🌧' : ''}${c.parada ? ' <small>(parada extra)</small>' : ''}</span></div>

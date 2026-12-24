@@ -2033,3 +2033,12 @@ v277 — 23/12/2026 (o dono pediu para acelerar a abertura do app do motoboy; fo
   Publicado por PUT do script com keep_bindings (secret_text, plain_text, kv_namespace).
   Implantação c1b598758172440b850aad9273521cc5, worker.js sha 9592567033a20f28bc52968593c4c885f102da4c7448c5381754ec9d0781fc14.
   Conferido no ar: sha = repositório, 9 bindings, compatibilidade 2026-11-01, site 200 com sw v277.
+
+v278 — 23/12/2026 (o dono achou a aba Acerto do motoboy confusa; foto de prévia aprovada, com ajuste do vale)
+  - Aba Acerto simples: responde 3 perguntas — quanto você vai receber (valor grande, com linha
+    "já descontado o vale de R$ X" quando há vale), quanto você entrega no caixa (clientes + troco)
+    e quando recebe (próximo pagamento). Diária, corridas, bônus, guardado e vale ficam em
+    "Ver os detalhes da conta". Meta duplicada sai (mora na aba Hoje). Avisos de exceção
+    (corridas antigas, acerto atrasado) continuam no topo. Nenhuma conta muda.
+    Arquivos: js/motoboy.js, css/styles.css. Servidor e regras do Firestore: nada muda. sw.js delivery-pro-v278.
+  - Testes: acerto-simples 6/6, abertura-rapida 7/7, ganhos-meta-motoboy 8/8, aviso-externo-motoboy 12/12.
