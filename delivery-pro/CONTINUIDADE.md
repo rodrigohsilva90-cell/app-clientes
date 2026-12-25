@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v303 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v303`).
+- **v304 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v304`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -106,6 +106,11 @@
     R$ 74,80 era pedido antigo na maquininha sem acerto); Pix/
     cartão online já pago fora; entradas da gaveta nomeadas em
     linhas separadas somando o total.
+  - v304: conta da gaveta com lançamentos nomeados — cada linha
+    abre data/hora, tipo, quem e origem, total = soma dos
+    lançamentos; sobra com linha própria; lançamento antigo sem
+    origem rotulado com a data (os R$ 64,90 agrupados no acerto
+    eram movimento antigo do turno aberto desde 20/12).
 
 ## Fluxo de trabalho obrigatório
 

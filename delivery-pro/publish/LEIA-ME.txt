@@ -2341,3 +2341,24 @@ v303 — 25/12/2026 (encerramento com conta aberta; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 728b422574eb385b8c06457567b020c0640c697db346d3968273d770bae81c11;
   no ar = repositorio, site 200 v303.
+
+v304 — 25/12/2026 (conta da gaveta com lancamentos nomeados; previa aprovada)
+  A conta da gaveta soma os movimentos do turno inteiro (aberto
+  desde 20/12), mas a tela so recebia totais por tipo: a linha
+  "Acerto de motoboy R$ 2.060,60" agrupava R$ 64,90 antigos alem
+  dos acertos de hoje (R$ 168,40 + R$ 1.827,30) e a sobra ia
+  embutida no fundo sem linha propria. Servidor manda as linhas
+  com os lancamentos (montarContaGaveta): data/hora, tipo,
+  descricao, quem e origem; total da linha = soma dos
+  lancamentos listados, sempre, inclusive dinheiro das vendas
+  com descontos nomeados. Sobra com linha propria; lancamento
+  sem origem rotulado "Lancamento antigo sem origem
+  registrada" com a data, nunca somado escondido. Central e
+  "Como esta a loja" com linhas expansives.
+  sw.js delivery-pro-v304.
+  Teste novo gaveta-v304 21 ok; suite 32 arquivos 0 falhas.
+  GitHub 30d662ef201a13d088d16bc79b6084334da594b3 +
+  4a9ce9f61dc4db46877e5dbdaea4f9cdd99afe9d (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha bc1027edf2d4215b585b706aee600abd23196f5612281549c467dddd3360d68b;
+  no ar = repositorio, site 200 v304.
