@@ -2123,3 +2123,10 @@ v286 — 24/12/2026 (corrigir e guardar o pino; previa aprovada)
   sw.js delivery-pro-v286. Testes 9/9 + anteriores.
   Antes: sha 6d16821d… = repositório (v285). Publicado com keep_bindings.
   worker.js sha 4d122d831a7a3138cc2300b1ece5125b726d0ab6d6adfd973ea75d58e9849c73; conferido no ar = repositório, site 200 v286.
+
+v287 — 25/12/2026 (pino na rua errada e GPS fraco; previa aprovada)
+  Cliente: se o pino do pedido cair em outra rua, aviso para arrastar ate a casa.
+  Motoboy: corrigir pino ate 1,5 km; GPS fraco nao declara chegada nem fora da rota.
+  sw.js delivery-pro-v287. Testes 6 novos + anteriores verdes.
+  GitHub 2578028da457a19b2c3262b556dde17678e98674; publicado na Cloudflare (9 bindings mantidos).
+  worker.js sha 2fd80bedb07574de726d28508b0bff41e579fe94d4cb05d8bc6c4400b9e8243b; conferido no ar = repositorio, site 200 v287.
