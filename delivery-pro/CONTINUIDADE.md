@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v299 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v299`).
+- **v300 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v300`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -87,6 +87,10 @@
     guardado, resumo de hoje sem contradição, meta do dia funcionando
     com progresso, esconder valores, ajuda, histórico semana/mês e
     ajustes grandes para luva (voz e mapa padrão 2D/3D).
+  - v300: rótulo do acerto alinhado (Hoje e Acerto contam a mesma
+    história: já acertado / sem acerto / já pago), data do A pagar
+    sem inventar, histórico dia a dia e meta em entregas ou em
+    valor diário, o motoboy escolhe.
 
 ## Fluxo de trabalho obrigatório
 
@@ -173,4 +177,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v299 no ar.*
+*Última atualização: 25/12/2026, com a v300 no ar.*

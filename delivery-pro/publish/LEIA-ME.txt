@@ -2273,3 +2273,19 @@ v299 — 25/12/2026 (app do motoboy; previa aprovada)
   na Cloudflare (9 bindings antes e depois).
   worker.js sha f0493b0003115bb76c576b6eb0a99b0bb60a72042fc87474b4f6aee1c44cbf4c;
   no ar = repositorio, site 200 v299.
+
+v300 — 25/12/2026 (rotulo do acerto do motoboy; previa aprovada)
+  Conferencia ao vivo da v299: aba Hoje chamava de "sem acerto" o
+  ganho ja acertado e guardado em A pagar (servidor marcava etapa
+  a_receber). Agora etapa guardado e um criterio so: ganho de hoje
+  dividido em ja acertado / ainda sem acerto / ja pago, somando o
+  total. Data do A pagar sem inventar (ciclo + combinar a proxima
+  quando nao ha base); historico dia a dia (30 dias); meta do
+  motoboy em entregas ou em valor diario, ele escolhe (meta da
+  loja prevalece). sw.js delivery-pro-v300.
+  Teste novo rotulo-v300 14 ok; suite 28 arquivos 0 falhas.
+  GitHub 5dc6b39cd33b60c70146e2b26de07e3407eaf144 +
+  6fa99e4ff1a8a2861dd82a4738d6dbb5e3419ac7 (dois envios); publicado
+  na Cloudflare (9 bindings antes e depois).
+  worker.js sha bb21b9791a0e66f526d36e28be41e6514241094f5df54d00322826c7d4e9c2d0;
+  no ar = repositorio, site 200 v300.
