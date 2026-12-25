@@ -2731,11 +2731,13 @@ function desenharPlacar() {
   const faixa = document.getElementById('mb-ganhos-faixa');
   if (faixa && e) {
     const entreguesHoje = e.entregasHoje ?? e.entregas ?? 0;
-    let metaPessoalFaixa = 0;
-    try { metaPessoalFaixa = Math.max(0, Math.round(Number(localStorage.getItem('motoboy_meta_pessoal')) || 0)); } catch (_) {}
+    let metaPessoalFaixa = 0, metaTipoFaixa = 'entregas';
+    try { metaPessoalFaixa = Math.max(0, Math.round(Number(localStorage.getItem('motoboy_meta_pessoal')) || 0)); metaTipoFaixa = localStorage.getItem('motoboy_meta_tipo') === 'valor' ? 'valor' : 'entregas'; } catch (_) {}
     const metaFaixa = Number(e.meta) || metaPessoalFaixa;
-    const pctFaixa = metaFaixa ? Math.min(100, Math.round((entreguesHoje / metaFaixa) * 100)) : 0;
-    faixa.innerHTML = `💰 Ganhos de hoje: <strong>${val(Number(e.ganhosHojeCentavos) || 0)}</strong> · ${entreguesHoje} entrega${entreguesHoje === 1 ? '' : 's'}${metaFaixa ? ` · 🎯 Meta ${entreguesHoje}/${metaFaixa}${entreguesHoje >= metaFaixa ? ' 🎉' : ''}<span class="mb-meta-mini" role="progressbar" aria-valuenow="${pctFaixa}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pctFaixa}%"></i></span>` : ''} <span aria-hidden="true">›</span>`;
+    const metaValorFaixa = !Number(e.meta) && metaTipoFaixa === 'valor';
+    const feitoFaixa = metaValorFaixa ? (Number(e.ganhosHojeCentavos) || 0) : entreguesHoje;
+    const pctFaixa = metaFaixa ? Math.min(100, Math.round((feitoFaixa / metaFaixa) * 100)) : 0;
+    faixa.innerHTML = `💰 Ganhos de hoje: <strong>${val(Number(e.ganhosHojeCentavos) || 0)}</strong> · ${entreguesHoje} entrega${entreguesHoje === 1 ? '' : 's'}${metaFaixa ? ` · 🎯 Meta ${metaValorFaixa ? `${val(feitoFaixa)}/${val(metaFaixa)}` : `${entreguesHoje}/${metaFaixa}`}${feitoFaixa >= metaFaixa ? ' 🎉' : ''}<span class="mb-meta-mini" role="progressbar" aria-valuenow="${pctFaixa}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pctFaixa}%"></i></span>` : ''} <span aria-hidden="true">›</span>`;
     faixa.classList.remove('hidden');
     faixa.onclick = () => mostrarAbaMotoboy('hoje');
   }
@@ -2792,7 +2794,7 @@ function desenharPlacar() {
       ${guardado > 0 ? `<div class="mb-acerto-guardado">
         <small>💰 Já acertado, guardado para a loja pagar</small>
         <strong>${val(guardadoLiquido)}</strong>
-        <span>${e.freqPagamento ? `Cai ${textoCombinado(comb)}${proxPag ? ` · próximo pagamento ${dataComDia(proxPag)}` : ''}` : 'Combine com a loja o dia do pagamento.'}${vale > 0 ? ` · 💸 já descontado o vale de ${val(vale)}` : ''}</span>
+        <span>${e.freqPagamento ? `Cai ${textoCombinado(comb)}${proxPag ? ` · próximo pagamento ${dataComDia(proxPag)}` : ' · combine a próxima data com a loja'}` : 'Combine com a loja o dia do pagamento.'}${vale > 0 ? ` · 💸 já descontado o vale de ${val(vale)}` : ''}</span>
       </div>` : ''}
       <div class="mb-acerto-entregar">
         <small>🏧 A entregar no caixa (pendente)</small>

@@ -14,7 +14,7 @@ conf('link do Waze marcado', src.includes('data-aviso-externo="Waze"'));
 conf('aviso ligado na entrega ativa', src.includes('ligarAvisoExterno();'));
 conf('clique é barrado antes de abrir', src.includes("a[data-aviso-externo]") && src.includes('e.preventDefault()'));
 conf('css do aviso existe', css.includes('.mb-aviso-externo-card'));
-conf('sw atualizado', /^const CACHE_NAME = 'delivery-pro-v2\d\d';/m.test(sw));
+conf('sw atualizado', /^const CACHE_NAME = 'delivery-pro-v\d+';/m.test(sw));
 
 // Roda a função de verdade com um DOM de mentira
 function pegar(nome) {

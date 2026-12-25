@@ -3383,7 +3383,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
       return {
         id: p.id, numero: p.numeroPedido || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
         km: Number(p.distanciaKm) > 0 ? Math.round(Number(p.distanciaKm) * 10) / 10 : null,
-        etapa: p.status === 'entrega' ? 'em_rota' : pagoJa ? 'pago' : 'a_receber',
+        etapa: p.status === 'entrega' ? 'em_rota' : pagoJa ? 'pago' : (p.acertoId && p.repasseMotoboyStatus === 'a_pagar') ? 'guardado' : 'a_receber', // v300: guardado em A pagar NÃO é 'sem acerto'
         repasseCentavos: valor, legado, parada: Boolean(c && c.parada), cancelado: p.status === 'cancelado', ocorrencia: p.status === 'ocorrencia',
         disputa: p.repasseMotoboyStatus === 'disputa', saiuEm: p.saiuParaEntregaEm || null, em: p.entregueEm || p.canceladoEm || null,
         // v299: resumo de hoje sem contradição — dinheiro já acertado não aparece como dívida
@@ -3401,15 +3401,25 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   const bonusHojeCentavos = meta && entregasHoje >= meta ? (Number(rep.bonusMetaCentavos) || 0) : 0;
   // 📜 Histórico semana/mês do motoboy (v299, só leitura): entregas, ganhos, acertado x pendente
   const historico = (() => {
+    const ganho = (p) => p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, loja);
     const soma = (dias) => {
       const corte = Date.now() - dias * 24 * 60 * 60 * 1000;
       const lista = pedidos.filter(p => p.status === 'concluido' && quando(p) >= corte);
-      const ganho = (p) => p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, loja);
       return { entregas: lista.length, ganhosCentavos: lista.reduce((a, p) => a + ganho(p), 0),
         acertadoCentavos: lista.filter(p => p.acertoId || p.repasseMotoboyStatus === 'pago').reduce((a, p) => a + ganho(p), 0),
         pendenteCentavos: lista.filter(p => !p.acertoId && p.repasseMotoboyStatus !== 'pago').reduce((a, p) => a + ganho(p), 0) };
     };
-    return { semana: soma(7), mes: soma(30) };
+    // v300: lista por dia (últimos 30 dias) para o histórico não ser só totais
+    const corte30 = Date.now() - 30 * 86400000;
+    const porDia = new Map();
+    for (const p of pedidos.filter(p => p.status === 'concluido' && quando(p) >= corte30)) {
+      const dia = diaTrabalho(loja, quando(p));
+      const x = porDia.get(dia) || { dia, entregas: 0, ganhosCentavos: 0, acertadoCentavos: 0, pendenteCentavos: 0 };
+      x.entregas++; x.ganhosCentavos += ganho(p);
+      if (p.acertoId || p.repasseMotoboyStatus === 'pago') x.acertadoCentavos += ganho(p); else x.pendenteCentavos += ganho(p);
+      porDia.set(dia, x);
+    }
+    return { semana: soma(7), mes: soma(30), dias: [...porDia.values()].sort((a,b)=>b.dia.localeCompare(a.dia)) };
   })();
   return {
     hoje, hojeLista, historico, corridasHojeCentavos, diariaHojeCentavos, bonusHojeCentavos, vendidoHojeCentavos,
