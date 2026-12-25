@@ -25,6 +25,20 @@ function periodo(id) {
 }
 
 // opcoes: { dono, atalhos: [{ icone, nome, abrir }], abrirConfigCaixa(foco) }
+
+// v303: entradas da gaveta nomeadas (antes um "entradas R$ 2.095,70" agrupava suprimento/sobra
+// + acertos de motoboy + outro caixa sem dizer). Sem detalhe (servidor antigo), cai na linha única.
+export function linhasEntradas(conta) {
+  const d = conta && conta.entradasDetalhe;
+  if (!d) return Number(conta && conta.entradasCentavos) ? [['Entradas (suprimento, motoboy, outro caixa)', Number(conta.entradasCentavos)]] : [];
+  return [
+    ['Suprimento/sobra colocada na gaveta', Number(d.suprimentoCentavos) || 0],
+    ['Acerto de motoboy (dinheiro dos clientes)', Number(d.acertoMotoboyCentavos) || 0],
+    ['Troco de motoboy que voltou', Number(d.trocoMotoboyVoltaCentavos) || 0],
+    ['Veio de outro caixa', Number(d.transferenciaEntradaCentavos) || 0]
+  ].filter(([, v]) => v);
+}
+
 export function abrirIndicadores(opcoes = {}) {
   const dono = Boolean(opcoes.dono);
   const overlay = document.createElement('div');
@@ -201,8 +215,10 @@ export function abrirIndicadores(opcoes = {}) {
       </div>`;
     if ((d.caixasAbertos || []).length) {
       const somaConta = (k) => (d.caixasAbertos || []).reduce((x, t) => x + n(t.contaSaldo && t.contaSaldo[k]), 0);
+      const entradasTxt = (() => { const m = new Map(); for (const t of d.caixasAbertos || []) for (const [r, v] of linhasEntradas(t.contaSaldo)) m.set(r, (m.get(r) || 0) + v);
+        return [...m.entries()].map(([r, v]) => ` + ${r.charAt(0).toLowerCase() + r.slice(1)} ${reais(v)}`).join(''); })();
       const contaTxt = (d.caixasAbertos || []).some(t => t.contaSaldo)
-        ? ` Conta: fundo ${reais(somaConta('fundoCentavos'))} + dinheiro das vendas do turno ${reais(somaConta('dinheiroVendasCentavos'))}${somaConta('entradasCentavos') ? ` + entradas ${reais(somaConta('entradasCentavos'))}` : ''} − despesas ${reais(somaConta('despesasCentavos'))} − sangrias ${reais(somaConta('sangriasCentavos'))} − troco/acerto que saiu ${reais(somaConta('trocoAcertoCentavos'))}${somaConta('transferenciasSaidaCentavos') ? ` − foi para outro caixa ${reais(somaConta('transferenciasSaidaCentavos'))}` : ''}${somaConta('equipeCentavos') ? ` − equipe ${reais(somaConta('equipeCentavos'))}` : ''} = ${reais(a.saldoGavetaCentavos)}.`
+        ? ` Conta: fundo ${reais(somaConta('fundoCentavos'))} + dinheiro das vendas do turno ${reais(somaConta('dinheiroVendasCentavos'))}${entradasTxt} − despesas ${reais(somaConta('despesasCentavos'))} − sangrias ${reais(somaConta('sangriasCentavos'))} − troco/acerto que saiu ${reais(somaConta('trocoAcertoCentavos'))}${somaConta('transferenciasSaidaCentavos') ? ` − foi para outro caixa ${reais(somaConta('transferenciasSaidaCentavos'))}` : ''}${somaConta('equipeCentavos') ? ` − equipe ${reais(somaConta('equipeCentavos'))}` : ''} = ${reais(a.saldoGavetaCentavos)}.`
         : '';
       cards.push(card('💵', 'verde', 'SALDO EM CAIXA (GAVETA AGORA)', reais(a.saldoGavetaCentavos),
         '', `Dinheiro esperado na gaveta agora, igual na Central do caixa: ${(d.caixasAbertos || []).map(t => `${esc(t.terminalId || 'Caixa da loja')} ${reais(t.saldoGavetaCentavos)}`).join(' · ')}.${contaTxt}`));
@@ -395,7 +411,7 @@ export function abrirCentralCaixa(opcoes = {}) {
     ...(conta ? [
       linhaConta('Fundo de troco (com a sobra que ficou)', conta.fundoCentavos, '+'),
       linhaConta('Dinheiro das vendas do turno', conta.dinheiroVendasCentavos, '+'),
-      ...(conta.entradasCentavos ? [linhaConta('Entradas (suprimento, motoboy, outro caixa)', conta.entradasCentavos, '+')] : []),
+      ...linhasEntradas(conta).map(([r, v]) => linhaConta(r, v, '+')),
       linhaConta('Despesas da gaveta', conta.despesasCentavos, '−'),
       linhaConta('Sangrias', conta.sangriasCentavos, '−'),
       linhaConta('Troco/acerto que saiu', conta.trocoAcertoCentavos, '−'),

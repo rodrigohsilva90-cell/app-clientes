@@ -7,7 +7,9 @@ let ok = 0, falhas = 0; const conf = (n, c) => { c ? ok++ : (falhas++, console.l
 const ini = worker.indexOf('function pendentesFrota');
 const fim = worker.indexOf('\n}\n', ini) + 3;
 conf('helper existe', ini > 0 && fim > ini);
-const pendentesFrota = new Function(worker.slice(ini, fim) + '\nreturn pendentesFrota;')();
+const iniParc = worker.indexOf('function parcelasComMotoboy');
+const fimParc = worker.indexOf('\n}\n', iniParc) + 3;
+const pendentesFrota = new Function("const FORMAS_MAQUININHA = new Set(['cartao','cartao_entrega','debito','credito']);\n" + worker.slice(iniParc, fimParc) + worker.slice(ini, fim) + '\nreturn pendentesFrota;')();
 
 // Cenário real #7: dono (Master) entregou R$ 168,40 em dinheiro; frota entregou dinheiro e cartão;
 // pedido já acertado e Pix aprovado não pendem.
@@ -42,5 +44,5 @@ conf('dinheiro na rua inclui frota', repasse.includes('frotaRua'));
 // Botao do motoboy faz acerto de verdade; distancia unica pelas ruas
 conf('acertado encerra turno de verdade', moto.includes("chamarTurno('encerrar'") && moto.includes('Encerrar turno e acertar no caixa'));
 conf('distancia pelas ruas igual ao mapa', moto.includes('navFalta') && moto.includes('pelas ruas'));
-conf('sw v298', sw.includes("const CACHE_NAME = 'delivery-pro-v302';"));
+conf('sw v298', sw.includes("const CACHE_NAME = 'delivery-pro-v303';"));
 console.log(`acerto-frota-v298: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

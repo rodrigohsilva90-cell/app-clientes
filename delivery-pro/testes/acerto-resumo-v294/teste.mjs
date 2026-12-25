@@ -45,5 +45,5 @@ conf('relatório bloco C inclui app', admin.includes('motosFora') && admin.inclu
 // Textos menores
 conf('divergência logo abaixo', ind.includes('está logo abaixo') && !ind.includes('está logo acima'));
 conf('central sem garçom no varejo', ind.includes('ehVarejo(AppState.lojaDados)') && ind.includes('valores da equipe guardados'));
-conf('sw v294', sw.includes("const CACHE_NAME = 'delivery-pro-v302';"));
+conf('sw v294', sw.includes("const CACHE_NAME = 'delivery-pro-v303';"));
 console.log(`acerto-resumo-v294: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

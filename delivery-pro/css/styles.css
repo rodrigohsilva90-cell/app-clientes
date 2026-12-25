@@ -5316,3 +5316,6 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 /* v301: botão do troco próprio grande para luva + estado armado visível */
 .mb-troco-proprio-btn { min-height: 52px; width: 100%; font-size: 15px; margin-top: 8px; }
 .mb-troco-armado { background: #b45309; color: #fff; border-color: #b45309; }
+
+.mb-conta-entrega { margin-top: 10px; }
+.mb-conta-entrega small { color: var(--muted, #666); }

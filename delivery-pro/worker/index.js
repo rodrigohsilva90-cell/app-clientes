@@ -3240,6 +3240,25 @@ function resumoEntregasHoje(pedidos, loja, hojeTrab, uidsAcerto = new Set()) {
     }
   };
 }
+// v303: o que está FISICAMENTE com o motoboy num pedido concluído sem acerto, parcela nomeada.
+// Causa dos "R$ 74,80 em comprovantes" (25/12/2026): o extrato soma TODAS as corridas sem acerto de
+// até 45 dias — um pedido antigo no cartão (maquininha) entrava no encerramento de hoje sem dizer
+// qual pedido/dia era. Agora cada parcela carrega os pedidos que somam, e a classificação fecha:
+// débito/crédito na maquininha contam (antes o /cartao/ não pegava), online já aprovado não é
+// comprovante para entregar, e venda com lista de pagamentos já foi paga no caixa (não está com ele).
+const FORMAS_MAQUININHA = new Set(['cartao', 'cartao_entrega', 'debito', 'credito']);
+function parcelasComMotoboy(p) {
+  const zero = { dinheiroCentavos: 0, cartaoCentavos: 0, pixPendenteCentavos: 0, onlineCentavos: 0 };
+  if (!p || p.status !== 'concluido') return zero;
+  const valor = Number(p.totalCentavos) || 0;
+  if (valor <= 0) return zero;
+  if (p.pagamentoStatus === 'aprovado') return { ...zero, onlineCentavos: valor };
+  if (Array.isArray(p.pagamentos) && p.pagamentos.length) return { ...zero, onlineCentavos: valor };
+  if (p.formaPagamento === 'dinheiro') return { ...zero, dinheiroCentavos: valor };
+  if (FORMAS_MAQUININHA.has(p.formaPagamento)) return { ...zero, cartaoCentavos: valor };
+  if (p.formaPagamento === 'pix') return { ...zero, pixPendenteCentavos: valor };
+  return zero;
+}
 // 💵 Dinheiro físico com entregador do app/frota (v298): quem não é motoboy cadastrado nem equipe/dono
 // e concluiu entrega recebendo em dinheiro (ou na maquininha dele) fica PENDENTE visível até a loja
 // dar baixa — o dinheiro nunca some da contabilidade. Retroativo: entrega antiga sem acerto aparece igual.
@@ -3247,9 +3266,10 @@ function pendentesFrota(pedidos, uidsConhecidos = new Set()) {
   const porUid = new Map();
   for (const p of Array.isArray(pedidos) ? pedidos : []) {
     if (!p || p.status !== 'concluido' || !p.motoboyId || uidsConhecidos.has(p.motoboyId)) continue;
-    if (p.acertoId || p.repasseMotoboyStatus === 'pago' || p.pagamentoStatus === 'aprovado') continue;
-    const dinheiro = p.formaPagamento === 'dinheiro' ? Number(p.totalCentavos) || 0 : 0;
-    const cartao = /cartao/.test(p.formaPagamento || '') ? Number(p.totalCentavos) || 0 : 0;
+    if (p.acertoId || p.repasseMotoboyStatus === 'pago') continue;
+    const parc = parcelasComMotoboy(p);
+    const dinheiro = parc.dinheiroCentavos;
+    const cartao = parc.cartaoCentavos;
     if (!dinheiro && !cartao) continue;
     const x = porUid.get(p.motoboyId) || { uid: p.motoboyId, nome: String(p.motoboyNome || '').trim() || 'Entregador (app)', entregas: 0, dinheiroCentavos: 0, cartaoCentavos: 0, pedidos: [] };
     x.entregas++; x.dinheiroCentavos += dinheiro; x.cartaoCentavos += cartao;
@@ -3316,11 +3336,12 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
       const concluido = p.status === 'concluido';
       const ocorrencia = p.status === 'ocorrencia';
       const valor = Number(p.totalCentavos) || 0;
-      const dinheiro = concluido && !pago(p) && p.formaPagamento === 'dinheiro' ? valor : 0;
-      const cartao = concluido && !pago(p) && /cartao/.test(p.formaPagamento || '') ? valor : 0;
+      const parc = parcelasComMotoboy(p);
+      const dinheiro = parc.dinheiroCentavos;
+      const cartao = parc.cartaoCentavos;
       // Como o cliente pagou: online (já caiu na conta da loja), dinheiro (está com o motoboy),
       // cartão na maquininha da loja, ou Pix ainda não confirmado pelo banco
-      const forma = ocorrencia ? 'ocorrencia' : !concluido ? 'cancelado' : pago(p) ? 'online' : p.formaPagamento === 'dinheiro' ? 'dinheiro' : /cartao/.test(p.formaPagamento || '') ? 'cartao' : p.formaPagamento === 'pix' ? 'pix_pendente' : 'outro';
+      const forma = ocorrencia ? 'ocorrencia' : !concluido ? 'cancelado' : pago(p) || parc.onlineCentavos ? 'online' : p.formaPagamento === 'dinheiro' ? 'dinheiro' : FORMAS_MAQUININHA.has(p.formaPagamento) ? 'cartao' : p.formaPagamento === 'pix' ? 'pix_pendente' : 'outro';
       return {
         id: p.id, numero: p.numeroPedido || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
         em: p.entregueEm || p.canceladoEm || null, cancelado: p.status === 'cancelado', ocorrencia,
@@ -3329,6 +3350,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
         parada: paradas.has(p.id),
         subsidio: !(Number(p.freteCentavos) > 0), chuva: Boolean(p.adicionalChuva), dinheiroCentavos: dinheiro, cartaoCentavos: cartao,
         forma, valorCentavos: concluido ? valor : 0, freteCentavos: Number(p.freteCentavos) || 0,
+        pixPendenteCentavos: parc.pixPendenteCentavos, onlineCentavos: parc.onlineCentavos,
         dia: diaTrabalho(loja, quando(p)),
         disputa: p.repasseMotoboyStatus === 'disputa', divergencia: (p.divergenciaRepasse && p.divergenciaRepasse.motivo) || null
       };
@@ -3432,6 +3454,13 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
     corridas, entregas, diariaCentavos: diaria, somaCorridasCentavos: somaCorridas, bonusCentavos: bonus,
     meta, bonusMetaCentavos: Number(rep.bonusMetaCentavos) || 0, fundoTrocoCentavos: fundoTroco,
     dinheiroRecebidoCentavos: dinheiroRecebido, cartaoCentavos: corridas.reduce((a, c) => a + c.cartaoCentavos, 0),
+    pixPendenteCentavos: corridas.reduce((a, c) => a + (c.pixPendenteCentavos || 0), 0),
+    onlineCentavos: corridas.reduce((a, c) => a + (c.onlineCentavos || 0), 0),
+    // v303: conta aberta do encerramento — cada parcela com os pedidos que somam (número e dia)
+    entregaDetalhe: corridas.filter(c => c.dinheiroCentavos || c.cartaoCentavos || c.pixPendenteCentavos || c.onlineCentavos)
+      .map(c => ({ id: c.id, numero: c.numero, em: c.em, dia: c.dia, forma: c.forma, valorCentavos: c.valorCentavos,
+        dinheiroCentavos: c.dinheiroCentavos, cartaoCentavos: c.cartaoCentavos,
+        pixPendenteCentavos: c.pixPendenteCentavos || 0, onlineCentavos: c.onlineCentavos || 0 })),
     porForma: ['online', 'dinheiro', 'cartao', 'pix_pendente'].reduce((o, f) => { const cs = corridas.filter(c => c.forma === f); o[f] = { qtd: cs.length, centavos: cs.reduce((a, c) => a + c.valorCentavos, 0) }; return o; }, {}),
     vendidoCentavos: corridas.reduce((a, c) => a + c.valorCentavos, 0),
     cancelados: corridas.filter(c => c.cancelado).length, ocorrencias: corridas.filter(c => c.ocorrencia).length,
@@ -5452,6 +5481,13 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
     fundoCentavos: Number(tu && tu.fundoTrocoCentavos) || 0,
     dinheiroVendasCentavos: dinheiroBalcao,
     entradasCentavos: soma('suprimento') + soma('entrada_motoboy') + soma('troco_motoboy_volta') + soma('transferencia_entrada'),
+    // v303: entradas nomeadas (antes "entradas R$ 2.095,70" agrupava sobra/suprimento + acertos sem dizer)
+    entradasDetalhe: {
+      suprimentoCentavos: soma('suprimento'),
+      acertoMotoboyCentavos: soma('entrada_motoboy'),
+      trocoMotoboyVoltaCentavos: soma('troco_motoboy_volta'),
+      transferenciaEntradaCentavos: soma('transferencia_entrada')
+    },
     despesasCentavos: despesasGaveta,
     sangriasCentavos: soma('sangria'),
     trocoAcertoCentavos: soma('saida_motoboy') + soma('troco_motoboy'),

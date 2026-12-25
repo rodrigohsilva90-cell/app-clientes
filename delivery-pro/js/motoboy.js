@@ -2653,6 +2653,29 @@ function escolherCaixa(caixas, titulo = 'Em qual caixa você vai entregar o dinh
 // Devolve { turnoId, dinheiroCentavos, cartaoCentavos } ou null se ele cancelou.
 const lerReais = (v) => { const t = String(v || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); const n = Math.round(Number(t) * 100); return Number.isFinite(n) && n >= 0 ? n : null; };
 const reaisCampo = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
+
+// v303: conta aberta do encerramento — cada parcela nomeada com os pedidos que somam.
+// Antes: "Entregue R$ 0,00 em dinheiro + R$ 74,80 em comprovantes" sem dizer de onde vinha
+// (era pedido antigo no cartão, ainda sem acerto, somado junto com o turno de hoje).
+export function contaEntregaCaixaHtml(e) {
+  const det = Array.isArray(e && e.entregaDetalhe) ? e.entregaDetalhe : [];
+  const dia = (c) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(c.dia || c.em || '')); return m ? `${m[3]}/${m[2]}` : ''; };
+  const lista = (campo) => det.filter(c => Number(c[campo]) > 0)
+    .map(c => `#${c.numero ?? ''}${dia(c) ? ` (${dia(c)})` : ''} ${formatarCentavos(c[campo])}`).join(' · ');
+  const linha = (rotulo, centavos, campo, nota) => `<div class="mb-bag-linha"><span>${rotulo}${campo && lista(campo) ? `<br><small>${esc(lista(campo))}</small>` : ''}${nota ? `<br><small>${nota}</small>` : ''}</span><strong>${formatarCentavos(centavos)}</strong></div>`;
+  const din = Number(e && e.dinheiroRecebidoCentavos) || 0;
+  const troco = Number(e && e.fundoTrocoCentavos) || 0;
+  const cart = Number(e && e.cartaoCentavos) || 0;
+  const pixPend = Number(e && e.pixPendenteCentavos) || 0;
+  const online = Number(e && e.onlineCentavos) || 0;
+  return `<div class="mb-conta-entrega">
+    ${linha('💵 Dinheiro dos clientes (entregar)', din, 'dinheiroCentavos', din ? '' : 'Nenhum pedido em dinheiro pendente.')}
+    ${troco ? linha('💵 Troco levado (volta para a loja)', troco, null, '') : ''}
+    ${linha('💳 Maquininha — comprovantes de cartão (entregar)', cart, 'cartaoCentavos', cart ? 'Pedido antigo sem acerto entra aqui com o dia dele.' : 'Nenhum pedido na maquininha pendente.')}
+    ${pixPend ? linha('💠 Pix ainda não confirmado pelo banco', pixPend, 'pixPendenteCentavos', 'Não é dinheiro para entregar: a loja confere no extrato.') : ''}
+    ${online ? linha('✅ Pix/cartão online já pago na conta da loja', online, 'onlineCentavos', 'Já caiu na loja: não entrega nada disso.') : ''}
+  </div>`;
+}
 export function janelaEntregaCaixa(caixas, e) {
   return new Promise((resolve) => {
     const din = (Number(e && e.dinheiroRecebidoCentavos) || 0) + (Number(e && e.fundoTrocoCentavos) || 0);
@@ -2669,7 +2692,8 @@ export function janelaEntregaCaixa(caixas, e) {
       <small class="gc-dica">Dinheiro dos clientes ${formatarCentavos(Number(e && e.dinheiroRecebidoCentavos) || 0)}${Number(e && e.fundoTrocoCentavos) ? ` + troco levado ${formatarCentavos(e.fundoTrocoCentavos)}` : ''}.</small>
       <label class="mb-ent-campo">💳 Entregar em comprovantes da maquininha (R$)
         <input data-cart inputmode="decimal" autocomplete="off" value="${reaisCampo(cart)}" /></label>
-      <small class="gc-dica">Soma dos comprovantes de cartão das entregas.</small>
+      <small class="gc-dica">${cart ? 'Confira os pedidos na conta abaixo — pedido antigo sem acerto aparece com o dia dele.' : 'Nenhum pedido na maquininha pendente.'}</small>
+      ${contaEntregaCaixaHtml(e)}
       <p class="mb-ent-erro" data-erro role="alert" hidden></p>
       <button type="button" class="btn-primary" data-ok style="width:100%;">🧾 Encerrar e avisar o caixa</button>
       <button type="button" class="btn-outline-sm" data-cancelar style="width:100%; margin-top:6px;">Cancelar</button>
@@ -2991,7 +3015,7 @@ function desenharPlacar() {
 function htmlEntregaCaixa(e) {
   const en = e && e.entregaCaixa;
   if (!en) return '';
-  const valores = `${formatarCentavos(en.dinheiroCentavos)} em dinheiro${Number(en.cartaoCentavos) ? ` + ${formatarCentavos(en.cartaoCentavos)} em comprovantes` : ''}`;
+  const valores = `${formatarCentavos(en.dinheiroCentavos)} em dinheiro${Number(en.cartaoCentavos) ? ` + ${formatarCentavos(en.cartaoCentavos)} em comprovantes da maquininha` : ''}`;
   if (en.status === 'recusado') return `<div class="mb-ent-st recusado">❌ <strong>O ${esc(en.nome || 'caixa')} disse que o valor não confere.</strong>
     <small>Você informou ${valores}.${en.recusa && en.recusa.motivo ? ` Motivo: “${esc(en.recusa.motivo)}”.` : ''} Vá até o balcão para conferir com o supervisor.</small></div>`;
   return `<div class="mb-ent-st">⏳ <strong>Esperando o ${esc(en.nome || 'caixa')}${en.operadorNome ? ` (${esc(en.operadorNome)})` : ''} conferir</strong>
@@ -3010,6 +3034,7 @@ function comprovanteHtml(e) {
       <div class="mb-bag-total"><span>Dinheiro recebido dos clientes</span><strong>${formatarCentavos(e.dinheiroRecebidoCentavos)}</strong></div>
       ${e.fundoTrocoCentavos ? `<div class="mb-bag-total"><span>+ Troco levado (volta para a loja)</span><strong>${formatarCentavos(e.fundoTrocoCentavos)}</strong></div>` : ''}
       <div class="mb-saldo negativo">Você devolve no caixa <strong>${formatarCentavos(devolver)}</strong></div>
+      ${contaEntregaCaixaHtml(e)}
       <p class="gc-dica">Seu ganho é pago no dia combinado com a loja${e.aPagarCentavos ? ` (já guardado: ${formatarCentavos(e.aPagarCentavos)})` : ''}. Se a loja pagar na hora, ela te avisa no acerto.</p>
     </div>`;
 }
