@@ -2121,3 +2121,5 @@ v286 — 24/12/2026 (corrigir e guardar o pino; previa aprovada)
   Travas: so motoboy da entrega, ate 500m do pino original, registra quem/quando;
   pino manual do cliente prevalece. Arquivos: worker/index.js, js/motoboy.js.
   sw.js delivery-pro-v286. Testes 9/9 + anteriores.
+  Antes: sha 6d16821d… = repositório (v285). Publicado com keep_bindings.
+  worker.js sha 4d122d831a7a3138cc2300b1ece5125b726d0ab6d6adfd973ea75d58e9849c73; conferido no ar = repositório, site 200 v286.
