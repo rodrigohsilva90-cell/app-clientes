@@ -39,11 +39,11 @@ conf('madrugada conta no dia anterior', madruga.entregas === 1);
 
 // Servidor devolve totaisHoje no listar; telas usam o mesmo critério
 conf('listar devolve totaisHoje', worker.includes('totaisHoje') && worker.includes("consultarMaiorIgual(`lojas/${lojaId}`, 'pedidos', 'entregueEm'"));
-conf('topo usa totaisHoje', repasse.includes('d.totaisHoje') && repasse.includes('fora do acerto da loja'));
+conf('topo usa totaisHoje', repasse.includes('d.totaisHoje') && repasse.includes('pendente abaixo'));
 conf('cartão rotula sem acerto x hoje', repasse.includes('entrega(s) sem acerto') && repasse.includes('📅 Hoje:'));
-conf('relatório bloco C inclui app', admin.includes('motosFora') && admin.includes('(app, fora do acerto)') && admin.includes('<th>Entregas hoje</th>'));
+conf('relatório bloco C inclui app', admin.includes('motosFora') && admin.includes('(app)') && admin.includes('<th>Entregas hoje</th>'));
 // Textos menores
 conf('divergência logo abaixo', ind.includes('está logo abaixo') && !ind.includes('está logo acima'));
 conf('central sem garçom no varejo', ind.includes('ehVarejo(AppState.lojaDados)') && ind.includes('valores da equipe guardados'));
-conf('sw v294', sw.includes("const CACHE_NAME = 'delivery-pro-v297';"));
+conf('sw v294', sw.includes("const CACHE_NAME = 'delivery-pro-v298';"));
 console.log(`acerto-resumo-v294: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

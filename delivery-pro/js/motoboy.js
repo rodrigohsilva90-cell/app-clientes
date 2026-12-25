@@ -563,7 +563,10 @@ function atualizarCerca() {
   const p = pedidoEmRotaAtual;
   if (!el || !btn || !p || !p.destinoCoords || !ultimaPosicao) return;
   const v = validarCercaEntrega(ultimaPosicao, p.destinoCoords, raioCerca(p));
-  el.textContent = v.permitido ? `📍 Você chegou (${v.distanciaMetros} m do pino).` : `📍 Faltam ${v.distanciaMetros >= 1000 ? (v.distanciaMetros / 1000).toFixed(1).replace('.', ',') + ' km' : v.distanciaMetros + ' m'} até o cliente.`;
+  // Um número só (v298): o cartão mostra a distância PELAS RUAS, igual à barra do mapa;
+  // a linha reta só aparece quando ainda não há rota calculada.
+  const falta = Number.isFinite(navFalta) && navFalta > 0 ? navFalta : v.distanciaMetros;
+  el.textContent = v.permitido ? `📍 Você chegou (${v.distanciaMetros} m do pino).` : `📍 Faltam ${falta >= 1000 ? (falta / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(falta) + ' m'} até o cliente${Number.isFinite(navFalta) && navFalta > 0 ? ' (pelas ruas)' : ''}.`;
   btn.classList.toggle('mb-na-cerca', v.permitido);
 }
 
@@ -2499,13 +2502,34 @@ function aposBaixa(feito) {
         ${pixConferir ? `<div class="mb-bag-total"><span>💠 Pix a confirmar com a loja</span><strong>${formatarCentavos(pixConferir)}</strong></div>` : ''}
         ${voltar.length ? `<p class="mb-cobrar" style="margin-top:6px;">⚠ Volte com ${voltar.length} pedido(s) com problema: ${voltar.map(x => '#' + esc(x.numero)).join(', ')}</p>` : ''}
         <div class="gc-dica" style="margin-top:6px;">${v.map(x => `#${esc(x.numero)} ${esc(x.nome)} · ${x.resultado === 'concluido' ? formatarCentavos(x.valor) + ' ' + esc(FORMA[x.forma] || x.forma) + (x.pago ? ' (pago)' : '') : 'ocorrência'}`).join('<br/>')}</div>
-        <button class="btn-primary mb-botao-gigante" type="button" data-acertado>👍 Acertado com o caixa</button>
+        <button class="btn-primary mb-botao-gigante" type="button" data-acertado>🧾 Encerrar turno e acertar no caixa</button>
+        <p class="gc-dica" style="margin-top:6px;">O dinheiro só entra na gaveta quando o caixa conferir o acerto. Sem encerrar, ele continua pendente no seu nome.</p>
       </div>`;
   }
   document.body.appendChild(overlay);
   overlay.querySelector('[data-fechar]')?.addEventListener('click', () => overlay.remove());
   overlay.querySelector('[data-ir]')?.addEventListener('click', () => setTimeout(() => overlay.remove(), 300));
-  overlay.querySelector('[data-acertado]')?.addEventListener('click', () => { gravarJson(CHAVE_VIAGEM(), []); overlay.remove(); });
+  overlay.querySelector('[data-acertado]')?.addEventListener('click', async (ev) => {
+    // v298: o botão faz o acerto de verdade (encerra o turno e avisa o caixa), não só fecha a tela.
+    const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Avisando o caixa...';
+    try {
+      let caixas = [];
+      try { caixas = (await chamarTurno('caixas')).caixas || []; } catch (_) { caixas = []; }
+      if (caixas.length) {
+        const r = await janelaEntregaCaixa(caixas, extratoAtual || { dinheiroRecebidoCentavos: dinheiro, cartaoCentavos: cartao, fundoTrocoCentavos: 0 });
+        if (!r) { btn.disabled = false; btn.textContent = '🧾 Encerrar turno e acertar no caixa'; return; }
+        extratoAtual = await chamarTurno('encerrar', { caixaTurnoId: r.turnoId, dinheiroCentavos: r.dinheiroCentavos, cartaoCentavos: r.cartaoCentavos });
+      } else {
+        extratoAtual = await chamarTurno('encerrar');
+      }
+      gravarJson(CHAVE_VIAGEM(), []); overlay.remove();
+      showToast('🧾 Turno encerrado. Entregue o dinheiro no caixa: ele confere e o valor entra na gaveta.', 7000);
+      mostrarAbaMotoboy('acerto');
+    } catch (err) {
+      btn.disabled = false; btn.textContent = '🧾 Encerrar turno e acertar no caixa';
+      showToast(err.message || 'Não deu para encerrar agora. O dinheiro continua pendente no seu nome.', 6000);
+    }
+  });
 }
 
 

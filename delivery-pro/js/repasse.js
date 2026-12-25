@@ -202,10 +202,12 @@ export function montarAcertos(raiz, ctx = null) {
     const th = d.totaisHoje || null;
     // v295-B: dinheiro na rua completo = dinheiro dos clientes + troco levado + corridas antigas (>45 dias)
     const ruaDe = (e) => Number(e.dinheiroNaRuaCentavos) || ((Number(e.dinheiroRecebidoCentavos) || 0) + (Number(e.fundoTrocoCentavos) || 0) + (Number(e.antigas && e.antigas.dinheiroCentavos) || 0));
+    const frotaPend = Array.isArray(d.pendentesFrota) ? d.pendentesFrota : [];
+    const frotaRua = frotaPend.reduce((a, f) => a + (Number(f.dinheiroCentavos) || 0), 0);
     const ruaPartes = d.entregadores.reduce((a, e) => ({ clientes: a.clientes + (Number(e.dinheiroRecebidoCentavos) || 0),
-      troco: a.troco + (Number(e.fundoTrocoCentavos) || 0), antigas: a.antigas + (Number(e.antigas && e.antigas.dinheiroCentavos) || 0) }), { clientes: 0, troco: 0, antigas: 0 });
+      troco: a.troco + (Number(e.fundoTrocoCentavos) || 0), antigas: a.antigas + (Number(e.antigas && e.antigas.dinheiroCentavos) || 0) }), { clientes: frotaRua, troco: 0, antigas: 0 });
     const tot = th
-      ? { entregas: Number(th.entregas) || 0, vendido: Number(th.vendidoCentavos) || 0, ganho: Number(th.ganhoCentavos) || 0, rua: d.entregadores.reduce((a, e) => a + ruaDe(e), 0) }
+      ? { entregas: Number(th.entregas) || 0, vendido: Number(th.vendidoCentavos) || 0, ganho: Number(th.ganhoCentavos) || 0, rua: d.entregadores.reduce((a, e) => a + ruaDe(e), 0) + frotaRua }
       : d.entregadores.reduce((a, e) => ({ entregas: a.entregas + (Number(e.entregasHoje) || 0), vendido: a.vendido + (Number(e.vendidoHojeCentavos) || 0), ganho: a.ganho + (Number(e.ganhosHojeCentavos) || 0), rua: a.rua + ruaDe(e) }), { entregas: 0, vendido: 0, ganho: 0, rua: 0 });
     const fora = th && th.foraDoAcerto && th.foraDoAcerto.entregas ? th.foraDoAcerto : null;
     corpo.innerHTML = `
@@ -218,13 +220,27 @@ export function montarAcertos(raiz, ctx = null) {
         <div><small>Dinheiro na rua</small><strong>${formatarCentavos(tot.rua)}</strong></div>
       </div>
       <p class="gc-dica">💵 Dinheiro na rua, por parte: dinheiro dos clientes <strong>${formatarCentavos(ruaPartes.clientes)}</strong> + troco levado <strong>${formatarCentavos(ruaPartes.troco)}</strong> + corridas antigas <strong>${formatarCentavos(ruaPartes.antigas)}</strong> = <strong>${formatarCentavos(tot.rua)}</strong>.${d.entregadores.length ? ` Por motoboy: ${d.entregadores.map(e => `${esc(String(e.nome || 'Motoboy').split(/\s+/)[0])} ${formatarCentavos(ruaDe(e))}`).join(' · ')}.` : ''}${tot.rua ? '' : ' Nada na rua agora: nenhum cliente pagou em dinheiro sem acerto e nenhum troco está levado.'}</p>
-      ${fora ? `<p class="gc-dica">🛵 Destas, <strong>${fora.entregas} entrega(s)</strong> foram do <strong>entregador do app</strong> (fora do acerto da loja): vendido ${formatarCentavos(fora.vendidoCentavos)}, ganho ${formatarCentavos(fora.ganhoCentavos)}. O cartão de cada motoboy abaixo mostra as entregas <strong>sem acerto</strong> dele, de hoje e de dias anteriores.</p>` : ''}
+      ${fora ? `<p class="gc-dica">🛵 Destas, <strong>${fora.entregas} entrega(s)</strong> foram do <strong>entregador do app</strong>: vendido ${formatarCentavos(fora.vendidoCentavos)}, ganho ${formatarCentavos(fora.ganhoCentavos)} (quem paga ele é a plataforma). Se ele recebeu em dinheiro ou na maquininha dele, o valor fica <strong>pendente abaixo</strong> até a loja dar baixa. O cartão de cada motoboy abaixo mostra as entregas <strong>sem acerto</strong> dele, de hoje e de dias anteriores.</p>` : ''}
+      ${frotaPend.map(f => `<div class="ac-cartao"><strong>🛵 ${esc(f.nome)} (app) — dinheiro da loja com ele</strong>
+        <p class="gc-dica">${f.entregas} entrega(s) sem baixa${f.dinheiroCentavos ? ` · 💵 dinheiro <strong>${formatarCentavos(f.dinheiroCentavos)}</strong>` : ''}${f.cartaoCentavos ? ` · 💳 na maquininha dele <strong>${formatarCentavos(f.cartaoCentavos)}</strong>` : ''}<br/>${(f.pedidos || []).map(x => `#${esc(x.numero || '')} ${formatarCentavos(x.valorCentavos)}`).join(' · ')}</p>
+        <button type="button" class="btn-primary" data-baixa-frota="${esc(f.uid)}">✅ Recebi o dinheiro — dar baixa${f.dinheiroCentavos ? ` (${formatarCentavos(f.dinheiroCentavos)} na gaveta)` : ''}</button></div>`).join('')}
       <button class="btn-outline-sm" type="button" data-chuva style="margin:8px 0;">${d.repasse && d.repasse.chuvaAtiva ? '🌧 Adicional de chuva: LIGADO (tocar para desligar)' : '☀ Adicional de chuva: desligado (tocar para ligar)'}</button>
       ${d.entregadores.length ? '' : '<p class="gc-dica">Nenhum motoboy cadastrado. Cadastre em ⚙ Configurações → Equipe.</p>'}
       ${d.entregadores.map(cartao).join('')}`;
     corpo.querySelector('[data-chuva]').onclick = async () => {
       try { const lig = await alternarChuva(); showToast(lig ? '🌧 Adicional ligado para os próximos pedidos.' : 'Adicional desligado.'); turnos(); } catch (_) { showToast('Não foi possível mudar.'); }
     };
+    corpo.querySelectorAll('[data-baixa-frota]').forEach(b => {
+      b.onclick = async () => {
+        const f = frotaPend.find(x => x.uid === b.dataset.baixaFrota);
+        if (!f || !confirm(`Dar baixa em ${formatarCentavos(f.totalCentavos)} com ${f.nome}?\n\n${f.dinheiroCentavos ? `O dinheiro (${formatarCentavos(f.dinheiroCentavos)}) entra na gaveta do caixa aberto.` : 'Sem dinheiro físico: só marca como recebido.'}`)) return;
+        let pin = '';
+        if (!souDono()) { pin = prompt('PIN do supervisor para dar baixa:') || ''; if (!pin) return; }
+        b.disabled = true;
+        try { const r = await api({ acao: 'baixaFrota', uid: f.uid, pin }); showToast(r.noCaixa ? `✅ Baixa feita: ${formatarCentavos(r.dinheiroCentavos)} entrou na gaveta.` : '✅ Baixa registrada.', 5000); turnos(); }
+        catch (err) { showToast(err.message, 5000); b.disabled = false; }
+      };
+    });
     corpo.querySelectorAll('[data-troco]').forEach(b => {
       b.onclick = async () => {
         const e = d.entregadores.find(x => x.uid === b.dataset.troco);

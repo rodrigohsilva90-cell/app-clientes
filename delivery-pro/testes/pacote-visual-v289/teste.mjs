@@ -9,5 +9,5 @@ conf('4 acerto clicavel com popup', rep.includes('popupAcertoTravado') && !rep.i
 conf('5 modo op menor direita', css.includes('.pt2 .modo-op { align-items:flex-end') && css.includes('.pt2 .modo-op-btn'));
 conf('6 foto dono google titulo', bal.includes('pt-foto-dono') && bal.includes('auth.currentUser.photoURL'));
 conf('7 historico 3 + ver mais', cc.includes('i >= 3') && cc.includes('cc-ver-mais'));
-conf('sw v289', sw.includes("const CACHE_NAME = 'delivery-pro-v297';"));
+conf('sw v289', sw.includes("const CACHE_NAME = 'delivery-pro-v298';"));
 console.log(ok+' ok, '+f+' falhas'); process.exit(f?1:0);

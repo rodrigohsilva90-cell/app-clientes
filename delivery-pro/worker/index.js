@@ -3240,6 +3240,24 @@ function resumoEntregasHoje(pedidos, loja, hojeTrab, uidsAcerto = new Set()) {
     }
   };
 }
+// 💵 Dinheiro físico com entregador do app/frota (v298): quem não é motoboy cadastrado nem equipe/dono
+// e concluiu entrega recebendo em dinheiro (ou na maquininha dele) fica PENDENTE visível até a loja
+// dar baixa — o dinheiro nunca some da contabilidade. Retroativo: entrega antiga sem acerto aparece igual.
+function pendentesFrota(pedidos, uidsConhecidos = new Set()) {
+  const porUid = new Map();
+  for (const p of Array.isArray(pedidos) ? pedidos : []) {
+    if (!p || p.status !== 'concluido' || !p.motoboyId || uidsConhecidos.has(p.motoboyId)) continue;
+    if (p.acertoId || p.repasseMotoboyStatus === 'pago' || p.pagamentoStatus === 'aprovado') continue;
+    const dinheiro = p.formaPagamento === 'dinheiro' ? Number(p.totalCentavos) || 0 : 0;
+    const cartao = /cartao/.test(p.formaPagamento || '') ? Number(p.totalCentavos) || 0 : 0;
+    if (!dinheiro && !cartao) continue;
+    const x = porUid.get(p.motoboyId) || { uid: p.motoboyId, nome: String(p.motoboyNome || '').trim() || 'Entregador (app)', entregas: 0, dinheiroCentavos: 0, cartaoCentavos: 0, pedidos: [] };
+    x.entregas++; x.dinheiroCentavos += dinheiro; x.cartaoCentavos += cartao;
+    x.pedidos.push({ id: p.id, numero: p.numeroPedido || null, em: p.entregueEm || null, forma: p.formaPagamento, valorCentavos: Number(p.totalCentavos) || 0 });
+    porUid.set(p.motoboyId, x);
+  }
+  return [...porUid.values()].map(x => ({ ...x, totalCentavos: x.dinheiroCentavos + x.cartaoCentavos }));
+}
 // 📅 Presença do motoboy: o dia em que ele veio trabalhar conta a diária mesmo sem nenhuma entrega
 // (regra do dono, 19/12/2026: "diária apenas no dia que ele veio trabalhar"). Vale igual para quem acerta todo dia
 // e para quem acerta a cada 15 dias. Marcada quando o caixa dá troco, quando ele encerra o turno no app,
@@ -4498,14 +4516,44 @@ async function acertosMotoboy(request, env) {
         detalhes: { tipo: 'corridas antigas pagas fora do app', motoboyId: uid, qtd: ids.length, centavos: ext.antigas.centavos, dinheiroClientesCentavos: ext.antigas.dinheiroCentavos || 0, marca } }).catch(() => {});
       return jsonResponse({ ok: true, qtd: ids.length, dinheiroClientesCentavos: ext.antigas.dinheiroCentavos || 0 });
     }
+    // ↩️ Baixa do dinheiro com entregador do app/frota (v298): a loja recebeu o dinheiro dele de volta;
+    // credita a gaveta (entrada_motoboy) e marca os pedidos — segunda baixa não credita de novo.
+    if (corpo.acao === 'baixaFrota') {
+      const autorizado = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'dar baixa no dinheiro do entregador do app', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
+      const conhecidos = new Set([...(await fs.listar(`lojas/${lojaId}/entregadores`)).map(e => e.id), ...(await fs.listar(`lojas/${lojaId}/equipe`)).map(m => m.id)]);
+      if (conhecidos.has(uid)) throw new ErroPedido('Este entregador é da loja: faça o acerto normal dele.', 409);
+      const pedidos = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'motoboyId', uid, 2000);
+      const pend = pendentesFrota(pedidos, conhecidos)[0];
+      if (!pend) throw new ErroPedido('Nada pendente com este entregador. O dinheiro já foi baixado.', 409);
+      const turnoId = corpo.turnoId || turnoPdv || await caixaAberto(fs, lojaId);
+      if (pend.dinheiroCentavos > 0 && !turnoId) throw new ErroPedido('Abra o caixa para o dinheiro entrar na gaveta.', 409);
+      const marca = 'frota_' + [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+      const agora = new Date();
+      const escritas = pend.pedidos.map(x => ({ caminho: `lojas/${lojaId}/pedidos/${x.id}`, mascara: true, existe: true,
+        dados: { acertoId: marca, repasseMotoboyStatus: 'pago', freteEstado: 'frete_quitado', repasseQuitadoEm: agora, repasseQuitacaoId: marca, baixaFrotaEm: agora, baixaFrotaPor: quem } }));
+      if (pend.dinheiroCentavos > 0) {
+        const r = await fs.lerComVersao(`lojas/${lojaId}/turnos/${turnoId}`);
+        if (!r || r.dados.status !== 'aberto') throw new ErroPedido('O caixa escolhido não está aberto. Nada foi gravado.', 409);
+        const mov = { tipo: 'entrada_motoboy', valorCentavos: pend.dinheiroCentavos, motoboyId: uid, motoboyNome: pend.nome, acertoId: marca,
+          descricao: `Baixa entregador do app ${pend.nome}: dinheiro dos clientes (${pend.entregas} entrega${pend.entregas === 1 ? '' : 's'})`,
+          por: quem, autorizadoPor: autorizado === 'pin' ? 'Supervisor (PIN)' : 'Dono', em: agora, id: crypto.randomUUID() };
+        escritas.push({ caminho: `lojas/${lojaId}/turnos/${turnoId}`, mascara: true, versao: r.versao,
+          dados: { movimentos: [...(Array.isArray(r.dados.movimentos) ? r.dados.movimentos : []), mov] } });
+      }
+      if (!(await fs.gravarJuntos(escritas))) throw new ErroPedido('O caixa estava sendo mexido ao mesmo tempo. Nada foi gravado: tente de novo.', 409);
+      await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: corpo.terminalId, turnoId, acao: 'BAIXA_FROTA',
+        detalhes: { motoboyId: uid, nome: pend.nome, entregas: pend.entregas, dinheiroCentavos: pend.dinheiroCentavos, cartaoCentavos: pend.cartaoCentavos, marca } }).catch(() => {});
+      return jsonResponse({ ok: true, entregas: pend.entregas, dinheiroCentavos: pend.dinheiroCentavos, cartaoCentavos: pend.cartaoCentavos, noCaixa: pend.dinheiroCentavos > 0 });
+    }
     // listar: um resumo por entregador cadastrado
     const [entregadores0, acertos, equipe, contasEquipe] = await Promise.all([fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/acertos_motoboy`), fs.listar(`lojas/${lojaId}/equipe`), fs.listar(`lojas/${lojaId}/equipeConta`).catch(() => [])]);
     const jaListados = new Set(entregadores0.map(e => e.id));
-    // Equipe (balcão, gerente, cozinha) que fez entrega pelo app do entregador: aparece só quando tem algo para acertar.
-    // O dono fica de fora: o dinheiro das entregas dele já é dele.
-    const daEquipe = (await Promise.all(equipe.filter(m => !jaListados.has(m.id) && m.papel !== 'dono').slice(0, 15).map(async (m) => {
+    // Equipe (dono, balcão, gerente, cozinha) que fez entrega pelo app do entregador: aparece só quando
+    // tem algo para acertar. O DONO entra igual (v298): entrega dele em dinheiro é dinheiro da loja na
+    // rua até o acerto creditar a gaveta — antes ele era classificado como frota e o valor sumia.
+    const daEquipe = (await Promise.all(equipe.filter(m => !jaListados.has(m.id)).slice(0, 15).map(async (m) => {
       const ext = await extratoTurno(fs, lojaId, m.id, loja);
-      return ext.corridas.length || ext.fundoTrocoCentavos || ext.emRota ? { ...m, nome: `${m.nome || 'Equipe'} (equipe)` } : null;
+      return ext.corridas.length || ext.fundoTrocoCentavos || ext.emRota ? { ...m, nome: `${m.nome || 'Equipe'} (${m.papel === 'dono' ? 'dono' : 'equipe'})` } : null;
     }))).filter(Boolean);
     const entregadores = [...entregadores0, ...daEquipe];
     const hoje = diaDaLoja(loja);
@@ -4533,7 +4581,11 @@ async function acertosMotoboy(request, env) {
       ganhoCentavos: resumoHoje.ganhoCentavos + lista.reduce((a, e) => a + (Number(e.diariaHojeCentavos) || 0) + (Number(e.bonusHojeCentavos) || 0), 0),
       foraDoAcerto: resumoHoje.foraDoAcerto
     };
-    return jsonResponse({ entregadores: lista, totaisHoje, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(turnoPdv || caixasAbertos.length || await caixaAberto(fs, lojaId)), caixasAbertos,
+    // Frota com dinheiro/cartão da loja na mão (v298): pendente visível até dar baixa, inclusive retroativo.
+    const conhecidos = new Set([...entregadores0.map(e => e.id), ...equipe.map(m => m.id)]);
+    const concluidos = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'concluido', 2000).catch(() => []);
+    const frota = pendentesFrota(concluidos, conhecidos);
+    return jsonResponse({ entregadores: lista, pendentesFrota: frota, totaisHoje, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(turnoPdv || caixasAbertos.length || await caixaAberto(fs, lojaId)), caixasAbertos,
       pinProprio: Boolean(pinProprioNoAcerto(caixasAbertos, quem, papel, gerente, corpo.turnoId)) });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
