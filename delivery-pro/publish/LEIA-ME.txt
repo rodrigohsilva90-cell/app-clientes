@@ -2179,3 +2179,14 @@ v293 — 25/12/2026 (correcoes dos testes do painel; previa aprovada)
   GitHub f8182ff94c197ac25c2c9a0d8e5ee20e0cfcc02d + e1f51656d6aebcb996493c55e3049f758cc11885
   (dois envios: pacote inteiro estourou o limite); publicado na Cloudflare (9 bindings).
   worker.js sha 8f5332b5ed26ddc7a95192933cead4ed9c0e44e7ae089b65b4cbdca8500c9ea2; no ar = repositorio, site 200 v293.
+
+v294 — 25/12/2026 (resumo de acertos; previa aprovada)
+  Conferencia da v293: topo dos Acertos contava so motoboy da loja e cartao
+  contava corridas sem acerto. Agora topo conta todas as entregas concluidas
+  de hoje (loja + app, com nota do fora do acerto), cartao separa "sem
+  acerto" de "Hoje", relatorio Caixas ganha linha do entregador do app.
+  Textos: divergencia "logo abaixo", Central sem "garcons" no varejo.
+  sw.js delivery-pro-v294. Testes 14 novos + anteriores verdes (20 arquivos).
+  GitHub 3f90e8daaa51f53e56bc4336a62b272e1ffab668 + 51e51ba00c1dbe8661269f888051db37be8a6351
+  (dois envios); publicado na Cloudflare (9 bindings).
+  worker.js sha 5f6c5c844a821573b59b2f470b0069c02508efa14f465d531b6eaa094545f26d; no ar = repositorio, site 200 v294.
