@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-pro-v291';
+const CACHE_NAME = 'delivery-pro-v292';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -128,7 +128,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
 
   // Nunca interceptar chamadas de API, Firestore, mapas, fotos de produtos e serviços de endereço
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/') || url.hostname.includes('googleapis.com') || url.hostname.includes('tile.openstreetmap.org') ||
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/') || url.hostname.includes('googleapis.com') || url.hostname.includes('tile.openstreetmap.org') || url.hostname.includes('tiles.openfreemap.org') ||
       url.hostname.includes('nominatim') || url.hostname.includes('viacep')) {
     return;
   }

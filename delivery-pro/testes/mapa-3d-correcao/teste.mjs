@@ -1,0 +1,18 @@
+import { readFileSync } from 'node:fs';
+const mb = readFileSync(new URL('../../js/motoboy.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../css/styles.css', import.meta.url), 'utf8');
+const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+let ok=0, falhas=0; const conf=(n,c)=>{c?ok++:(falhas++,console.log('FALHOU:',n));};
+conf('espera CSS do maplibre (link onload)', mb.includes('css.onload') && mb.includes('cssPronto && jsPronto'));
+conf('container/canvas dimensoes explicitas', css.includes('.mb-mapa-3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }') && css.includes('.maplibregl-canvas { width: 100% !important; height: 100% !important;'));
+conf('resize apos criar e no load', (mb.match(/mapa3D\.resize\(\)/g)||[]).length >= 3);
+conf('timeout abertura 12s', mb.includes('armarTimeoutMapa3D') && mb.includes('}, 12000);'));
+conf('estilo reserva positron uma vez', mb.includes('https://tiles.openfreemap.org/styles/positron') && mb.includes('mapa3DTentouReserva') && mb.includes('setStyle(ESTILO_3D_RESERVA)'));
+conf('sem load apos reserva: popup e volta 2D', mb.includes('function falharMapa3D() { fecharMapa3D(); popupMapa3DFalhou(); }') && !mb.includes('não é defeito do botão'));
+conf('erro antes do load entra na reserva; depois nao fecha', mb.includes("mapa3D.on('error'") && mb.includes('if (mapa3DCarregou) return;'));
+conf('carregando ate o load', mb.includes("mapa3D.on('load'") && mb.indexOf('mapa3DCarregou = true;') < mb.indexOf("carregando.remove()"));
+conf('texto demorando >4s com 2D clicavel', mb.includes('Carregando as ruas... se demorar, volte ao 2D') && mb.includes('}, 4000);') && mb.includes("addEventListener('click', fecharMapa3D)"));
+conf('webgl checado antes de abrir', mb.includes('function temWebGL()') && mb.includes("c.getContext('webgl2')") && mb.includes('if (!temWebGL()) { popupMapa3DFalhou(); return; }'));
+conf('sw nao intercepta openfreemap', sw.includes("url.hostname.includes('tiles.openfreemap.org')"));
+conf('sw v292', sw.includes("const CACHE_NAME = 'delivery-pro-v292';"));
+console.log(`mapa-3d-correcao: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

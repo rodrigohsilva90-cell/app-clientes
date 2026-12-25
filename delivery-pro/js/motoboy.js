@@ -1457,24 +1457,40 @@ function ligarCentralizar(mapa) {
   new Ctrl().addTo(mapa);
 }
 
-// ===================== Mapa 3D (v291): opção inclinada estilo navegação =====================
+// ===================== Mapa 3D (v291, corrigido na v292): opção inclinada estilo navegação =====================
 // O padrão continua o 2D (Leaflet). O 3D é só uma camada de visualização por cima:
 // GPS, rota, voz, tela escura e chegada continuam os mesmos por baixo.
 // MapLibre GL JS + estilo gratuito OpenFreeMap, carregados só quando o motoboy toca em 3D.
+// v292: na rua, o 3D abriu em tela azul/branca (estilo/tiles não renderizaram e o erro era
+// engolido). Agora há espera do CSS, resize, timeout com estilo reserva e popup se não abrir —
+// nunca tela azul muda.
 let mapa3D = null, marcador3D = null, pino3D = null, elVelocimetro3D = null, maplibreCarregando = null;
+let mapa3DCarregou = false, mapa3DTentouReserva = false, mapa3DTimerAbertura = null, mapa3DTimerTexto = null;
+const ESTILO_3D_PRINCIPAL = 'https://tiles.openfreemap.org/styles/liberty';
+const ESTILO_3D_RESERVA = 'https://tiles.openfreemap.org/styles/positron';
+function temWebGL() {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
+  } catch (_) { return false; }
+}
 function carregarMapLibre() {
   if (window.maplibregl) return Promise.resolve(true);
   if (!maplibreCarregando) maplibreCarregando = new Promise((resolve) => {
+    let cssPronto = false, jsPronto = false, terminou = false;
+    const talvez = () => { if (!terminou && cssPronto && jsPronto) { terminou = true; resolve(Boolean(window.maplibregl)); } };
     const css = document.createElement('link');
     css.rel = 'stylesheet';
     css.href = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+    css.onload = () => { cssPronto = true; talvez(); }; // espera o CSS: sem ele o canvas pode nascer 0x0
+    css.onerror = () => { cssPronto = true; talvez(); }; // CSS falhou: dimensões explícitas no nosso CSS seguram
     document.head.appendChild(css);
     const s = document.createElement('script');
     s.src = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js';
-    s.onload = () => resolve(Boolean(window.maplibregl));
-    s.onerror = () => { maplibreCarregando = null; resolve(false); };
+    s.onload = () => { jsPronto = true; talvez(); };
+    s.onerror = () => { maplibreCarregando = null; if (!terminou) { terminou = true; resolve(false); } };
     document.head.appendChild(s);
-    setTimeout(() => resolve(Boolean(window.maplibregl)), 8000); // sem internet: avisa e segue no 2D
+    setTimeout(() => { if (!terminou) { terminou = true; resolve(Boolean(window.maplibregl)); } }, 8000); // sem internet: avisa e segue no 2D
   });
   return maplibreCarregando;
 }
@@ -1496,11 +1512,27 @@ function pontosRota3D(aqui, destino) {
   if (caminho && caminho.length > 1) return caminho.map(p => [p.lng, p.lat]);
   return destino ? [[aqui.lng, aqui.lat], [destino.lng, destino.lat]] : [[aqui.lng, aqui.lat]];
 }
+function falharMapa3D() { fecharMapa3D(); popupMapa3DFalhou(); }
+// Se o 'load' não vier em ~12s (estilo/tiles travados), tenta UMA vez o estilo reserva;
+// se nem ele carregar, fecha e avisa com popup, voltando ao 2D.
+function armarTimeoutMapa3D(ov, aqui, destino) {
+  clearTimeout(mapa3DTimerAbertura);
+  mapa3DTimerAbertura = setTimeout(() => {
+    if (!mapa3D || mapa3DCarregou || !document.getElementById('mb-mapa-3d')) return;
+    if (!mapa3DTentouReserva) {
+      mapa3DTentouReserva = true;
+      try { mapa3D.setStyle(ESTILO_3D_RESERVA); mapa3D.resize(); } catch (_) { falharMapa3D(); return; }
+      armarTimeoutMapa3D(ov, aqui, destino);
+    } else falharMapa3D();
+  }, 12000);
+}
 async function abrirMapa3D() {
-  if (mapa3D) return;
+  if (mapa3D || document.getElementById('mb-mapa-3d')) return;
   const aqui = ultimaLeitura || ultimaPosicao;
   const destino = pedidoEmRotaAtual && pedidoEmRotaAtual.destinoCoords;
   if (!aqui) { showToast('Sem GPS agora. Espere o sinal pegar e toque em 3D de novo.', 4000); return; }
+  if (!temWebGL()) { popupMapa3DFalhou(); return; } // aparelho sem WebGL: avisa e fica no 2D
+  mapa3DCarregou = false; mapa3DTentouReserva = false;
   const ov = document.createElement('div');
   ov.id = 'mb-mapa-3d'; ov.className = 'mb-mapa-3d';
   ov.innerHTML = `<div id="mb-mapa-3d-canvas" class="mb-mapa-3d-canvas"></div>
@@ -1510,25 +1542,52 @@ async function abrirMapa3D() {
   document.body.appendChild(ov);
   elVelocimetro3D = ov.querySelector('.mb-velocimetro-3d strong');
   ov.querySelector('#mb-btn-voltar-2d').addEventListener('click', fecharMapa3D);
+  // "Carregando" fica até o primeiro render; se demorar, o texto orienta e o 2D segue clicável
+  clearTimeout(mapa3DTimerTexto);
+  mapa3DTimerTexto = setTimeout(() => {
+    const c = ov.querySelector('.mb-3d-carregando');
+    if (c && !mapa3DCarregou) c.textContent = 'Carregando as ruas... se demorar, volte ao 2D';
+  }, 4000);
   const ok = await carregarMapLibre();
   if (!ok || !document.getElementById('mb-mapa-3d')) { fecharMapa3D(); if (!ok) popupMapa3DFalhou(); return; }
   try {
     mapa3D = new window.maplibregl.Map({
       container: 'mb-mapa-3d-canvas',
-      style: 'https://tiles.openfreemap.org/styles/liberty',
+      style: ESTILO_3D_PRINCIPAL,
       center: [aqui.lng, aqui.lat], zoom: 17, pitch: 55, bearing: rumoAtual || 0,
       attributionControl: { compact: true }
     });
-  } catch (_) { fecharMapa3D(); popupMapa3DFalhou(); return; }
-  mapa3D.on('error', () => { /* tile falhou: o 3D segue com o que já carregou; o 2D continua por baixo */ });
+    mapa3D.resize(); // garante o tamanho real do canvas mesmo se o CSS chegou depois
+    requestAnimationFrame(() => { try { mapa3D && mapa3D.resize(); } catch (_) {} });
+  } catch (_) { falharMapa3D(); return; }
+  armarTimeoutMapa3D(ov, aqui, destino);
+  mapa3D.on('error', () => {
+    // Erro antes do load (estilo/tiles): entra no caminho reserva/popup.
+    // Depois do load, tile isolado falhando não fecha o mapa.
+    if (mapa3DCarregou) return;
+    if (!mapa3DTentouReserva) {
+      mapa3DTentouReserva = true;
+      try { mapa3D.setStyle(ESTILO_3D_RESERVA); mapa3D.resize(); armarTimeoutMapa3D(ov, aqui, destino); }
+      catch (_) { falharMapa3D(); }
+    }
+    // já tentou a reserva: o timeout decide (pode ser só um tile, o load ainda pode vir)
+  });
   mapa3D.on('load', () => {
+    if (!mapa3D) return;
+    mapa3DCarregou = true;
+    clearTimeout(mapa3DTimerAbertura); clearTimeout(mapa3DTimerTexto);
+    try { mapa3D.resize(); } catch (_) {}
     const carregando = ov.querySelector('.mb-3d-carregando'); if (carregando) carregando.remove();
-    mapa3D.addSource('rota-3d', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: pontosRota3D(aqui, destino) } } });
-    mapa3D.addLayer({ id: 'rota-3d-contorno', type: 'line', source: 'rota-3d', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 13, 'line-opacity': 0.9 } });
-    mapa3D.addLayer({ id: 'rota-3d-linha', type: 'line', source: 'rota-3d', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563eb', 'line-width': 8 } });
-    const seta = document.createElement('div'); seta.className = 'mb3d-seta'; seta.textContent = '▲';
-    marcador3D = new window.maplibregl.Marker({ element: seta, rotationAlignment: 'map' }).setLngLat([aqui.lng, aqui.lat]).addTo(mapa3D);
-    if (destino) {
+    if (!mapa3D.getSource('rota-3d')) {
+      mapa3D.addSource('rota-3d', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: pontosRota3D(aqui, destino) } } });
+      mapa3D.addLayer({ id: 'rota-3d-contorno', type: 'line', source: 'rota-3d', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 13, 'line-opacity': 0.9 } });
+      mapa3D.addLayer({ id: 'rota-3d-linha', type: 'line', source: 'rota-3d', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563eb', 'line-width': 8 } });
+    }
+    if (!marcador3D) {
+      const seta = document.createElement('div'); seta.className = 'mb3d-seta'; seta.textContent = '▲';
+      marcador3D = new window.maplibregl.Marker({ element: seta, rotationAlignment: 'map' }).setLngLat([aqui.lng, aqui.lat]).addTo(mapa3D);
+    }
+    if (destino && !pino3D) {
       const pino = document.createElement('div'); pino.className = 'mb3d-pino'; pino.textContent = '📍';
       pino3D = new window.maplibregl.Marker({ element: pino, anchor: 'bottom' }).setLngLat([destino.lng, destino.lat]).addTo(mapa3D);
     }
@@ -1547,6 +1606,8 @@ function atualizarMapa3D(coords) {
   } catch (_) {}
 }
 function fecharMapa3D() {
+  clearTimeout(mapa3DTimerAbertura); clearTimeout(mapa3DTimerTexto);
+  mapa3DCarregou = false;
   if (mapa3D) { try { mapa3D.remove(); } catch (_) {} mapa3D = null; }
   marcador3D = null; pino3D = null; elVelocimetro3D = null;
   document.getElementById('mb-mapa-3d')?.remove();

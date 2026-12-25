@@ -5271,10 +5271,11 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .mb-tela-cheia #mapa-motoboy .leaflet-bottom { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
 .mb-btn-3d { background: #1d4ed8; color: #fff; border: 2px solid #fff; border-radius: 14px; width: 60px; height: 60px; font-size: 22px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .mb-mapa-3d { position: fixed; inset: 0; z-index: 1250; background: #dbeafe; }
-.mb-mapa-3d-canvas { position: absolute; inset: 0; }
+.mb-mapa-3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mb-mapa-3d-canvas .maplibregl-canvas { width: 100% !important; height: 100% !important; display: block; }
 .mb-btn-voltar-2d { position: absolute; top: calc(158px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 5; }
 .mb-velocimetro-3d { position: absolute; right: 12px; bottom: calc(100px + env(safe-area-inset-bottom, 0px)); z-index: 5; margin: 0; }
-.mb-3d-carregando { position: absolute; left: 50%; top: 45%; transform: translate(-50%,-50%); background: rgba(17,24,39,.85); color: #fff; padding: 14px 20px; border-radius: 14px; font-size: 18px; font-weight: 700; z-index: 6; }
+.mb-3d-carregando { position: absolute; left: 50%; top: 45%; max-width: 86vw; text-align: center; transform: translate(-50%,-50%); background: rgba(17,24,39,.85); color: #fff; padding: 14px 20px; border-radius: 14px; font-size: 18px; font-weight: 700; z-index: 6; }
 .mb3d-seta { width: 54px; height: 54px; border-radius: 50%; background: #fff; border: 4px solid #1d4ed8; color: #1d4ed8; font-size: 30px; line-height: 46px; text-align: center; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .mb3d-pino { font-size: 42px; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
 .gc-overlay.mb-popup-3d { z-index: 1500; }
