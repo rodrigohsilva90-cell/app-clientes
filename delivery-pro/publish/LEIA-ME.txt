@@ -2289,3 +2289,22 @@ v300 — 25/12/2026 (rotulo do acerto do motoboy; previa aprovada)
   na Cloudflare (9 bindings antes e depois).
   worker.js sha bb21b9791a0e66f526d36e28be41e6514241094f5df54d00322826c7d4e9c2d0;
   no ar = repositorio, site 200 v300.
+
+v301 — 25/12/2026 (Assumir e Rota do motoboy; previa aprovada)
+  Simulacao com pedido de R$ 1.827,30 em dinheiro e pino colado na
+  loja. Cartao de Assumir com distancia pelas ruas + tempo, alerta
+  de pino colado/sem pino confiavel (nunca "1 m"), selo de valor
+  alto em dinheiro (acima de R$ 300, configuravel) com aviso de
+  seguranca e confirmacao antes de aceitar, troco necessario em
+  destaque antes de aceitar, itens/peso, endereco completo, tempo
+  de espera e selo do cliente. Troco pelo caixa/PDV para quem esta
+  com a entrega (dono/equipe/frota aparecem e recebem; trava libera
+  sozinha). Botao "ja estou com o troco" de dois toques, sem
+  confirm() nativo. Rota com distancia/tempo unicos fora do mapa
+  cheio; chegada so com pino confiavel. sw.js delivery-pro-v301.
+  Teste novo assumir-v301 22 ok; suite 29 arquivos 0 falhas.
+  GitHub 72d5e72768c0a32e19af151c6ef12da3357a3636 +
+  429baa86ac7982d273ff65d9b32c14b6e54c0dee (dois envios); publicado
+  na Cloudflare (9 bindings antes e depois).
+  worker.js sha 2cc33ab7abf810456862088ecad9afb2e2d5dd86f39ba223e754c9c9799acc80;
+  no ar = repositorio, site 200 v301.

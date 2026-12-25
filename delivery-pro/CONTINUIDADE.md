@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v300 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v300`).
+- **v301 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v301`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -91,6 +91,12 @@
     história: já acertado / sem acerto / já pago), data do A pagar
     sem inventar, histórico dia a dia e meta em entregas ou em
     valor diário, o motoboy escolhe.
+  - v301: Assumir e Rota do motoboy — distância pelas ruas e alerta
+    de pino colado na loja, selo de valor alto em dinheiro, troco
+    em destaque antes de aceitar, itens/endereço/selo do cliente no
+    cartão, troco pelo caixa para quem está com a entrega (dono/
+    equipe/frota), botão de troco próprio de dois toques e chegada
+    só com pino confiável.
 
 ## Fluxo de trabalho obrigatório
 
