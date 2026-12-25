@@ -2168,3 +2168,14 @@ v292 — 25/12/2026 (correcao mapa 3D tela azul; previa aprovada)
   sw.js delivery-pro-v292. Testes 12 novos + anteriores verdes (18 arquivos).
   GitHub c52e7e675b726b55481ab56b7be520d9e2cc999a; publicado na Cloudflare (9 bindings).
   worker.js sha afba8d4aa06e704f5e5c25ecb2caef80cb7e94e31be564ebb0f1683efb80f978; no ar = repositorio, site 200 v292.
+
+v293 — 25/12/2026 (correcoes dos testes do painel; previa aprovada)
+  Testes ao vivo na fofurinhas: numeros do financeiro alinhados/explicados
+  (fluxo dia em andamento, sobra no dia do fechamento, acertos so hoje,
+  faturamento sem em rota, colunas Cartao/Motoboys), pausar com confirmacao
+  e tempo, divergencia visivel, separador sem venda concluida, detalhes do
+  pedido com valores/entregador/horarios, textos de varejo e contrastes.
+  sw.js delivery-pro-v293. Testes 36 novos + anteriores verdes (19 arquivos).
+  GitHub f8182ff94c197ac25c2c9a0d8e5ee20e0cfcc02d + e1f51656d6aebcb996493c55e3049f758cc11885
+  (dois envios: pacote inteiro estourou o limite); publicado na Cloudflare (9 bindings).
+  worker.js sha 8f5332b5ed26ddc7a95192933cead4ed9c0e44e7ae089b65b4cbdca8500c9ea2; no ar = repositorio, site 200 v293.
