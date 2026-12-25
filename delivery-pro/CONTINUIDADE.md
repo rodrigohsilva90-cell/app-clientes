@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v304 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v304`).
+- **v305 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v305`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -111,6 +111,12 @@
     lançamentos; sobra com linha própria; lançamento antigo sem
     origem rotulado com a data (os R$ 64,90 agrupados no acerto
     eram movimento antigo do turno aberto desde 20/12).
+  - v305: tela do Master sem beco sem saída — espera o login
+    carregar antes de decidir (admin abre direto); sessão sem
+    admin mostra quem está logado e oferece trocar de conta
+    ou voltar para a loja; sem sessão, botão de entrar na
+    própria tela; "Modo Master" no Alternar Perfil só para
+    administrador.
 
 ## Fluxo de trabalho obrigatório
 
@@ -197,4 +203,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v300 no ar.*
+*Última atualização: 25/12/2026, com a v305 no ar.*

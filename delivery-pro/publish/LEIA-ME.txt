@@ -2362,3 +2362,24 @@ v304 — 25/12/2026 (conta da gaveta com lancamentos nomeados; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha bc1027edf2d4215b585b706aee600abd23196f5612281549c467dddd3360d68b;
   no ar = repositorio, site 200 v304.
+
+v305 — 25/12/2026 (tela do Master sem beco sem saida; previa aprovada)
+  iniciarMaster() decidia sem esperar o login carregar
+  (authStateReady): quem ja estava logado caia na tela
+  "entre pelo botao Entrar no topo" enquanto o topo mostrava
+  "Sair" — painel Master nao abria. Agora espera o login:
+  admin abre direto (servidor continua exigindo uid em
+  MASTER_UIDS). Sessao sem admin mostra quem esta logado,
+  botao "Trocar de conta / Entrar como administrador" (logout
+  e volta para /master abrindo o login, fica no Master apos
+  entrar) e "Voltar para a loja". Sem sessao: botao "Entrar
+  como administrador" na propria tela. Alternar Perfil ganha
+  "Modo Master" so para administrador (conferido no servidor
+  via souMaster, cache por conta).
+  sw.js delivery-pro-v305.
+  Teste novo master-v305 17 ok; suite 33 arquivos 0 falhas.
+  GitHub c34c4ce6d295f3f3b2c833dd82e4db8ddde3eeaf +
+  668e152df5f45321a0aaf1a2a6fdc1d794551bfb (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha b35a232ab6360e7b7ed2bf538e173abf0ec22d9b0dfe8dfbf7201397db39b930;
+  no ar = repositorio, site 200 v305.
