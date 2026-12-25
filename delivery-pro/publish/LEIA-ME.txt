@@ -2145,3 +2145,10 @@ v289 — 25/12/2026 (pacote visual + popup acerto; previa aprovada com ajuste de
   sw.js delivery-pro-v289. Testes 8 novos + anteriores verdes.
   GitHub c561868da472a544e792ba4e688bfae5fd17fcc2; publicado na Cloudflare.
   worker.js sha a7c969f4eddaf8a86b82a67d60c0fc272f1ee5a49c62e953f2c13f6f2d4bc131; no ar = repositorio, site 200 v289.
+
+v290 — 25/12/2026 (SEO: cidade e categoria no titulo das lojas; previa aprovada)
+  Titulo: Nome — Categoria em Cidade/UF | Peca online; descricao ganha a cidade.
+  Search Console: dominio verificado, sitemap enviado, indexacao pedida (inicial + 3 lojas; dinotv soft 404).
+  sw.js delivery-pro-v290. Testes 14 novos + anteriores verdes.
+  GitHub 68a2ab4255bccd3d2b66ec3ac4377cca9b462ae1; publicado na Cloudflare.
+  worker.js sha d03afd75c6935146d3fc025f2c71db869e498175e89f8530863c56ac33cfcccd; no ar = repositorio.
