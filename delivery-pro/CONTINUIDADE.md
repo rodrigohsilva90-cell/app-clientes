@@ -1,0 +1,156 @@
+# CONTINUIDADE — Delivery Pro / RH Delivery
+
+> **Para o assistente que está lendo isto:** este arquivo existe para você continuar o
+> projeto do ponto onde parou, em qualquer conta. Leia este arquivo inteiro e o
+> `publish/LEIA-ME.txt` antes da primeira mudança. Confira o que está no ar antes
+> de mexer. **Atualize este arquivo a cada versão publicada** (estado atual,
+> pendências), junto com o registro no `publish/LEIA-ME.txt`.
+
+## O que é o projeto
+
+- **Delivery Pro / RH Delivery**: SaaS white-label multi-loja de delivery/varejo.
+  Site: **rhdelivery.com.br**. Roda num **Cloudflare Worker** chamado
+  `delivery-pro`, com **Firebase (Auth/Firestore)** por trás.
+- Recursos: loja online/cardápio, carrinho, checkout, Pix via Mercado Pago,
+  cupons, cashback, fidelidade; painel da loja (pedidos, separação/KDS,
+  salão/garçom, estoque, equipe com PIN, relatórios, fluxo de caixa); PDV/caixa
+  completo (vários caixas, venda offline, sangria, suprimento, fechamento,
+  auditoria); app do motoboy (GPS, rota, navegação por voz, mapa 2D/3D, chat
+  com o cliente, acerto); planos Essencial/Pro, teste grátis e painel Master.
+- **Dono: Rodrigo.** Ele não é programador. Explique em **português do Brasil,
+  simples e passo a passo**, sem jargão; traduza limite técnico em consequência
+  prática. Mensagens dele são curtas e diretas. Ele testa no aparelho de verdade
+  e volta com foto da tela — responda a partir do que a foto mostra.
+
+## Onde fica tudo
+
+- Repositório GitHub: **`rodrigohsilva90-cell/app-clientes`** (**público**).
+- O Delivery Pro fica na pasta **`delivery-pro/`**, ramo **`delivery-pro-no-ar`**.
+  Não existe repositório separado `delivery-pro`.
+- No mesmo repositório, o ramo **`main`** é o **GestãoPro** (outro produto do
+  Rodrigo: PWA para gerenciar clientes de assinaturas de TV — vencimentos,
+  cobrança por Pix/WhatsApp, suporte, indicações, revendedores, portal do
+  assinante e IA; Cloudflare Workers + Firebase + Gemini via Workers).
+- Estrutura de publicação do Delivery Pro: `publish/build.mjs` junta
+  `worker/index.js` + todos os arquivos do app num **`publish/worker.js` único**,
+  que é o que vai para a Cloudflare. Gerar com `node publish/build.mjs .`
+  dentro da pasta `delivery-pro` (o argumento `.` é obrigatório).
+- Toda mudança em arquivo em cache exige **subir a versão no `sw.js`**
+  (`CACHE_NAME = 'delivery-pro-vNNN'`) e atualizar os testes que afirmam a
+  versão. Testes ficam em `testes/*/teste.mjs`; rode todos antes de publicar.
+- Histórico completo de versões: **`delivery-pro/publish/LEIA-ME.txt`**.
+
+## Estado atual (25/12/2026)
+
+- **v294 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v294`).
+- Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
+  - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
+  - v276: ganhos de hoje e meta do dia do motoboy.
+  - v277: abertura rápida do app do motoboy.
+  - v278: aba Acerto simples do motoboy (vale visível).
+  - v279: tela do PDV simples (essencial + ☰ Mais).
+  - v280: trava do Modo Caixa funcionando.
+  - v281: zoom de navegação e rota pelas ruas no mapa do motoboy.
+  - v282: visual estilo Google Maps (câmera adiantada, velocímetro, ETA).
+  - v283: tela escura em rota longa, acorda com voz.
+  - v284: modo noturno + chegada automática.
+  - v285: trava de 2 leituras de GPS fora da rota.
+  - v286: corrigir e guardar o pino do cliente ("Marcar aqui").
+  - v287: pino conferido no pedido, corrigir até 1,5 km, GPS fraco sem chegada falsa.
+  - v288: fechar caixa/dia sem armadilha (popup explicativo + botão fechar em todo caixa).
+  - v289: pacote visual + popup do acerto travado.
+  - v290: SEO — categoria e Cidade/UF no título das lojas.
+  - v291: velocímetro grande + mapa 3D/2D do motoboy (MapLibre/OpenFreeMap).
+  - v292: correção da tela azul do 3D (aviso de carregando, reserva, volta ao 2D).
+  - v293: correções dos testes ao vivo do painel (números do financeiro,
+    pausar com confirmação e tempo, divergência visível, separador, detalhes
+    do pedido, textos de varejo e contrastes).
+  - v294: resumo de acertos contando todas as entregas de hoje (loja + app).
+
+## Fluxo de trabalho obrigatório
+
+1. **Antes de qualquer mudança, confira o que está no ar e no repositório.**
+   Rodrigo também mexe no código pelo Claude no computador; nunca sobrescreva
+   trabalho dele. Baixe o Worker no ar e compare com o `publish/worker.js` do
+   repositório antes de editar.
+2. **Mudança → GitHub → Cloudflare → conferir que o que está no ar ficou igual
+   ao repositório.** Nessa ordem, sempre.
+3. **Mudança visual só publica com foto de prévia aprovada pelo Rodrigo**
+   ("aprovado, pode publicar"). Sem aprovação, não publica.
+4. **Confirme antes de ação arriscada** ou difícil de desfazer no app.
+5. Ao publicar na Cloudflare, **mantenha os bindings** existentes do Worker
+   (segredos e configurações) — nunca apague nem recrie por cima. Mantenha
+   também a data de compatibilidade já configurada.
+6. Depois de publicar: baixar o Worker de novo, conferir igualdade com o
+   repositório, site respondendo e `sw.js` na versão nova; registrar a
+   publicação no `publish/LEIA-ME.txt` (commit separado) e **atualizar este
+   arquivo**.
+
+## Regras do Rodrigo
+
+- **Botão travado esperando uma ação anterior** (fechar caixa/dia, acerto etc.)
+  mostra **popup só com a explicação direta do que fazer** — sem frase do tipo
+  "não é defeito do botão". Botão bloqueado nunca fica mudo.
+- **Nada de WhatsApp ou ligação direta do motoboy com o cliente** — protege os
+  dados do usuário. Contato só pelo chat do app, com telefone protegido. Não
+  sugira isso de novo.
+- Em **tela de dinheiro**, desconto e valor que a pessoa recebe/entrega têm que
+  estar **visíveis sem abrir detalhe**. Na prévia, mostre onde a ação acontece
+  de verdade.
+- Rodrigo gosta que o assistente **faça remotamente no Chrome dele**, de forma
+  visível (Search Console, Cloudflare, Gmail), em vez de só guiar passo a passo.
+- **Nunca peça nem receba senha, token ou chave no chat**, e nada disso vai para
+  este repositório público. Acesso novo só pelo link/cofre seguro, explicando
+  em uma frase o que a permissão permite.
+
+## Limites técnicos conhecidos
+
+- Como site/PWA, **não dá para garantir GPS em segundo plano**: sair para o
+  Waze/Google Maps pode pausar o GPS e congelar a posição vista pelo cliente
+  até o motoboy voltar. A solução definitiva seria um app Android nativo do
+  motoboy. O aviso antes de sair (v275) foi o passo escolhido.
+- **Mapa 3D** (MapLibre/OpenFreeMap) precisa de internet na primeira abertura,
+  gasta mais bateria/dados que o 2D e prédios levantados dependem dos dados da
+  região no OpenStreetMap (cidade pequena pode ter poucos/nenhum).
+- **Sem trânsito ao vivo** sem serviço pago de rotas.
+- Tela escura do mapa: o PWA não apaga a tela nem baixa o brilho; é camada
+  preta por cima (economia maior em tela OLED).
+
+## Pendências e próximos passos
+
+- **Teste do mapa 3D (v292+) no aparelho** do Rodrigo ainda pendente.
+- **SEO, opção 4** — conteúdo/páginas para atrair dono de loja (ex.: "vender
+  sem pagar comissão", "cardápio digital grátis", "sistema de delivery com
+  Pix"). Rodrigo disse que fazem depois; fazer quando ele pedir.
+- **Ideias do mapa** ainda não decididas: rota/tiles offline, evitar
+  terra/pedágio/balsa, registrar o trajeto feito.
+- **Loja dinotv recusada no Google como soft 404** (página considerada vazia
+  pelo robô). Proposta ainda não aprovada: entregar as páginas das lojas ao
+  robô já com nome/descrição/produtos escritos no HTML.
+- **Acompanhar a indexação no Search Console**: domínio verificado via
+  Cloudflare, sitemap enviado, indexação pedida para a página inicial e as
+  lojas cleoperfumaria, la-dolce-massa e lachonete-da-ge (25/12/2026). Sem
+  garantia de prazo. Sitemap é automático (loja nova entra em até 6h se o
+  endereço estiver ativo, não for demonstração e a assinatura/teste valer).
+- **E-mail próprio funcionando**: `rodrigo@rhdelivery.com.br` recebe via
+  Cloudflare Email Routing e cai no Gmail do Rodrigo; "enviar como" esse
+  endereço também funciona pelo Gmail (confirmado e testado em 25/12/2026).
+- Outras ideias já levantadas e não escolhidas: lembrete após sair para o
+  Waze, prova de entrega por foto/código, rota de volta/próxima corrida perto,
+  comando de voz, favoritos no PDV, pagamento em 1 toque, fechamento guiado.
+
+## Acessos numa conta nova
+
+- **GitHub**: conecte a conta do Rodrigo pelo fluxo seguro do assistente.
+- **Cloudflare**: a conexão comum não lista nem publica Workers. Para baixar/
+  publicar o Worker é preciso um **token da Cloudflare criado pelo próprio
+  Rodrigo** (permissão de Workers Scripts: leitura para conferir, edição para
+  publicar), entregue **pelo link/cofre seguro — nunca no chat**.
+- **Repositório público**: nunca coloque senhas, chaves, tokens, IDs de conta
+  ou dados de clientes nele. Se um segredo vazar para o repositório, ele deve
+  ser trocado.
+
+---
+
+*Última atualização: 25/12/2026, com a v294 no ar.*
