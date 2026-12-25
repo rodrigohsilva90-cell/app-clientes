@@ -2137,3 +2137,11 @@ v288 — 25/12/2026 (fechar caixa/dia sem armadilha; previa aprovada)
   sw.js delivery-pro-v288. Testes 6 novos + anteriores verdes.
   GitHub 2085e9c32e49c5de17418124488099a4a804aeee; publicado na Cloudflare.
   worker.js sha bf41d76f674d8fee18f642ecec6a631679593aa4fceeed6642455bffdc4a1287; no ar = repositorio, site 200 v288.
+
+v289 — 25/12/2026 (pacote visual + popup acerto; previa aprovada com ajuste de texto)
+  Teste gratis discreto a direita; separador 🧺 x estoque 📦; toggle entrega menor junto a opcao 2;
+  popup no acerto do motoboy em rota; modo operacao menor a direita; foto do dono Google no titulo;
+  historico cliente 3 ultimas + ver mais. Popups sem "nao e defeito do botao".
+  sw.js delivery-pro-v289. Testes 8 novos + anteriores verdes.
+  GitHub c561868da472a544e792ba4e688bfae5fd17fcc2; publicado na Cloudflare.
+  worker.js sha a7c969f4eddaf8a86b82a67d60c0fc272f1ee5a49c62e953f2c13f6f2d4bc131; no ar = repositorio, site 200 v289.
