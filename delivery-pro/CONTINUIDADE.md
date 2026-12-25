@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v294 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v294`).
+- **v295 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v295`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -67,6 +67,12 @@
     pausar com confirmação e tempo, divergência visível, separador, detalhes
     do pedido, textos de varejo e contrastes).
   - v294: resumo de acertos contando todas as entregas de hoje (loja + app).
+  - v295: pacote financeiro da auditoria (fechamento oficial do servidor,
+    venda em andamento fora do selo, fluxo sem dobrar sobra, sangria com
+    PIN, fila "a devolver" com saldo, assinatura somando o teste, saldo em
+    caixa único, mural antifraude). **Pendente do Rodrigo:** publicar
+    `delivery-pro/firestore.rules` no console do Firebase para a trava de
+    lançamento direto valer (servidor/tela já protegem sem isso).
 
 ## Fluxo de trabalho obrigatório
 
@@ -153,4 +159,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v294 no ar.*
+*Última atualização: 25/12/2026, com a v295 no ar.*

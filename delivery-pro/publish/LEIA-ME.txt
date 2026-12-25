@@ -2190,3 +2190,25 @@ v294 — 25/12/2026 (resumo de acertos; previa aprovada)
   GitHub 3f90e8daaa51f53e56bc4336a62b272e1ffab668 + 51e51ba00c1dbe8661269f888051db37be8a6351
   (dois envios); publicado na Cloudflare (9 bindings).
   worker.js sha 5f6c5c844a821573b59b2f470b0069c02508efa14f465d531b6eaa094545f26d; no ar = repositorio, site 200 v294.
+
+v295 — 25/12/2026 (pacote financeiro da auditoria; previa aprovada)
+  Auditoria codigo + telas ao vivo. Fechamento oficial recalculado no
+  servidor (snapshot do aparelho vira auditoria; divergencia exige
+  supervisor), venda em andamento fora do selo e transferencia de verdade
+  para o proximo turno, venda sem caixa nao some, fluxo sem dobrar
+  sobra/falta e sem teto de 3 dias, sangria/despesa pelo servidor com PIN,
+  preco inventado conferido no servidor, fila "a devolver" com saldo ate
+  zerar (Pix parcial, frete de retirada, estorno, vale, Pix divergente),
+  assinatura soma dias restantes do teste, downgrade no proximo ciclo,
+  estorno revoga prazo. Saldo em caixa uma resposta so com conta aberta,
+  criterios de dia rotulados, contas a pagar transacional com saldo
+  parcial e historico, dinheiro na rua completo, mural antifraude.
+  ATENCAO: publicar delivery-pro/firestore.rules no console do Firebase
+  para a trava de lancamento direto (sangria sem PIN) valer; servidor e
+  tela ja protegem e lancamento suspeito aparece marcado mesmo sem isso.
+  sw.js delivery-pro-v295. Testes novos financeiro-v295-a 19/19, -b 42/42,
+  -c 26/26; suite 23 arquivos 0 falhas (regras/financeiro exigem emulador).
+  GitHub 66c44a3de0181f2203133deefacc6bca56832d83 +
+  0fcdd1fec4cc26a4ec6fd3c870aa3aee24c7665b (dois envios); publicado na
+  Cloudflare (9 bindings antes e depois).
+  worker.js sha aa5532c067f6babaf2019bf5cc10874ea1a8122becb9cd61c04fbda1d72f65d8; no ar = repositorio, site 200 v295.
