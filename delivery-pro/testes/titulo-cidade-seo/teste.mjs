@@ -1,0 +1,21 @@
+import fs from 'node:fs'; let ok=0,f=0; const conf=(n,c)=>{c?ok++:(f++,console.log('FALHA',n))};
+const w=fs.readFileSync('worker/index.js','utf8'), sw=fs.readFileSync('sw.js','utf8');
+// Executa só os helpers de SEO extraídos do worker
+const ini=w.indexOf('const UFS'), fim=w.indexOf('function escAttr');
+const {cidadeDoEndereco,tituloLoja,descricaoLoja}=new Function(w.slice(ini,fim)+'; return {cidadeDoEndereco,tituloLoja,descricaoLoja};')();
+conf('cidade barra', cidadeDoEndereco('Rua Gonçalves dias, 160 - Jardim jungers - Biritiba Mirim/SP')?.cidade==='Biritiba Mirim');
+conf('cidade traco', cidadeDoEndereco('Av. Paulista, 1000, São Paulo - SP')?.uf==='SP');
+conf('cidade virgula', cidadeDoEndereco('Rua A, 10, Centro, Campinas/SP')?.cidade==='Campinas');
+conf('uf invalida', cidadeDoEndereco('Rua A, 10 - Cidade/XX')===null);
+conf('sem endereco', cidadeDoEndereco(null)===null && cidadeDoEndereco('Rua sem cidade')===null);
+conf('titulo cat+cidade', tituloLoja({nome:'La dolce massa',categoria:'doces',endereco:'Rua X, 160 - Biritiba Mirim/SP'})==='La dolce massa — Doces e bolos em Biritiba Mirim/SP | Peça online');
+conf('titulo so cidade', tituloLoja({nome:'Loja',categoria:null,endereco:'Rua X - Campinas/SP'})==='Loja — Peça online em Campinas/SP');
+conf('titulo so categoria', tituloLoja({nome:'Pizza Boa',categoria:'pizzaria',endereco:null})==='Pizza Boa — Pizzaria | Peça online');
+conf('titulo nenhum', tituloLoja({nome:'Loja',categoria:'outros',endereco:null})==='Loja — Peça online');
+const longo=tituloLoja({nome:'Restaurante Sabor da Casa da Vovó Maria',categoria:'restaurante',endereco:'Rua X - São José dos Campos/SP'});
+conf('titulo limite', longo.length<=65 && !longo.includes('| Peça online'));
+conf('desc com cidade', descricaoLoja({nome:'La dolce massa',descricao:'Bolos caseiros',endereco:'Rua X - Biritiba Mirim/SP'}).endsWith('em Biritiba Mirim/SP.'));
+conf('desc sem duplicar', !descricaoLoja({nome:'L',descricao:'Bolos em Biritiba Mirim',endereco:'Rua X - Biritiba Mirim/SP'}).includes('Biritiba Mirim em'));
+conf('usa tituloLoja', w.includes('const titulo = tituloLoja(pub);'));
+conf('sw v290', sw.includes("const CACHE_NAME = 'delivery-pro-v290';"));
+console.log(ok+' ok, '+f+' falhas'); process.exit(f?1:0);

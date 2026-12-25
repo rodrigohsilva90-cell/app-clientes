@@ -9438,8 +9438,37 @@ async function dadosPublicosLoja(env, slug, ctx) {
   return dados;
 }
 
+
+// SEO local (v290): categoria + cidade no título, pra loja disputar a busca regional
+const UFS = new Set(['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO']);
+const ROTULO_CATEGORIA = { restaurante: 'Restaurante', lanches: 'Lanches', pizzaria: 'Pizzaria', japonesa: 'Comida japonesa', marmita: 'Marmitas', acai: 'Açaí', doces: 'Doces e bolos', padaria: 'Padaria', mercado: 'Mercado', adega: 'Adega', farmacia: 'Farmácia', pet: 'Pet shop', roupas: 'Roupas' };
+// Cidade/UF do endereço livre ("... - Biritiba Mirim/SP", "Cidade - UF", ", Cidade/UF"); sem certeza, null
+function cidadeDoEndereco(endereco) {
+  if (!endereco) return null;
+  const m = String(endereco).match(/([A-Za-zÀ-ÿ'’.\- ]{2,40}?)\s*(?:\/|-|,)\s*([A-Z]{2})\s*\.?\s*$/);
+  if (!m || !UFS.has(m[2])) return null;
+  let cidade = m[1].split(/[-,]/).pop().trim().replace(/\s+/g, ' ');
+  if (cidade.length < 2 || /\d/.test(cidade)) return null;
+  cidade = cidade.split(' ').map(w => /^(de|da|do|das|dos|e)$/i.test(w) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  return { cidade, uf: m[2] };
+}
+function tituloLoja(pub) {
+  const cat = ROTULO_CATEGORIA[pub.categoria] || null;
+  const loc = cidadeDoEndereco(pub.endereco);
+  let titulo;
+  if (cat && loc) titulo = `${pub.nome} — ${cat} em ${loc.cidade}/${loc.uf} | Peça online`;
+  else if (loc) titulo = `${pub.nome} — Peça online em ${loc.cidade}/${loc.uf}`;
+  else if (cat) titulo = `${pub.nome} — ${cat} | Peça online`;
+  else titulo = `${pub.nome} — Peça online`;
+  if (titulo.length > 65) titulo = titulo.replace(' | Peça online', '');
+  if (titulo.length > 65) titulo = titulo.slice(0, 64).trimEnd() + '…';
+  return titulo;
+}
 function descricaoLoja(pub) {
-  return pub.descricao || `Faça seu pedido na ${pub.nome}${pub.tempoEstimado ? ` · entrega em ${pub.tempoEstimado}` : ''}. Acompanhe a entrega ao vivo.`;
+  let desc = pub.descricao || `Faça seu pedido na ${pub.nome}${pub.tempoEstimado ? ` · entrega em ${pub.tempoEstimado}` : ''}. Acompanhe a entrega ao vivo.`;
+  const loc = cidadeDoEndereco(pub.endereco);
+  if (loc && !desc.toLowerCase().includes(loc.cidade.toLowerCase())) desc = desc.replace(/\.?\s*$/, '') + ` em ${loc.cidade}/${loc.uf}.`;
+  return desc;
 }
 
 function escAttr(v) {
@@ -9447,7 +9476,7 @@ function escAttr(v) {
 }
 
 function personalizarCasca(html, pub, slug, url, base = url.origin) {
-  const titulo = `${pub.nome} — Peça online`;
+  const titulo = tituloLoja(pub);
   const desc = descricaoLoja(pub);
   const img = pub.bannerUrl || pub.logoUrl;
   return html
