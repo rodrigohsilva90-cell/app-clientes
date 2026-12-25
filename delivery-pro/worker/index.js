@@ -5,6 +5,7 @@ export default {
     if (event && event.cron === CRON_AVISO_PAGAMENTO) { ctx.waitUntil(avisarPagamentosEquipe(env).then(r => console.log('aviso pagamento', JSON.stringify(r))).catch(err => console.error('aviso pagamento', err && err.stack || err))); return; }
     ctx.waitUntil(limparAuditoriaVencida(env).then(r => console.log('limpeza auditoria', JSON.stringify(r))).catch(err => console.error('limpeza auditoria', err && err.stack || err)));
     ctx.waitUntil(limparSuportesVencidos(env).catch(err => console.error('limpeza suporte', err && err.stack || err)));
+    ctx.waitUntil(aplicarPlanosPendentes(env).catch(err => console.error('planos pendentes', err && err.stack || err)));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -98,6 +99,9 @@ export default {
       }
       if (url.pathname === '/api/assinatura' && request.method === 'POST') {
         return pagarAssinatura(request, env);
+      }
+      if (url.pathname === '/api/contas-pagar' && request.method === 'POST') {
+        return contasPagarApi(request, env);
       }
       if (url.pathname === '/api/mp/verificar' && request.method === 'POST') {
         return verificarPix(request, env);
@@ -271,8 +275,7 @@ function jsonResponse(data, status = 200) {
   });
 }
 
-// =====================================================================
-// CHECKOUT SEGURO: o navegador manda só O QUE foi escolhido; o preço é
+// ==============================================================// CHECKOUT SEGURO: o navegador manda só O QUE foi escolhido; o preço é
 // recalculado aqui com o cardápio oficial do Firestore e o pedido é gravado
 // pelo Worker (conta de serviço). Clientes não gravam pedidos direto no banco.
 // Secret necessário: FIREBASE_SERVICE_ACCOUNT (JSON da conta de serviço).
@@ -2520,6 +2523,7 @@ async function pagarAssinatura(request, env) {
     if (valorCentavos < 100) throw new ErroPedido('O preço deste plano ainda não foi definido. Fale com o suporte.');
     if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
     const usuarioEmail = await emailDoUsuario(request, env);
+    const expiraEm = new Date(Date.now() + COBRANCA_SAAS_VALIDADE_MS);
     const ref = `assinatura:${lojaId}:${plano}:${crypto.randomUUID()}`;
     const origem = new URL(request.url).origin;
     const pag = await chamarMP(tokenSaas, '/v1/payments', {
@@ -2532,14 +2536,14 @@ async function pagarAssinatura(request, env) {
         payer: { email: usuarioEmail || `loja-${lojaId.toLowerCase()}@pagamento.delivery-pro.app` },
         external_reference: ref,
         notification_url: `${origem}/api/mp/webhook-saas`,
-        date_of_expiration: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().replace('Z', '-00:00')
+        date_of_expiration: expiraEm.toISOString().replace('Z', '-00:00')
       })
     });
     const dados = pag.point_of_interaction && pag.point_of_interaction.transaction_data;
     if (!dados || !dados.qr_code) throw new Error('MP sem QR Code');
     const mpId = String(pag.id);
-    await fs.gravarJuntos([{ caminho: `cobrancasSaas/${mpId}`, dados: { lojaId, lojaNome: loja.nome || null, plano, valorCentavos, ref, status: 'pendente', criadoEm: new Date() } }]);
-    return jsonResponse({ mpId, qrCode: dados.qr_code, qrBase64: dados.qr_code_base64 || null, valorCentavos, plano });
+    await fs.gravarJuntos([{ caminho: `cobrancasSaas/${mpId}`, dados: { lojaId, lojaNome: loja.nome || null, plano, valorCentavos, ref, status: 'pendente', criadoEm: new Date(), expiraEm } }]);
+    return jsonResponse({ mpId, qrCode: dados.qr_code, qrBase64: dados.qr_code_base64 || null, valorCentavos, plano, expiraEm: expiraEm.toISOString() });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('pagarAssinatura', err && err.stack || err);
@@ -2556,31 +2560,179 @@ async function emailDoUsuario(request, env) {
   } catch (_) { return null; }
 }
 
-// Confere no Mercado Pago e, se pago (valor certo), estende a assinatura UMA vez
+// Fim do período que a loja já tem (teste grátis ou pago). É daqui que os 30 dias novos somam:
+// assinar ainda no teste NÃO perde os dias grátis que faltam, como a tela promete.
+function fimVigenteAssinaturaMs(loja) {
+  if (!loja) return null;
+  if (loja.plano === 'teste') return emMs(loja.trialAte);
+  if (['essencial', 'pro'].includes(loja.plano)) return emMs(loja.pagoAte);
+  if (loja.plano === 'bloqueada') return loja.planoAntesDoBloqueio === 'teste' ? emMs(loja.trialAte) : emMs(loja.pagoAte);
+  return null;
+}
+// O que muda na loja quando um pagamento de `dias` do plano `planoPago` é confirmado.
+// Downgrade (Pro vigente pagando Essencial, ou Essencial assinado ainda no teste grátis, que tem
+// os recursos do Pro): o plano de agora continua até o fim do período já pago/grátis e o Essencial
+// só começa no próximo ciclo (planoPendente/planoPendenteEm). Upgrade e renovação valem na hora.
+function calcularPagamentoAssinatura(loja, planoPago, agora = Date.now(), dias = DIAS_POR_PAGAMENTO) {
+  loja = loja || {};
+  const fimAtual = fimVigenteAssinaturaMs(loja);
+  const base = Math.max(agora, fimAtual || 0);
+  const pagoAte = new Date(base + dias * DIA_MS);
+  const pendenteEmAtual = emMs(loja.planoPendenteEm);
+  const pendenteVencido = ['essencial', 'pro'].includes(loja.planoPendente) && pendenteEmAtual && pendenteEmAtual <= agora;
+  const atual = pendenteVencido ? loja.planoPendente : loja.plano;
+  if (planoPago === 'essencial' && atual === 'pro' && fimAtual > agora) {
+    // Já tinha downgrade agendado: a data da troca continua a mesma, só o fim total anda.
+    const trocaEm = loja.planoPendente === 'essencial' && pendenteEmAtual > agora ? pendenteEmAtual : fimAtual;
+    return { plano: 'pro', pagoAte, planoPendente: 'essencial', planoPendenteEm: new Date(trocaEm), downgradeAgendado: true };
+  }
+  if (planoPago === 'essencial' && atual === 'teste' && fimAtual > agora) {
+    return { plano: 'teste', pagoAte, planoPendente: 'essencial', planoPendenteEm: new Date(fimAtual), downgradeAgendado: true };
+  }
+  return { plano: planoPago, pagoAte, planoPendente: null, planoPendenteEm: null, downgradeAgendado: false };
+}
+// Estorno da mensalidade: tira o prazo que aquele pagamento deu. Se nada mudou depois dele,
+// volta exatamente como estava antes (plano, vencimento e troca agendada); se já houve outro
+// pagamento depois, só subtrai os dias e cancela a troca agendada se o período dela sumiu.
+function calcularRevogacaoAssinatura(loja, aplicado, agora = Date.now(), dias = DIAS_POR_PAGAMENTO) {
+  loja = loja || {};
+  if (aplicado && aplicado.pagoAteDepoisMs && emMs(loja.pagoAte) === Number(aplicado.pagoAteDepoisMs)
+      && (loja.plano || null) === (aplicado.planoDepois || null)) {
+    return {
+      plano: aplicado.planoAntes || null,
+      pagoAte: aplicado.pagoAteAntesMs ? new Date(Number(aplicado.pagoAteAntesMs)) : null,
+      trialAte: aplicado.trialAteAntesMs ? new Date(Number(aplicado.trialAteAntesMs)) : (loja.trialAte ? new Date(emMs(loja.trialAte)) : null),
+      planoPendente: aplicado.planoPendenteAntes || null,
+      planoPendenteEm: aplicado.planoPendenteEmAntesMs ? new Date(Number(aplicado.planoPendenteEmAntesMs)) : null
+    };
+  }
+  const novoFim = (emMs(loja.pagoAte) || agora) - dias * DIA_MS;
+  const dados = { pagoAte: new Date(novoFim) };
+  const pendenteEm = emMs(loja.planoPendenteEm);
+  if (loja.planoPendente && pendenteEm && pendenteEm >= novoFim) { dados.planoPendente = null; dados.planoPendenteEm = null; }
+  return dados;
+}
+const COBRANCA_SAAS_VALIDADE_MS = 24 * 60 * 60 * 1000;
+function cobrancaSaasExpirada(cob, agora = Date.now()) {
+  const expira = emMs(cob && cob.expiraEm) || (emMs(cob && cob.criadoEm) ? emMs(cob.criadoEm) + COBRANCA_SAAS_VALIDADE_MS : null);
+  return Boolean(expira && expira <= agora);
+}
+
+// Confere no Mercado Pago e, se pago (valor certo), estende a assinatura UMA vez.
+// Se o Mercado Pago estornou/contestou, revoga o prazo daquele pagamento (também uma vez só).
 async function aplicarPagamentoSaas(env, fs, mpId, tokenSaas) {
   const pag = await chamarMP(tokenSaas || await tokenDoSaas(env, fs), `/v1/payments/${encodeURIComponent(mpId)}`);
   const cob = await fs.ler(`cobrancasSaas/${mpId}`);
   if (!cob || pag.external_reference !== cob.ref) return { ignorado: true };
-  if (cob.status === 'aprovado') return { pago: true, jaAplicado: true };
   const valorOk = Math.round(Number(pag.transaction_amount) * 100) === Math.round(Number(cob.valorCentavos));
-  if (pag.status === 'approved' && valorOk) {
-    const primeira = await fs.criarSeNaoExiste(`assinaturasPagas/${mpId}`, { lojaId: cob.lojaId, plano: cob.plano, valorCentavos: cob.valorCentavos }, ['aplicadoEm']);
-    if (primeira) {
-      const loja = await fs.ler(`lojas/${cob.lojaId}`);
+  const devolvidoCentavos = Math.round(Number(pag.transaction_amount_refunded || 0) * 100);
+  const estornadoTotal = ['refunded', 'charged_back'].includes(pag.status)
+    || (devolvidoCentavos > 0 && devolvidoCentavos >= Math.round(Number(cob.valorCentavos)));
+  if (estornadoTotal) return revogarPagamentoSaas(fs, mpId, cob);
+  if (cob.status === 'estornado') return { pago: false, status: 'estornado' };
+  if (devolvidoCentavos > 0 && ['aprovado', 'estorno_parcial'].includes(cob.status)) {
+    // Estorno parcial: o prazo continua (não foi devolvido tudo), mas fica registrado para o Master ver.
+    if (cob.status !== 'estorno_parcial') await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'estorno_parcial', estornadoCentavos: devolvidoCentavos });
+    return { pago: true, status: 'estorno_parcial' };
+  }
+  if (pag.status === 'approved' && valorOk && devolvidoCentavos === 0) {
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      if (await fs.ler(`assinaturasPagas/${mpId}`)) {
+        await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'aprovado', pagoEm: cob.pagoEm ? new Date(emMs(cob.pagoEm)) : new Date() });
+        return { pago: true, jaAplicado: true };
+      }
+      const lida = await fs.lerComVersao(`lojas/${cob.lojaId}`);
+      const loja = lida ? lida.dados : null;
       const agora = Date.now();
-      const base = Math.max(agora, (loja && ['essencial', 'pro'].includes(loja.plano) && emMs(loja.pagoAte)) || 0);
-      await fs.atualizar(`lojas/${cob.lojaId}`, { plano: cob.plano, pagoAte: new Date(base + DIAS_POR_PAGAMENTO * DIA_MS) });
-      try { await aplicarLimites(fs, cob.lojaId, { ...(loja || {}), plano: cob.plano }); } catch (err) { console.error('limites', err && err.message); }
+      const calc = calcularPagamentoAssinatura(loja, cob.plano, agora);
+      const { downgradeAgendado, ...dadosLoja } = calc;
+      if (loja && loja.plano === 'bloqueada') { dadosLoja.planoAntesDoBloqueio = null; dadosLoja.bloqueadaEm = null; }
+      // Foto de como estava, para o estorno conseguir voltar atrás sem tirar prazo de outro pagamento.
+      const aplicado = {
+        lojaId: cob.lojaId, plano: cob.plano, valorCentavos: cob.valorCentavos,
+        planoAntes: (loja && loja.plano) || null, pagoAteAntesMs: emMs(loja && loja.pagoAte),
+        trialAteAntesMs: emMs(loja && loja.trialAte),
+        planoPendenteAntes: (loja && loja.planoPendente) || null, planoPendenteEmAntesMs: emMs(loja && loja.planoPendenteEm),
+        planoDepois: dadosLoja.plano, pagoAteDepoisMs: dadosLoja.pagoAte.getTime(),
+        planoPendenteDepois: dadosLoja.planoPendente, planoPendenteEmDepoisMs: dadosLoja.planoPendenteEm ? dadosLoja.planoPendenteEm.getTime() : null
+      };
+      // Marcador de idempotência + loja gravados juntos, só se ninguém mexeu na loja no meio:
+      // dois avisos do mesmo pagamento (ou dois pagamentos ao mesmo tempo) não somam em dobro nem se apagam.
+      const gravou = lida
+        ? await fs.gravarJuntos([
+            { caminho: `assinaturasPagas/${mpId}`, dados: aplicado, novo: true, horaServidor: ['aplicadoEm'] },
+            { caminho: `lojas/${cob.lojaId}`, dados: dadosLoja, mascara: true, versao: lida.versao }
+          ])
+        : await fs.criarSeNaoExiste(`assinaturasPagas/${mpId}`, aplicado, ['aplicadoEm']);
+      if (!gravou) continue;
+      if (!lida) await fs.atualizar(`lojas/${cob.lojaId}`, dadosLoja);
+      try { await aplicarLimites(fs, cob.lojaId, { ...(loja || {}), ...dadosLoja }); } catch (err) { console.error('limites', err && err.message); }
       cacheLojas.clear();
+      await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'aprovado', pagoEm: new Date() });
+      return { pago: true, downgradeAgendado, planoPendenteEm: dadosLoja.planoPendenteEm ? dadosLoja.planoPendenteEm.toISOString() : null, pagoAte: dadosLoja.pagoAte.toISOString() };
     }
-    await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'aprovado', pagoEm: new Date() });
-    return { pago: true };
+    throw new Error('assinatura: conflito ao aplicar pagamento');
+  }
+  if (pag.status === 'approved' && (!valorOk || devolvidoCentavos > 0)) {
+    // Pagou valor diferente (ou já voltou parte antes de aplicar): não libera prazo e não fica "aguardando".
+    await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'divergente' });
+    return { pago: false, status: 'divergente' };
   }
   if (['cancelled', 'rejected', 'expired'].includes(pag.status)) {
+    await fs.atualizar(`cobrancasSaas/${mpId}`, { status: pag.status === 'rejected' ? 'recusado' : 'expirado' });
+    return { pago: false, status: 'expirado' };
+  }
+  if (cobrancaSaasExpirada(cob)) {
     await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'expirado' });
     return { pago: false, status: 'expirado' };
   }
   return { pago: false, status: 'pendente' };
+}
+
+// Estorno/contestação no Mercado Pago: revoga o prazo daquele pagamento, uma vez só
+// (marcador assinaturasEstornadas/{mpId} gravado junto com a loja, na mesma gravação).
+async function revogarPagamentoSaas(fs, mpId, cob) {
+  const aplicado = await fs.ler(`assinaturasPagas/${mpId}`);
+  if (!aplicado) {
+    // Nunca chegou a liberar prazo (estornou antes de aplicar): só marca a cobrança.
+    if (cob.status !== 'estornado') await fs.atualizar(`cobrancasSaas/${mpId}`, { status: 'estornado', estornadoEm: new Date() });
+    return { pago: false, status: 'estornado', revogado: false };
+  }
+  for (let tentativa = 0; tentativa < 4; tentativa++) {
+    if (await fs.ler(`assinaturasEstornadas/${mpId}`)) return { pago: false, status: 'estornado', jaRevogado: true };
+    const lida = await fs.lerComVersao(`lojas/${cob.lojaId}`);
+    const loja = lida ? lida.dados : null;
+    const dadosLoja = calcularRevogacaoAssinatura(loja, aplicado);
+    const gravou = await fs.gravarJuntos([
+      { caminho: `assinaturasEstornadas/${mpId}`, dados: { lojaId: cob.lojaId, plano: cob.plano, valorCentavos: cob.valorCentavos }, novo: true, horaServidor: ['estornadoEm'] },
+      ...(lida ? [{ caminho: `lojas/${cob.lojaId}`, dados: dadosLoja, mascara: true, versao: lida.versao }] : []),
+      { caminho: `cobrancasSaas/${mpId}`, dados: { status: 'estornado', estornadoEm: new Date() }, mascara: true }
+    ]);
+    if (!gravou) continue;
+    try { await aplicarLimites(fs, cob.lojaId, { ...(loja || {}), ...dadosLoja }); } catch (err) { console.error('limites', err && err.message); }
+    cacheLojas.clear();
+    return { pago: false, status: 'estornado', revogado: true };
+  }
+  throw new Error('assinatura: conflito ao revogar estorno');
+}
+
+// Troca de plano agendada que chegou a hora: grava o plano novo na loja (as regras do Firestore
+// leem loja.plano direto). Roda na tarefa diária; antes disso, temPro/statusAssinatura já contam
+// pela data, então a loja não ganha nem perde recurso no meio do caminho.
+async function aplicarPlanosPendentes(env) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) return { trocadas: 0 };
+  const fs = await firestore(env);
+  const agora = Date.now();
+  let trocadas = 0;
+  for (const loja of await fs.listar('lojas')) {
+    const em = emMs(loja.planoPendenteEm);
+    if (!['essencial', 'pro'].includes(loja.planoPendente) || !em || em > agora || loja.plano === 'bloqueada') continue;
+    await fs.atualizar(`lojas/${loja.id}`, { plano: loja.planoPendente, planoPendente: null, planoPendenteEm: null });
+    try { await aplicarLimites(fs, loja.id, { ...loja, plano: loja.planoPendente, planoPendente: null, planoPendenteEm: null }); } catch (err) { console.error('limites', err && err.message); }
+    trocadas++;
+  }
+  if (trocadas) cacheLojas.clear();
+  return { trocadas };
 }
 
 async function webhookSaas(request, env, url) {
@@ -2598,6 +2750,136 @@ async function webhookSaas(request, env, url) {
     if (err instanceof ErroPedido) return new Response('ok');
     console.error('webhookSaas', err && err.stack || err);
     return new Response('erro', { status: 500 });
+  }
+}
+
+// =====================================================================
+// 🧾 CONTAS A PAGAR: pagar/cancelar pelo servidor (antes era direto do navegador).
+// Motivo: duas telas pagando a mesma conta não podem lançar a despesa duas vezes
+// na gaveta, baixa parcial precisa guardar o saldo e o histórico (quem/quando/
+// forma), e a despesa do caixa precisa de um lançamento identificável
+// (movimentos[].pagamentoId + contaPagarId) para o fluxo não contar em dobro.
+// A gravação é uma só (conta + despesa do turno), com a "versão" dos dois
+// documentos: se outra tela gravou no meio, esta relê e decide de novo.
+// =====================================================================
+const ORIGENS_CONTA = ['gaveta', 'banco', 'cofre', 'outro'];
+function hojeNaLojaSrv(fuso = 'America/Sao_Paulo', agora = new Date()) {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora); }
+  catch (_) { return agora.toISOString().slice(0, 10); }
+}
+// Pagamentos já registrados de uma conta (conta antiga, de antes do histórico, vira um pagamento só)
+function pagamentosDaConta(c) {
+  if (Array.isArray(c.pagamentos) && c.pagamentos.length) return c.pagamentos;
+  if (c.status === 'paga' && c.pagaEm) return [{ pagamentoId: null, valorCentavos: Number(c.pagaValorCentavos || c.valorCentavos) || 0, pagaEm: c.pagaEm, pagoDe: c.pagoDe || null, formaPagamento: c.formaPagamento || null, pagoTurnoId: c.pagoTurnoId || null }];
+  return [];
+}
+const pagoDaContaCentavos = (c) => pagamentosDaConta(c).reduce((a, p) => a + (Number(p.valorCentavos) || 0), 0);
+const saldoDaContaCentavos = (c) => Math.max(0, (Number(c.valorCentavos) || 0) - pagoDaContaCentavos(c));
+
+async function contasPagarApi(request, env) {
+  try {
+    if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível no momento.', 503);
+    let corpo;
+    try { corpo = await request.json(); } catch (_) { throw new ErroPedido('Dados inválidos.'); }
+    const lojaId = String(corpo.lojaId || '');
+    const ctx = semSuporte(await usuarioDaEquipe(request, env, lojaId, ['dono']));
+    const fs = ctx.fs;
+    const loja = await fs.ler(`lojas/${lojaId}`);
+    if (!loja) throw new ErroPedido('Loja não encontrada.', 404);
+    if (!temPro(loja)) throw new ErroPedido(MSG_PRO, 403);
+    const contaId = String(corpo.contaId || '');
+    if (!/^[A-Za-z0-9_-]{2,80}$/.test(contaId)) throw new ErroPedido('Conta inválida.');
+    const caminhoConta = `lojas/${lojaId}/contas_pagar/${contaId}`;
+    const hoje = hojeNaLojaSrv(loja.fusoHorario || 'America/Sao_Paulo');
+
+    if (corpo.acao === 'cancelar') {
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const lida = await fs.lerComVersao(caminhoConta);
+        if (!lida) throw new ErroPedido('Conta não encontrada.', 404);
+        const c = lida.dados;
+        if (c.status === 'cancelada') return jsonResponse({ ok: true, jaCancelada: true });
+        if (c.status === 'paga') throw new ErroPedido('Esta conta já está paga. O histórico dela fica guardado.', 409);
+        // Baixas parciais já feitas NÃO somem: o histórico continua na conta cancelada.
+        const gravou = await fs.gravarJuntos([{ caminho: caminhoConta, mascara: true, versao: lida.versao, dados: {
+          status: 'cancelada', canceladaEm: hoje, canceladaPor: ctx.uid, canceladaPorNome: ctx.nome || null, atualizadoEm: new Date()
+        } }]);
+        if (gravou) return jsonResponse({ ok: true, pagamentos: pagamentosDaConta(c).length });
+      }
+      throw new ErroPedido('Alguém mexeu nesta conta agora há pouco. Atualize a tela e tente de novo.', 409);
+    }
+
+    if (corpo.acao !== 'pagar') throw new ErroPedido('Ação inválida.');
+    const pagamentoId = String(corpo.pagamentoId || '');
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(pagamentoId)) throw new ErroPedido('Pagamento inválido. Feche a janela e tente de novo.');
+    const origem = ORIGENS_CONTA.includes(corpo.origem) ? corpo.origem : null;
+    if (!origem) throw new ErroPedido('Escolha de onde saiu o dinheiro.');
+    const valor = Math.round(Number(corpo.valorCentavos));
+    if (!Number.isInteger(valor) || valor <= 0 || valor > 100000000) throw new ErroPedido('Digite o valor pago.');
+    const pagaEm = origem === 'gaveta' ? hoje : String(corpo.pagaEm || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(pagaEm) || pagaEm > hoje) throw new ErroPedido('Escolha o dia do pagamento (hoje ou antes).');
+    const forma = origem === 'banco' ? String(corpo.formaPagamento || 'Pix').slice(0, 30) : origem === 'outro' ? 'Outro' : 'Dinheiro';
+    const turnoId = origem === 'gaveta' ? String(corpo.turnoId || '') : null;
+    if (origem === 'gaveta' && !/^[A-Za-z0-9_-]{2,80}$/.test(turnoId)) throw new ErroPedido('Nenhum caixa aberto. Abra o caixa ou escolha outra opção.');
+    const quitar = corpo.quitar === true; // pagou menos e é o valor final (desconto), não é baixa parcial
+
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
+      const lida = await fs.lerComVersao(caminhoConta);
+      if (!lida) throw new ErroPedido('Conta não encontrada.', 404);
+      const c = lida.dados;
+      const anteriores = pagamentosDaConta(c);
+      // Mesma janela tentando de novo (internet caiu, clicou duas vezes): já está registrado, não dobra.
+      if (anteriores.some(p => p.pagamentoId === pagamentoId)) {
+        return jsonResponse({ ok: true, jaRegistrado: true, status: c.status, saldoCentavos: saldoDaContaCentavos(c), pagoCentavos: pagoDaContaCentavos(c) });
+      }
+      if (c.status === 'paga') throw new ErroPedido('Esta conta já foi paga (talvez em outra tela). Atualize a lista para ver.', 409);
+      if (c.status === 'cancelada') throw new ErroPedido('Esta conta foi cancelada.', 409);
+      const saldoAntes = saldoDaContaCentavos(c);
+      if (saldoAntes <= 0) throw new ErroPedido('Esta conta já foi paga (talvez em outra tela). Atualize a lista para ver.', 409);
+      const pagamento = {
+        pagamentoId, valorCentavos: valor, pagaEm, pagoDe: origem, formaPagamento: forma,
+        pagoTurnoId: turnoId, pagoPor: ctx.uid, pagoPorNome: ctx.nome || null, em: new Date()
+      };
+      const pagamentos = [...anteriores, pagamento];
+      const pagoTotal = pagoDaContaCentavos(c) + valor;
+      const saldoDepois = Math.max(0, (Number(c.valorCentavos) || 0) - pagoTotal);
+      const quitada = saldoDepois === 0 || quitar;
+      const dadosConta = {
+        pagamentos, pagoCentavos: pagoTotal, saldoCentavos: quitada ? 0 : saldoDepois,
+        status: quitada ? 'paga' : 'aberta', atualizadoEm: new Date(),
+        // Campos de sempre (fluxo/mural antigos leem daqui): última baixa que quitou a conta
+        ...(quitada ? {
+          pagaEm, pagaValorCentavos: pagoTotal, formaPagamento: forma, pagoDe: origem, pagoTurnoId: turnoId,
+          pagoPor: ctx.uid, pagoPorNome: ctx.nome || null,
+          ...(saldoDepois > 0 ? { descontoCentavos: saldoDepois } : {})
+        } : {})
+      };
+      const escritas = [{ caminho: caminhoConta, dados: dadosConta, mascara: true, versao: lida.versao }];
+      if (origem === 'gaveta') {
+        const turnoLido = await fs.lerComVersao(`lojas/${lojaId}/turnos/${turnoId}`);
+        if (!turnoLido || turnoLido.dados.status !== 'aberto') throw new ErroPedido('Este caixa não está mais aberto. Escolha outro caixa ou outra opção.', 409);
+        const movimentos = Array.isArray(turnoLido.dados.movimentos) ? turnoLido.dados.movimentos : [];
+        // Lançamento identificável: pagamentoId é a chave de idempotência (a mesma da conta);
+        // contaPagarId liga a despesa à conta. O fluxo usa isso para não contar a mesma saída duas vezes.
+        if (!movimentos.some(m => m && m.pagamentoId === pagamentoId)) {
+          escritas.push({ caminho: `lojas/${lojaId}/turnos/${turnoId}`, mascara: true, versao: turnoLido.versao, dados: {
+            movimentos: [...movimentos, {
+              tipo: 'despesa', valorCentavos: valor, descricao: `Conta: ${c.descricao || ''}`.slice(0, 80),
+              em: new Date(), por: ctx.uid, origem: 'gaveta', contaPagarId: contaId, pagamentoId
+            }]
+          } });
+        }
+      }
+      // Tudo ou nada, só se ninguém mexeu na conta (nem no caixa) desde a leitura.
+      if (await fs.gravarJuntos(escritas)) {
+        return jsonResponse({ ok: true, status: dadosConta.status, quitada, pagoCentavos: pagoTotal, saldoCentavos: dadosConta.saldoCentavos, pagamentoId });
+      }
+      // Conflito: outra tela gravou no meio. Relê e decide de novo (paga → aviso; parcial → saldo novo).
+    }
+    throw new ErroPedido('Alguém mexeu nesta conta agora há pouco. Atualize a tela e tente de novo.', 409);
+  } catch (err) {
+    if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
+    console.error('contasPagarApi', err && err.stack || err);
+    return jsonResponse({ erro: 'Não foi possível registrar o pagamento agora. Confira a internet e tente de novo.' }, 500);
   }
 }
 
@@ -2909,20 +3191,15 @@ function parcelasPagamento(p) {
 const dinheiroAReceber = (p) => !(Array.isArray(p.pagamentos) && p.pagamentos.length) && p.formaPagamento === 'dinheiro'
   && p.pagamentoStatus !== 'aprovado' && p.status !== 'concluido';
 async function saldoGaveta(fs, lojaId, turnoId) {
-  const [tu, pedidos] = await Promise.all([fs.ler(`lojas/${lojaId}/turnos/${turnoId}`), fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'turnoId', turnoId, 2000)]);
+  // Uma resposta só (v295): o saldo em caixa é a MESMA conta do fechamento (conferirCaixaServidor), incluindo
+  // estorno de venda de caixa antigo feito neste turno e dinheiro que já veio no fundo (pedido passado de turno).
+  const [tu, pedidos, deFora] = await Promise.all([
+    fs.ler(`lojas/${lojaId}/turnos/${turnoId}`),
+    fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'turnoId', turnoId, 2000),
+    fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'estornoNoTurnoId', turnoId, 500).catch(() => [])
+  ]);
   if (!tu) return null;
-  let dinheiro = 0;
-  for (const p of pedidos) {
-    if (['aguardando_pagamento', 'agendado', 'cancelado', 'ocorrencia'].includes(p.status)) continue;
-    if (dinheiroAReceber(p)) continue; // pagar na entrega/retirada: o dinheiro ainda não chegou
-    for (const x of parcelasPagamento(p)) if (x.forma === 'dinheiro') dinheiro += x.valorCentavos;
-    if (p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado') dinheiro -= Number(p.totalCentavos) || 0;
-  }
-  const movs = Array.isArray(tu.movimentos) ? tu.movimentos : [];
-  // Despesa paga pela conta/Pix da loja não saiu da gaveta
-  const soma = (...tipos) => movs.filter(m => tipos.includes(m.tipo) && m.origem !== 'conta_pix').reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
-  return (Number(tu.fundoTrocoCentavos) || 0) + dinheiro - soma('despesa', 'sangria', 'saida_motoboy', 'troco_motoboy', 'transferencia_saida', 'pagamento_equipe')
-    + soma('suprimento', 'entrada_motoboy', 'troco_motoboy_volta', 'transferencia_entrada');
+  return conferirCaixaServidor(pedidos, deFora, tu, null).esperadoCentavos;
 }
 
 // Corrida que o motoboy tem a receber: entregou, ou foi e voltou (ocorrência: cliente ausente, recusou...),
@@ -3117,7 +3394,11 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
     cancelados: corridas.filter(c => c.cancelado).length, ocorrencias: corridas.filter(c => c.ocorrencia).length,
     // Corridas sem acerto com mais de 45 dias (fora da soma): o dono inclui no acerto ou marca como pagas por fora
     antigas: { qtd: antigasLista.length, centavos: antigasLista.reduce((a, p) => a + (p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, loja)), 0),
+      // Dinheiro de clientes dessas corridas antigas: também está na rua e some se marcar "pagas por fora"
+      dinheiroCentavos: antigasLista.reduce((a, p) => a + (p.status === 'concluido' && !pago(p) && p.formaPagamento === 'dinheiro' ? Number(p.totalCentavos) || 0 : 0), 0),
       desde: antigasLista.length ? new Date(Math.min(...antigasLista.map(quando))).toISOString() : null, ids: antigasLista.slice(0, 450).map(p => p.id) },
+    // Dinheiro na rua completo: clientes (45 dias) + troco levado + dinheiro das corridas antigas
+    dinheiroNaRuaCentavos: dinheiroRecebido + fundoTroco + antigasLista.reduce((a, p) => a + (p.status === 'concluido' && !pago(p) && p.formaPagamento === 'dinheiro' ? Number(p.totalCentavos) || 0 : 0), 0),
     receberCentavos: receber, devolverCentavos: devolver, saldoCentavos: receber - devolver,
     emRota: pedidos.filter(p => p.status === 'entrega').length, chuvaAtiva: Boolean(rep.chuvaAtiva)
   };
@@ -3898,11 +4179,15 @@ async function acertosMotoboy(request, env) {
     const turnoPdv = corpo.turnoId && /^[A-Za-z0-9]{6,40}$/.test(String(corpo.turnoId)) ? String(corpo.turnoId) : null;
     if (corpo.acao === 'fundoTroco') {
       const v = Math.round(Number(corpo.centavos) || 0);
+      // v295-B: troco do motoboy com PIN do supervisor, log e o mesmo teto do "enviar troco" (R$ 5.000 com ele).
+      // Diminuir um valor antigo acima do teto continua permitido (é devolução, não saída nova).
+      const autorizadoFundo = await exigirSupervisor(fs, lojaId, quem, papel, corpo.pin, 'mudar o troco levado pelo motoboy', { terminalId: corpo.terminalId, turnoId: corpo.turnoId });
       if (v < 0 || v > 100000000) throw new ErroPedido('Valor inválido.');
       const [t0, ent] = await Promise.all([fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`), fs.ler(`lojas/${lojaId}/entregadores/${uid}`)]);
       const t = t0 || {};
       const turnoUsado = turnoPdv || await caixaAberto(fs, lojaId);
       // Mais troco para o motoboy: sai da gaveta, então a gaveta precisa ter esse dinheiro
+      if (v > 500000 && v > (Number(t.fundoTrocoCentavos) || 0)) throw new ErroPedido('Troco com o motoboy até R$ 5.000,00. Para mais que isso, faça o acerto primeiro.', 409);
       const aMais = v - (Number(t.fundoTrocoCentavos) || 0);
       if (aMais > 0 && turnoUsado) {
         const saldo = await saldoGaveta(fs, lojaId, turnoUsado);
@@ -3922,6 +4207,8 @@ async function acertosMotoboy(request, env) {
         : { tipo: 'troco_motoboy_volta', motoboyId: uid, motoboyNome: nomeEnt, valorCentavos: -dif, descricao: `Troco devolvido por ${nomeEnt}`, por: quem }, turnoUsado) : false;
       await espelharTroco(fs, lojaId, uid, v);
       if (v > 0) await marcarPresenca(fs, lojaId, loja, uid, 'troco', quem);
+      await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: corpo.terminalId, turnoId: turnoUsado, acao: 'TROCO_MOTOBOY', autorizadoPor: autorizadoFundo,
+        detalhes: { motoboyId: uid, nome: nomeEnt, deCentavos: antes, paraCentavos: v, diferencaCentavos: dif } }).catch(() => {});
       return jsonResponse({ ok: true, noCaixa });
     }
     // Lista curta para a janela "Enviar troco ao motoboy": entregadores (com o troco que já levam) e pedidos de entrega em aberto
@@ -4208,8 +4495,8 @@ async function acertosMotoboy(request, env) {
       const agora = new Date();
       await fs.atualizarVarios(ids.map(id => ({ caminho: `lojas/${lojaId}/pedidos/${id}`, dados: { acertoId: marca, repasseMotoboyStatus: 'pago', freteEstado: 'frete_quitado', repasseQuitadoEm: agora, repasseQuitacaoId: marca, repassePagoFora: true } })));
       await gravarLogPdv(fs, lojaId, { operadorId: quem, operadorNome: nomeQuem, papel, terminalId: corpo.terminalId, turnoId: corpo.turnoId, acao: 'AJUSTE_REPASSE', autorizadoPor: autorizado,
-        detalhes: { tipo: 'corridas antigas pagas fora do app', motoboyId: uid, qtd: ids.length, centavos: ext.antigas.centavos, marca } }).catch(() => {});
-      return jsonResponse({ ok: true, qtd: ids.length });
+        detalhes: { tipo: 'corridas antigas pagas fora do app', motoboyId: uid, qtd: ids.length, centavos: ext.antigas.centavos, dinheiroClientesCentavos: ext.antigas.dinheiroCentavos || 0, marca } }).catch(() => {});
+      return jsonResponse({ ok: true, qtd: ids.length, dinheiroClientesCentavos: ext.antigas.dinheiroCentavos || 0 });
     }
     // listar: um resumo por entregador cadastrado
     const [entregadores0, acertos, equipe, contasEquipe] = await Promise.all([fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/acertos_motoboy`), fs.listar(`lojas/${lojaId}/equipe`), fs.listar(`lojas/${lojaId}/equipeConta`).catch(() => [])]);
@@ -4569,7 +4856,7 @@ async function anotarErroPinFs(fs, lojaId, uid) {
 // (lojas/{id}/autorizacoes/{autId}) com o tipo, quem pediu, o pedido e o valor. As regras do Firestore só aceitam
 // cancelar venda aceita, dar desconto, consumo interno, tirar a taxa e "Pix caiu" com uma autorização válida.
 // preco (auditoria A3): vender abaixo do preço do cardápio; 12 h como o desconto, porque a venda pode ficar na fila sem internet
-const TIPOS_AUTORIZACAO = { cancelar: 15, frete: 15, pix: 15, pagamento: 15, desconto: 12 * 60, consumo: 12 * 60, preco: 12 * 60, abertura: 30 };
+const TIPOS_AUTORIZACAO = { cancelar: 15, frete: 15, pix: 15, pagamento: 15, desconto: 12 * 60, consumo: 12 * 60, preco: 12 * 60, abertura: 30, movimento: 15 };
 async function criarAutorizacao(fs, lojaId, { tipo, uid, papel, pedidoId, valorCentavos, motivo, via }) {
   if (!TIPOS_AUTORIZACAO[tipo]) return null;
   const id = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -4661,13 +4948,13 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -4724,10 +5011,156 @@ async function precosSemAutorizacao(fs, base, avisos, pedidos, tu) {
   return semPin;
 }
 
+// Pedido ainda em andamento (v295): NÃO entra no faturamento selado nem nos canais. Se já foi pago no balcão,
+// o dinheiro/filipeta já está na gaveta/maquininha e entra só na conta física (esperado/contagem), à parte.
+// Ao passar para o próximo turno, o pedido ganha pagamentoJaContado/dinheiroJaNaGavetaCentavos: quando concluir
+// no turno seguinte, o faturamento entra lá (1ª vez) sem somar o dinheiro de novo (ele já veio no fundo de troco).
+const STATUS_EM_ANDAMENTO = ['novo', 'preparo', 'pronto', 'entrega'];
+const jaContadoDe = (p) => {
+  const j = (p && p.pagamentoJaContado && typeof p.pagamentoJaContado === 'object') ? p.pagamentoJaContado : {};
+  return { dinheiro: Math.max(0, Math.round(Number(j.dinheiro) || Number(p && p.dinheiroJaNaGavetaCentavos) || 0)),
+    cartao: Math.max(0, Math.round(Number(j.cartao) || 0)), pix: Math.max(0, Math.round(Number(j.pix) || 0)) };
+};
+// Dia em que a venda se concluiu (para a venda sem turno cair no dia certo, mesmo criada em outro dia)
+const msConclusao = (p) => msDe(p && (p.entregueEm || p.concluidoEm || p.criadoEm));
+// Venda concluída sem turno (caixa fechado na hora): rede do servidor (v295). Entra em Dinheiro/fluxo/fechar o dia
+// pelo dia da conclusão, sem gravar nada: se depois for adotada por um turno e selada, sai daqui e entra no
+// fechamento (nunca conta duas vezes, porque aqui só entra quem continua sem turnoId).
+function resumoVendasSemTurno(pedidos) {
+  const lista = (Array.isArray(pedidos) ? pedidos : []).filter(p => p && p.status === 'concluido' && !p.turnoId);
+  const canais = { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 }, apps: {} };
+  let total = 0, consumo = 0, taxa = 0, vale = 0;
+  for (const p of lista) {
+    total += Number(p.totalCentavos) || 0;
+    if (Number(p.taxaServicoCentavos) > 0) taxa += Number(p.taxaServicoCentavos);
+    const online = p.pagamentoStatus === 'aprovado' && (p.formaPagamento === 'pix' || FORMAS_CARTAO_SRV.has(p.formaPagamento));
+    for (const parte of partesPagamentoSrv(p)) {
+      if (parte.forma === 'app') { const app = textoLimpo((p.plataforma && p.plataforma.nome) || 'App de entrega', 30) || 'App de entrega'; canais.apps[app] = (canais.apps[app] || 0) + parte.valorCentavos; continue; }
+      if (parte.forma === 'consumo') { consumo += parte.valorCentavos; continue; }
+      if (parte.forma === 'vale') { vale += parte.valorCentavos; continue; }
+      const cartao = FORMAS_CARTAO_SRV.has(parte.forma);
+      if (online && parte.forma === 'pix') canais.online.pix += parte.valorCentavos;
+      else if (online && cartao) canais.online.cartao += parte.valorCentavos;
+      else if (parte.forma === 'dinheiro') canais.presencial.dinheiro += parte.valorCentavos;
+      else if (cartao) canais.presencial.cartao += parte.valorCentavos;
+      else if (parte.forma === 'pix') canais.presencial.pix += parte.valorCentavos;
+      else canais.presencial.outros += parte.valorCentavos;
+    }
+  }
+  return { pedidos: lista.length, faturamentoCentavos: total - consumo - taxa - vale, canais, lista };
+}
+// Fechamento reaberto para recontar (v295): enquanto não houver versão nova selada do mesmo turno, o valor
+// antigo continua nos relatórios (marcado reaberto) — as vendas não somem no meio da recontagem.
+function fechamentosValidos(lista) {
+  const chaveTurno = (f) => f.turnoId || String(f.id || '').replace(/_v\d+$/, '');
+  const selados = new Set((lista || []).filter(f => f && f.status !== 'reaberto').map(chaveTurno));
+  return (lista || []).filter(f => f && (f.status !== 'reaberto' || !selados.has(chaveTurno(f))));
+}
+
+// Ao passar um pedido em andamento para outro turno/caixa: marca o que já foi pago e contado neste turno,
+// para o próximo não somar dinheiro/cartão/Pix duas vezes (o faturamento entra lá quando concluir).
+function jaContadoAoPassar(p) {
+  const anterior = jaContadoDe(p);
+  const ja = { ...anterior };
+  const online = p.pagamentoStatus === 'aprovado' && (p.formaPagamento === 'pix' || FORMAS_CARTAO_SRV.has(p.formaPagamento));
+  const dinheiroComMotoboy = p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado';
+  const aReceber = !(Array.isArray(p.pagamentos) && p.pagamentos.length) && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado';
+  for (const parte of partesPagamentoSrv(p)) {
+    if (parte.forma === 'dinheiro' && !aReceber && !dinheiroComMotoboy) ja.dinheiro += parte.valorCentavos;
+    else if (!online && FORMAS_CARTAO_SRV.has(parte.forma)) ja.cartao += parte.valorCentavos;
+    else if (!online && parte.forma === 'pix') ja.pix += parte.valorCentavos;
+  }
+  return ja;
+}
+
+// ---------- v295-B: fila única "a devolver", venda do balcão conferida e movimento autorizado ----------
+// Saldo a devolver NUNCA some por data: fica até zerar. Devolução parcial acumula no resumo
+// (devolucaoPix/devolucaoCartao/devolucaoFrete/devolucaoEstorno/devolucaoPixDivergente:
+//  { valorCentavos: total já devolvido, historico: [{valorCentavos, em, por, porNome, obs}] }).
+const CAMPO_DEVOLUCAO = { pix_cancelado: 'devolucaoPix', cartao_cancelado: 'devolucaoCartao', frete_retirada: 'devolucaoFrete',
+  estorno_manual: 'devolucaoEstorno', pix_divergente: 'devolucaoPixDivergente' };
+const totalDevolvido = (resumo) => Math.max(0, Math.round(Number(resumo && resumo.valorCentavos) || 0));
+function devolucoesDoPedido(p) {
+  const n = (v) => Math.round(Number(v) || 0);
+  const out = [];
+  const add = (tipo, devidoCentavos, rotulo) => {
+    const devido = Math.max(0, n(devidoCentavos));
+    if (!devido) return;
+    const devolvido = Math.min(devido, totalDevolvido(p[CAMPO_DEVOLUCAO[tipo]]));
+    out.push({ tipo, rotulo, devidoCentavos: devido, devolvidoCentavos: devolvido, saldoCentavos: devido - devolvido });
+  };
+  const ipPago = p.pagamentoOnline === 'infinitepay' && p.pagamentoStatus === 'aprovado';
+  if (p.status === 'cancelado' && p.pagamentoOnline === 'cartao' && p.pagamentoStatus === 'aprovado') add('cartao_cancelado', n(p.totalCentavos), 'Cartão online de pedido cancelado');
+  else if (p.status === 'cancelado' && ((p.formaPagamento === 'pix' && p.pagamentoStatus === 'aprovado') || ipPago)) add('pix_cancelado', n(p.valorPagoCentavos) || n(p.totalCentavos), ipPago ? 'InfinitePay de pedido cancelado' : 'Pix de pedido cancelado');
+  // Estorno no PDV/painel pago por Pix manual ou cartão (maquininha): o dinheiro não volta sozinho.
+  // Dinheiro vivo sai da gaveta no estorno e vale/consumo não são devolução em dinheiro: fora da fila.
+  else if (p.status === 'cancelado' && p.estornado) {
+    const partes = partesPagamentoSrv(p).filter(x => x.forma === 'pix' || FORMAS_CARTAO_SRV.has(x.forma));
+    add('estorno_manual', partes.reduce((a, x) => a + n(x.valorCentavos), 0), 'Estorno pago por Pix/cartão');
+  }
+  if (n(p.freteDevolverCentavos) > 0) add('frete_retirada', n(p.freteDevolverCentavos), 'Taxa de entrega (virou retirada)');
+  const dv = p.pixDivergente;
+  if (dv && !p.pixDivergenteResolvido && p.status === 'aguardando_pagamento') {
+    const pago = n(dv.pagoCentavos), esperado = n(dv.esperadoCentavos) || n(p.totalCentavos);
+    if (pago > esperado) add('pix_divergente', pago - esperado, 'Pix pago a mais');
+    else if (pago > 0 && pago < esperado) out.push({ tipo: 'pix_divergente_menor', rotulo: 'Pix pago a menos', devidoCentavos: esperado - pago,
+      devolvidoCentavos: 0, saldoCentavos: esperado - pago, pagoCentavos: pago, esperadoCentavos: esperado });
+  }
+  return out;
+}
+// Movimento da gaveta autorizado: gravado pelo servidor com PIN/dono (autorizadoPor) ou com o id da autorização.
+// Lançamento direto antigo (sem isso) continua valendo na conta, mas aparece marcado para o dono.
+const movimentoAutorizado = (m) => Boolean(m && (m.autorizadoPor === 'dono' || m.autorizadoPor === 'pin' || m.autorizacaoId));
+const LIMITE_MOVIMENTO_ALTO_CENTAVOS = 20000; // R$ 200: sangria/despesa a partir daqui aparece no mural do dono
+// Conferência da venda do balcão/telefone: itens × cardápio, soma × total, pagamentos × total.
+// Produto fora do cardápio ou com preço livre (R$ 0: avulso/recarga) não bloqueia: volta em naoConferido.
+function conferirVendaBalcao(p, cardapio) {
+  const divergencias = [], naoConferido = [];
+  if (!p || p.canal === 'vitrine' || p.plataforma || (p.mesa && p.mesa.parte)) return { ok: true, divergencias, naoConferido };
+  const n = (v) => Math.round(Number(v) || 0);
+  const itens = Array.isArray(p.itens) ? p.itens : [];
+  const prods = new Map((cardapio && Array.isArray(cardapio.produtos) ? cardapio.produtos : []).filter(x => x && x.id).map(x => [x.id, x]));
+  for (const i of itens) {
+    if (!i || i.cortesia) continue;
+    const prod = prods.get(i.produtoId);
+    const u = n(i.unitarioCentavos);
+    if (!prod || !(n(prod.precoCentavos) > 0)) { naoConferido.push({ item: String(i.nome || 'item').slice(0, 60), cobradoCentavos: u, motivo: prod ? 'preço livre no cardápio' : 'fora do cardápio (avulso/recarga)' }); continue; }
+    const minimos = [n(prod.precoCentavos)];
+    if (n(prod.precoAtacadoCentavos) > 0) minimos.push(n(prod.precoAtacadoCentavos));
+    if (prod.oferta && Number.isInteger(Number(prod.oferta.precoCentavos))) minimos.push(n(prod.oferta.precoCentavos));
+    const min = Math.min(...minimos);
+    let max = Math.max(...minimos);
+    for (const g of Array.isArray(prod.grupos) ? prod.grupos : []) {
+      const precos = (Array.isArray(g.opcoes) ? g.opcoes : []).map(o => Math.max(0, n(o && o.precoCentavos))).sort((a, b) => b - a);
+      max += precos.slice(0, Math.max(1, n(g.maximo) || 1)).reduce((a, x) => a + x, 0);
+    }
+    if (u < min) divergencias.push({ tipo: 'preco_abaixo', item: String(i.nome || '').slice(0, 60), cobradoCentavos: u, cardapioCentavos: min, comPin: Boolean(p.autorizacaoPrecoId) });
+    else if (u > max) divergencias.push({ tipo: 'preco_acima', item: String(i.nome || '').slice(0, 60), cobradoCentavos: u, cardapioCentavos: max });
+  }
+  if (itens.length && p.subtotalCentavos != null) {
+    const soma = itens.reduce((a, i) => a + n(i && i.unitarioCentavos) * (Number(i && i.quantidade) || 0), 0);
+    if (soma !== n(p.subtotalCentavos)) divergencias.push({ tipo: 'subtotal', itensCentavos: soma, subtotalCentavos: n(p.subtotalCentavos) });
+    const esperado = n(p.subtotalCentavos) - n(p.descontoCentavos) - n(p.descontoCupomCentavos) - n(p.descontoFidelidadeCentavos) - n(p.cashbackUsadoCentavos)
+      + n(p.acrescimoCentavos) + n(p.freteCentavos) + n(p.taxaServicoCentavos);
+    if (esperado !== n(p.totalCentavos)) divergencias.push({ tipo: 'total', esperadoCentavos: esperado, totalCentavos: n(p.totalCentavos) });
+  }
+  if (Array.isArray(p.pagamentos) && p.pagamentos.length) {
+    const somaPag = p.pagamentos.reduce((a, x) => a + n(x && x.valorCentavos), 0);
+    if (somaPag !== n(p.totalCentavos)) divergencias.push({ tipo: 'pagamentos', pagamentosCentavos: somaPag, totalCentavos: n(p.totalCentavos) });
+  }
+  const graves = divergencias.filter(d => d.tipo !== 'preco_abaixo' || !d.comPin);
+  return { ok: !graves.length, divergencias, naoConferido: naoConferido.slice(0, 10) };
+}
+
 function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
   const pagoOnline = (p) => p.pagamentoStatus === 'aprovado' && (p.formaPagamento === 'pix' || FORMAS_CARTAO_SRV.has(p.formaPagamento));
-  const c = { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 }, apps: 0 };
+  const c = { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 }, apps: {} };
   let total = 0, quantidade = 0, consumo = 0, taxa = 0, vale = 0, estornosDinheiro = 0, estornos = 0, descontos = 0, foraCentavos = 0, foraDinheiro = 0;
+  let cancelados = 0, ocorrencias = 0, entregas = 0, retiradas = 0, pedidosSite = 0, pedidosBalcao = 0;
+  const emAndamento = [];
+  const contagemExtra = { cartao: 0, pix: 0 }; // filipeta/Pix de pedido em andamento já pago no balcão
+  const jaContadoConcluidos = { cartao: 0, pix: 0 };
+  const produtos = new Map();
   const avisos = [];
   const precoMinimo = new Map();
   for (const prod of (cardapio && Array.isArray(cardapio.produtos) ? cardapio.produtos : [])) {
@@ -4741,22 +5174,43 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
   for (const p of pedidos) {
     if (['aguardando_pagamento', 'agendado'].includes(p.status)) continue;
     if (p.status === 'cancelado') {
-      // Estorno feito em outro caixa (o deste já estava selado): o dinheiro saiu de lá, não daqui
-      if (p.estornado && !p.motoboyId && !p.estornoNoTurnoId) {
+      cancelados++;
+      const ja = jaContadoDe(p).dinheiro;
+      if (ja > 0 && !p.motoboyId) { estornos += ja; estornosDinheiro += ja; } // dinheiro já estava na gaveta (veio no fundo) e voltou ao cliente
+      else if (p.estornado && !p.motoboyId && !p.estornoNoTurnoId) {
         estornos += Number(p.totalCentavos) || 0;
         for (const parte of partesPagamentoSrv(p)) if (parte.forma === 'dinheiro') estornosDinheiro += parte.valorCentavos;
       }
       continue;
     }
-    if (p.status === 'ocorrencia') continue;
+    if (p.status === 'ocorrencia') { ocorrencias++; continue; }
+    if (STATUS_EM_ANDAMENTO.includes(p.status)) {
+      emAndamento.push({ numero: nomeDe(p), status: p.status, valorCentavos: Number(p.totalCentavos) || 0 });
+      // Pago no balcão (lista de pagamentos) ou Pix/cartão presencial já recebido: a filipeta existe neste turno
+      if (!pagoOnline(p)) for (const parte of partesPagamentoSrv(p)) {
+        if (FORMAS_CARTAO_SRV.has(parte.forma)) contagemExtra.cartao += parte.valorCentavos;
+        else if (parte.forma === 'pix') contagemExtra.pix += parte.valorCentavos;
+      }
+      continue; // fora do faturamento e dos canais selados
+    }
+    if (p.status !== 'concluido') continue;
+    const ja = jaContadoDe(p);
+    jaContadoConcluidos.cartao += ja.cartao; jaContadoConcluidos.pix += ja.pix;
     const partes = partesPagamentoSrv(p);
     if (!(p.mesa && p.mesa.parte) && !(partes.length && partes.every(x => x.forma === 'consumo'))) quantidade++;
     total += Number(p.totalCentavos) || 0;
     if (Number(p.taxaServicoCentavos) > 0) taxa += Number(p.taxaServicoCentavos);
     if (Number(p.descontoCentavos) > 0) descontos += Number(p.descontoCentavos);
+    if (p.canal === 'vitrine') pedidosSite++; else pedidosBalcao++;
+    if (p.tipoEntrega === 'retirada') retiradas++; else entregas++;
+    for (const i of Array.isArray(p.itens) ? p.itens : []) {
+      const nome = String((i && i.nome) || 'Item').slice(0, 60), q = Number(i && i.quantidade) || 1;
+      const x = produtos.get(nome) || { nome, qtd: 0, valorCentavos: 0 };
+      x.qtd += q; x.valorCentavos += (Number(i && i.unitarioCentavos) || 0) * q; produtos.set(nome, x);
+    }
     const online = pagoOnline(p);
     for (const parte of partes) {
-      if (parte.forma === 'app') { c.apps += parte.valorCentavos; continue; }
+      if (parte.forma === 'app') { const app = textoLimpo((p.plataforma && p.plataforma.nome) || 'App de entrega', 30) || 'App de entrega'; c.apps[app] = (c.apps[app] || 0) + parte.valorCentavos; continue; }
       if (parte.forma === 'consumo') { consumo += parte.valorCentavos; continue; }
       if (parte.forma === 'vale') { vale += parte.valorCentavos; continue; }
       const cartao = FORMAS_CARTAO_SRV.has(parte.forma);
@@ -4767,7 +5221,6 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
       else if (parte.forma === 'pix') c.presencial.pix += parte.valorCentavos;
       else c.presencial.outros += parte.valorCentavos;
     }
-    // Venda do caixa: item por menos que o menor preço do cardápio (preço normal, atacado ou oferta)
     if (p.canal !== 'vitrine' && !p.plataforma && precoMinimo.size) {
       for (const i of Array.isArray(p.itens) ? p.itens : []) {
         const min = precoMinimo.get(i && i.produtoId);
@@ -4776,19 +5229,25 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
         if (u < min && avisos.length < 30) avisos.push({ tipo: 'preco', pedido: nomeDe(p), pedidoId: String(p.id || ''), item: String(i.nome || '').slice(0, 60), cobradoCentavos: u, cardapioCentavos: min, autorizacaoId: typeof p.autorizacaoPrecoId === 'string' ? p.autorizacaoPrecoId : null });
       }
     }
-    // Soma dos itens que não bate com o total (subtotal - desconto + acréscimo + frete + 10%)
     if (Array.isArray(p.itens) && p.itens.length && p.subtotalCentavos != null) {
-      const soma = p.itens.reduce((a, i) => a + (Number(i && i.unitarioCentavos) || 0) * (Number(i && i.quantidade) || 0), 0);
-      if (soma !== Number(p.subtotalCentavos) && avisos.length < 30 && !(p.mesa && p.mesa.parte)) avisos.push({ tipo: 'subtotal', pedido: nomeDe(p), itensCentavos: soma, subtotalCentavos: Number(p.subtotalCentavos) || 0 });
+      const somaItens = p.itens.reduce((a, i) => a + (Number(i && i.unitarioCentavos) || 0) * (Number(i && i.quantidade) || 0), 0);
+      if (somaItens !== Number(p.subtotalCentavos) && avisos.length < 30 && !(p.mesa && p.mesa.parte)) avisos.push({ tipo: 'subtotal', pedido: nomeDe(p), itensCentavos: somaItens, subtotalCentavos: Number(p.subtotalCentavos) || 0 });
+    }
+    // v295-B: total/pagamentos/preço inventado também viram aviso do fechamento (preço abaixo e subtotal já estão acima)
+    if (p.canal !== 'vitrine' && !p.plataforma && !(p.mesa && p.mesa.parte)) {
+      for (const d of conferirVendaBalcao(p, cardapio).divergencias) {
+        if (['preco_abaixo', 'subtotal'].includes(d.tipo) || avisos.length >= 30) continue;
+        avisos.push({ tipo: 'venda', pedido: nomeDe(p), pedidoId: String(p.id || ''), divergencia: d.tipo, item: d.item || null,
+          cobradoCentavos: d.cobradoCentavos ?? d.pagamentosCentavos ?? d.totalCentavos ?? 0,
+          cardapioCentavos: d.cardapioCentavos ?? d.esperadoCentavos ?? d.totalCentavos ?? 0 });
+      }
     }
   }
-  // Estornos de vendas de caixas já selados, feitos neste caixa: o dinheiro saiu desta gaveta
-  for (const p of estornosDeFora) {
+  for (const p of estornosDeFora || []) {
     if (p.status !== 'cancelado' || !p.estornado || p.motoboyId) continue;
     foraCentavos += Number(p.totalCentavos) || 0;
     for (const parte of partesPagamentoSrv(p)) if (parte.forma === 'dinheiro') foraDinheiro += parte.valorCentavos;
   }
-  // A venda cancelada no próprio caixa já não conta; o estorno de venda de um caixa selado sai deste caixa
   const faturamento = total - consumo - taxa - vale - foraCentavos;
   const movs = Array.isArray(tu && tu.movimentos) ? tu.movimentos : [];
   const valor = (m) => Number(m && m.valorCentavos) || 0;
@@ -4796,17 +5255,32 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
   const dinheiroComMotoboy = (p) => p.motoboyId && p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && !['cancelado', 'ocorrencia'].includes(p.status);
   const aReceber = (p) => !(Array.isArray(p.pagamentos) && p.pagamentos.length) && p.formaPagamento === 'dinheiro'
     && p.pagamentoStatus !== 'aprovado' && !['concluido', 'cancelado', 'ocorrencia', 'aguardando_pagamento', 'agendado'].includes(p.status);
-  const validos = pedidos.filter(p => !['aguardando_pagamento', 'agendado', 'cancelado', 'ocorrencia'].includes(p.status));
+  const validos = pedidos.filter(p => p.status === 'concluido' || STATUS_EM_ANDAMENTO.includes(p.status));
   const dinheiroVendas = validos.reduce((a, p) => a + partesPagamentoSrv(p).filter(x => x.forma === 'dinheiro').reduce((b, x) => b + x.valorCentavos, 0), 0);
+  const jaNaGaveta = validos.reduce((a, p) => a + jaContadoDe(p).dinheiro, 0)
+    + pedidos.filter(p => p.status === 'cancelado' && !p.motoboyId).reduce((a, p) => a + jaContadoDe(p).dinheiro, 0);
   const dinheiroBalcao = dinheiroVendas - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0)
-    - pedidos.filter(p => aReceber(p) && !dinheiroComMotoboy(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - foraDinheiro;
+    - pedidos.filter(p => aReceber(p) && !dinheiroComMotoboy(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - foraDinheiro - jaNaGaveta;
   const despesasGaveta = movs.filter(m => m && m.tipo === 'despesa' && m.origem !== 'conta_pix').reduce((a, m) => a + valor(m), 0);
   const trocoTransito = movs.filter(m => m && m.tipo === 'troco_motoboy' && m.status === 'em_transito').reduce((a, m) => a + valor(m), 0);
   const esperado = (Number(tu && tu.fundoTrocoCentavos) || 0) + dinheiroBalcao - despesasGaveta - soma('sangria') + soma('suprimento')
     + soma('entrada_motoboy') + soma('troco_motoboy_volta') - (soma('saida_motoboy') + soma('troco_motoboy') - trocoTransito) - trocoTransito
     + soma('transferencia_entrada') - soma('transferencia_saida') - soma('pagamento_equipe');
   return { faturamentoCentavos: faturamento, quantidade, canais: c, esperadoCentavos: esperado, estornosCentavos: estornos,
-    estornosDinheiroCentavos: estornosDinheiro, estornosDeOutroCaixaCentavos: foraCentavos, estornosDeOutroCaixaDinheiroCentavos: foraDinheiro, descontosCentavos: descontos, consumoInternoCentavos: consumo, pedidosLidos: pedidos.length, avisos };
+    estornosDinheiroCentavos: estornosDinheiro, estornosDeOutroCaixaCentavos: foraCentavos, estornosDeOutroCaixaDinheiroCentavos: foraDinheiro,
+    descontosCentavos: descontos, consumoInternoCentavos: consumo, taxaServicoCentavos: taxa, valeTrocaCentavos: vale,
+    cancelados, ocorrencias, entregas, retiradas, pedidosSite, pedidosBalcao,
+    ticketMedioCentavos: quantidade ? Math.round(faturamento / quantidade) : 0,
+    topProdutos: [...produtos.values()].sort((a, b) => b.qtd - a.qtd).slice(0, 15),
+    despesasCentavos: soma('despesa'), despesasContaCentavos: movs.filter(m => m && m.tipo === 'despesa' && m.origem === 'conta_pix').reduce((a, m) => a + valor(m), 0),
+    sangriasCentavos: soma('sangria'), suprimentosCentavos: soma('suprimento'), pagamentosEquipeCentavos: soma('pagamento_equipe'),
+    trocoTransitoCentavos: trocoTransito, dinheiroBalcaoCentavos: dinheiroBalcao, dinheiroJaNaGavetaCentavos: jaNaGaveta,
+    dinheiroPendenteMotoboyCentavos: pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0),
+    emAndamento: { pedidos: emAndamento.length, totalCentavos: emAndamento.reduce((a, x) => a + x.valorCentavos, 0), lista: emAndamento.slice(0, 50) },
+    // Contagem às cegas de cartão/Pix: concluídos + em andamento já pago no balcão − o que já foi contado no turno anterior
+    contagemCartaoEsperadoCentavos: c.presencial.cartao + contagemExtra.cartao - jaContadoConcluidos.cartao,
+    contagemPixEsperadoCentavos: c.presencial.pix + contagemExtra.pix - jaContadoConcluidos.pix,
+    pedidosLidos: pedidos.length, avisos };
 }
 // Compara o que o app mandou com a conta do servidor (diferença de mais de R$ 0,00 em algum total)
 function diferencasFechamento(s, srv) {
@@ -5172,7 +5646,7 @@ async function muralApi(request, env) {
     const inicio = instanteNoFuso(fuso, hoje, 0);
     const pegar = (p) => p.catch((e) => { console.error('mural', e && e.message); return []; });
     const ms = (v) => (v ? new Date(v).getTime() || null : null);
-    const [motoboys, acertos, abertos, fechados, presencas, mesas, terminais, equipe, contas] = await Promise.all([
+    const [motoboys, acertos, abertos, fechados, presencas, mesas, terminais, equipe, contas, turnosHoje, pedidosHoje, fechadosOntem, logsHoje] = await Promise.all([
       pegar(fs.listar(`${base}/turnosMotoboy`)),
       pegar(fs.consultarEntre(base, 'acertos_motoboy', 'confirmadoEm', new Date(inicio), new Date(Date.now() + 60000), 200)),
       pegar(fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30)),
@@ -5181,7 +5655,11 @@ async function muralApi(request, env) {
       loja && loja.salao && loja.salao.ativo ? pegar(fs.consultarIgual(base, 'mesas', 'status', 'aberta', 200)) : Promise.resolve([]),
       pegar(fs.listar(`${base}/terminais`)),
       pegar(fs.listar(`${base}/equipe`)),
-      ehDono && temPro(loja) ? pegar(fs.consultarIgual(base, 'contas_pagar', 'status', 'aberta', 300)) : Promise.resolve([])
+      ehDono && temPro(loja) ? pegar(fs.consultarIgual(base, 'contas_pagar', 'status', 'aberta', 300)) : Promise.resolve([]),
+      pegar(fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(inicio - 86400000), new Date(Date.now() + 60000), 100)),
+      pegar(fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(inicio), new Date(Date.now() + 60000), 2000)),
+      pegar(fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', inicio - 86400000, inicio, 100)),
+      pegar(fs.consultarEntre(base, 'auditoria', 'criadoEm', new Date(inicio), new Date(Date.now() + 60000), 1000))
     ]);
     const nomeTerminal = (id) => { const t = terminais.find(x => x.id === id); return (t && t.nome) || (id ? `Caixa ${String(id).replace(/^CX/, '').padStart(2, '0')}` : 'Caixa da loja'); };
     const papelDe = new Map(equipe.map(e => [e.id, e.papel || 'balcao']));
@@ -5213,7 +5691,7 @@ async function muralApi(request, env) {
       const partes = [`${textoLimpo(nomeTerminal(f.terminalId), 40)} fechado${quem ? ` por ${textoLimpo(String(quem).split(/\s+/)[0], 30)}` : ''}`];
       if (f.semContagem) partes.push('sem contagem');
       else partes.push(dif === 0 ? 'gaveta bateu' : `${dif < 0 ? 'faltou' : 'sobrou'} ${(Math.abs(dif) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`);
-      if (f.divergente) partes.push('conferência do servidor não bateu');
+      if (f.divergente) partes.push(`conta do aparelho não bateu com o servidor · vale o servidor: ${brlDia(f.faturamentoCentavos)} de vendas`);
       add({ tipo: 'caixaFechado', nivel: dif !== 0 || f.divergente ? 'atencao' : 'ok', icone: '🔒', emMs: Number(f.fechadoEmMs) || null, abrir: 'fechamento', fechamentoId: f.id, texto: partes.join(' · ') });
     }
 
@@ -5235,6 +5713,69 @@ async function muralApi(request, env) {
       const quando = v < hoje ? `venceu ${v.slice(8, 10)}/${v.slice(5, 7)}` : v === hoje ? 'vence hoje' : 'vence amanhã';
       add({ tipo: 'conta', nivel: v <= hoje ? 'atencao' : 'info', icone: '🧾', emMs: null, abrir: 'contas', vencimento: v,
         texto: `${textoLimpo(c.descricao || 'Conta', 60)} · ${((Number(c.valorCentavos) || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} · ${quando}` });
+    }
+
+    // 🛡️ Antifraude (v295-B): sangria/despesa do dia (alta ou sem PIN em destaque), cancelamento, desconto,
+    // PIN errado repetido e quebra de ontem. Agrupado para não virar spam; detalhe fica nas Exceções.
+    {
+      const movsHoje = [];
+      for (const t of turnosHoje) {
+        if (String(t.id).startsWith('bastao_')) continue;
+        for (const m of Array.isArray(t.movimentos) ? t.movimentos : []) {
+          if (!m || !['sangria', 'despesa', 'suprimento'].includes(m.tipo)) continue;
+          const em = ms(m.em);
+          if (!em || em < inicio) continue;
+          movsHoje.push({ ...m, emMs: em, terminalId: t.terminalId || null,
+            quemNome: textoLimpo(m.porNome || nomeDe.get(m.por) || '', 40) || null });
+        }
+      }
+      movsHoje.sort((a, b) => b.emMs - a.emMs);
+      const saidas = movsHoje.filter(m => m.tipo !== 'suprimento');
+      if (saidas.length) {
+        const somaTipo = (tipo) => saidas.filter(m => m.tipo === tipo).reduce((a, m) => a + (Number(m.valorCentavos) || 0), 0);
+        const qtdTipo = (tipo) => saidas.filter(m => m.tipo === tipo).length;
+        const nomes = [...new Set(saidas.map(m => m.quemNome).filter(Boolean))].slice(0, 3).join(', ');
+        const partes = [qtdTipo('sangria') ? `${qtdTipo('sangria')} sangria(s) ${brlDia(somaTipo('sangria'))}` : '',
+          qtdTipo('despesa') ? `${qtdTipo('despesa')} despesa(s) ${brlDia(somaTipo('despesa'))}` : ''].filter(Boolean);
+        add({ tipo: 'sangriasDia', nivel: 'info', icone: '💸', emMs: saidas[0].emMs, abrir: 'excecoes',
+          texto: `Hoje no caixa: ${partes.join(' · ')}${nomes ? ` · lançou: ${nomes}` : ''}` });
+      }
+      let destaques = 0;
+      for (const m of movsHoje) {
+        const valor = Number(m.valorCentavos) || 0;
+        const semAut = !movimentoAutorizado(m) && !m.reforcoVenda;
+        if (!(valor >= LIMITE_MOVIMENTO_ALTO_CENTAVOS || (semAut && m.tipo !== 'suprimento'))) continue;
+        if (++destaques > 6) break;
+        add({ tipo: 'movimentoAlto', nivel: 'atencao', icone: '⚠️', emMs: m.emMs, abrir: 'excecoes',
+          texto: `${m.tipo === 'sangria' ? 'Sangria' : m.tipo === 'despesa' ? 'Despesa' : 'Suprimento'} de ${brlDia(valor)}${m.quemNome ? ` por ${m.quemNome.split(/\s+/)[0]}` : ''}${textoLimpo(m.descricao, 60) ? ` · ${textoLimpo(m.descricao, 60)}` : ''}${semAut ? ' · sem PIN registrado' : ''}` });
+      }
+      const cancelados = pedidosHoje.filter(p => p.status === 'cancelado');
+      if (cancelados.length) add({ tipo: 'cancelamentosDia', nivel: 'atencao', icone: '❌', emMs: Math.max(...cancelados.map(p => ms(p.canceladoEm) || ms(p.criadoEm) || 0)) || null, abrir: 'excecoes',
+        texto: `${cancelados.length} cancelamento(s) hoje · ${brlDia(cancelados.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0))}` });
+      const comDesconto = pedidosHoje.filter(p => Number(p.descontoCentavos) > 0 && p.status !== 'cancelado');
+      if (comDesconto.length) {
+        const semPin = comDesconto.filter(p => !p.autorizacaoDescontoId).length;
+        add({ tipo: 'descontosDia', nivel: semPin ? 'atencao' : 'info', icone: '🏷', emMs: Math.max(...comDesconto.map(p => ms(p.criadoEm) || 0)) || null, abrir: 'excecoes',
+          texto: `${comDesconto.length} desconto(s) hoje · −${brlDia(comDesconto.reduce((a, p) => a + (Number(p.descontoCentavos) || 0), 0))}${semPin ? ` · ${semPin} sem PIN registrado` : ''}` });
+      }
+      const pinErradoPor = new Map();
+      for (const l of logsHoje) {
+        if ((l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false) {
+          const chave = l.operadorId || l.operadorNome || '?';
+          const atual = pinErradoPor.get(chave) || { qtd: 0, nome: textoLimpo(l.operadorNome || nomeDe.get(l.operadorId) || '', 40), emMs: 0 };
+          atual.qtd++; atual.emMs = Math.max(atual.emMs, ms(l.criadoEm) || 0);
+          pinErradoPor.set(chave, atual);
+        }
+      }
+      for (const x of pinErradoPor.values()) if (x.qtd >= 3) add({ tipo: 'pinErradoRepetido', nivel: 'atencao', icone: '🔐', emMs: x.emMs || null, abrir: 'excecoes',
+        texto: `PIN do supervisor errado ${x.qtd}x hoje${x.nome ? ` · ${x.nome.split(/\s+/)[0]}` : ''}` });
+      for (const f of fechadosOntem) {
+        if (f.status === 'reaberto') continue;
+        const dif = Number(f.diferencaCentavos) || 0;
+        if (!dif) continue;
+        add({ tipo: 'quebraOntem', nivel: 'atencao', icone: '🧾', emMs: Number(f.fechadoEmMs) || null, abrir: 'excecoes',
+          texto: `Ontem o ${textoLimpo(nomeTerminal(f.terminalId), 40)} fechou com ${dif < 0 ? 'falta' : 'sobra'} de ${brlDia(Math.abs(dif))}` });
+      }
     }
 
     const peso = { atencao: 0, info: 1, ok: 2 };
@@ -5264,11 +5805,11 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
   let soDono = 0;
   const add = (l) => { if (n(l.valorCentavos) > 0) linhas.push({ ...l, valorCentavos: n(l.valorCentavos) }); };
   const meioMov = (m) => (m.pagoComo === 'pix' || m.origem === 'conta_pix' ? 'pix' : 'dinheiro');
-  // Vendas e sobra/falta (só fechamentos selados; reaberto não conta)
-  const fechs = fechamentos.filter(f => f.status !== 'reaberto' && diaDe(n(f.abertoEmMs) || n(f.fechadoEmMs)) === dia);
-  // Sobra/falta é do dia em que o caixa FECHOU (v293): turno aberto dia 20 e fechado dia 25 com sobra de
-  // R$ 10 não aparecia em nenhum dia do fluxo. As vendas continuam no dia da abertura (regra dos relatórios).
-  const fechsSobra = fechamentos.filter(f => f.status !== 'reaberto' && n(f.diferencaCentavos) && diaDe(n(f.fechadoEmMs)) === dia && !fechs.includes(f));
+  // Vendas no dia em que o caixa ABRIU; sobra/falta SÓ no dia em que ele FECHOU (v295: antes a sobra de um
+  // turno aberto num dia e fechado em outro aparecia nos dois dias). Reaberto sem versão nova continua contando.
+  const validos = fechamentosValidos(fechamentos);
+  const fechs = validos.filter(f => diaDe(n(f.abertoEmMs) || n(f.fechadoEmMs)) === dia);
+  const fechsSobra = validos.filter(f => n(f.diferencaCentavos) && diaDe(n(f.fechadoEmMs)) === dia && !fechs.includes(f));
   for (const f of [...fechs, ...fechsSobra]) {
     const cx = `${nomeCx(f)}${f.numeroTurno ? ` (turno ${f.numeroTurno})` : ''}`;
     const base = { emMs: n(f.fechadoEmMs), caixa: cx, quem: textoLimpo(f.fechadoPorNome || f.fechou || '', 40) || null, origemTipo: 'fechamento', origemId: f.id || null };
@@ -5279,7 +5820,7 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
     if (!soSobra) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas em dinheiro · ${cx}`, meio: 'dinheiro', valorCentavos: n(pr.dinheiro) });
     if (!soSobra && cn.apps && typeof cn.apps === 'object') for (const [app, v] of Object.entries(cn.apps)) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas pelo ${textoLimpo(app, 30) || 'app'} · ${cx}`, meio: 'app', valorCentavos: v });
     if (!soSobra) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Outras formas · ${cx}`, meio: 'outro', valorCentavos: n(pr.outros) });
-    const dif = n(f.diferencaCentavos);
+    const dif = diaDe(n(f.fechadoEmMs)) === dia ? n(f.diferencaCentavos) : 0;
     if (dif) add({ ...base, tipo: 'ajuste', sinal: dif > 0 ? 1 : -1, categoria: dif > 0 ? 'Sobra no caixa' : 'Falta no caixa', meio: 'dinheiro', valorCentavos: Math.abs(dif),
       oque: `${dif > 0 ? 'Sobrou' : 'Faltou'} na gaveta ao fechar · ${cx}`, motivo: f.justificativa ? textoLimpo(f.justificativa, 140) : null,
       autorizou: f.supervisorGerenteNome ? `PIN do gerente ${textoLimpo(f.supervisorGerenteNome, 40)}` : f.diferencaAutorizadaPor ? textoLimpo(String(f.diferencaAutorizadaPor), 40) : null,
@@ -5321,14 +5862,33 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
       oque: `${moto ? 'Motoboy' : 'Equipe'}: ${textoLimpo(p.nome, 40) || 'sem nome'}${p.vale ? ' (vale)' : ''}`, valorCentavos: p.valorCentavos, emMs: msDe(p.em),
       quem: textoLimpo(p.porNome || '', 40) || null, origemTipo: p.acertoId ? 'acerto' : 'pagamento', origemId: p.acertoId || p.id || null });
   }
-  // Contas pagas que não saíram da gaveta (as da gaveta já são despesa do caixa)
+  // Contas pagas que não saíram da gaveta (as da gaveta já são despesa do caixa, ligadas pelo pagamentoId).
+  // Baixa parcial (v295): cada pagamento de contas_pagar.pagamentos[] conta no dia dele, mesmo com a conta
+  // ainda aberta; conta antiga sem pagamentos[] usa o campo pagaEm. Gaveta nunca entra aqui (já é movimento).
   for (const c of contas) {
-    if (c.status !== 'paga' || c.pagaEm !== dia || c.pagoDe === 'gaveta') continue;
-    if (!dono) { soDono++; continue; }
-    const forma = String(c.formaPagamento || '').toLowerCase();
-    add({ tipo: 'saida', categoria: textoLimpo(c.categoria, 40) || 'Conta paga', oque: `Conta: ${textoLimpo(c.descricao, 80) || 'sem descrição'}${c.fornecedor ? ` · ${textoLimpo(c.fornecedor, 40)}` : ''}`,
-      meio: /pix/.test(forma) ? 'pix' : /cart/.test(forma) ? 'cartao' : c.pagoDe === 'cofre' ? 'dinheiro' : 'banco', valorCentavos: c.pagaValorCentavos || c.valorCentavos,
-      emMs: msDe(c.pagaRegistradaEm || c.atualizadoEm) || null, origemTipo: 'conta', origemId: c.id || null });
+    const baixas = (Array.isArray(c.pagamentos) && c.pagamentos.length) ? c.pagamentos
+      : (c.status === 'paga' && c.pagaEm ? [{ pagaEm: c.pagaEm, pagoDe: c.pagoDe, formaPagamento: c.formaPagamento, valorCentavos: c.pagaValorCentavos || c.valorCentavos }] : []);
+    for (const b of baixas) {
+      if (!b || b.pagaEm !== dia || b.pagoDe === 'gaveta') continue;
+      if (!dono) { soDono++; continue; }
+      const forma = String(b.formaPagamento || '').toLowerCase();
+      add({ tipo: 'saida', categoria: textoLimpo(c.categoria, 40) || 'Conta paga', oque: `Conta: ${textoLimpo(c.descricao, 80) || 'sem descrição'}${c.fornecedor ? ` · ${textoLimpo(c.fornecedor, 40)}` : ''}`,
+        meio: /pix/.test(forma) ? 'pix' : /cart/.test(forma) ? 'cartao' : b.pagoDe === 'cofre' ? 'dinheiro' : 'banco', valorCentavos: b.valorCentavos,
+        emMs: msDe(b.em || c.pagaRegistradaEm || c.atualizadoEm) || null, origemTipo: 'conta', origemId: c.id || null });
+    }
+  }
+  // Venda concluída sem turno (caixa fechado na hora): entra no dia em que concluiu, como entrada própria.
+  // Se depois for adotada por um turno e selada, sai daqui e entra no fechamento (sem contar duas vezes).
+  const semTurnoDia = (pedidos || []).filter(x => x && x.status === 'concluido' && !x.turnoId && msConclusao(x) && diaDe(msConclusao(x)) === dia);
+  const semTurno = resumoVendasSemTurno(semTurnoDia);
+  if (semTurno.pedidos) {
+    const cn = semTurno.canais, baseST = { emMs: Math.max(...semTurnoDia.map(x => msConclusao(x) || 0)), caixa: 'Sem caixa (venda com o caixa fechado)', origemTipo: 'semTurno', origemId: null };
+    const rot = `Venda sem caixa · ${semTurno.pedidos} pedido(s) concluído(s) com o caixa fechado`;
+    add({ ...baseST, tipo: 'entrada', categoria: 'Vendas sem caixa', oque: `${rot} · Pix`, meio: 'pix', valorCentavos: n(cn.online.pix) + n(cn.presencial.pix) });
+    add({ ...baseST, tipo: 'entrada', categoria: 'Vendas sem caixa', oque: `${rot} · cartão`, meio: 'cartao', valorCentavos: n(cn.online.cartao) + n(cn.presencial.cartao) });
+    add({ ...baseST, tipo: 'entrada', categoria: 'Vendas sem caixa', oque: `${rot} · dinheiro`, meio: 'dinheiro', valorCentavos: n(cn.presencial.dinheiro) });
+    for (const [app, v] of Object.entries(cn.apps || {})) add({ ...baseST, tipo: 'entrada', categoria: 'Vendas sem caixa', oque: `${rot} · ${textoLimpo(app, 30)}`, meio: 'app', valorCentavos: v });
+    add({ ...baseST, tipo: 'entrada', categoria: 'Vendas sem caixa', oque: `${rot} · outras formas`, meio: 'outro', valorCentavos: n(cn.presencial.outros) });
   }
   linhas.sort((a, b) => (a.emMs || 0) - (b.emMs || 0));
   // Possível lançamento em dobro: mesmo valor no mesmo dia em saídas de fontes diferentes (só aviso, nada é bloqueado)
@@ -5344,13 +5904,19 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
     porMeio: ['pix', 'cartao', 'dinheiro', 'app', 'banco', 'outro'].reduce((o, m) => { o[m] = { entradas: soma(l => l.meio === m && l.tipo === 'entrada'), saidas: soma(l => l.meio === m && l.tipo === 'saida') }; return o; }, {})
   };
   totais.saldo = totais.entradas - totais.saidas + totais.sobras - totais.faltas;
+  const abertosLista = turnos.filter(t => t.status === 'aberto');
   const abertos = turnos.filter(t => t.status === 'aberto').length;
-  // Dia em andamento (v293): pedidos de hoje ainda fora de fechamento selado, para o fluxo não parecer zerado
-  const concluidos = pedidos.filter(p => p.status === 'concluido');
-  const emAndamento = { pedidos: concluidos.length, vendidoCentavos: concluidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0),
-    emRota: pedidos.filter(p => p.status === 'entrega').length,
-    emRotaCentavos: pedidos.filter(p => p.status === 'entrega').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) };
-  return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, emAndamento, soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
+  // Dia em andamento: só o que ainda NÃO entrou nas linhas acima (concluído em caixa aberto). Venda sem caixa
+  // já é entrada própria e venda de caixa fechado já está nas Entradas: nenhuma das duas aparece de novo aqui.
+  const idsAbertos = new Set(abertosLista.map(t => t.id));
+  const concluidos = pedidos.filter(x => x.status === 'concluido' && x.turnoId && idsAbertos.has(x.turnoId));
+  const emRotaLista = pedidos.filter(x => STATUS_EM_ANDAMENTO.includes(x.status));
+  const emAndamento = { pedidos: concluidos.length, vendidoCentavos: concluidos.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0),
+    emRota: emRotaLista.length, emRotaCentavos: emRotaLista.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0) };
+  return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, emAndamento,
+    semTurno: { pedidos: semTurno.pedidos, faturamentoCentavos: semTurno.faturamentoCentavos },
+    criterioDia: 'Dia do calendário (00h às 00h). Vendas contam no dia em que o caixa abriu; sobra/falta, no dia em que fechou; despesa, no dia do lançamento; venda sem caixa, no dia em que concluiu. Fechar o dia vira às 5h.',
+    soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
 }
 
 // ⏸ Caixa parado (pedido do dono, 20/12/2026): abrir e fechar o caixa é só do operador, mas um caixa sem venda nem
@@ -5368,7 +5934,7 @@ async function atividadeDoTurno(fs, base, tu, turnoId) {
 const operadorDoTurno = (tu) => tu.operadorId || tu.abertoPor || null;
 // Ações do /api/pdv que não são do fluxo do caixa (o operador do caixa recebe 403 nelas)
 const PDV_FORA_DO_CAIXA = new Set(['indicadores', 'fechamento', 'configTerminal', 'fecharDia', 'statusDia', 'reabrirTurno', 'excecoes', 'selarSemContagem',
-  'devolucaoPix', 'devolucaoCartao', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos']);
+  'devolucaoPix', 'devolucaoCartao', 'devolucaoCliente', 'resolverPixDivergente', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos']);
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -5698,38 +6264,62 @@ async function pdvApi(request, env) {
     if (acao === 'statusDia' || acao === 'fecharDia') {
       if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente fecham o dia.', 403);
       const fuso = (lojaPlano && lojaPlano.fusoHorario) || 'America/Sao_Paulo';
-      // O dia da loja vira às 5h (quem fecha de madrugada fecha o dia anterior)
-      const dia = diaDaLoja(lojaPlano, new Date(Date.now() - 5 * 3600000));
+      // O dia da loja vira às 5h (quem fecha de madrugada fecha o dia anterior). Aceita fechar ONTEM (v295):
+      // só o dia atual da loja ou o anterior, nunca futuro nem dia antigo solto.
+      const diaAtual = diaDaLoja(lojaPlano, new Date(Date.now() - 5 * 3600000));
+      const ontem = somarDias(diaAtual, -1);
+      const diaPedido = String(corpo.dia || '');
+      if (diaPedido && diaPedido !== diaAtual && diaPedido !== ontem) throw new ErroPedido('Só dá para fechar o dia de hoje ou o de ontem (o dia da loja vira às 5h).');
+      const dia = diaPedido || diaAtual;
+      const ehOntem = dia === ontem;
       const ini = instanteNoFuso(fuso, dia, 5 * 60), fim = ini + 24 * 3600000;
-      const [ja, abertos, motoboys, contas, ativos, fechados] = await Promise.all([
+      const [ja, jaOntem, abertos, motoboys, contas, ativos, fechados, concluidosDia] = await Promise.all([
         fs.ler(`${base}/fechamentosDia/${dia}`),
+        ehOntem ? Promise.resolve(null) : fs.ler(`${base}/fechamentosDia/${ontem}`).catch(() => null),
         fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
         fs.listar(`${base}/turnosMotoboy`).catch(() => []),
         fs.listar(`${base}/equipeConta`).catch(() => []),
         Promise.all(['novo', 'preparo', 'pronto', 'entrega'].map(st => fs.consultarIgual(base, 'pedidos', 'status', st, 100).catch(() => []))).then(l => l.flat()),
-        fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', ini, fim, 200).catch(() => [])
+        fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', ini - 30 * 86400000, 1000).catch(() => []),
+        fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(ini), new Date(fim), 1500).catch(() => [])
       ]);
       const nomeCx = (t) => (t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja');
       const pend = [];
-      for (const t of abertos) pend.push({ tipo: 'caixaAberto', bloqueia: true, texto: `${nomeCx(t)}${t.numeroTurno ? ` (turno #${String(t.numeroTurno).padStart(2, '0')})` : ''} está aberto${t.operadorNome ? ` (${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)})` : ''}${turnoEsquecido(lojaPlano, msDe(t.abertoEm)) ? ` · ${turnoEsquecido(lojaPlano, msDe(t.abertoEm))}` : ''}. Feche o caixa antes.` });
-      for (const m of motoboys) {
+      // Fechar ontem: caixa aberto HOJE não bloqueia; bloqueia o que abriu até ontem e continua aberto
+      for (const t of abertos.filter(t => !ehOntem || (msDe(t.abertoEm) && msDe(t.abertoEm) < fim))) pend.push({ tipo: 'caixaAberto', bloqueia: true, texto: `${nomeCx(t)}${t.numeroTurno ? ` (turno #${String(t.numeroTurno).padStart(2, '0')})` : ''} está aberto${t.operadorNome ? ` (${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)})` : ''}${turnoEsquecido(lojaPlano, msDe(t.abertoEm)) ? ` · ${turnoEsquecido(lojaPlano, msDe(t.abertoEm))}` : ''}. Feche o caixa antes.` });
+      for (const m of ehOntem ? [] : motoboys) {
         if (m.status === 'aguardando_acerto') pend.push({ tipo: 'motoboy', texto: `${textoLimpo(m.nome || 'Motoboy', 40)} encerrou e falta o acerto.` });
         else if (m.status === 'aberto' && (Number(m.fundoTrocoCentavos) || 0) > 0) pend.push({ tipo: 'motoboy', texto: `${textoLimpo(m.nome || 'Motoboy', 40)} ainda está com ${brlDia(m.fundoTrocoCentavos)} de troco e sem acerto.` });
       }
       const hojeLoja = diaDaLoja(lojaPlano);
-      for (const c of contas) {
+      for (const c of ehOntem ? [] : contas) {
         const liq = Math.max(0, (Number(c.aPagarCentavos) || 0) - Math.max(0, Number(c.valeCentavos) || 0));
         const venc = liq > 0 ? vencimentoCombinado(lojaPlano, c) : null;
         if (venc && venc <= hojeLoja) pend.push({ tipo: 'equipe', texto: `Pagar ${textoLimpo(c.nome || 'Equipe', 40)}: ${brlDia(liq)} (venceu ${venc.slice(8, 10)}/${venc.slice(5, 7)}).` });
       }
-      if (ativos.length) pend.push({ tipo: 'pedidos', texto: `${ativos.length} pedido${ativos.length > 1 ? 's' : ''} ainda em andamento (novo, em preparo, pronto ou em entrega).` });
-      const validos = fechados.filter(f => f.status !== 'reaberto');
+      const ativosDia = ativos.filter(x => !ehOntem || (msDe(x.criadoEm) && msDe(x.criadoEm) < fim));
+      if (ativosDia.length) pend.push({ tipo: 'pedidos', texto: `${ativosDia.length} pedido${ativosDia.length > 1 ? 's' : ''} ainda em andamento (novo, em preparo, pronto ou em entrega).` });
       const n = (v) => Math.round(Number(v) || 0);
+      const validos = fechamentosValidos(fechados).filter(f => { const ab = n(f.abertoEmMs) || n(f.fechadoEmMs); return ab >= ini && ab < fim; });
+      // Venda concluída sem caixa neste dia da loja: alerta aqui e entra em Dinheiro/fluxo (não some)
+      const semTurno = resumoVendasSemTurno(concluidosDia.filter(x => x.status === 'concluido' && !x.turnoId));
+      if (semTurno.pedidos) pend.push({ tipo: 'semTurno', texto: `${semTurno.pedidos} venda(s) concluída(s) com o caixa fechado, sem turno: ${brlDia(semTurno.faturamentoCentavos)}. Elas já entram em Dinheiro e no fluxo pelo dia em que concluíram; abra o caixa para as próximas caírem num turno.` });
       const totais = { caixas: validos.length, faturamentoCentavos: validos.reduce((a, f) => a + n(f.faturamentoCentavos), 0),
+        semTurnoPedidos: semTurno.pedidos, semTurnoCentavos: semTurno.faturamentoCentavos,
         retiradoCentavos: validos.reduce((a, f) => a + n(f.retiradaCentavos), 0), diferencaCentavos: validos.reduce((a, f) => a + n(f.diferencaCentavos), 0),
         comDiferenca: validos.filter(f => n(f.diferencaCentavos) !== 0 || f.divergente).length };
-      if (acao === 'statusDia') return jsonResponse({ dia, fechado: ja ? { emMs: n(ja.fechadoEmMs), porNome: ja.porNome || null, forcado: Boolean(ja.forcado) } : null, pendencias: pend, totais });
-      if (ja) return jsonResponse({ ok: true, repetido: true, dia, fechado: { emMs: n(ja.fechadoEmMs), porNome: ja.porNome || null } });
+      totais.faturamentoComSemTurnoCentavos = totais.faturamentoCentavos + totais.semTurnoCentavos;
+      // Venda depois de fechar o dia: o registro do dia nos relatórios atualiza sozinho; aqui fica o aviso com valores
+      let avisoPosFechamento = null;
+      if (ja) {
+        const depoisST = resumoVendasSemTurno(concluidosDia.filter(x => x.status === 'concluido' && !x.turnoId && msConclusao(x) > n(ja.fechadoEmMs)));
+        const caixasDepois = validos.filter(f => n(f.fechadoEmMs) > n(ja.fechadoEmMs));
+        const valorDepois = depoisST.faturamentoCentavos + caixasDepois.reduce((a, f) => a + n(f.faturamentoCentavos), 0);
+        if (depoisST.pedidos || caixasDepois.length) avisoPosFechamento = { pedidosSemTurno: depoisST.pedidos, caixas: caixasDepois.length, valorCentavos: valorDepois,
+          texto: `Depois do fechamento deste dia entraram ${brlDia(valorDepois)} (${[depoisST.pedidos ? `${depoisST.pedidos} venda(s) sem caixa` : '', caixasDepois.length ? `${caixasDepois.length} caixa(s) fechado(s) depois` : ''].filter(Boolean).join(' · ')}). Dinheiro e fluxo já mostram o valor atualizado deste dia.` };
+      }
+      if (acao === 'statusDia') return jsonResponse({ dia, diaAtual, ontem, ontemFechado: ehOntem ? Boolean(ja) : Boolean(jaOntem), fechado: ja ? { emMs: n(ja.fechadoEmMs), porNome: ja.porNome || null, forcado: Boolean(ja.forcado) } : null, pendencias: pend, totais, avisoPosFechamento });
+      if (ja) return jsonResponse({ ok: true, repetido: true, dia, fechado: { emMs: n(ja.fechadoEmMs), porNome: ja.porNome || null }, avisoPosFechamento });
       if (pend.some(x => x.bloqueia)) throw new ErroPedido('Feche os caixas abertos antes de fechar o dia.', 409, { codigo: 'caixaAberto', pendencias: pend });
       let forcado = false, motivo = null, autorizadoPor = papel === 'dono' ? 'dono' : null;
       if (pend.length) {
@@ -5800,16 +6390,18 @@ async function pdvApi(request, env) {
         const a = await atividadeDoTurno(fs, base, tu, turnoId).catch(() => ({ paradoMs: null }));
         porOutro = { fechouPorOutro: true, operadorDoCaixa: textoLimpo(tu.operadorNome || '', 40) || null, paradoMin: a.paradoMs === null ? null : Math.floor(a.paradoMs / 60000) };
       }
-      const financeiro = snapshotLimpo(corpo.financeiro || null);
-      const publico = semGerencial({ ...s, chave, versao });
-      // Conferência do servidor: a mesma conta, refeita com os pedidos e movimentos gravados
+      let financeiro = snapshotLimpo(corpo.financeiro || null);
+      // Número OFICIAL do fechamento (v295): recalculado pelo servidor a partir dos pedidos/movimentos gravados.
+      // O snapshot do aparelho fica guardado à parte (snapshotAparelho) só para conferir a divergência.
       let conferenciaServidor = null;
+      let pedidosDoTurno = [];
       try {
         const [doTurno, deFora, cardapio] = await Promise.all([
           fs.consultarIgual(base, 'pedidos', 'turnoId', turnoId, 2000),
           fs.consultarIgual(base, 'pedidos', 'estornoNoTurnoId', turnoId, 500),
           fs.ler(`${base}/publico/cardapio_completo`).catch(() => null)
         ]);
+        pedidosDoTurno = doTurno;
         const srv = conferirCaixaServidor(doTurno, deFora, tu, cardapio);
         const diferencas = diferencasFechamento(s, srv);
         // A3: venda abaixo do preço do cardápio só passa com a autorização do PIN (tipo "preco") daquele pedido,
@@ -5817,7 +6409,8 @@ async function pdvApi(request, env) {
         const semPin = await precosSemAutorizacao(fs, base, srv.avisos, doTurno, tu);
         if (semPin.length) diferencas.push({ campo: 'precoAbaixoSemPin', esperado: 0, servidor: semPin.length, pedidos: semPin.slice(0, 10) });
         conferenciaServidor = { ...srv, diferencas, divergente: diferencas.length > 0, avisosPreco: srv.avisos.length, precoSemPin: semPin.length, conferidoEmMs: Date.now() };
-      } catch (e) { conferenciaServidor = { erro: textoLimpo(e && e.message, 120), divergente: null }; }
+      } catch (e) { console.error('selarFechamento conferencia', e && e.message); throw new ErroPedido('Não deu para conferir o fechamento no servidor agora. Confira a internet e tente selar de novo: nada foi fechado.', 503); }
+      const srv = conferenciaServidor;
       // 🔐 PIN no fechamento (pedido do dono, 19/12/2026): quem está fechando confirma com o PRÓPRIO PIN (o PIN rápido do caixa,
       // segredos/pinOp_{uid}); se a gaveta não bateu (pela conta do app OU pela do servidor), o PIN do supervisor também é obrigatório.
       // O dono logado não precisa de nenhum dos dois. Os dois PINs são conferidos ANTES de gravar qualquer coisa.
@@ -5842,10 +6435,11 @@ async function pdvApi(request, env) {
       // 💳 Cartão e Pix: a 1ª contagem desta versão (às cegas) contra a conta do servidor (cartão na maquininha e Pix do balcão)
       const primeira = contagensVersao[0] || null;
       const canaisSrv = conferenciaServidor && conferenciaServidor.canais && conferenciaServidor.canais.presencial;
+      const contagemEsperadoSrv = { cartao: conferenciaServidor.contagemCartaoEsperadoCentavos, pix: conferenciaServidor.contagemPixEsperadoCentavos };
       const conferidos = {};
       for (const [k, campo] of [['cartao', 'cartaoCentavos'], ['pix', 'pixCentavos']]) {
         if (!primeira || !Number.isInteger(primeira[campo])) continue;
-        const esperadoK = canaisSrv ? Math.round(Number(canaisSrv[k]) || 0) : Math.round(Number(s.canais && s.canais.presencial && s.canais.presencial[k]) || 0);
+        const esperadoK = Number.isFinite(contagemEsperadoSrv[k]) ? Math.round(contagemEsperadoSrv[k]) : canaisSrv ? Math.round(Number(canaisSrv[k]) || 0) : Math.round(Number(s.canais && s.canais.presencial && s.canais.presencial[k]) || 0);
         const dif = primeira[campo] - esperadoK;
         conferidos[k] = { contadoCentavos: primeira[campo], esperadoCentavos: esperadoK, diferencaCentavos: dif, fora: Math.abs(dif) > tolerancia };
         if (dif !== 0) {
@@ -5855,31 +6449,74 @@ async function pdvApi(request, env) {
         }
       }
       const cartaoPixFora = Object.values(conferidos).some(c => c.fora);
-      const naoBateu = contagemMudou || dinheiroFora || cartaoPixFora;
+      // Divergência app x servidor acima da tolerância: supervisor obrigatório e marca no mural/Exceções (divergente)
+      const difServidor = (conferenciaServidor.diferencas || []).filter(d => d.campo === 'precoAbaixoSemPin'
+        || (Number.isFinite(d.appCentavos) && Math.abs(d.appCentavos - d.servidorCentavos) > tolerancia));
+      const servidorFora = difServidor.length > 0;
+      conferenciaServidor.divergente = Boolean(contagemMudou || cartaoPixFora || servidorFora);
+      const naoBateu = contagemMudou || dinheiroFora || cartaoPixFora || servidorFora;
       const difDinheiro = srvEsperado !== null ? contadoGaveta - srvEsperado : Math.round(Number(s.diferencaCentavos) || 0);
       const dentroTolerancia = !naoBateu && (difDinheiro !== 0 || Object.values(conferidos).some(c => c.diferencaCentavos !== 0))
         ? { toleranciaCentavos: tolerancia, dinheiroCentavos: difDinheiro, ...(conferidos.cartao ? { cartaoCentavos: conferidos.cartao.diferencaCentavos } : {}), ...(conferidos.pix ? { pixCentavos: conferidos.pix.diferencaCentavos } : {}) } : null;
       const avisoCartaoPix = !contagemMudou && !dinheiroFora && cartaoPixFora
         ? `${Object.entries(conferidos).filter(([, c]) => c.fora).map(([k]) => (k === 'cartao' ? 'O cartão' : 'O Pix')).join(' e ')} não bateu com o sistema: o PIN do supervisor é obrigatório para fechar.` : null;
+      const avisoServidor = !contagemMudou && servidorFora
+        ? `A conta deste aparelho não bateu com a do servidor (servidor: faturamento ${(srv.faturamentoCentavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}). Vale o número do servidor. O PIN do supervisor é obrigatório para fechar.` : null;
       const maiorDiferenca = Math.max(Math.abs(difDinheiro), ...Object.values(conferidos).map(c => Math.abs(c.diferencaCentavos)),
+        ...difServidor.map(d => Math.abs((d.appCentavos || 0) - (d.servidorCentavos || 0))),
         contagemMudou && primeiraContagem !== null ? Math.abs(contadoGaveta - primeiraContagem) : 0);
       const pinFechamento = await conferirPinsFechamento(fs, lojaId, uid, papel, { pinCaixa: corpo.pinCaixa, pinSupervisor: corpo.pinSupervisor, naoBateu, quem, turnoId, diferencaCentavos: maiorDiferenca,
         avisoSupervisor: contagemMudou ? (primeiraContagem === null ? 'A contagem da gaveta não foi registrada: o PIN do supervisor é obrigatório para fechar.'
-          : `O valor é diferente da primeira contagem (${(primeiraContagem / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para fechar.`) : avisoCartaoPix });
+          : `O valor é diferente da primeira contagem (${(primeiraContagem / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o PIN do supervisor é obrigatório para fechar.`) : (avisoServidor || avisoCartaoPix) });
       if (contagemMudou) pinFechamento.contagemMudou = { primeiraCentavos: primeiraContagem, finalCentavos: contadoGaveta, contagens: contagensVersao.length };
       if (Object.keys(conferidos).length) pinFechamento.contagemCartaoPix = conferidos;
       if (dentroTolerancia) pinFechamento.dentroTolerancia = dentroTolerancia;
+      const fundoMantido = Math.min(Math.max(0, Math.round(Number(s.fundoMantidoCentavos) || 0)), Math.max(0, contadoGaveta));
+      const publico = semGerencial({ ...s, chave, versao,
+        // Oficiais (servidor): substituem os números do aparelho em todos os relatórios
+        faturamentoCentavos: srv.faturamentoCentavos, canais: srv.canais, quantidade: srv.quantidade,
+        ticketMedioCentavos: srv.ticketMedioCentavos, cancelados: srv.cancelados, pedidosComOcorrencia: srv.ocorrencias,
+        entregas: srv.entregas, retiradas: srv.retiradas, pedidosSite: srv.pedidosSite, pedidosBalcao: srv.pedidosBalcao,
+        consumoInternoCentavos: srv.consumoInternoCentavos, taxaServicoCentavos: srv.taxaServicoCentavos,
+        despesasCentavos: srv.despesasCentavos, sangriasCentavos: srv.sangriasCentavos, suprimentosCentavos: srv.suprimentosCentavos,
+        pagamentosEquipeCentavos: srv.pagamentosEquipeCentavos, trocoTransitoCentavos: srv.trocoTransitoCentavos,
+        esperadoCentavos: srv.esperadoCentavos, diferencaCentavos: contadoGaveta - srv.esperadoCentavos,
+        fundoInicialCentavos: Math.round(Number(tu.fundoTrocoCentavos) || 0), fundoMantidoCentavos: fundoMantido,
+        retiradaCentavos: Math.max(0, contadoGaveta - fundoMantido),
+        abertoEmMs: msDe(tu.abertoEm) || s.abertoEmMs || null, terminalId: tu.terminalId || s.terminalId || null,
+        numeroTurno: tu.numeroTurno || s.numeroTurno || null, topProdutos: srv.topProdutos,
+        emAndamentoForaCentavos: srv.emAndamento.totalCentavos, emAndamentoForaQtd: srv.emAndamento.pedidos,
+        pedidosEmAndamento: srv.emAndamento.lista, oficialServidor: true,
+        snapshotAparelho: { faturamentoCentavos: Math.round(Number(s.faturamentoCentavos) || 0), esperadoCentavos: Math.round(Number(s.esperadoCentavos) || 0),
+          diferencaCentavos: Math.round(Number(s.diferencaCentavos) || 0), canais: s.canais || null, quantidade: Math.round(Number(s.quantidade) || 0) } });
+      if (financeiro) financeiro = { ...financeiro, faturamentoCentavos: srv.faturamentoCentavos, despesasCentavos: srv.despesasCentavos,
+        saldoLiquidoCentavos: srv.faturamentoCentavos - (Number(financeiro.corridasCentavos) || 0) - (Number(financeiro.diariasBonusCentavos) || 0)
+          - srv.despesasCentavos - (Number(financeiro.taxasCentavos) || 0) };
       await fs.criarSeNaoExiste(`${base}/fechamentos_caixa/${chave}`, {
         ...publico, ...(financeiro ? { financeiro } : {}), conferenciaServidor, divergente: Boolean(conferenciaServidor && conferenciaServidor.divergente), turnoId, lojaId, status: 'selado',
         terminalId: publico.terminalId || tu.terminalId || null, numeroTurno: publico.numeroTurno || tu.numeroTurno || null,
         fechadoEm: new Date(), fechadoEmMs: Date.now(), fechadoPor: uid, fechadoPorNome: nome, papel, ...pinFechamento
       });
       const resumo = semGerencial(snapshotLimpo(corpo.resumo || {}) || {});
+      Object.assign(resumo, { totalCentavos: srv.faturamentoCentavos, canais: srv.canais, quantidade: srv.quantidade,
+        dinheiroEsperadoCentavos: srv.esperadoCentavos, diferencaDinheiroCentavos: contadoGaveta - srv.esperadoCentavos,
+        emAndamentoCentavos: srv.emAndamento.totalCentavos, emAndamentoQtd: srv.emAndamento.pedidos, oficialServidor: true });
       await fs.atualizar(`${base}/turnos/${turnoId}`, {
         status: 'fechado', fechadoEm: new Date(), fechadoPor: uid, resumo, resumoFechamento: publico,
         snapshotId: textoLimpo(s.snapshotId, 40) || chave, versao, chaveFechamento: chave,
-        fundoMantidoCentavos: Math.max(0, Math.round(Number(s.fundoMantidoCentavos) || 0)), logFechado: true, ...pinFechamento
+        fundoMantidoCentavos: fundoMantido, logFechado: true, ...pinFechamento
       });
+      // Pedido em andamento passa de verdade para o próximo turno (v295): sai deste turno selado sem entrar
+      // no faturamento; o próximo turno adota e o faturamento entra quando concluir (sem dobrar o já pago).
+      const pendentesPassar = pedidosDoTurno.filter(x => STATUS_EM_ANDAMENTO.includes(x.status));
+      if (pendentesPassar.length) {
+        const agoraPassar = new Date();
+        await fs.atualizarVarios(pendentesPassar.map(x => { const ja = jaContadoAoPassar(x); return { caminho: `${base}/pedidos/${x.id}`,
+          dados: { turnoId: null, turnoOriginalId: x.turnoOriginalId || turnoId, pendenciaProximoTurnoEm: agoraPassar,
+            pagamentoJaContado: ja, dinheiroJaNaGavetaCentavos: ja.dinheiro } }; })).catch(err => console.error('passar pendencias selar', err && err.message));
+      }
+      // Bastão (fundo que fica na gaveta) gravado pelo servidor: reabrir e refechar atualiza, não fica fundo velho
+      await fs.gravarJuntos([{ caminho: `${base}/turnos/bastao_${tu.terminalId || 'painel'}`, dados: { bastao: true, fundoMantidoCentavos: fundoMantido, turnoId, snapshotId: textoLimpo(s.snapshotId, 40) || chave, emMs: Date.now() } }]).catch(() => {});
       if (tu.terminalId && TERMINAL_OK.test(tu.terminalId)) {
         const t = await fs.ler(`${base}/terminais/${tu.terminalId}`);
         if (t && t.turnoAtivoId === turnoId) await fs.incrementar(`${base}/terminais/${tu.terminalId}`, {}, { turnoAtivoId: null, operadorAtivoId: null, operadorAtivoNome: null });
@@ -5888,12 +6525,15 @@ async function pdvApi(request, env) {
         pinCaixa: pinFechamento.pinCaixa, naoBateu: pinFechamento.naoBateu, ...(porOutro || {}),
         ...(pinFechamento.supervisorGerenteNome ? { supervisorGerente: pinFechamento.supervisorGerenteNome } : {}),
         ...(pinFechamento.dentroTolerancia ? { dentroTolerancia: pinFechamento.dentroTolerancia } : {}),
-        numeroTurno: tu.numeroTurno || null, versao, snapshotId: textoLimpo(s.snapshotId, 40), esperado: Number(s.esperadoCentavos) || 0,
-        informado: Number(s.contadoCentavos) || 0, diferenca: Number(s.diferencaCentavos) || 0, total: Number(s.faturamentoCentavos) || 0,
-        retirada: Number(s.retiradaCentavos) || 0, ...(s.justificativa ? { justificativa: textoLimpo(s.justificativa, 300) } : {}),
+        numeroTurno: tu.numeroTurno || null, versao, snapshotId: textoLimpo(s.snapshotId, 40), esperado: srv.esperadoCentavos,
+        informado: contadoGaveta, diferenca: contadoGaveta - srv.esperadoCentavos, total: srv.faturamentoCentavos,
+        ...(srv.emAndamento.pedidos ? { emAndamentoFora: srv.emAndamento } : {}),
+        retirada: Math.max(0, contadoGaveta - fundoMantido), ...(s.justificativa ? { justificativa: textoLimpo(s.justificativa, 300) } : {}),
         ...(conferenciaServidor && conferenciaServidor.divergente ? { divergente: true, diferencas: conferenciaServidor.diferencas.slice(0, 6) } : {}),
         ...(conferenciaServidor && conferenciaServidor.avisosPreco ? { avisosPreco: conferenciaServidor.avisosPreco } : {}) } });
-      return jsonResponse({ ok: true, chave, divergente: Boolean(conferenciaServidor && conferenciaServidor.divergente), avisosPreco: (conferenciaServidor && conferenciaServidor.avisosPreco) || 0 });
+      return jsonResponse({ ok: true, chave, divergente: Boolean(conferenciaServidor.divergente), avisosPreco: conferenciaServidor.avisosPreco || 0,
+        oficial: { faturamentoCentavos: srv.faturamentoCentavos, esperadoCentavos: srv.esperadoCentavos, diferencaCentavos: contadoGaveta - srv.esperadoCentavos,
+          emAndamentoQtd: srv.emAndamento.pedidos, emAndamentoCentavos: srv.emAndamento.totalCentavos } });
     }
 
     // ---------- Reabrir um fechamento (v1 → v2): PIN do supervisor + motivo. O v1 fica guardado como "reaberto". ----------
@@ -5947,6 +6587,150 @@ async function pdvApi(request, env) {
 
     // ---------- 📊 Relatórios → 💰 Dinheiro: quanto entrou por dia (mês) ou por mês (ano), lido dos fechamentos selados ----------
     // ---------- M1: relatório de exceções (tudo o que saiu da regra num período) + B5: Pix a devolver ----------
+
+    // 💸 v295-B: sangria/despesa/suprimento SÓ pelo servidor, com PIN do supervisor (dono logado não digita).
+    // A autorização fica gravada no movimento (autorizadoPor/autorizacaoId): vale mesmo se as regras do
+    // Firestore ainda não foram publicadas. Lançamento direto antigo continua na conta, mas marcado nas Exceções/mural.
+    if (acao === 'lancarMovimento') {
+      const turnoId = String(corpo.turnoId || '');
+      if (!/^[A-Za-z0-9]{6,40}$/.test(turnoId)) throw new ErroPedido('Caixa inválido. Abra o caixa e tente de novo.');
+      const tipo = String(corpo.tipo || '');
+      if (!['sangria', 'despesa', 'suprimento'].includes(tipo)) throw new ErroPedido('Tipo de lançamento inválido.');
+      const valor = Math.round(Number(corpo.valorCentavos) || 0);
+      if (!(valor > 0) || valor > 10000000) throw new ErroPedido('Valor inválido (até R$ 100.000,00).');
+      const descricao = textoLimpo(corpo.descricao, 80);
+      if (descricao.length < 3) throw new ErroPedido('Escreva o que foi (ex.: levado para o cofre).');
+      const origem = tipo === 'despesa' ? (corpo.origem === 'conta_pix' ? 'conta_pix' : 'gaveta') : null;
+      const daGaveta = true; // despesa da conta/Pix também pede PIN: mexe no lucro da loja
+      const tu = await fs.ler(`${base}/turnos/${turnoId}`);
+      if (!tu || tu.status !== 'aberto') throw new ErroPedido('Este caixa não está aberto. Abra o caixa para lançar.', 409);
+      if (tu.operadorId && tu.operadorId !== uid && papel !== 'dono' && !gerente) throw new ErroPedido('Este caixa está no turno de outro operador. Só ele, o gerente ou o dono lançam aqui.', 403);
+      // Reforço de troco no meio da venda: quem está no caixa lança sem PIN, mas fica gravado e na auditoria
+      const reforcoVenda = tipo === 'suprimento' && corpo.reforcoVenda === true;
+      let autorizadoPor = papel === 'dono' ? 'dono' : null, autorizacaoId = null;
+      if (daGaveta && papel !== 'dono' && !reforcoVenda) {
+        if (corpo.pin) autorizadoPor = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin,
+          tipo === 'sangria' ? 'tirar dinheiro do caixa (sangria)' : tipo === 'suprimento' ? 'colocar dinheiro no caixa (suprimento)' : 'pagar uma despesa com o dinheiro do caixa', quem);
+        else if (corpo.autorizacaoId && /^[a-f0-9]{24}$/.test(String(corpo.autorizacaoId))) {
+          const caminhoAut = `${base}/autorizacoes/${corpo.autorizacaoId}`;
+          const aut = await fs.ler(caminhoAut);
+          const expira = aut && (aut.expiraEm instanceof Date ? aut.expiraEm.getTime() : Date.parse(aut.expiraEm));
+          if (!aut || aut.por !== uid || aut.tipo !== 'movimento' || aut.usadaEm || !(expira > Date.now()) || Math.round(Number(aut.valorCentavos) || 0) < valor) {
+            throw new ErroPedido('PIN do supervisor necessário para este lançamento. Peça ao supervisor digitar o PIN.', 403);
+          }
+          await fs.atualizar(caminhoAut, { usadaEm: new Date() });
+          autorizadoPor = 'pin'; autorizacaoId = String(corpo.autorizacaoId);
+        } else throw new ErroPedido('PIN do supervisor necessário para este lançamento. Peça ao supervisor digitar o PIN.', 403);
+      }
+      const movimento = { tipo, valorCentavos: valor, descricao, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null,
+        ...(origem ? { origem } : {}), ...(autorizadoPor ? { autorizadoPor } : {}), ...(autorizacaoId ? { autorizacaoId } : {}),
+        ...(reforcoVenda && papel !== 'dono' ? { reforcoVenda: true } : {}) };
+      await fs.adicionarNaLista(`${base}/turnos/${turnoId}`, 'movimentos', [{ ...movimento, id: crypto.randomUUID() }]);
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId, terminalId: tu.terminalId || corpo.terminalId,
+        acao: tipo === 'sangria' ? 'SANGRIA' : tipo === 'suprimento' ? 'SUPRIMENTO' : 'DESPESA', autorizadoPor,
+        detalhes: { valorCentavos: valor, descricao, ...(origem ? { origem } : {}), ...(reforcoVenda ? { reforcoVenda: true } : {}) } }).catch(() => {});
+      return jsonResponse({ ok: true, movimento: { ...movimento, em: movimento.em.toISOString() } });
+    }
+
+    // 🧾 v295-B: conferir a venda do balcão no servidor (prévia antes de gravar, ou carimbo depois da fila offline)
+    if (acao === 'conferirVenda') {
+      const cardapio = await fs.ler(`${base}/publico/cardapio_completo`).catch(() => null);
+      if (corpo.pedidoId) {
+        const pedidoId = String(corpo.pedidoId);
+        if (!/^[A-Za-z0-9_-]{6,64}$/.test(pedidoId)) throw new ErroPedido('Venda inválida.');
+        const caminho = `${base}/pedidos/${pedidoId}`;
+        const pedido = await fs.ler(caminho);
+        if (!pedido) throw new ErroPedido('Venda não encontrada.', 404);
+        const conf = conferirVendaBalcao(pedido, cardapio);
+        if (lojaPlano && lojaPlano.donoUid && pedido.operadorId === lojaPlano.donoUid) {
+          conf.divergencias = conf.divergencias.filter(d => d.tipo !== 'preco_abaixo');
+          conf.ok = !conf.divergencias.length;
+        }
+        await fs.atualizar(caminho, { conferenciaVenda: { ok: conf.ok, divergencias: conf.divergencias.slice(0, 10), naoConferido: conf.naoConferido, em: new Date() } });
+        if (!conf.ok) await gravarLogPdv(fs, lojaId, { ...quem, turnoId: pedido.turnoId || corpo.turnoId, acao: 'VENDA_DIVERGENTE',
+          detalhes: { pedidoId, pedido: String(pedido.numeroPedido || ''), totalCentavos: Number(pedido.totalCentavos) || 0, divergencias: conf.divergencias.map(d => d.tipo) } }).catch(() => {});
+        return jsonResponse({ ok: conf.ok, divergencias: conf.divergencias, naoConferido: conf.naoConferido });
+      }
+      const dados = corpo.dados && typeof corpo.dados === 'object' ? corpo.dados : null;
+      if (!dados) throw new ErroPedido('Dados da venda inválidos.');
+      const conf = conferirVendaBalcao(dados, cardapio);
+      if (papel === 'dono') { conf.divergencias = conf.divergencias.filter(d => d.tipo !== 'preco_abaixo'); conf.ok = !conf.divergencias.length; }
+      return jsonResponse({ ok: conf.ok, divergencias: conf.divergencias, naoConferido: conf.naoConferido });
+    }
+
+    // 🎟️ v295-B: vale-troca que não baixou (ex.: usado em outro caixa): o desconto fica marcado na venda
+    if (acao === 'marcarValeErro') {
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(pedidoId)) throw new ErroPedido('Venda inválida.');
+      const caminho = `${base}/pedidos/${pedidoId}`;
+      const pedido = await fs.ler(caminho);
+      if (!pedido) throw new ErroPedido('Venda não encontrada.', 404);
+      const valeErro = { codigo: textoLimpo(corpo.codigo, 20) || null, valorCentavos: Math.max(0, Math.round(Number(corpo.valorCentavos) || 0)),
+        erro: textoLimpo(corpo.erro, 160) || 'não baixou', em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null };
+      await fs.atualizar(caminho, { valeErro });
+      await gravarLogPdv(fs, lojaId, { ...quem, turnoId: pedido.turnoId || corpo.turnoId, acao: 'VALE_SEM_BAIXA',
+        detalhes: { pedidoId, pedido: String(pedido.numeroPedido || ''), codigo: valeErro.codigo, valorCentavos: valeErro.valorCentavos, erro: valeErro.erro } }).catch(() => {});
+      return jsonResponse({ ok: true });
+    }
+
+    // ↩️ v295-B: devolução ao cliente (parcial ou total) da fila única "a devolver" — acumula até o saldo zerar
+    if (acao === 'devolucaoCliente' || acao === 'resolverPixDivergente') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono marca devolução ao cliente.', 403);
+      const pedidoId = String(corpo.pedidoId || '');
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
+      const caminho = `${base}/pedidos/${pedidoId}`;
+      const pedido = await fs.ler(caminho);
+      if (!pedido) throw new ErroPedido('Pedido não encontrado.', 404);
+      if (acao === 'resolverPixDivergente') {
+        const dv = pedido.pixDivergente;
+        if (!dv || pedido.pixDivergenteResolvido || pedido.status !== 'aguardando_pagamento') throw new ErroPedido('Este pedido não tem Pix divergente para resolver.', 409);
+        const pago = Math.round(Number(dv.pagoCentavos) || 0), esperado = Math.round(Number(dv.esperadoCentavos) || Number(pedido.totalCentavos) || 0);
+        if (corpo.modo === 'aceitar') {
+          await fs.atualizar(caminho, { status: pedido.agendadoPara ? 'agendado' : 'novo', pagamentoStatus: 'aprovado', valorPagoCentavos: pago, pagoEm: new Date(),
+            pixDivergenteResolvido: { modo: 'aceitar', pagoCentavos: pago, esperadoCentavos: esperado, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null } });
+          await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CLIENTE', detalhes: { pedidoId, tipo: 'pix_divergente_aceito', pago, esperado } }).catch(() => {});
+          return jsonResponse({ ok: true, saldoCentavos: 0 });
+        }
+        if (corpo.modo === 'devolver_tudo' && pago > 0 && pago < esperado) {
+          const resumo = { valorCentavos: pago, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null,
+            historico: [{ valorCentavos: pago, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, obs: textoLimpo(corpo.obs, 200) || null }] };
+          await fs.atualizar(caminho, { status: 'cancelado', motivoCancelamento: 'Pix pago a menos, devolvido ao cliente', canceladoEm: new Date(),
+            devolucaoPixDivergente: resumo, pixDivergenteResolvido: { modo: 'devolver_tudo', pagoCentavos: pago, esperadoCentavos: esperado, em: new Date(), por: uid } });
+          await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CLIENTE', detalhes: { pedidoId, tipo: 'pix_divergente_devolvido', valor: pago, esperado } }).catch(() => {});
+          return jsonResponse({ ok: true, saldoCentavos: 0 });
+        }
+        throw new ErroPedido('Escolha aceitar a diferença ou devolver o Pix inteiro.', 409);
+      }
+      const tipo = String(corpo.tipo || '');
+      if (!CAMPO_DEVOLUCAO[tipo]) throw new ErroPedido('Tipo de devolução inválido.');
+      const entrada = devolucoesDoPedido(pedido).find(d => d.tipo === tipo);
+      if (!entrada || entrada.saldoCentavos <= 0) throw new ErroPedido('Não há saldo a devolver neste pedido.', 409);
+      const valor = Math.round(Number(corpo.valorCentavos));
+      if (!(valor > 0) || valor > entrada.saldoCentavos) throw new ErroPedido(`Valor inválido. O saldo a devolver é ${(entrada.saldoCentavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`);
+      let mpEstornoId = null;
+      if (tipo === 'cartao_cancelado') {
+        if (!env.MP_CHAVE || !(pedido.cartao && pedido.cartao.mpId)) throw new ErroPedido('Devolução no cartão indisponível agora. Devolva pelo app do Mercado Pago e marque aqui depois.', 503);
+        try { const est = await estornarNoMP(await tokenDaLoja(env, fs, lojaId), pedido.cartao.mpId, valor === entrada.devidoCentavos && entrada.devolvidoCentavos === 0 ? null : valor); mpEstornoId = est && est.id != null ? String(est.id) : null; }
+        catch (err) { console.error('devolucaoCliente cartao', err && err.message); throw new ErroPedido('O Mercado Pago não fez a devolução agora. Tente de novo.', 502); }
+      }
+      const campo = CAMPO_DEVOLUCAO[tipo];
+      const antes = pedido[campo] && typeof pedido[campo] === 'object' ? pedido[campo] : {};
+      const historico = [...(Array.isArray(antes.historico) ? antes.historico : []),
+        { valorCentavos: valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, obs: textoLimpo(corpo.obs, 200) || null, ...(mpEstornoId ? { mpEstornoId } : {}) }].slice(-20);
+      const resumo = { valorCentavos: entrada.devolvidoCentavos + valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, obs: textoLimpo(corpo.obs, 200) || null, historico };
+      const saldo = entrada.saldoCentavos - valor;
+      const dados = { [campo]: resumo };
+      // Pix pago a mais e excesso devolvido por completo: o pedido vale como pago e entra na fila
+      if (tipo === 'pix_divergente' && saldo === 0) {
+        const esperado = Math.round(Number(pedido.pixDivergente && pedido.pixDivergente.esperadoCentavos) || Number(pedido.totalCentavos) || 0);
+        Object.assign(dados, { status: pedido.agendadoPara ? 'agendado' : 'novo', pagamentoStatus: 'aprovado', valorPagoCentavos: esperado, pagoEm: new Date(),
+          pixDivergenteResolvido: { modo: 'devolveu_excesso', pagoCentavos: Math.round(Number(pedido.pixDivergente.pagoCentavos) || 0), esperadoCentavos: esperado, em: new Date(), por: uid } });
+      }
+      await fs.atualizar(caminho, dados);
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CLIENTE', detalhes: { pedidoId, pedido: String(pedido.numeroPedido || ''), tipo, valor, saldoCentavos: saldo, obs: resumo.obs } }).catch(() => {});
+      return jsonResponse({ ok: true, saldoCentavos: saldo, devolvidoCentavos: resumo.valorCentavos });
+    }
+
     if (acao === 'excecoes') {
       if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente veem as exceções.', 403);
       const agoraMs = Date.now();
@@ -5967,7 +6751,9 @@ async function pdvApi(request, env) {
       const linha = (p, extra) => ({ pedidoId: p.id, pedido: nomePed(p), emMs: msDe(p.criadoEm), totalCentavos: n(p.totalCentavos),
         operador: p.operadorNome || nomeUid(p.operadorId), turnoId: p.turnoId || null, ...extra });
       const turnosPer = await fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(deMs - 86400000), new Date(ateMs), 1000).catch(() => []);
-      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], infinitePayDuplicado: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [], aberturasDivergentes: [] };
+      const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], infinitePayDuplicado: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [], aberturasDivergentes: [],
+        aDevolver: [], sangriasDespesas: [], vendaDivergente: [], valeSemBaixa: [] };
+      const cardapioExc = await fs.ler(`${base}/publico/cardapio_completo`).catch(() => null);
       // 💵 Caixa aberto com valor diferente do esperado (último fechamento ou fundo padrão), com o motivo escolhido na abertura
       for (const t of turnosPer) {
         const dv = t.divergenciaPassagem;
@@ -6010,13 +6796,63 @@ async function pdvApi(request, env) {
         }
         if (p.pixConferido && p.pixConferidoPor) out.pixManual.push(linha(p, { por: nomeUid(p.pixConferidoPor) || 'outro usuário' }));
       }
+      // 💸 Sangrias/despesas/suprimentos do período, com quem lançou e se teve PIN/dono (v295-B)
+      for (const t of turnosPer) {
+        if (String(t.id).startsWith('bastao_')) continue;
+        for (const m of Array.isArray(t.movimentos) ? t.movimentos : []) {
+          if (!m || !['sangria', 'despesa', 'suprimento'].includes(m.tipo)) continue;
+          const em = msDe(m.em);
+          if (!em || em < deMs || em >= ateMs) continue;
+          out.sangriasDespesas.push({ turnoId: t.id, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null, emMs: em,
+            tipo: m.tipo, valorCentavos: n(m.valorCentavos), descricao: textoLimpo(m.descricao, 80) || null,
+            por: m.porNome || nomeUid(m.por) || (m.por ? 'outro usuário' : null), origem: m.origem || null,
+            comAutorizacao: movimentoAutorizado(m), autorizadoPor: m.autorizadoPor || null, reforcoVenda: Boolean(m.reforcoVenda),
+            alta: n(m.valorCentavos) >= LIMITE_MOVIMENTO_ALTO_CENTAVOS });
+        }
+      }
+      // 🧾 Venda do balcão divergente e vale sem baixa (período)
+      for (const p of pedidos) {
+        if (p.valeErro) {
+          const ve = typeof p.valeErro === 'object' ? p.valeErro : { erro: String(p.valeErro) };
+          out.valeSemBaixa.push(linha(p, { codigo: ve.codigo || p.valeTroca || null, valorCentavos: n(ve.valorCentavos) || n(p.valeTrocaAbatidoCentavos),
+            erro: textoLimpo(ve.erro, 160) || null, emMs: msDe(ve.em) || msDe(p.criadoEm) }));
+        }
+        if (p.status === 'cancelado' || p.canal === 'vitrine' || p.plataforma) continue;
+        const conf = conferirVendaBalcao(p, cardapioExc);
+        if (!conf.ok) out.vendaDivergente.push(linha(p, { divergencias: conf.divergencias.slice(0, 6), naoConferido: conf.naoConferido }));
+      }
+      // ↩️ Fila única "a devolver" SEM filtro de data: saldo fica até zerar (Pix/cartão cancelado, frete da
+      // retirada, estorno Pix manual/cartão e Pix divergente). Busca os candidatos fora do período também.
+      {
+        const candidatos = new Map(pedidos.map(p => [p.id, p]));
+        const extras = await Promise.all([
+          fs.consultarIgual(base, 'pedidos', 'status', 'cancelado', 1000).catch(() => []),
+          fs.consultarIgual(base, 'pedidos', 'convertidoRetirada', true, 500).catch(() => []),
+          fs.consultarIgual(base, 'pedidos', 'status', 'aguardando_pagamento', 500).catch(() => []),
+          fs.consultarIgual(base, 'pedidos', 'estornado', true, 500).catch(() => [])
+        ]);
+        for (const lista of extras) for (const p of lista) if (p && p.id && !candidatos.has(p.id)) candidatos.set(p.id, p);
+        for (const p of candidatos.values()) {
+          for (const d of devolucoesDoPedido(p)) {
+            if (d.saldoCentavos <= 0) continue;
+            out.aDevolver.push(linha(p, { tipo: d.tipo, rotulo: d.rotulo, devidoCentavos: d.devidoCentavos, devolvidoCentavos: d.devolvidoCentavos,
+              saldoCentavos: d.saldoCentavos, valorPagoCentavos: d.saldoCentavos,
+              ...(d.pagoCentavos != null ? { pagoCentavos: d.pagoCentavos, esperadoCentavos: d.esperadoCentavos } : {}),
+              ...(p.pagamentoOnline === 'infinitepay' ? { infinitePay: (p.infinitePay && p.infinitePay.metodo) || 'pix' } : {}),
+              final: (p.cartao && p.cartao.final) || null }));
+          }
+        }
+        // Compatibilidade com telas antigas: Pix/cartão a devolver saem da mesma fila (saldo, sem data)
+        out.pixADevolver = out.aDevolver.filter(x => x.tipo === 'pix_cancelado');
+        out.cartaoADevolver = out.aDevolver.filter(x => x.tipo === 'cartao_cancelado');
+      }
       for (const s of fechamentos) {
         if (s.status === 'reaberto') continue;
         const cs = s.conferenciaServidor || {};
         const base1 = { chave: s.id, emMs: n(s.fechadoEmMs), operador: s.operadorNome || s.fechadoPorNome || null, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null };
         const cp = s.contagemCartaoPix && typeof s.contagemCartaoPix === 'object' ? s.contagemCartaoPix : null;
         const cpDif = cp ? Object.values(cp).some(c => c && n(c.diferencaCentavos) !== 0) : false;
-        if (s.divergente || n(s.diferencaCentavos) !== 0 || cpDif) out.fechamentosDivergentes.push({ ...base1, diferencaCentavos: n(s.diferencaCentavos), divergenteServidor: Boolean(s.divergente),
+        if (s.divergente || n(s.diferencaCentavos) !== 0 || cpDif) out.fechamentosDivergentes.push({ ...base1, diferencaCentavos: n(s.diferencaCentavos), divergenteServidor: Boolean(s.divergente), diferencas: (s.conferenciaServidor && Array.isArray(s.conferenciaServidor.diferencas)) ? s.conferenciaServidor.diferencas : [],
           supervisorGerente: s.supervisorGerenteNome || null, dentroTolerancia: s.dentroTolerancia && typeof s.dentroTolerancia === 'object' ? { toleranciaCentavos: n(s.dentroTolerancia.toleranciaCentavos) } : null,
           cartaoPix: cp ? Object.fromEntries(Object.entries(cp).filter(([k]) => k === 'cartao' || k === 'pix').map(([k, c]) => [k, { contadoCentavos: n(c && c.contadoCentavos), esperadoCentavos: n(c && c.esperadoCentavos), diferencaCentavos: n(c && c.diferencaCentavos) }])) : null,
           diferencas: Array.isArray(cs.diferencas) ? cs.diferencas.slice(0, 6) : [],
@@ -6061,7 +6897,7 @@ async function pdvApi(request, env) {
       const snapshot = {
         versao, turnoId, numeroTurno: tu.numeroTurno || null, terminalId: tu.terminalId || null, operadorNome: tu.operadorNome || null,
         abertoEmMs: abertoMs, faturamentoCentavos: srv.faturamentoCentavos, quantidade: srv.quantidade,
-        canais: { online: srv.canais.online, presencial: srv.canais.presencial, apps: srv.canais.apps ? { apps: srv.canais.apps } : {} },
+        canais: srv.canais, emAndamentoForaCentavos: srv.emAndamento.totalCentavos, emAndamentoForaQtd: srv.emAndamento.pedidos, pedidosEmAndamento: srv.emAndamento.lista, oficialServidor: true,
         esperadoCentavos: srv.esperadoCentavos, contadoCentavos: null, diferencaCentavos: 0,
         despesasCentavos: soma(m => m && m.tipo === 'despesa'), sangriasCentavos: soma(m => m && m.tipo === 'sangria'),
         pagamentosEquipeCentavos: soma(m => m && m.tipo === 'pagamento_equipe'),
@@ -6089,14 +6925,17 @@ async function pdvApi(request, env) {
       const p = await fs.ler(caminho);
       if (!p) throw new ErroPedido('Pedido não encontrado.', 404);
       if (p.status !== 'cancelado' || !(p.formaPagamento === 'pix' || p.pagamentoOnline === 'infinitepay') || p.pagamentoStatus !== 'aprovado') throw new ErroPedido('Só pedido cancelado e pago por Pix aprovado.', 409);
-      if (p.devolucaoPix) throw new ErroPedido('Este Pix já foi marcado como devolvido.', 409);
+      // v295-B: devolução parcial acumula; o saldo fica na fila "a devolver" até zerar
+      const entrada = devolucoesDoPedido(p).find(d => d.tipo === 'pix_cancelado');
+      if (!entrada || entrada.saldoCentavos <= 0) throw new ErroPedido('Este Pix já foi devolvido por completo.', 409);
       const valor = Math.round(Number(corpo.valorCentavos));
-      const pago = Number(p.valorPagoCentavos) || Number(p.totalCentavos) || 0;
-      if (!(valor > 0 && valor <= pago)) throw new ErroPedido('Valor devolvido inválido.');
-      const devolucaoPix = { valorCentavos: valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, obs: textoLimpo(corpo.obs, 200) || null };
+      if (!(valor > 0 && valor <= entrada.saldoCentavos)) throw new ErroPedido(`Valor inválido. O saldo a devolver é ${(entrada.saldoCentavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`);
+      const antes = p.devolucaoPix && typeof p.devolucaoPix === 'object' ? p.devolucaoPix : {};
+      const devolucaoPix = { valorCentavos: entrada.devolvidoCentavos + valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, obs: textoLimpo(corpo.obs, 200) || null,
+        historico: [...(Array.isArray(antes.historico) ? antes.historico : []), { valorCentavos: valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, obs: textoLimpo(corpo.obs, 200) || null }].slice(-20) };
       await fs.atualizar(caminho, { devolucaoPix });
-      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_PIX', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago, obs: devolucaoPix.obs } });
-      return jsonResponse({ ok: true });
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_PIX', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago: entrada.devidoCentavos, saldoCentavos: entrada.saldoCentavos - valor, obs: devolucaoPix.obs } });
+      return jsonResponse({ ok: true, saldoCentavos: entrada.saldoCentavos - valor });
     }
 
     // 💳 Devolver no cartão (pedido pago no cartão online e cancelado): o Mercado Pago devolve ao mesmo cartão
@@ -6109,18 +6948,21 @@ async function pdvApi(request, env) {
       const p = await fs.ler(caminho);
       if (!p) throw new ErroPedido('Pedido não encontrado.', 404);
       if (p.status !== 'cancelado' || p.pagamentoOnline !== 'cartao' || p.pagamentoStatus !== 'aprovado' || !(p.cartao && p.cartao.mpId)) throw new ErroPedido('Só pedido cancelado e pago no cartão online.', 409);
-      if (p.devolucaoCartao) throw new ErroPedido('Este pagamento já foi devolvido.', 409);
-      const pago = Number(p.totalCentavos) || 0;
-      const valor = corpo.valorCentavos == null ? pago : Math.round(Number(corpo.valorCentavos));
-      if (!(valor > 0 && valor <= pago)) throw new ErroPedido('Valor a devolver inválido.');
+      const entrada = devolucoesDoPedido(p).find(d => d.tipo === 'cartao_cancelado');
+      if (!entrada || entrada.saldoCentavos <= 0) throw new ErroPedido('Este pagamento já foi devolvido por completo.', 409);
+      const pago = entrada.devidoCentavos;
+      const valor = corpo.valorCentavos == null ? entrada.saldoCentavos : Math.round(Number(corpo.valorCentavos));
+      if (!(valor > 0 && valor <= entrada.saldoCentavos)) throw new ErroPedido('Valor a devolver inválido.');
       const tokenMp = await tokenDaLoja(env, fs, lojaId);
       let est;
-      try { est = await estornarNoMP(tokenMp, p.cartao.mpId, valor === pago ? null : valor); }
+      try { est = await estornarNoMP(tokenMp, p.cartao.mpId, valor === pago && entrada.devolvidoCentavos === 0 ? null : valor); }
       catch (err) { console.error('devolucaoCartao', err && err.message); throw new ErroPedido('O Mercado Pago não fez a devolução agora. Tente de novo ou devolva pelo app do Mercado Pago.', 502); }
-      const devolucaoCartao = { valorCentavos: valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, mpEstornoId: est && est.id != null ? String(est.id) : null };
+      const antesC = p.devolucaoCartao && typeof p.devolucaoCartao === 'object' ? p.devolucaoCartao : {};
+      const devolucaoCartao = { valorCentavos: entrada.devolvidoCentavos + valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, mpEstornoId: est && est.id != null ? String(est.id) : null,
+        historico: [...(Array.isArray(antesC.historico) ? antesC.historico : []), { valorCentavos: valor, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null, mpEstornoId: est && est.id != null ? String(est.id) : null }].slice(-20) };
       await fs.atualizar(caminho, { devolucaoCartao });
-      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CARTAO', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago } });
-      return jsonResponse({ ok: true, valorCentavos: valor });
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'DEVOLUCAO_CARTAO', detalhes: { pedidoId, pedido: String(p.numeroPedido || ''), valor, pago, saldoCentavos: entrada.saldoCentavos - valor } });
+      return jsonResponse({ ok: true, valorCentavos: valor, saldoCentavos: entrada.saldoCentavos - valor });
     }
 
     if (acao === 'caixasParados') {
@@ -6146,16 +6988,20 @@ async function pdvApi(request, env) {
       const ini = instanteNoFuso(fuso, dia, 0), fim = ini + 24 * 3600000;
       if (!Number.isFinite(ini) || ini > Date.now() + 86400000) throw new ErroPedido('Dia inválido.');
       const dono = papel === 'dono';
-      const [turnosDia, turnosAbertos, fechamentos, pagamentos, contas, pedidosDia] = await Promise.all([
-        fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
+      // Sem teto de dias (v295): turno aberto há 5 dias e fechado hoje tem as vendas no dia da abertura e a
+      // sobra hoje; despesa lançada hoje num turno aberto ontem (já fechado) também aparece hoje.
+      const [turnosDia, turnosAbertos, fechamentos, pagamentos, contas, pedidosDia, pedidosConcluidos] = await Promise.all([
+        fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(ini - 30 * 86400000), new Date(fim + 3600000), 500).catch(() => []),
         fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
-        fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', ini, fim + 3 * 86400000, 300).catch(() => []),
+        fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', ini - 30 * 86400000, 1500).catch(() => []),
         fs.consultarEntre(base, 'equipePagamentos', 'em', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
         dono ? fs.consultarIgual(base, 'contas_pagar', 'pagaEm', dia, 300).catch(() => []) : Promise.resolve([]),
-        fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(ini), new Date(fim), 1000).catch(() => [])
+        fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(ini - 7 * 86400000), new Date(fim), 1500).catch(() => []),
+        fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(ini), new Date(fim), 1500).catch(() => [])
       ]);
+      const pedidosFluxo = [...new Map([...pedidosDia, ...pedidosConcluidos].map(x => [x.id, x])).values()];
       const turnos = [...new Map([...turnosDia, ...turnosAbertos].map(t => [t.id, t])).values()];
-      return jsonResponse({ ...montarFluxoDia({ dia, loja, turnos, fechamentos, pagamentos, contas, pedidos: pedidosDia, dono }), hoje: diaDaLoja(loja), dono });
+      return jsonResponse({ ...montarFluxoDia({ dia, loja, turnos, fechamentos, pagamentos, contas, pedidos: pedidosFluxo, dono }), hoje: diaDaLoja(loja), dono });
     }
 
     if (acao === 'dinheiro') {
@@ -6170,15 +7016,18 @@ async function pdvApi(request, env) {
       const fimPer = mes === null ? Date.UTC(ano + 1, 0, 1) : Date.UTC(ano, mes, 1);
       // Mês: também o mês anterior (para comparar no mesmo período)
       const iniBusca = (mes === null ? ini : Date.UTC(ano, mes - 2, 1)) - 2 * 86400000;
-      const lista = (await fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', iniBusca, fimPer + 3 * 86400000, 5000))
-        .filter(s => s.status !== 'reaberto');
+      // Sem teto de 3 dias (v295): caixa aberto no mês e fechado muito depois continua no mês da abertura.
+      const lista = fechamentosValidos(await fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', iniBusca, 5000));
       const n = (v) => Number(v) || 0;
-      const vazio = () => ({ pix: 0, cartao: 0, dinheiro: 0, apps: 0, outros: 0, total: 0, pedidos: 0, caixas: 0, despesas: 0, sangrias: 0, equipe: 0, diferenca: 0, taxaServico: 0, divergentes: 0, avisosPreco: 0, retirada: 0 });
+      const vazio = () => ({ pix: 0, cartao: 0, dinheiro: 0, apps: 0, outros: 0, total: 0, pedidos: 0, caixas: 0, caixasAbertos: 0, abertoTotal: 0, semTurno: 0, semTurnoTotal: 0, despesas: 0, sangrias: 0, equipe: 0, diferenca: 0, taxaServico: 0, divergentes: 0, avisosPreco: 0, retirada: 0 });
       const somar = (a, s) => {
         const cn = s.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
         a.pix += n(on.pix) + n(pr.pix); a.cartao += n(on.cartao) + n(pr.cartao); a.dinheiro += n(pr.dinheiro); a.outros += n(pr.outros);
         if (cn.apps && typeof cn.apps === 'object') for (const v of Object.values(cn.apps)) a.apps += n(v);
-        a.total += n(s.faturamentoCentavos); a.pedidos += n(s.quantidade); a.caixas++;
+        a.total += n(s.faturamentoCentavos); a.pedidos += n(s.quantidade);
+        if (s.abertoAgora) { a.caixasAbertos++; a.abertoTotal += n(s.faturamentoCentavos); }
+        else if (s.semTurno) { a.semTurno += n(s.quantidade); a.semTurnoTotal += n(s.faturamentoCentavos); }
+        else a.caixas++;
         a.despesas += n(s.despesasCentavos); a.sangrias += n(s.sangriasCentavos); a.equipe += n(s.pagamentosEquipeCentavos);
         a.diferenca += n(s.diferencaCentavos); a.taxaServico += n(s.taxaServicoCentavos); a.retirada += n(s.retiradaCentavos);
         // Fechamento em que a conta do servidor não bateu com a do app
@@ -6196,6 +7045,43 @@ async function pdvApi(request, env) {
         somar(grupos[k] = grupos[k] || vazio(), s);
         somar(total, s);
       }
+      // Caixa ainda aberto e venda sem caixa entram no mesmo critério (v295), marcados à parte: ao fechar/adotar,
+      // o fechamento substitui esta conta provisória no mesmo dia — o total não dobra e o fluxo do mês bate com Dinheiro.
+      const extras = [];
+      try {
+        const abertos = await fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []);
+        for (const t of abertos) {
+          if (String(t.id).startsWith('bastao_')) continue;
+          const [peds, deFora] = await Promise.all([fs.consultarIgual(base, 'pedidos', 'turnoId', t.id, 2000).catch(() => []),
+            fs.consultarIgual(base, 'pedidos', 'estornoNoTurnoId', t.id, 500).catch(() => [])]);
+          const srv = conferirCaixaServidor(peds, deFora, t, null);
+          extras.push({ id: t.id, abertoAgora: true, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null,
+            abertoEmMs: msDe(t.abertoEm) || null, fechadoEmMs: null, faturamentoCentavos: srv.faturamentoCentavos, canais: srv.canais,
+            quantidade: srv.quantidade, despesasCentavos: srv.despesasCentavos, sangriasCentavos: srv.sangriasCentavos,
+            pagamentosEquipeCentavos: srv.pagamentosEquipeCentavos, taxaServicoCentavos: srv.taxaServicoCentavos,
+            saldoGavetaCentavos: srv.esperadoCentavos, emAndamentoQtd: srv.emAndamento.pedidos, emAndamentoCentavos: srv.emAndamento.totalCentavos });
+        }
+        const concluidos = await fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(iniBusca), new Date(fimPer + 2 * 86400000), 3000).catch(() => []);
+        const porDiaST = new Map();
+        for (const x of concluidos.filter(x => x.status === 'concluido' && !x.turnoId && msConclusao(x))) {
+          const d = diaDaLoja(loja, new Date(msConclusao(x)));
+          if (!porDiaST.has(d)) porDiaST.set(d, []);
+          porDiaST.get(d).push(x);
+        }
+        for (const [d, listaST] of porDiaST) {
+          const rST = resumoVendasSemTurno(listaST);
+          extras.push({ id: `semTurno_${d}`, semTurno: true, diaSemTurno: d, abertoEmMs: Math.max(...listaST.map(x => msConclusao(x) || 0)),
+            faturamentoCentavos: rST.faturamentoCentavos, canais: rST.canais, quantidade: rST.pedidos });
+        }
+      } catch (e) { console.error('dinheiro extras', e && e.message); }
+      const diaExtra = (x) => x.semTurno ? x.diaSemTurno : diaDe(x);
+      for (const x of extras) {
+        const d = diaExtra(x);
+        if (!d.startsWith(pref)) continue;
+        const k = mes === null ? d.slice(0, 7) : d;
+        somar(grupos[k] = grupos[k] || vazio(), x);
+        somar(total, x);
+      }
       let anterior = null;
       if (mes !== null) {
         // Mesmo período do mês anterior (até o mesmo dia de hoje, se for o mês corrente)
@@ -6205,6 +7091,7 @@ async function pdvApi(request, env) {
         const prefAnt = `${dAnt.getUTCFullYear()}-${String(dAnt.getUTCMonth() + 1).padStart(2, '0')}`;
         anterior = vazio();
         for (const s of lista) { const d = diaDe(s); if (d.startsWith(prefAnt) && Number(d.slice(8, 10)) <= ate) somar(anterior, s); }
+        for (const x of extras) { const d = diaExtra(x); if (d.startsWith(prefAnt) && Number(d.slice(8, 10)) <= ate) somar(anterior, x); }
       }
       const maisAntigo = lista.reduce((m, s) => Math.min(m, n(s.abertoEmMs) || n(s.fechadoEmMs) || m), Infinity);
       // Caixas do dia pedido (para o detalhe ao tocar num dia)
@@ -6215,9 +7102,15 @@ async function pdvApi(request, env) {
           abertoEmMs: n(s.abertoEmMs) || null, fechadoEmMs: n(s.fechadoEmMs), total: n(s.faturamentoCentavos), diferenca: n(s.diferencaCentavos), pedidos: n(s.quantidade),
           divergente: Boolean(s.divergente), totalServidor: s.conferenciaServidor && s.conferenciaServidor.faturamentoCentavos != null ? n(s.conferenciaServidor.faturamentoCentavos) : null,
           avisosPreco: n(s.conferenciaServidor && s.conferenciaServidor.avisosPreco), retirada: n(s.retiradaCentavos),
-          diaFechou: s.fechadoEmMs ? diaDaLoja(loja, new Date(n(s.fechadoEmMs))) : null }));
+          reaberto: s.status === 'reaberto',
+          diaFechou: s.fechadoEmMs ? diaDaLoja(loja, new Date(n(s.fechadoEmMs))) : null }))
+          .concat(extras.filter(x => diaExtra(x) === corpo.dia).map(x => ({ id: x.id, terminalId: x.terminalId || null, numeroTurno: x.numeroTurno || null,
+            abertoEmMs: x.abertoEmMs || null, fechadoEmMs: null, total: n(x.faturamentoCentavos), diferenca: 0, pedidos: n(x.quantidade),
+            abertoAgora: Boolean(x.abertoAgora), semTurno: Boolean(x.semTurno), saldoGavetaCentavos: x.saldoGavetaCentavos != null ? n(x.saldoGavetaCentavos) : null,
+            emAndamentoQtd: n(x.emAndamentoQtd), emAndamentoCentavos: n(x.emAndamentoCentavos), diaFechou: null })));
       }
-      return jsonResponse({ grupos, total, anterior, caixasDoDia, maisAntigoMs: maisAntigo === Infinity ? null : maisAntigo, hoje: diaDaLoja(loja) });
+      return jsonResponse({ grupos, total, anterior, caixasDoDia, maisAntigoMs: maisAntigo === Infinity ? null : maisAntigo, hoje: diaDaLoja(loja),
+        criterio: 'Vendas contam no dia em que o caixa abriu (caixa aberto já entra, marcado; ao fechar, o fechamento substitui sem dobrar). Venda sem caixa conta no dia em que concluiu.' });
     }
 
     // ---------- Indicadores do dono/gerente: lidos dos fechamentos selados (poucas leituras). Gerente não recebe o financeiro líquido. ----------
@@ -6238,7 +7131,7 @@ async function pdvApi(request, env) {
       const [lista, loja, abertos, pedidosPeriodo] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
         fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
         fs.consultarMaiorIgual(base, 'pedidos', 'criadoEm', new Date(desde), 1500).catch(() => [])]);
-      const validos = lista.filter(s => s.status !== 'reaberto');
+      const validos = fechamentosValidos(lista); // reaberto sem versão nova continua contando (v295)
       // Dia do caixa = quando ele ABRIU (igual ao relatório 💵 Dinheiro): um caixa aberto ontem e fechado hoje conta ontem.
       // Antes era pelo fechamento, e os dois relatórios davam totais diferentes para o mesmo dia.
       const refMs = (s) => Number(s.abertoEmMs) || Number(s.fechadoEmMs) || 0;
@@ -6276,6 +7169,39 @@ async function pdvApi(request, env) {
         return a;
       };
       const ra = somar(atual), rb = somar(anterior);
+      // Caixa aberto + venda sem caixa no período (v295) e saldo em caixa: a MESMA conta da Central (saldoGaveta).
+      const caixasAbertos = [];
+      for (const t of (abertos || []).filter(t => !String(t.id).startsWith('bastao_'))) {
+        const [peds, deFora] = await Promise.all([fs.consultarIgual(base, 'pedidos', 'turnoId', t.id, 2000).catch(() => []),
+          fs.consultarIgual(base, 'pedidos', 'estornoNoTurnoId', t.id, 500).catch(() => [])]);
+        const srv = conferirCaixaServidor(peds, deFora, t, null);
+        caixasAbertos.push({ turnoId: t.id, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null,
+          operadorNome: textoLimpo(t.operadorNome || '', 40) || null, abertoEmMs: msDe(t.abertoEm) || null,
+          saldoGavetaCentavos: srv.esperadoCentavos, vendidoCentavos: srv.faturamentoCentavos, pedidos: srv.quantidade,
+          emAndamentoQtd: srv.emAndamento.pedidos, emAndamentoCentavos: srv.emAndamento.totalCentavos, canais: srv.canais,
+          entregas: srv.entregas, retiradas: srv.retiradas, cancelados: srv.cancelados, consumoInternoCentavos: srv.consumoInternoCentavos,
+          topProdutos: srv.topProdutos });
+      }
+      const semTurnoPeriodo = resumoVendasSemTurno((pedidosPeriodo || []).filter(x => x.status === 'concluido' && !x.turnoId && msConclusao(x) >= desde));
+      const abertosNoPeriodo = caixasAbertos.filter(t => (t.abertoEmMs || 0) >= desde);
+      const somarExtra = (canais, faturamento, pedidosQtd) => {
+        const cn = canais || {}, on = cn.online || {}, pr = cn.presencial || {};
+        ra.pagamentos.pix += n(on.pix) + n(pr.pix); ra.pagamentos.cartao += n(on.cartao) + n(pr.cartao);
+        ra.pagamentos.dinheiro += n(pr.dinheiro); ra.pagamentos.outros += n(pr.outros);
+        if (cn.apps && typeof cn.apps === 'object') for (const v of Object.values(cn.apps)) ra.pagamentos.apps += n(v);
+        ra.faturamento += n(faturamento); ra.pedidos += n(pedidosQtd);
+      };
+      for (const t of abertosNoPeriodo) {
+        somarExtra(t.canais, t.vendidoCentavos, t.pedidos);
+        ra.entregas += n(t.entregas); ra.retiradas += n(t.retiradas); ra.cancelados += n(t.cancelados); ra.consumo += n(t.consumoInternoCentavos);
+      }
+      if (semTurnoPeriodo.pedidos) somarExtra(semTurnoPeriodo.canais, semTurnoPeriodo.faturamentoCentavos, semTurnoPeriodo.pedidos);
+      ra.ticket = ra.pedidos ? Math.round(ra.faturamento / ra.pedidos) : 0;
+      ra.caixasAbertos = abertosNoPeriodo.length;
+      ra.vendasCaixaAbertoCentavos = abertosNoPeriodo.reduce((a, t) => a + n(t.vendidoCentavos), 0);
+      ra.semTurnoPedidos = semTurnoPeriodo.pedidos;
+      ra.semTurnoCentavos = semTurnoPeriodo.faturamentoCentavos;
+      ra.saldoGavetaCentavos = caixasAbertos.reduce((a, t) => a + n(t.saldoGavetaCentavos), 0);
       const limite = n(loja && loja.limiteConsumoInternoCentavos);
       const mediaConsumo = atual.length ? ra.consumo / atual.length : 0;
       const alertas = [];
@@ -6318,7 +7244,7 @@ async function pdvApi(request, env) {
         fechadoEmMs: n(s.fechadoEmMs), abertoEmMs: n(s.abertoEmMs) || null, faturamentoCentavos: n(s.faturamentoCentavos), diferencaCentavos: n(s.diferencaCentavos),
         retiradaCentavos: n(s.retiradaCentavos), quantidade: n(s.quantidade), fechou: s.fechou || s.fechadoPorNome || null }));
       const media = (v) => (semanas ? Math.round(v / semanas) : v);
-      return jsonResponse({ atual: ra, anterior: { turnos: rb.turnos, faturamento: media(rb.faturamento), pedidos: media(rb.pedidos), ticket: rb.ticket, semanas, ...(soOperacional ? {} : { saldo: media(rb.saldo), saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional, maisAntigoMs: validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) === Infinity ? null : validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) });
+      return jsonResponse({ atual: ra, caixasAbertos, criterioDia: 'Vendas contam no dia em que o caixa abriu (caixa aberto já entra, marcado). Venda sem caixa conta no dia em que concluiu. Saldo em caixa é o dinheiro esperado na gaveta agora, igual na Central do caixa.', anterior: { turnos: rb.turnos, faturamento: media(rb.faturamento), pedidos: media(rb.pedidos), ticket: rb.ticket, semanas, ...(soOperacional ? {} : { saldo: media(rb.saldo), saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional, maisAntigoMs: validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) === Infinity ? null : validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) });
     }
 
     // ---------- Transferência de dinheiro (troco) entre caixas: sai de um, entra no outro no mesmo envio ----------
@@ -6328,8 +7254,13 @@ async function pdvApi(request, env) {
       if (!/^[A-Za-z0-9]{6,40}$/.test(tid)) throw new ErroPedido('Turno inválido.');
       const tu = await fs.ler(`${base}/turnos/${tid}`);
       if (!tu || tu.status !== 'aberto') return jsonResponse({ saldoCentavos: null });
-      const saldo = await saldoGaveta(fs, lojaId, tid);
-      return jsonResponse({ saldoCentavos: saldo === null ? null : Math.max(0, saldo) });
+      const [peds, deFora] = await Promise.all([fs.consultarIgual(base, 'pedidos', 'turnoId', tid, 2000).catch(() => []),
+        fs.consultarIgual(base, 'pedidos', 'estornoNoTurnoId', tid, 500).catch(() => [])]);
+      const srv = conferirCaixaServidor(peds, deFora, tu, null);
+      return jsonResponse({ saldoCentavos: Math.max(0, srv.esperadoCentavos), saldoBrutoCentavos: srv.esperadoCentavos,
+        vendidoTurnoCentavos: srv.faturamentoCentavos, pedidosConcluidos: srv.quantidade,
+        emAndamentoQtd: srv.emAndamento.pedidos, emAndamentoCentavos: srv.emAndamento.totalCentavos,
+        abertoEmMs: msDe(tu.abertoEm) || null, terminalId: tu.terminalId || null, numeroTurno: tu.numeroTurno || null });
     }
     if (acao === 'transferencia') {
       const origemId = String(corpo.terminalId || ''), destinoId = String(corpo.destinoTerminalId || '');
@@ -6399,7 +7330,9 @@ async function pdvApi(request, env) {
       // Só pedidos em andamento pedem o PIN; dinheiro com motoboy e corridas sem acerto passam sem PIN (o supervisor acerta depois)
       const autorizado = resumo.emAndamento ? await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'passar as pendências para outro caixa', quem) : (papel === 'dono' ? 'dono' : 'caixa');
       const agora = new Date();
-      await fs.atualizarVarios(pend.map(p => ({ caminho: `${base}/pedidos/${p.id}`, dados: { turnoId: destino.turnoId, turnoOriginalId: p.turnoOriginalId || turnoOrig, pendenciaTransferidaEm: agora } })));
+      await fs.atualizarVarios(pend.map(p => { const ja = STATUS_EM_ANDAMENTO.includes(p.status) ? jaContadoAoPassar(p) : jaContadoDe(p);
+        return { caminho: `${base}/pedidos/${p.id}`, dados: { turnoId: destino.turnoId, turnoOriginalId: p.turnoOriginalId || turnoOrig, pendenciaTransferidaEm: agora,
+          pagamentoJaContado: ja, dinheiroJaNaGavetaCentavos: ja.dinheiro } }; }));
       await fs.atualizar(`${base}/turnos/${turnoOrig}`, { pendenciasTransferidas: { para: destino.id, turnoId: destino.turnoId, pedidos: pend.length, dinheiroMotoboyCentavos: resumo.dinheiroMotoboyCentavos, em: agora },
         ...(semAcerto.length ? { repassePendenteLiberado: { ...resumo.repassePendente, para: destino.id, por: autorizado, em: agora } } : {}) });
       await gravarLogPdv(fs, lojaId, { ...quem, turnoId: turnoOrig, acao: 'TRANSFERENCIA_PENDENCIAS', autorizadoPor: autorizado,
@@ -9907,7 +10840,14 @@ const emMs = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 // Recursos só do Pro (relatórios, auditoria, acerto e repasse) e limites por plano. Mesma regra de js/plano.js.
-function temPro(loja) { return !(loja && loja.plano === 'essencial'); }
+// Plano que vale AGORA (mesma conta de js/plano.js): troca agendada que já chegou a hora vale o pendente.
+function planoEfetivo(loja, agora = Date.now()) {
+  if (!loja) return null;
+  const em = emMs(loja.planoPendenteEm);
+  if (['essencial', 'pro'].includes(loja.planoPendente) && em && em <= agora) return loja.planoPendente;
+  return loja.plano || null;
+}
+function temPro(loja, agora = Date.now()) { return planoEfetivo(loja, agora) !== 'essencial'; }
 // Monitor de saúde do Master: 🟡 a partir de N dias sem pedido/caixa, 🔴 a partir de M (1 a 60, M > N). Padrão 3 e 7.
 function diasSaude(a, r) {
   const ok = (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 60;
@@ -10110,20 +11050,24 @@ async function aplicarLimites(fs, lojaId, loja) {
   return { limites: lim, uso: { equipe, motoboys } };
 }
 function statusAssinatura(loja, agora = Date.now()) {
-  const plano = loja && loja.plano;
-  if (!plano) return { ativa: true, plano: 'livre' };
-  if (plano === 'bloqueada') return { ativa: false, plano, motivo: 'bloqueada' };
+  const planoBruto = loja && loja.plano;
+  if (!planoBruto) return { ativa: true, plano: 'livre' };
+  if (planoBruto === 'bloqueada') return { ativa: false, plano: planoBruto, motivo: 'bloqueada' };
+  const pendenteEm = emMs(loja.planoPendenteEm);
+  const pendente = ['essencial', 'pro'].includes(loja.planoPendente) && pendenteEm ? loja.planoPendente : null;
+  const plano = planoEfetivo(loja, agora);
+  const proximo = pendente && pendenteEm > agora ? { planoPendente: pendente, planoPendenteEm: pendenteEm } : {};
   if (plano === 'teste') {
     const fim = emMs(loja.trialAte);
-    if (!fim) return { ativa: true, plano, emTeste: true };
+    if (!fim) return { ativa: true, plano, emTeste: true, ...proximo };
     return fim > agora
-      ? { ativa: true, plano, emTeste: true, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS) }
+      ? { ativa: true, plano, emTeste: true, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS), ...proximo }
       : { ativa: false, plano, motivo: 'teste_vencido', fim };
   }
   const fim = emMs(loja.pagoAte);
-  if (!fim) return { ativa: true, plano };
-  if (fim > agora) return { ativa: true, plano, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS) };
-  if (fim + CARENCIA_MS > agora) return { ativa: true, plano, fim, emCarencia: true };
+  if (!fim) return { ativa: true, plano, ...proximo };
+  if (fim > agora) return { ativa: true, plano, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS), ...proximo };
+  if (fim + CARENCIA_MS > agora) return { ativa: true, plano, fim, emCarencia: true, ...proximo };
   return { ativa: false, plano, motivo: 'pagamento_vencido', fim };
 }
 
@@ -10320,7 +11264,7 @@ async function painelMaster(request, env) {
     if (corpo.acao === 'listar') {
       const lojas = (await fs.listar('lojas')).map(l => ({
         id: l.id, nome: l.nome || l.id, slug: l.slug || null, plano: l.plano || null, demo: l.demo === true, ramo: l.ramo || null,
-        trialAte: l.trialAte || null, pagoAte: l.pagoAte || null, criadoEm: l.criadoEm || null,
+        trialAte: l.trialAte || null, pagoAte: l.pagoAte || null, planoPendente: l.planoPendente || null, planoPendenteEm: l.planoPendenteEm || null, criadoEm: l.criadoEm || null,
         whatsapp: l.whatsapp || null, origemParceiro: l.origemParceiro || null, limitesExtra: l.limites || null, recursos: l.recursos || null
       }));
       // Lojas antigas sem "slug" gravado: busca no índice de endereços
@@ -10421,20 +11365,24 @@ async function painelMaster(request, env) {
       if (plano === 'bloqueada' && loja.plano !== 'bloqueada') { dados.planoAntesDoBloqueio = loja.plano || null; dados.bloqueadaEm = new Date(); }
       if (plano !== 'bloqueada') { dados.planoAntesDoBloqueio = null; dados.bloqueadaEm = null; }
       if (plano === 'teste') {
-        // soma a partir do fim atual do teste (se ainda vale) ou de agora
+        // soma a partir do fim atual do teste (se ainda vale) ou de agora; troca agendada some
         const base = Math.max(agora, emMs(loja.trialAte) || 0);
         dados.trialAte = new Date(base + (dias || 7) * DIA_MS);
+        dados.planoPendente = null; dados.planoPendenteEm = null;
       } else if ((plano === 'essencial' || plano === 'pro') && corpo.manterData && emMs(loja.pagoAte)) {
-        // Trocar Essencial ⇄ Pro sem mexer no vencimento (cliente mudou de plano no meio do mês)
+        // Trocar Essencial ⇄ Pro sem mexer no vencimento, valendo já (decisão do Master, com aviso na tela)
+        dados.planoPendente = null; dados.planoPendenteEm = null;
       } else if (plano === 'essencial' || plano === 'pro') {
-        // Soma a partir do vencimento atual se ainda vale (mesmo trocando de plano), senão de agora
-        const base = Math.max(agora, (['essencial', 'pro'].includes(loja.plano) && emMs(loja.pagoAte)) || 0);
-        dados.pagoAte = new Date(base + (dias || 30) * DIA_MS);
+        // Mesma conta do pagamento online: soma ao que falta (inclusive dias de teste grátis) e
+        // downgrade Pro→Essencial só vale no próximo ciclo, sem cortar o período já pago.
+        const calc = calcularPagamentoAssinatura(loja, plano, agora, dias || 30);
+        dados.plano = calc.plano; dados.pagoAte = calc.pagoAte;
+        dados.planoPendente = calc.planoPendente; dados.planoPendenteEm = calc.planoPendenteEm;
       }
       await fs.atualizar(`lojas/${lojaId}`, dados);
       cacheLojas.clear();
       try { await aplicarLimites(fs, lojaId, { ...loja, ...dados }); } catch (err) { console.error('limites', err && err.message); }
-      return jsonResponse({ ok: true, loja: { plano, trialAte: dados.trialAte ? dados.trialAte.toISOString() : loja.trialAte || null, pagoAte: dados.pagoAte ? dados.pagoAte.toISOString() : loja.pagoAte || null } });
+      return jsonResponse({ ok: true, loja: { plano: dados.plano, planoPendente: dados.planoPendente || null, planoPendenteEm: dados.planoPendenteEm ? dados.planoPendenteEm.toISOString() : null, trialAte: dados.trialAte ? dados.trialAte.toISOString() : loja.trialAte || null, pagoAte: dados.pagoAte ? dados.pagoAte.toISOString() : loja.pagoAte || null } });
     }
 
     // Limites da loja (funcionários, motoboys, caixas). Campo vazio = o padrão do plano.
@@ -10728,7 +11676,7 @@ async function painelMaster(request, env) {
     }
     if (corpo.acao === 'cobrancas') {
       const lista = (await fs.listar('cobrancasSaas')).sort((a, b) => String(b.criadoEm || '').localeCompare(String(a.criadoEm || ''))).slice(0, 50);
-      return jsonResponse({ cobrancas: lista.map(c => ({ id: c.id, lojaId: c.lojaId, lojaNome: c.lojaNome || null, plano: c.plano, valorCentavos: c.valorCentavos, status: c.status, criadoEm: c.criadoEm || null, pagoEm: c.pagoEm || null })) });
+      return jsonResponse({ cobrancas: lista.map(c => ({ id: c.id, lojaId: c.lojaId, lojaNome: c.lojaNome || null, plano: c.plano, valorCentavos: c.valorCentavos, status: c.status === 'pendente' && cobrancaSaasExpirada(c) ? 'expirado' : c.status, criadoEm: c.criadoEm || null, pagoEm: c.pagoEm || null })) });
     }
 
     if (corpo.acao === 'lerConfig') {

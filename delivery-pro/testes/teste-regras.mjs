@@ -3,7 +3,7 @@
 //   npx firebase emulators:exec --only firestore --project demo-regras "node teste-regras.mjs"
 // (firebase.json com emulators.firestore.port = 8089 e rules apontando para delivery-pro/firestore.rules)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, serverTimestamp, writeBatch, query, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, serverTimestamp, writeBatch, query, where, arrayUnion, Timestamp } from 'firebase/firestore';
 import fs from 'fs';
 const env = await initializeTestEnvironment({ projectId: 'demo-regras', firestore: { rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8089 } });
 const preparar = async () => {
@@ -26,6 +26,8 @@ const preparar = async () => {
     await setDoc(doc(db, 'lojas/L1/pedidos/p6'), { status: 'concluido', totalCentavos: 2000, motoboyId: 'm1' });
     await setDoc(doc(db, 'lojas/L1/pedidos/p7'), { status: 'ocorrencia', totalCentavos: 2000, motoboyId: 'm1' });
     await setDoc(doc(db, 'lojas/L1/turnos/t1'), { status: 'aberto' });
+    await setDoc(doc(db, 'lojas/L1/turnos/t2'), { status: 'aberto', operadorId: 'bal1', movimentos: [] });
+    await setDoc(doc(db, 'lojas/L1/autorizacoes/autmov1'), { tipo: 'movimento', por: 'bal1', valorCentavos: 30000, expiraEm: new Date(Date.now() + 600000) });
     await setDoc(doc(db, 'lojas/L1/auditoria/a1'), { acao: 'SANGRIA', expiraEm: new Date() });
     await setDoc(doc(db, 'lojas/L1/acertos_motoboy/x1'), { uid: 'm1', receberCentavos: 900 });
   });
@@ -101,6 +103,13 @@ await t('dono NÃO apaga log', false, () => deleteDoc(doc(db('dono1'), 'lojas/L1
 await t('motoboy NÃO lê acertos direto', false, () => getDoc(doc(db('m1'), 'lojas/L1/acertos_motoboy/x1')));
 await t('dono NÃO mexe em acertos direto', false, () => setDoc(doc(db('dono1'), 'lojas/L1/acertos_motoboy/x2'), { receberCentavos: 1 }));
 await t('balcão NÃO cria caixa direto', false, () => setDoc(doc(db('bal1'), 'lojas/L1/terminais/CX9'), { nome: 'x' }));
+// v295-B: sangria/despesa direta só dono ou com autorização do PIN (caminho normal é o servidor)
+const mov = (extra = {}) => ({ tipo: 'sangria', valorCentavos: 10000, descricao: 'cofre', em: Timestamp.now(), por: 'bal1', ...extra });
+await t('balcão NÃO lança sangria direta sem PIN', false, () => updateDoc(doc(db('bal1'), 'lojas/L1/turnos/t2'), { movimentos: arrayUnion(mov()) }));
+await t('balcão lança sangria com autorização do PIN', true, () => updateDoc(doc(db('bal1'), 'lojas/L1/turnos/t2'), { movimentos: arrayUnion(mov({ autorizacaoId: 'autmov1' })) }));
+await t('balcão NÃO lança despesa conta/Pix direta sem PIN', false, () => updateDoc(doc(db('bal1'), 'lojas/L1/turnos/t2'), { movimentos: arrayUnion({ tipo: 'despesa', valorCentavos: 1000, descricao: 'gas', em: Timestamp.now(), por: 'bal1', origem: 'conta_pix' }) }));
+await t('dono lança despesa direta (conta a pagar da gaveta)', true, () => updateDoc(doc(db('dono1'), 'lojas/L1/turnos/t2'), { movimentos: arrayUnion({ tipo: 'despesa', valorCentavos: 1000, descricao: 'Conta: luz', em: Timestamp.now(), por: 'dono1', origem: 'gaveta' }) }));
+await t('balcão NÃO cria venda com valeErro/conferencia forjados', false, () => setDoc(P(db('bal1'), 'novo3'), { status: 'concluido', totalCentavos: 100, valeErro: { codigo: 'x' } }));
 console.log(res.join('\n'));
 console.log(`\n${res.filter(r => r.startsWith('✅')).length} de ${res.length} ok`);
 await env.cleanup();

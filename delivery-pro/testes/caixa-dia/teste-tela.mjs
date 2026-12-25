@@ -41,7 +41,9 @@ estado = { dia: '2026-12-20', fechado: null, totais, pendencias: [{ tipo: 'caixa
 await painelFecharDia(box); await espera();
 ok(/Fechar o dia 20\/12/.test(box.textContent), 'título com o dia da loja');
 ok($('.fd-bloqueia') && /Caixa 2 está aberto/.test($('.fd-bloqueia').textContent), 'caixa aberto aparece como impedimento');
-ok($('[data-fechar-dia-btn]').disabled && /Feche os caixas abertos primeiro/.test($('[data-fechar-dia-btn]').textContent), 'botão desligado com caixa aberto');
+$('[data-fechar-dia-btn]').click(); await espera();
+ok(/Feche os caixas abertos primeiro/.test($('[data-fechar-dia-btn]').textContent) && /O dia ainda não pode fechar/.test(w.document.body.textContent), 'v295: botão travado mostra popup com o que fazer');
+w.document.querySelector('[data-entendi]')?.click();
 ok($('[data-forcar]').hidden, 'sem campo de motivo quando o caixa está aberto');
 ok(/R\$ 133,45/.test(box.textContent) && /R\$ 50,00/.test(box.textContent), 'mostra faturamento e retirado do dia');
 

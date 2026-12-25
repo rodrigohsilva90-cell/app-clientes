@@ -11,7 +11,8 @@ const reais = (c) => formatarCentavos(Number(c) || 0);
 const DIA = 86400000;
 const dd = (n) => String(n).padStart(2, '0');
 const quando = (ms) => { if (!ms) return '—'; const d = new Date(ms); return `${dd(d.getDate())}/${dd(d.getMonth() + 1)} ${dd(d.getHours())}:${dd(d.getMinutes())}`; };
-const inicioHoje = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+// Dia da loja vira às 5h (igual fechar o dia e o painel): de madrugada, "hoje" ainda é o dia anterior
+const inicioHoje = () => { const d = new Date(); d.setHours(5, 0, 0, 0); if (Date.now() < d.getTime()) d.setDate(d.getDate() - 1); return d.getTime(); };
 
 function periodo(id) {
   const hoje = inicioHoje();
@@ -122,8 +123,8 @@ export function abrirIndicadores(opcoes = {}) {
       overlay.querySelectorAll('[data-atencao] [data-snap]').forEach(bt => bt.onclick = () => abrirFechamentoSelado(bt.dataset.snap));
     };
     desenharAtencao();
-    // Nenhum caixa fechado no período: explica o que fazer, sem números vazios (a atenção abaixo continua visível)
-    if (!turnos) {
+    // Nenhum caixa fechado, aberto nem venda sem caixa no período: explica o que fazer, sem números vazios
+    if (!turnos) { if (!n(a.caixasAbertos) && !n(a.semTurnoPedidos)) {
       $('[data-resumo]').innerHTML = `
         <div class="in-vazio-grande">
           <span>📭</span>
@@ -132,7 +133,7 @@ export function abrirIndicadores(opcoes = {}) {
           <ol><li>No fim do turno, toque em <b>💰 Caixa</b>.</li><li>Escolha <b>Fechar o caixa agora</b> e conte o dinheiro.</li><li>Pronto: as vendas, o tempo de entrega e os mais vendidos aparecem aqui.</li></ol>
         </div>`;
       return;
-    }
+    } }
 
     // 1. Resumo grande: quanto vendeu, quantos pedidos e a comparação com o período anterior
     let confiavel = turnos >= 3;
@@ -154,7 +155,7 @@ export function abrirIndicadores(opcoes = {}) {
       <div class="in-hero">
         <small>Vendas ${esc(quandoTxt)}</small>
         <strong class="in-hero-valor">${reais(a.faturamento)}</strong>
-        <div class="in-hero-linha"><span>🧾 <b>${n(a.pedidos)}</b> pedido${n(a.pedidos) === 1 ? '' : 's'}</span><span>🔒 <b>${turnos}</b> caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'}</span>${n(a.cancelados) ? `<span>✖ <b>${n(a.cancelados)}</b> cancelado${n(a.cancelados) === 1 ? '' : 's'}</span>` : ''}</div>
+        <div class="in-hero-linha"><span>🧾 <b>${n(a.pedidos)}</b> pedido${n(a.pedidos) === 1 ? '' : 's'}</span><span>🔒 <b>${turnos}</b> caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'}${n(a.caixasAbertos) ? ` · 🔓 <b>${n(a.caixasAbertos)}</b> aberto(s) já incluído(s) (${reais(a.vendasCaixaAbertoCentavos)})` : ''}${n(a.semTurnoPedidos) ? ` · ⚠️ <b>${n(a.semTurnoPedidos)}</b> venda(s) sem caixa (${reais(a.semTurnoCentavos)})` : ''}</span>${n(a.cancelados) ? `<span>✖ <b>${n(a.cancelados)}</b> cancelado${n(a.cancelados) === 1 ? '' : 's'}</span>` : ''}</div>
         ${comparacao}
         ${totalEntRet ? `<div class="in-split" aria-label="${n(a.entregas)} entregas e ${n(a.retiradas)} retiradas"><i style="width:${pctEnt}%"></i></div>
         <div class="in-split-legenda"><span>🛵 ${n(a.entregas)} entrega${n(a.entregas) === 1 ? '' : 's'}</span><span>🏪 ${n(a.retiradas)} retirada${n(a.retiradas) === 1 ? '' : 's'}</span></div>` : ''}
@@ -197,6 +198,10 @@ export function abrirIndicadores(opcoes = {}) {
         ${extra}
         <p class="in-frase">${frase}</p>
       </div>`;
+    if ((d.caixasAbertos || []).length) {
+      cards.push(card('💵', 'verde', 'SALDO EM CAIXA (GAVETA AGORA)', reais(a.saldoGavetaCentavos),
+        '', `Dinheiro esperado na gaveta agora, igual na Central do caixa: ${(d.caixasAbertos || []).map(t => `${esc(t.terminalId || 'Caixa da loja')} ${reais(t.saldoGavetaCentavos)}`).join(' · ')}.`));
+    }
     if (dono) {
       const saldo = n(a.saldo);
       // Não é lucro: ainda falta descontar o custo dos produtos (não tirar esse valor como se fosse lucro)
@@ -291,7 +296,8 @@ export async function abrirFechamentoSelado(id) {
       </section>
       <section class="fc-card">
         <h4>Recebimentos</h4>
-        ${linha('Faturamento', reais(s.faturamentoCentavos), 'fc-total')}
+        ${linha('Faturamento (concluídos, número oficial do servidor)', reais(s.faturamentoCentavos), 'fc-total')}
+        ${s.emAndamentoForaQtd ? linha(`Em andamento fora deste fechamento (${s.emAndamentoForaQtd} pedido(s), passou para o próximo turno)`, reais(s.emAndamentoForaCentavos)) : ''}
         ${linha('Pix online', reais(c.online && c.online.pix))}${linha('Cartão online', reais(c.online && c.online.cartao))}
         ${linha('Dinheiro', reais(c.presencial && c.presencial.dinheiro))}${linha('Cartão maquininha', reais(c.presencial && c.presencial.cartao))}${linha('Pix balcão', reais(c.presencial && c.presencial.pix))}
         ${Object.entries(c.apps || {}).map(([app, v]) => linha(`📱 ${esc(app)} (app de entrega)`, reais(v))).join('')}
@@ -367,8 +373,9 @@ export function abrirCentralCaixa(opcoes = {}) {
   let oculto = false;
   try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
   const numeros = opcoes.caixaAberto ? [
+    ...(t.saldoGavetaCentavos != null ? [['Saldo em caixa (gaveta agora)', oculto ? 'R$ ••••' : formatarCentavos(t.saldoGavetaCentavos)]] : []),
     ['Fundo de troco', formatarCentavos(t.fundoTrocoCentavos || 0)],
-    ...(t.vendidoCentavos != null ? [['Vendido no turno (concluídos)', oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
+    ...(t.vendidoCentavos != null ? [[t.vendidoSoHoje ? 'Vendido hoje neste turno (concluídos)' : `Vendido no turno inteiro (concluídos${desde ? `, ${desde.replace('turno aberto ', 'desde ')}` : ''})`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
     ...(t.pedidos != null ? [['Pedidos concluídos', String(t.pedidos)]] : []),
     ...(t.emAndamento ? [['Em andamento (não somado)', `${t.emAndamento} · ${oculto ? 'R$ ••••' : formatarCentavos(t.emAndamentoCentavos || 0)}`]] : [])
   ] : [];

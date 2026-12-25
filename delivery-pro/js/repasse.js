@@ -200,9 +200,13 @@ export function montarAcertos(raiz, ctx = null) {
     // inclusive as do entregador do app/frota (sem cartão de acerto). Somar só os cartões dizia
     // "1 entrega" num dia de 4 entregas. Sem totaisHoje (servidor antigo), cai na soma dos cartões.
     const th = d.totaisHoje || null;
+    // v295-B: dinheiro na rua completo = dinheiro dos clientes + troco levado + corridas antigas (>45 dias)
+    const ruaDe = (e) => Number(e.dinheiroNaRuaCentavos) || ((Number(e.dinheiroRecebidoCentavos) || 0) + (Number(e.fundoTrocoCentavos) || 0) + (Number(e.antigas && e.antigas.dinheiroCentavos) || 0));
+    const ruaPartes = d.entregadores.reduce((a, e) => ({ clientes: a.clientes + (Number(e.dinheiroRecebidoCentavos) || 0),
+      troco: a.troco + (Number(e.fundoTrocoCentavos) || 0), antigas: a.antigas + (Number(e.antigas && e.antigas.dinheiroCentavos) || 0) }), { clientes: 0, troco: 0, antigas: 0 });
     const tot = th
-      ? { entregas: Number(th.entregas) || 0, vendido: Number(th.vendidoCentavos) || 0, ganho: Number(th.ganhoCentavos) || 0, rua: d.entregadores.reduce((a, e) => a + e.dinheiroRecebidoCentavos, 0) }
-      : d.entregadores.reduce((a, e) => ({ entregas: a.entregas + (Number(e.entregasHoje) || 0), vendido: a.vendido + (Number(e.vendidoHojeCentavos) || 0), ganho: a.ganho + (Number(e.ganhosHojeCentavos) || 0), rua: a.rua + e.dinheiroRecebidoCentavos }), { entregas: 0, vendido: 0, ganho: 0, rua: 0 });
+      ? { entregas: Number(th.entregas) || 0, vendido: Number(th.vendidoCentavos) || 0, ganho: Number(th.ganhoCentavos) || 0, rua: d.entregadores.reduce((a, e) => a + ruaDe(e), 0) }
+      : d.entregadores.reduce((a, e) => ({ entregas: a.entregas + (Number(e.entregasHoje) || 0), vendido: a.vendido + (Number(e.vendidoHojeCentavos) || 0), ganho: a.ganho + (Number(e.ganhosHojeCentavos) || 0), rua: a.rua + ruaDe(e) }), { entregas: 0, vendido: 0, ganho: 0, rua: 0 });
     const fora = th && th.foraDoAcerto && th.foraDoAcerto.entregas ? th.foraDoAcerto : null;
     corpo.innerHTML = `
       ${d.repasse && d.repasse.tipo ? '' : '<p class="gc-dica">ℹ️ Sem regra própria de pagamento: cada motoboy ganha a <strong>taxa de entrega que o cliente pagou</strong>. Para pagar diferente (valor fixo, por km, diária), configure em ⚙ Configurações → 🛵 Repasse dos motoboys.</p>'}
@@ -213,6 +217,7 @@ export function montarAcertos(raiz, ctx = null) {
         <div><small>Ganho dos motoboys hoje</small><strong>${formatarCentavos(tot.ganho)}</strong></div>
         <div><small>Dinheiro na rua</small><strong>${formatarCentavos(tot.rua)}</strong></div>
       </div>
+      ${tot.rua ? `<p class="gc-dica">💵 Na rua: dinheiro dos clientes ${formatarCentavos(ruaPartes.clientes)} + troco levado ${formatarCentavos(ruaPartes.troco)}${ruaPartes.antigas ? ` + corridas antigas ${formatarCentavos(ruaPartes.antigas)}` : ''}.</p>` : ''}
       ${fora ? `<p class="gc-dica">🛵 Destas, <strong>${fora.entregas} entrega(s)</strong> foram do <strong>entregador do app</strong> (fora do acerto da loja): vendido ${formatarCentavos(fora.vendidoCentavos)}, ganho ${formatarCentavos(fora.ganhoCentavos)}. O cartão de cada motoboy abaixo mostra as entregas <strong>sem acerto</strong> dele, de hoje e de dias anteriores.</p>` : ''}
       <button class="btn-outline-sm" type="button" data-chuva style="margin:8px 0;">${d.repasse && d.repasse.chuvaAtiva ? '🌧 Adicional de chuva: LIGADO (tocar para desligar)' : '☀ Adicional de chuva: desligado (tocar para ligar)'}</button>
       ${d.entregadores.length ? '' : '<p class="gc-dica">Nenhum motoboy cadastrado. Cadastre em ⚙ Configurações → Equipe.</p>'}
@@ -223,9 +228,11 @@ export function montarAcertos(raiz, ctx = null) {
     corpo.querySelectorAll('[data-troco]').forEach(b => {
       b.onclick = async () => {
         const e = d.entregadores.find(x => x.uid === b.dataset.troco);
-        const v = prompt(`Quanto de troco você deu para ${e.nome} levar? (R$)\n\nEsse valor sai da gaveta do caixa e volta no acerto.`, reais(e.fundoTrocoCentavos || 5000));
+        const v = prompt(`Quanto de troco você deu para ${e.nome} levar? (R$, até 5.000,00 com ele)\n\nEsse valor sai da gaveta do caixa e volta no acerto.`, reais(e.fundoTrocoCentavos || 5000));
         if (v === null) return;
-        try { const r = await api({ acao: 'fundoTroco', uid: e.uid, centavos: centavos(v) }); showToast(r.noCaixa ? '💵 Troco registrado e tirado da gaveta do caixa.' : 'Troco registrado (caixa fechado: não mexeu na gaveta).', 5000); turnos(); } catch (err) { showToast(err.message, 5000); }
+        let pin = '';
+        if (!souDono()) { pin = prompt('PIN do supervisor para mudar o troco levado:') || ''; if (!pin) return; }
+        try { const r = await api({ acao: 'fundoTroco', uid: e.uid, centavos: centavos(v), pin }); showToast(r.noCaixa ? '💵 Troco registrado e tirado da gaveta do caixa.' : 'Troco registrado (caixa fechado: não mexeu na gaveta).', 5000); turnos(); } catch (err) { showToast(err.message, 5000); }
       };
     });
     // 📅 Veio trabalhar e não teve entrega: marca a presença do dia (conta a diária no próximo acerto)
@@ -266,7 +273,7 @@ export function montarAcertos(raiz, ctx = null) {
       b.onclick = async () => {
         const e = d.entregadores.find(x => x.uid === b.dataset.antigasFora);
         const a = e.antigas || {};
-        if (!confirm(`Marcar ${a.qtd} corrida(s) antigas de ${e.nome} (${formatarCentavos(a.centavos)}) como JÁ PAGAS fora do app?\n\nElas saem da conta dele e não mexem no caixa. Fica registrado na auditoria.`)) return;
+        if (!confirm(`Marcar ${a.qtd} corrida(s) antigas de ${e.nome} como JÁ PAGAS fora do app?\n\nIsso apaga da conta dele o ganho de ${formatarCentavos(a.centavos)}${a.dinheiroCentavos ? ` E TAMBÉM ${formatarCentavos(a.dinheiroCentavos)} de dinheiro de clientes dessas corridas (esse dinheiro não entra no caixa)` : ''}.\n\nSó faça se ele já prestou contas de tudo por fora. Fica registrado na auditoria.`)) return;
         let pin = '';
         if (!souDono()) { pin = prompt('PIN do supervisor:') || ''; if (!pin) return; }
         b.disabled = true;
@@ -322,7 +329,7 @@ export function montarAcertos(raiz, ctx = null) {
           <strong>${e.entregas} entrega(s) sem acerto</strong></div>
         ${e.disputas ? `<div class="mb-alerta-pino">⚠️ ${e.disputas} corrida(s) que o motoboy disse estar com valor/bairro errado. Confira antes de acertar:
           ${e.corridas.filter(c => c.disputa).map(c => `<div class="mb-bag-linha"><span>#${esc(c.numero || '')} ${esc(c.bairro || '')} · ${formatarCentavos(c.repasseCentavos)} · “${esc(c.divergencia || '')}”</span><button class="btn-outline-sm" type="button" data-resolver="${esc(c.id)}" data-uid="${esc(e.uid)}">Resolver</button></div>`).join('')}</div>` : ''}
-        ${an ? `<div class="mb-alerta-pino ac-antigas">🕰 <strong>${an.qtd} corrida(s) com mais de 45 dias sem acerto</strong> (${formatarCentavos(an.centavos)})${an.desde ? `, desde ${new Date(an.desde).toLocaleDateString('pt-BR')}` : ''}. Elas não entram na conta sozinhas.
+        ${an ? `<div class="mb-alerta-pino ac-antigas">🕰 <strong>${an.qtd} corrida(s) com mais de 45 dias sem acerto</strong> (ganho ${formatarCentavos(an.centavos)}${an.dinheiroCentavos ? ` + dinheiro de clientes ${formatarCentavos(an.dinheiroCentavos)} na rua` : ''})${an.desde ? `, desde ${new Date(an.desde).toLocaleDateString('pt-BR')}` : ''}. Elas não entram na conta sozinhas.
           <div class="cl-acoes" style="margin-top:6px; flex-wrap:wrap;">
             <button class="btn-outline-sm" type="button" data-antigas-incluir="${esc(e.uid)}" >➕ Incluir neste acerto</button>
             <button class="btn-outline-sm" type="button" data-antigas-fora="${esc(e.uid)}">✔ Já paguei por fora</button>

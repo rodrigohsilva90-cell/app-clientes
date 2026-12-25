@@ -29,7 +29,13 @@ service cloud.firestore {
     }
     // Plano Pro (mesma conta do temPro do app e do Worker): só o plano 'essencial' fica de fora; teste e loja sem plano têm o Pro.
     function lojaTemPro(lojaId) {
-      return get(/databases/$(database)/documents/lojas/$(lojaId)).data.get('plano', '') != 'essencial';
+      let loja = get(/databases/$(database)/documents/lojas/$(lojaId)).data;
+      // Downgrade agendado (v295): Pro vale até planoPendenteEm; depois disso já é Essencial,
+      // mesmo antes de a tarefa diária gravar o plano novo.
+      return loja.get('plano', '') != 'essencial'
+        && !(loja.get('planoPendente', '') == 'essencial'
+             && loja.get('planoPendenteEm', request.time) is timestamp
+             && loja.get('planoPendenteEm', request.time) <= request.time);
     }
     function papelNaLoja(lojaId) {
       return get(/databases/$(database)/documents/lojas/$(lojaId)/equipe/$(request.auth.uid)).data.get('papel', 'balcao');
@@ -113,16 +119,28 @@ service cloud.firestore {
         // Só um lançamento novo no fim da lista; os de antes ficam iguais
         function movsAntes() { return antes().get('movimentos', []); }
         function movsDepois() { return depois().get('movimentos', []); }
+        // v295-B: sangria/despesa/suprimento pelo app só do dono ou com autorização do PIN do supervisor
+        // (tipo "movimento", criada pelo servidor, para quem lança e até o valor autorizado).
+        // O caminho normal é o servidor (/api/pdv lancarMovimento), que grava autorizadoPor no movimento.
+        function autorizacaoMovimentoOk(m) {
+          return m.get('autorizacaoId', '') is string && m.get('autorizacaoId', '').size() > 5
+            && exists(/databases/$(database)/documents/lojas/$(lojaId)/autorizacoes/$(m.get('autorizacaoId', 'x')))
+            && get(/databases/$(database)/documents/lojas/$(lojaId)/autorizacoes/$(m.get('autorizacaoId', 'x'))).data.por == request.auth.uid
+            && get(/databases/$(database)/documents/lojas/$(lojaId)/autorizacoes/$(m.get('autorizacaoId', 'x'))).data.tipo == 'movimento'
+            && get(/databases/$(database)/documents/lojas/$(lojaId)/autorizacoes/$(m.get('autorizacaoId', 'x'))).data.expiraEm > request.time
+            && get(/databases/$(database)/documents/lojas/$(lojaId)/autorizacoes/$(m.get('autorizacaoId', 'x'))).data.get('valorCentavos', 0) >= m.valorCentavos;
+        }
         function lancamentoOk(m) {
           return m is map
             && m.keys().hasAll(['tipo', 'valorCentavos', 'descricao', 'em', 'por'])
-            && m.keys().hasOnly(['tipo', 'valorCentavos', 'descricao', 'em', 'por', 'origem'])
+            && m.keys().hasOnly(['tipo', 'valorCentavos', 'descricao', 'em', 'por', 'origem', 'autorizacaoId'])
             && m.tipo in ['sangria', 'despesa', 'suprimento']
-            && m.valorCentavos is int && m.valorCentavos > 0 && m.valorCentavos <= 100000000
+            && m.valorCentavos is int && m.valorCentavos > 0 && m.valorCentavos <= 10000000
             && textoAte(m.descricao, 80)
             && m.em is timestamp
             && m.por == request.auth.uid
-            && (!('origem' in m) || (m.tipo == 'despesa' && m.origem in ['gaveta', 'conta_pix']));
+            && (!('origem' in m) || (m.tipo == 'despesa' && m.origem in ['gaveta', 'conta_pix']))
+            && (ehDono(lojaId) || autorizacaoMovimentoOk(m));
         }
         function soAcrescentou() {
           return movsDepois() is list
@@ -157,7 +175,7 @@ service cloud.firestore {
             && depois().status == 'aberto'
             && depois().abertoPor == request.auth.uid
             && depois().abertoEm == request.time
-            && depois().fundoTrocoCentavos is int && depois().fundoTrocoCentavos >= 0
+            && depois().fundoTrocoCentavos is int && depois().fundoTrocoCentavos >= 0 && depois().fundoTrocoCentavos <= 10000000
             && depois().get('operadorId', request.auth.uid) == request.auth.uid
             && (!('terminalId' in depois()) || (depois().terminalId is string && depois().terminalId.matches('CX[0-9]{1,2}')));
         }
@@ -312,7 +330,8 @@ service cloud.firestore {
                   'estornoNoTurnoId', 'autorizacaoId', 'autorizacaoDescontoId', 'autorizacaoConsumoId', 'autorizacaoPrecoId', 'recebidoNoCaixaPor',
                   'recebidoNoTerminal', 'acertoId', 'trocasPagamento', 'pixConferido', 'pixConferidoPor',
                   // B5: devolução de Pix só o servidor grava (ação devolucaoPix, dono)
-                  'devolucaoPix', 'chaveAcomp',
+                  'devolucaoPix', 'devolucaoFrete', 'devolucaoEstorno', 'devolucaoPixDivergente', 'pixDivergente',
+                  'pixDivergenteResolvido', 'valorPagoCentavos', 'conferenciaVenda', 'valeErro', 'chaveAcomp',
                   // 👤 conta Google do cliente (cashback preso à conta): só o servidor grava
                   'clienteUid',
                   // 💳 cartão online: pagamento e devolução no cartão só o servidor grava
@@ -411,7 +430,11 @@ service cloud.firestore {
         function criacaoOk() {
           let d = request.resource.data;
           return d.get('status', '') in ['novo', 'preparo', 'entrega', 'concluido']
-            && !d.keys().hasAny(['canceladoPor', 'canceladoEm', 'estornado', 'estornoNoTurnoId', 'acertoId', 'trocasPagamento', 'devolucaoPix', 'pagamentoOnline', 'cartao', 'devolucaoCartao', 'pagamentoMpId', 'infinitePay', 'clienteUid'])
+            && !d.keys().hasAny(['canceladoPor', 'canceladoEm', 'estornado', 'estornoNoTurnoId', 'acertoId', 'trocasPagamento', 'devolucaoPix', 'devolucaoFrete', 'devolucaoEstorno', 'devolucaoPixDivergente', 'pixDivergente', 'pixDivergenteResolvido', 'valorPagoCentavos', 'conferenciaVenda', 'valeErro', 'pagamentoOnline', 'cartao', 'devolucaoCartao', 'pagamentoMpId', 'infinitePay', 'clienteUid'])
+            // v295-B: valores da venda sãos (a soma itens/pagamentos × total o servidor confere: conferirVenda)
+            && d.get('totalCentavos', 0) is int && d.get('totalCentavos', 0) >= 0 && d.get('totalCentavos', 0) <= 10000000
+            && d.get('subtotalCentavos', 0) is int && d.get('subtotalCentavos', 0) >= 0
+            && (!('pagamentos' in d) || (d.pagamentos is list && d.pagamentos.size() <= 10))
             && d.get('descontoCentavos', 0) is int && d.get('descontoCentavos', 0) >= 0
             && (d.get('descontoCentavos', 0) == 0 || ehDono(lojaId) || autorizado('autorizacaoDescontoId', 'desconto', d.get('descontoCentavos', 0)))
             && d.get('consumoInternoCentavos', 0) is int && d.get('consumoInternoCentavos', 0) >= 0

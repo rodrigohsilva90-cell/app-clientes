@@ -5,7 +5,7 @@
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { apiCaixa, gavetaAgora } from './turno.js';
-import { collection, query, where, getDocs, addDoc, updateDoc, doc, serverTimestamp, writeBatch, arrayUnion, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, query, where, getDocs, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reais = (c) => formatarCentavos(Number(c) || 0);
 const n = (v) => Number(v) || 0;
@@ -22,6 +22,28 @@ export const ORIGENS = {
 };
 // Conta paga entra no fluxo como "Contas pagas"? (a da gaveta já entra como despesa do caixa)
 export const contaNoFluxo = (c) => c.pagoDe !== 'gaveta';
+// Histórico de baixas da conta (quem/quando/forma/origem). Conta antiga, de antes do histórico,
+// vira uma baixa só, com os campos de sempre. Baixa parcial fica aqui e o saldo continua em aberto.
+export function pagamentosDaConta(c) {
+  if (Array.isArray(c.pagamentos) && c.pagamentos.length) return c.pagamentos;
+  if (c.status === 'paga' && c.pagaEm) return [{ pagamentoId: null, valorCentavos: n(c.pagaValorCentavos || c.valorCentavos), pagaEm: c.pagaEm, pagoDe: c.pagoDe || null, formaPagamento: c.formaPagamento || null, pagoTurnoId: c.pagoTurnoId || null, pagoPorNome: c.pagoPorNome || null }];
+  return [];
+}
+export const pagoDaContaCentavos = (c) => pagamentosDaConta(c).reduce((a, p) => a + n(p.valorCentavos), 0);
+export const saldoDaContaCentavos = (c) => Math.max(0, n(c.valorCentavos) - pagoDaContaCentavos(c));
+// Pagar/cancelar vai pelo servidor (/api/contas-pagar): é ele que garante que duas telas não
+// lançam a mesma despesa duas vezes e que a baixa parcial guarda o saldo e o histórico.
+async function apiContas(corpo) {
+  const token = await auth.currentUser.getIdToken();
+  const r = await fetch('/api/contas-pagar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo })
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || 'Não foi possível concluir agora.');
+  return d;
+}
 
 // Dia de hoje no fuso da loja (YYYY-MM-DD)
 export function hojeNaLoja(fuso = 'America/Sao_Paulo', agora = new Date()) {
@@ -50,9 +72,12 @@ export function montarFluxo(ano, mes, grupos, pagas, abertas, hoje) {
     const g = grupos[dia] || {};
     const entradas = n(g.total);
     const saidasCaixa = n(g.despesas) + n(g.equipe);
-    const contas = pagas.filter(c => c.pagaEm === dia && contaNoFluxo(c)).reduce((a, c) => a + n(c.pagaValorCentavos || c.valorCentavos), 0);
-    // Depois de hoje: o que está para vencer entra como previsão
-    const previstas = dia > hoje ? abertas.filter(c => c.vencimento === dia).reduce((a, c) => a + n(c.valorCentavos), 0) : 0;
+    // Cada baixa conta no dia e na origem dela (baixa parcial do banco entra; a da gaveta já é despesa do caixa)
+    const contas = pagas.reduce((a, c) => a + pagamentosDaConta(c)
+      .filter(p => p.pagaEm === dia && p.pagoDe !== 'gaveta')
+      .reduce((x, p) => x + n(p.valorCentavos), 0), 0);
+    // Depois de hoje: o que está para vencer entra como previsão (só o saldo que falta)
+    const previstas = dia > hoje ? abertas.filter(c => c.vencimento === dia).reduce((a, c) => a + saldoDaContaCentavos(c), 0) : 0;
     const saldo = entradas - saidasCaixa - contas - previstas;
     acumulado += saldo;
     if (entradas || saidasCaixa || contas || previstas) linhas.push({ dia, entradas, saidasCaixa, contas, previstas, saldo, acumulado });
@@ -60,7 +85,7 @@ export function montarFluxo(ano, mes, grupos, pagas, abertas, hoje) {
   const tot = linhas.reduce((a, l) => ({ entradas: a.entradas + l.entradas, saidasCaixa: a.saidasCaixa + l.saidasCaixa, contas: a.contas + l.contas, previstas: a.previstas + l.previstas }), { entradas: 0, saidasCaixa: 0, contas: 0, previstas: 0 });
   // Vencidas: abertas com vencimento antes de hoje (qualquer mês)
   const vencidas = abertas.filter(c => c.vencimento < hoje);
-  return { linhas, tot, saldoMes: tot.entradas - tot.saidasCaixa - tot.contas - tot.previstas, vencidasCentavos: vencidas.reduce((a, c) => a + n(c.valorCentavos), 0), vencidas: vencidas.length };
+  return { linhas, tot, saldoMes: tot.entradas - tot.saidasCaixa - tot.contas - tot.previstas, vencidasCentavos: vencidas.reduce((a, c) => a + saldoDaContaCentavos(c), 0), vencidas: vencidas.length };
 }
 
 export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
@@ -84,7 +109,14 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
     const [a, m] = mesIso.split('-').map(Number);
     const fim = `${m === 12 ? a + 1 : a}-${dd(m === 12 ? 1 : m + 1)}-01`;
     const s = await getDocs(query(col(), where('pagaEm', '>=', `${mesIso}-01`), where('pagaEm', '<', fim)));
-    return s.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.status === 'paga');
+    const pagas = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.status === 'paga');
+    // Baixa parcial de conta ainda aberta (ou cancelada depois) também é dinheiro que saiu no mês:
+    // entra pelo histórico, sem duplicar a conta que já veio como paga.
+    const ids = new Set(pagas.map(c => c.id));
+    for (const c of st.abertas) {
+      if (!ids.has(c.id) && pagamentosDaConta(c).some(pg => pg.pagaEm >= `${mesIso}-01` && pg.pagaEm < fim)) pagas.push(c);
+    }
+    return pagas;
   }
 
   async function telaContas() {
@@ -133,24 +165,38 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
       const em7 = somarDias(hoje, 7);
       const vencidas = st.abertas.filter(c => c.vencimento < hoje);
       const semana = st.abertas.filter(c => c.vencimento >= hoje && c.vencimento <= em7);
-      const soma = (l) => l.reduce((a, c) => a + n(c.valorCentavos), 0);
-      const linha = (c) => `<div class="pa-log${c.vencimento < hoje ? ' alerta' : ''}">
-          <span><strong>${esc(c.descricao)}</strong> · ${reais(c.valorCentavos)} · vence ${dataBr(c.vencimento)}${c.vencimento < hoje ? ' (vencida)' : c.vencimento === hoje ? ' (hoje)' : ''}
+      const soma = (l) => l.reduce((a, c) => a + saldoDaContaCentavos(c), 0);
+      const linha = (c) => {
+        const jaPago = pagoDaContaCentavos(c);
+        return `<div class="pa-log${c.vencimento < hoje ? ' alerta' : ''}">
+          <span><strong>${esc(c.descricao)}</strong> · ${jaPago ? `falta <b>${reais(saldoDaContaCentavos(c))}</b> de ${reais(c.valorCentavos)} (já pago ${reais(jaPago)})` : reais(c.valorCentavos)} · vence ${dataBr(c.vencimento)}${c.vencimento < hoje ? ' (vencida)' : c.vencimento === hoje ? ' (hoje)' : ''}
           <small>${esc(c.categoria || '')}${c.fornecedor ? ` · ${esc(c.fornecedor)}` : ''}</small></span>
           <span style="display:flex; gap:6px;"><button type="button" class="btn-outline-sm" data-pagar="${c.id}">Pagar</button><button type="button" class="btn-outline-sm" data-cancelar="${c.id}">Cancelar</button></span>
         </div>`;
+      };
+      // Histórico do mês, baixa por baixa: quem pagou, quando, de onde e como. Não some se a conta
+      // ainda está aberta (parcial) nem se for cancelada depois.
+      const baixasMes = pagas.flatMap(c => pagamentosDaConta(c)
+        .filter(pg => String(pg.pagaEm || '').startsWith(hoje.slice(0, 7)))
+        .map(pg => ({ c, pg })))
+        .sort((x, y) => String(y.pg.pagaEm).localeCompare(String(x.pg.pagaEm)));
+      const linhaBaixa = ({ c, pg }) => `<div class="pa-log"><span>${esc(c.descricao)} · <b>${reais(pg.valorCentavos)}</b> · pago ${dataBr(pg.pagaEm)}${ORIGENS[pg.pagoDe] ? ` · ${ORIGENS[pg.pagoDe].icone} ${esc(ORIGENS[pg.pagoDe].nome.replace(/ \(.*\)$/, ''))}` : ''}${pg.formaPagamento ? ` · ${esc(pg.formaPagamento)}` : ''}${pg.pagoPorNome ? ` · por ${esc(String(pg.pagoPorNome).split(/\s+/)[0])}` : ''}${c.status === 'aberta' ? ` · <b>falta ${reais(saldoDaContaCentavos(c))}</b>` : c.status === 'cancelada' ? ' · conta cancelada depois' : ''}</span></div>`;
       lista.innerHTML = `
         <p class="gc-dica">${vencidas.length ? `⚠️ ${vencidas.length} vencida(s): ${reais(soma(vencidas))}. ` : ''}Próximos 7 dias: ${reais(soma(semana))}. Em aberto no total: ${reais(soma(st.abertas))}.</p>
         <h4 style="margin:12px 0 6px;">A pagar (${st.abertas.length})</h4>
         ${st.abertas.map(linha).join('') || '<p class="gc-dica">Nenhuma conta em aberto.</p>'}
-        <h4 style="margin:14px 0 6px;">Pagas neste mês (${pagas.length})</h4>
-        ${pagas.map(c => `<div class="pa-log"><span>${esc(c.descricao)} · ${reais(c.pagaValorCentavos || c.valorCentavos)} · pago ${dataBr(c.pagaEm)}${ORIGENS[c.pagoDe] ? ` · ${ORIGENS[c.pagoDe].icone} ${esc(ORIGENS[c.pagoDe].nome.replace(/ \(.*\)$/, ''))}` : c.formaPagamento ? ` · ${esc(c.formaPagamento)}` : ''}${c.pagoDe === 'banco' && c.formaPagamento ? ` (${esc(c.formaPagamento)})` : ''}</span></div>`).join('') || '<p class="gc-dica">Nenhuma paga ainda.</p>'}
+        <h4 style="margin:14px 0 6px;">Pagamentos neste mês (${baixasMes.length})</h4>
+        ${baixasMes.map(linhaBaixa).join('') || '<p class="gc-dica">Nenhum pagamento ainda.</p>'}
         <p class="gc-dica">Ao tocar em <b>Pagar</b>, escolha de onde saiu o dinheiro. Se foi <b>da gaveta</b>, a despesa entra sozinha no caixa aberto e a gaveta continua batendo.</p>`;
       lista.querySelectorAll('[data-pagar]').forEach(b => b.onclick = () => pagar(st.abertas.find(c => c.id === b.dataset.pagar)));
       lista.querySelectorAll('[data-cancelar]').forEach(b => b.onclick = async () => {
-        if (!confirm('Cancelar esta conta? Ela sai da lista, mas fica guardada.')) return;
-        try { await updateDoc(doc(col(), b.dataset.cancelar), { status: 'cancelada', canceladaEm: hoje, atualizadoEm: serverTimestamp() }); await listar(); }
-        catch (err) { console.error(err); showToast('Não foi possível cancelar agora.'); }
+        const c = st.abertas.find(x => x.id === b.dataset.cancelar);
+        const jaPago = c ? pagoDaContaCentavos(c) : 0;
+        if (!confirm(jaPago
+          ? `Cancelar esta conta? Ela sai da lista, mas o pagamento de ${reais(jaPago)} já feito continua no histórico.`
+          : 'Cancelar esta conta? Ela sai da lista, mas fica guardada.')) return;
+        try { await apiContas({ acao: 'cancelar', contaId: b.dataset.cancelar }); await listar(); }
+        catch (err) { console.error(err); showToast(err.message || 'Não foi possível cancelar agora.'); }
       });
     } catch (err) { console.error(err); lista.innerHTML = '<p class="gc-dica">Não foi possível carregar as contas agora.</p>'; }
   }
@@ -164,9 +210,14 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
   }
   const nomeCaixa = (t) => `${t.terminalId || 'Caixa da loja'}${t.numeroTurno ? ` · turno ${dd(t.numeroTurno)}` : ''}${t.operadorNome ? ` · ${String(t.operadorNome).split(/\s+/)[0]}` : ''}${t.gaveta != null ? ` · tem ${reais(t.gaveta)}` : ''}`;
 
-  // 💸 Pagar: pergunta DE ONDE saiu o dinheiro. Da gaveta = lança a despesa no caixa aberto junto (tudo ou nada).
+  // 💸 Pagar: pergunta DE ONDE saiu o dinheiro. Quem grava é o servidor (conta + despesa do caixa
+  // numa gravação só, com chave de idempotência): duas telas não lançam a mesma despesa duas vezes.
   async function pagar(c) {
     if (!c) return;
+    const saldo = saldoDaContaCentavos(c);
+    const jaPago = pagoDaContaCentavos(c);
+    // Chave desta janela: se a internet cair e tentar de novo aqui, o servidor reconhece e não dobra.
+    const pagamentoId = (crypto.randomUUID ? crypto.randomUUID() : `pg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
     let abertos = [];
     try { abertos = await caixasAbertos(); } catch (err) { console.error(err); }
     const ov = document.createElement('div');
@@ -174,7 +225,7 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
     ov.innerHTML = `
       <div class="card gc-form cp-janela" role="dialog" aria-modal="true" aria-labelledby="cp-tit" style="max-width:440px; width:100%;">
         <h3 id="cp-tit">💸 Pagar conta</h3>
-        <p class="gc-dica" style="margin:0 0 8px;"><b>${esc(c.descricao)}</b> · ${reais(c.valorCentavos)} · vence ${dataBr(c.vencimento)}</p>
+        <p class="gc-dica" style="margin:0 0 8px;"><b>${esc(c.descricao)}</b> · ${jaPago ? `falta <b>${reais(saldo)}</b> de ${reais(c.valorCentavos)} (já pago ${reais(jaPago)})` : reais(c.valorCentavos)} · vence ${dataBr(c.vencimento)}</p>
         <strong class="cp-perg">1. De onde saiu o dinheiro?</strong>
         <div class="cp-origens">${Object.entries(ORIGENS).map(([k, o]) => {
           const off = k === 'gaveta' && !abertos.length;
@@ -185,9 +236,10 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
           <label data-qual-caixa hidden style="display:none">Qual caixa?<select data-turno>${abertos.map(t => `<option value="${esc(t.id)}">${esc(nomeCaixa(t))}</option>`).join('')}</select></label>
           <label data-forma>Como pagou?<select data-forma-sel>${FORMAS.map(f => `<option>${esc(f)}</option>`).join('')}</select></label>
           <div class="gc-linha">
-            <div><label>Valor pago (R$)<input data-valor inputmode="decimal" value="${(n(c.valorCentavos) / 100).toFixed(2).replace('.', ',')}" /></label></div>
+            <div><label>Valor pago (R$)<input data-valor inputmode="decimal" value="${(saldo / 100).toFixed(2).replace('.', ',')}" /></label></div>
             <div><label>Dia do pagamento<input data-dia type="date" value="${hoje}" max="${hoje}" /></label></div>
           </div>
+          <label data-quitar-linha hidden style="display:none"><input type="checkbox" data-quitar /> É o valor final (teve desconto): quitar a conta assim mesmo</label>
           <p class="gc-dica cp-efeito" data-efeito></p>
         </div>
         <p class="mu-erro" role="alert" hidden data-erro></p>
@@ -214,9 +266,17 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
         $('[data-efeito]').innerHTML = `⛔ <b>A gaveta não tem esse dinheiro.</b> Pelo caixa, tem <b>${reais(Math.max(0, t.gaveta))}</b> agora e a conta é de <b>${val}</b>. Se pagou com dinheiro de fora (cofre, banco, do seu bolso), escolha outra opção acima. Se colocou dinheiro na gaveta, lance antes um <b>suprimento</b> no caixa.`;
         return;
       }
-      $('[data-efeito]').innerHTML = origem === 'gaveta'
+      const parcial = v > 0 && v < saldo && !$('[data-quitar]').checked;
+      const linhaQuitar = $('[data-quitar-linha]');
+      linhaQuitar.hidden = !(v > 0 && v < saldo);
+      linhaQuitar.style.display = v > 0 && v < saldo ? '' : 'none';
+      $('[data-ok]').textContent = parcial ? `✅ Registrar pagamento de ${val}` : '✅ Marcar como paga';
+      const resto = parcial
+        ? `<br>🧾 Pagamento parcial: a conta continua aberta faltando <b>${reais(saldo - v)}</b>${jaPago ? ` (já pago ${reais(jaPago + v)} de ${reais(c.valorCentavos)})` : ''}.`
+        : v > 0 && v < saldo ? `<br>🧾 Com desconto de <b>${reais(saldo - v)}</b>: a conta fica quitada.` : '';
+      $('[data-efeito]').innerHTML = (origem === 'gaveta'
         ? `${t && t.gaveta != null ? `💵 Na gaveta agora: <b>${reais(t.gaveta)}</b>. Depois de pagar: <b>${reais(t.gaveta - v)}</b>.<br>` : ''}➖ Sai <b>${val}</b> da gaveta do caixa escolhido (vira uma despesa "Conta: ${esc(c.descricao.slice(0, 60))}"). No fluxo de caixa ela aparece em <b>Despesas do caixa</b>, uma vez só.`
-        : `A gaveta do caixa <b>não muda</b>. No fluxo de caixa, <b>${val}</b> entra em <b>Contas pagas</b> no dia escolhido.`;
+        : `A gaveta do caixa <b>não muda</b>. No fluxo de caixa, <b>${val}</b> entra em <b>Contas pagas</b> no dia escolhido.`) + resto;
     };
     ov.querySelectorAll('[data-origem]').forEach(b => b.onclick = () => {
       origem = b.dataset.origem;
@@ -232,6 +292,7 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
       efeito();
     });
     $('[data-valor]').oninput = efeito;
+    $('[data-quitar]').onchange = efeito;
     $('[data-turno]').onchange = efeito;
     $('[data-ok]').onclick = async (e) => {
       const btn = e.currentTarget;
@@ -250,23 +311,21 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
         catch (err) { console.error(err); return mostrar('Não deu para conferir quanto tem na gaveta agora. Confira a internet e tente de novo.'); }
       }
       btn.disabled = true;
-      const dados = { status: 'paga', pagaEm, pagaValorCentavos: valor, formaPagamento: forma, pagoDe: origem, pagoTurnoId: turnoId, atualizadoEm: serverTimestamp() };
       try {
-        if (origem === 'gaveta') {
-          // Tudo junto: a despesa no caixa e a conta paga (se uma falhar, nenhuma é gravada)
-          const lote = writeBatch(db);
-          lote.update(doc(db, 'lojas', AppState.lojaId, 'turnos', turnoId), {
-            movimentos: arrayUnion({ tipo: 'despesa', valorCentavos: valor, descricao: `Conta: ${c.descricao}`.slice(0, 80), em: Timestamp.now(), por: auth.currentUser.uid, origem: 'gaveta' })
-          });
-          lote.update(doc(col(), c.id), dados);
-          await lote.commit();
-        } else await updateDoc(doc(col(), c.id), dados);
+        const r = await apiContas({
+          acao: 'pagar', contaId: c.id, pagamentoId, origem, valorCentavos: valor,
+          pagaEm, formaPagamento: forma, turnoId, quitar: $('[data-quitar]').checked
+        });
         fechar();
-        showToast(origem === 'gaveta' ? '✅ Conta paga e despesa lançada no caixa.' : '✅ Conta paga.');
+        showToast(r.jaRegistrado
+          ? '✅ Este pagamento já estava registrado. Nada foi lançado duas vezes.'
+          : !r.quitada
+            ? `✅ Pagamento de ${reais(valor)} registrado. Falta ${reais(r.saldoCentavos)} nesta conta.`
+            : origem === 'gaveta' ? '✅ Conta paga e despesa lançada no caixa.' : '✅ Conta paga.');
         await listar();
       } catch (err) {
         console.error(err);
-        mostrar(err.code === 'permission-denied' ? 'O Firebase não aceitou. Confira se o caixa ainda está aberto e tente de novo.' : 'Não foi possível marcar como paga agora. Confira a internet.');
+        mostrar(err.message || 'Não foi possível marcar como paga agora. Confira a internet.');
         btn.disabled = false;
       }
     };

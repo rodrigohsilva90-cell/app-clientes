@@ -97,7 +97,7 @@ conf('acerto de hoje', tem('Acerto de Lucas feito por Caixa') && tem('7 entregas
 conf('acerto antigo some', !tem('Velho'));
 conf('caixa aberto', tem('Caixa 01 - Balcão aberto por Caixa') && tem('#06'), txt);
 conf('caixa fechado com falta', tem('Caixa 02 fechado por Gerente') && tem('faltou R$'), txt);
-conf('caixa fechado bateu + servidor', tem('gaveta bateu') && tem('conferência do servidor não bateu'), txt);
+conf('caixa fechado bateu + servidor', tem('gaveta bateu') && tem('vale o servidor'), txt);
 conf('reaberto e de ontem somem', ev.filter(e => e.tipo === 'caixaFechado').length === 2, ev.filter(e => e.tipo === 'caixaFechado'));
 conf('garçom agora', tem('João (garçom) está nas mesas agora'), txt);
 conf('balcão nas mesas não é garçom', !tem('Bia (garçom)'));

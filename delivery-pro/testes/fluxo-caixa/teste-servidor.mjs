@@ -120,12 +120,12 @@ conferir('gerente vê o fluxo do dia', r.st === 200 && r.dia === dia && Array.is
 const L = (x, f) => (x.linhas || []).filter(f);
 conferir('vendas por meio: Pix 150, cartão 200, dinheiro 300 + 10, iFood 70 (entradas R$ 730)', r.totais.entradas === 73000 && r.totais.porMeio.pix.entradas === 15000 && r.totais.porMeio.cartao.entradas === 20000 && r.totais.porMeio.dinheiro.entradas === 31000 && r.totais.porMeio.app.entradas === 7000, JSON.stringify(r.totais));
 conferir('fechamento reaberto não conta', !L(r, l => l.valorCentavos === 999999 || l.origemId === 'F1velho').length);
-conferir('caixa que abriu às 23h30 e fechou depois da meia-noite conta no dia em que abriu', L(r, l => /Caixa 3/.test(l.caixa || '')).length === 2);
+conferir('v295: caixa que abriu às 23h30: vendas no dia da abertura, sobra só no dia do fechamento (não dobra)', L(r, l => /Caixa 3/.test(l.caixa || '')).length === 1);
 conferir('turno de outro dia não entra', !L(r, l => l.valorCentavos === 99999).length);
-conferir('sobra e falta separadas: sobra R$ 3,00, falta R$ 15,00', r.totais.sobras === 300 && r.totais.faltas === 1500, JSON.stringify(r.totais));
+conferir('v295: falta no dia; sobra do caixa que fechou de madrugada fica no dia do fechamento', r.totais.sobras === 0 && r.totais.faltas === 1500, JSON.stringify(r.totais));
 const falta = L(r, l => l.categoria === 'Falta no caixa')[0];
 conferir('falta mostra o motivo e quem autorizou', falta && falta.motivo === 'Troco errado para cliente' && falta.autorizou === 'PIN do gerente Gil' && falta.meio === 'dinheiro', JSON.stringify(falta));
-conferir('sobra dentro da tolerância vem marcada', L(r, l => l.categoria === 'Sobra no caixa' && l.dentroTolerancia).length === 1);
+conferir('v295: sobra dentro da tolerância não aparece no dia da abertura', L(r, l => l.categoria === 'Sobra no caixa').length === 0);
 conferir('despesa da gaveta é dinheiro; despesa pela conta é Pix', L(r, l => l.oque === 'Botijão de gás' && l.meio === 'dinheiro' && l.tipo === 'saida').length === 1 && L(r, l => /Gelo/.test(l.oque) && l.meio === 'pix').length === 1);
 conferir('sangria, suprimento, troco e dinheiro do motoboy são movimento interno (não contam como saída)', ['Sangria (gaveta → cofre)', 'Suprimento (reforço de troco)', 'Troco ao motoboy', 'Dinheiro das entregas (motoboy)'].every(c => L(r, l => l.categoria === c && l.tipo === 'interno').length === 1));
 conferir('troco ainda na rua aparece como "na rua"', L(r, l => l.categoria === 'Troco ao motoboy' && l.situacao === 'na rua').length === 1);
@@ -142,14 +142,14 @@ conferir('dono vê o pagamento da equipe (gaveta e Pix)', L(r, l => l.categoria 
 conferir('dono vê a conta paga pelo banco e não a da gaveta (essa já é despesa do caixa)', L(r, l => l.origemTipo === 'conta').length === 1 && L(r, l => l.origemTipo === 'conta')[0].categoria === 'Aluguel' && !L(r, l => /Queijo/.test(l.oque)).length);
 conferir('conta em aberto não entra', !L(r, l => /Luz/.test(l.oque)).length);
 conferir('saídas do dono: R$ 375 + equipe R$ 140 + aluguel R$ 80 = R$ 595', r.totais.saidas === 59500, String(r.totais.saidas));
-conferir('saldo do dia = entradas − saídas + sobras − faltas', r.totais.saldo === 73000 - 59500 + 300 - 1500, String(r.totais.saldo));
+conferir('saldo do dia = entradas − saídas + sobras − faltas', r.totais.saldo === 73000 - 59500 - 1500, String(r.totais.saldo));
 const dobro = L(r, l => l.possivelDobro);
 conferir('aviso de possível lançamento em dobro: aluguel R$ 80 e pagamento da equipe R$ 80', dobro.length === 2 && dobro.some(l => l.origemTipo === 'conta') && dobro.some(l => l.categoria === 'Pagamento da equipe') && r.possiveisDobros === 2, JSON.stringify(dobro.map(l => l.oque)));
 conferir('duas despesas de R$ 120 no caixa (gás e embalagens) não viram aviso', !L(r, l => l.categoria === 'Despesa do caixa' && l.possivelDobro).length);
 conferir('o fluxo só lê: nada gravado, mudado ou apagado', JSON.stringify([...DB.entries()]) === antes);
 
 r = await pdv({ acao: 'fluxoDia', dia: '2026-12-19' }, 'dono1');
-conferir('v293: sobra aparece no dia do fechamento', r.st === 200 && r.linhas.length === 1 && r.linhas[0].categoria === 'Sobra no caixa', JSON.stringify(r).slice(0, 200));
+conferir('v295: sobra aparece uma vez, no dia do fechamento, marcada dentro da tolerância', r.st === 200 && r.linhas.length === 1 && r.linhas[0].categoria === 'Sobra no caixa' && r.linhas[0].dentroTolerancia, JSON.stringify(r).slice(0, 200));
 r = await pdv({ acao: 'fluxoDia', dia: '2099-01-01' }, 'dono1');
 conferir('dia no futuro distante é recusado', r.st === 400, JSON.stringify(r));
 set('lojas/L1', { nome: 'Pizzaria Teste', plano: 'essencial', ativo: true, fusoHorario: 'America/Sao_Paulo' });

@@ -84,12 +84,29 @@ export async function abrirPagamentoAssinatura(plano) {
             <ul>${resumo[p].map(t => `<li>✓ ${t}</li>`).join('')}</ul>
           </button>`).join('')}
       </div>
-      <p class="pl-info">ℹ️ <span>Se ainda faltar tempo na sua assinatura, os 30 dias novos são <strong>somados</strong>.</span></p>
+      <p class="pl-info">ℹ️ <span data-info-plano>Se ainda faltar tempo na sua assinatura, os 30 dias novos são <strong>somados</strong>.</span></p>
       <button class="lc-btn" type="button" data-gerar></button>`;
     const marcar = (p) => {
       marcado = p;
       box.querySelectorAll('[data-plano]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.plano === p)));
       box.querySelector('[data-gerar]').textContent = `Gerar Pix de ${formatarCentavos(precoPlano(cfg, p))} ➜`;
+      // A promessa tem que bater com a conta do servidor: dias que faltam somam, e o Essencial
+      // assinado com Pro/teste vigente só começa quando o período atual acabar.
+      const loja = AppState.lojaDados || {};
+      const ms = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : v ? Date.parse(v) : null);
+      const data = (t) => new Date(t).toLocaleDateString('pt-BR');
+      const info = box.querySelector('[data-info-plano]');
+      const fimTeste = loja.plano === 'teste' ? ms(loja.trialAte) : null;
+      const fimPago = ['essencial', 'pro'].includes(loja.plano) ? ms(loja.pagoAte) : null;
+      if (p === 'essencial' && loja.plano === 'pro' && fimPago > Date.now()) {
+        info.innerHTML = `Você continua no <strong>Pro até ${data(fimPago)}</strong> (período já pago) e o <strong>Essencial começa em seguida</strong>, por 30 dias. Nada do que você já pagou é cortado.`;
+      } else if (fimTeste > Date.now()) {
+        info.innerHTML = `Seu teste grátis vai até <strong>${data(fimTeste)}</strong>: os 30 dias do plano <strong>${nomePlano(p)}</strong> são <strong>somados</strong> depois dele${p === 'essencial' ? ' (até lá, tudo do Pro continua liberado)' : ''}. Você não perde nenhum dia grátis.`;
+      } else if (fimPago > Date.now()) {
+        info.innerHTML = `Sua assinatura vai até <strong>${data(fimPago)}</strong>: os 30 dias novos são <strong>somados</strong> depois dela.`;
+      } else {
+        info.innerHTML = 'Se ainda faltar tempo na sua assinatura, os 30 dias novos são <strong>somados</strong>.';
+      }
     };
     box.querySelectorAll('[data-plano]').forEach(b => { b.onclick = () => marcar(b.dataset.plano); });
     box.querySelector('[data-gerar]').onclick = () => gerar(marcado);
@@ -132,6 +149,15 @@ export async function abrirPagamentoAssinatura(plano) {
         } else if (r.status === 'expirado') {
           if (verificador) clearInterval(verificador);
           status('⌛ Este Pix expirou. Feche e gere outro.', 'pl-esp-erro');
+        } else if (r.status === 'estornado') {
+          if (verificador) clearInterval(verificador);
+          status('↩️ Este pagamento foi estornado e o prazo dele foi retirado. Gere um novo Pix para assinar.', 'pl-esp-erro');
+        } else if (r.status === 'divergente') {
+          if (verificador) clearInterval(verificador);
+          status('⚠️ O valor pago ficou diferente do plano e o prazo não foi liberado. Fale com o suporte.', 'pl-esp-erro');
+        } else if (cob.expiraEm && Date.parse(cob.expiraEm) <= Date.now()) {
+          if (verificador) clearInterval(verificador);
+          status('⌛ Este Pix expirou. Feche e gere outro.', 'pl-esp-erro');
         } else status('Ainda não chegou. Esta tela continua conferindo...');
       } catch (_) {}
     };
@@ -164,11 +190,13 @@ export async function bannerAssinatura(ass) {
   const ate = ass.fim ? new Date(ass.fim).toLocaleDateString('pt-BR') : '';
   const ateCurto = ate.slice(0, 5);
   const dias = Number(ass.diasRestantes) || 0;
+  const troca = ass.planoPendente && ass.planoPendenteEm
+    ? ` · ${nomePlano(ass.planoPendente)} a partir de ${new Date(ass.planoPendenteEm).toLocaleDateString('pt-BR').slice(0, 5)}` : '';
   const [icone, titulo, sub] = ass.emCarencia
     ? ['⚠️', `Assinatura venceu${ateCurto ? ` em ${ateCurto}` : ''}`, 'Renove em até 48h para a loja não pausar']
     : renovarLogo
-      ? ['📅', `Sua assinatura ${nomePlano(ass.plano)} vence ${dias === 1 ? 'amanhã' : `em ${dias} dias`}`, ate ? `Até ${ate}` : 'Renove para não pausar a loja']
-      : ['🎁', `Teste grátis: ${dias === 1 ? 'último dia' : dias ? `faltam ${dias} dias` : 'tudo liberado'}`, `${ate ? `Até ${ate} · ` : ''}tudo liberado`];
+      ? ['📅', `Sua assinatura ${nomePlano(ass.plano)} vence ${dias === 1 ? 'amanhã' : `em ${dias} dias`}`, `${ate ? `Até ${ate}` : 'Renove para não pausar a loja'}${troca}`]
+      : ['🎁', `Teste grátis: ${dias === 1 ? 'último dia' : dias ? `faltam ${dias} dias` : 'tudo liberado'}`, `${ate ? `Até ${ate} · ` : ''}tudo liberado${troca}`];
   // Barrinha do teste: quanto ainda falta dos dias grátis
   const barra = ass.emTeste && dias
     ? `<span class="pl-barra${dias <= 5 ? ' pouco' : ''}" aria-hidden="true"><i style="width:${Math.max(4, Math.min(100, Math.round(dias / DIAS_TESTE * 100)))}%"></i></span>` : '';

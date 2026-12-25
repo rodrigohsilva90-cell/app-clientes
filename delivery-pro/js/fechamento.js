@@ -57,10 +57,10 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
           <div class="fc-al fc-al-verm">
             <strong>📦 ${emAndamento.length === 1 ? '1 pedido ainda em aberto' : `${emAndamento.length} pedidos ainda em aberto`}</strong>
             <ul class="fc-abertos">${emAndamento.slice(0, 12).map(p => `<li><span>${p.entrega ? '🛵' : '🏪'} <b>#${esc(p.numero)}</b> · ${esc(p.status)}${p.motoboy ? ` · ${esc(p.motoboy)}` : ''}</span>${p.valorCentavos ? `<span class="${p.dinheiro ? 'fc-ab-din' : ''}">${p.dinheiro ? '💵 ' : ''}${reais(p.valorCentavos)}</span>` : ''}</li>`).join('')}${emAndamento.length > 12 ? `<li>… e mais ${emAndamento.length - 12}</li>` : ''}</ul>
-            ${(() => { const din = emAndamento.filter(p => p.dinheiro).reduce((a, p) => a + (p.valorCentavos || 0), 0); return din ? `<div class="fc-ab-aviso">💵 <b>${reais(din)} em dinheiro ainda não chegou.</b> Se fechar agora, a <b>venda</b> conta neste caixa, mas o <b>dinheiro</b> entra no caixa que estiver aberto quando o pedido for pago ou o motoboy fizer o acerto. <b>O melhor é esperar esses pedidos terminarem.</b></div>` : ''; })()}
+            ${(() => { const din = emAndamento.filter(p => p.dinheiro).reduce((a, p) => a + (p.valorCentavos || 0), 0); return din ? `<div class="fc-ab-aviso">💵 <b>${reais(din)} em dinheiro ainda não chegou.</b> Se fechar agora, esses pedidos <b>passam para o próximo turno</b> e <b>não entram no faturamento deste fechamento</b>: a venda conta no turno em que o pedido concluir. O que já foi pago e contado aqui fica marcado para não somar duas vezes. <b>O melhor é esperar esses pedidos terminarem.</b></div>` : ''; })()}
             <div class="fc-escolhas">
               <button type="button" class="fc-opc" data-finalizar><i aria-hidden="true"></i>⏳ Esperar e finalizar os pedidos</button>
-              <button type="button" class="fc-opc" data-passar aria-pressed="false"><i aria-hidden="true"></i>➡️ Fechar mesmo assim (passar para o próximo turno)</button>
+              <button type="button" class="fc-opc" data-passar aria-pressed="false"><i aria-hidden="true"></i>➡️ Fechar e passar para o próximo turno (fora deste faturamento)</button>
             </div>
           </div>` : ''}
         ${trocos.length ? `
@@ -510,7 +510,7 @@ export function telaRevisao(dados) {
          </div>
          <div class="fc-colB">
           <div class="fc-kpis">
-            <div class="fc-kpi"><small>VENDAS DO TURNO</small><strong>${reais(r.totalCentavos)}</strong><span class="fc-kpi-nota">tudo que foi vendido, em qualquer forma de pagamento</span><span class="fc-media hidden" data-media></span></div>
+            <div class="fc-kpi"><small>VENDAS DO TURNO (CONCLUÍDOS)</small><strong>${reais(r.totalCentavos)}</strong><span class="fc-kpi-nota">só pedido concluído, em qualquer forma de pagamento${r.emAndamentoQtd ? ` · em andamento fora: ${r.emAndamentoQtd} pedido(s) · ${reais(r.emAndamentoCentavos)} (passa para o próximo turno)` : ''}</span><span class="fc-media hidden" data-media></span></div>
             <div class="fc-kpi" data-kpi-saldo><small>SALDO LÍQUIDO</small>
               <button type="button" class="fc-cadeado" data-liberar>🔒 Ver com PIN</button></div>
           </div>
@@ -778,6 +778,7 @@ export function telaRevisao(dados) {
         entregas: r.entregas, retiradas: r.retiradas, pedidosSite: r.porCanal.vitrine, pedidosBalcao: r.porCanal.balcao,
         tempoMedioEntregaMin: r.tempoMedioEntregaMin || null, entregasComTempo: r.entregasComTempo || 0, topProdutos: r.topProdutos || [],
         pedidosTransferidos: dados.pedidosTransferidos || [], pendenciasTroco: dados.pendenciasTroco || [],
+        emAndamentoForaQtd: r.emAndamentoQtd || 0, emAndamentoForaCentavos: r.emAndamentoCentavos || 0, pedidosEmAndamento: r.emAndamentoLista || [],
         provisaoCorridasCentavos: dados.acertosPendentes ? (r.corridasMotoboyCentavos || 0) : 0,
         ...(estado.motivoReabertura ? { reabertura: { motivo: String(estado.motivoReabertura).slice(0, 200), snapshotAnterior: estado.snapshotIdAnterior || null } } : {})
       };

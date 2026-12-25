@@ -160,26 +160,26 @@ export function lancarMovimento(estado, { aoLancar = null, aoTransferir = null, 
     if (!valorCentavos) { showToast('Informe o valor. Ex.: 25,00'); return; }
     if (!descricao) { showToast('Escreva o que foi.'); return; }
     e.target.disabled = true;
-    const daGaveta = tipo !== 'despesa' || $('[data-origem]').value !== 'conta_pix';
-    if (pedirPin && daGaveta) {
-      const ok = await pedirPin(tipo === 'suprimento' ? 'colocar dinheiro no caixa (suprimento)' : tipo === 'sangria' ? 'tirar dinheiro do caixa (sangria)' : 'pagar uma despesa com o dinheiro do caixa');
-      if (!ok) { e.target.disabled = false; return; }
+    // v295-B: o lançamento grava pelo servidor, com a autorização do PIN presa ao valor.
+    // pedirPin devolve true/'pin'/'dono' ou { ok, autorizacaoId }.
+    let autorizacaoId = null;
+    if (pedirPin) {
+      const r = await pedirPin(tipo === 'suprimento' ? 'colocar dinheiro no caixa (suprimento)' : tipo === 'sangria' ? 'tirar dinheiro do caixa (sangria)' : 'pagar uma despesa da loja',
+        { tipo: 'movimento', valorCentavos });
+      if (!r) { e.target.disabled = false; return; }
+      autorizacaoId = (r && typeof r === 'object' && r.autorizacaoId) || null;
     }
     try {
-      await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), {
-        movimentos: arrayUnion({ tipo, valorCentavos, descricao, em: Timestamp.now(), por: auth.currentUser?.uid || null,
-          ...(tipo === 'despesa' ? { origem: $('[data-origem]').value === 'conta_pix' ? 'conta_pix' : 'gaveta' } : {}) })
-      });
+      await apiCaixa({ acao: 'lancarMovimento', turnoId: estado.turnoId, terminalId: estado.terminalId || undefined, tipo, valorCentavos, descricao,
+        ...(tipo === 'despesa' ? { origem: $('[data-origem]').value === 'conta_pix' ? 'conta_pix' : 'gaveta' } : {}),
+        ...(autorizacaoId ? { autorizacaoId } : {}) });
       overlay.remove();
       if (aoLancar) { try { aoLancar(tipo, valorCentavos, descricao); } catch (_) {} }
       showToast(tipo === 'sangria' ? 'Sangria lançada.' : tipo === 'suprimento' ? 'Suprimento lançado.' : 'Despesa lançada.');
     } catch (err) {
       console.error(err);
       e.target.disabled = false;
-      // 🔒 Caixa de cada operador: no turno de outro operador do PDV só ele, o gerente ou o dono lançam
-      showToast(err.code === 'permission-denied'
-        ? 'Este caixa está no turno de outro operador. Só ele, o gerente ou o dono podem lançar aqui.'
-        : 'Não foi possível lançar agora.', err.code === 'permission-denied' ? 7000 : undefined);
+      showToast(err.message || 'Não foi possível lançar agora. Confira a internet: o lançamento precisa ficar registrado com o PIN.', 7000);
     }
   };
 }
@@ -250,22 +250,44 @@ function calcularResumo(pedidos, estado) {
     canais: { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 }, apps: {} },
     cancelados: 0, ocorrencias: 0, emAberto: 0, retiradas: 0, entregas: 0, estornosDinheiroCentavos: 0, estornosCentavos: 0
   };
+  // Em andamento (v295): fora do faturamento/canais; dinheiro já pago no balcão continua na conta da gaveta
+  r.emAndamentoQtd = 0; r.emAndamentoCentavos = 0; r.emAndamentoDinheiroCentavos = 0; r.emAndamentoLista = [];
+  const contagemExtra = { cartao: 0, pix: 0 }, jaContadoConcluidos = { cartao: 0, pix: 0 };
+  let jaNaGaveta = 0;
+  const jaDe = (p) => { const j = (p.pagamentoJaContado && typeof p.pagamentoJaContado === 'object') ? p.pagamentoJaContado : {};
+    return { dinheiro: Math.max(0, Math.round(Number(j.dinheiro) || Number(p.dinheiroJaNaGavetaCentavos) || 0)),
+      cartao: Math.max(0, Math.round(Number(j.cartao) || 0)), pix: Math.max(0, Math.round(Number(j.pix) || 0)) }; };
   let tempoSoma = 0, tempoQtd = 0;
   const produtos = new Map();
   for (const p of pedidos) {
     if (['aguardando_pagamento', 'agendado'].includes(p.status)) continue; // Pix ainda não pago e agendado que ainda não entrou não são venda
     if (p.status === 'cancelado') {
       r.cancelados++;
+      const jaCancelado = jaDe(p).dinheiro;
+      if (jaCancelado > 0 && !p.motoboyId) { jaNaGaveta += jaCancelado; r.estornosCentavos += jaCancelado; r.estornosDinheiroCentavos += jaCancelado; }
       // Estorno de venda paga em dinheiro: o dinheiro entrou e voltou para o cliente
       // (estorno feito em outro caixa, porque este já estava fechado, conta no caixa que estornou)
-      if (p.estornado && !p.motoboyId && !p.estornoNoTurnoId) {
+      else if (p.estornado && !p.motoboyId && !p.estornoNoTurnoId) {
         r.estornosCentavos += Number(p.totalCentavos) || 0;
         for (const parte of partesDoPagamento(p)) if (parte.forma === 'dinheiro') r.estornosDinheiroCentavos += parte.valorCentavos;
       }
       continue;
     }
     if (p.status === 'ocorrencia') { r.ocorrencias++; continue; }
-    if (['novo', 'preparo', 'entrega'].includes(p.status)) r.emAberto++;
+    if (['novo', 'preparo', 'pronto', 'entrega'].includes(p.status)) {
+      r.emAberto++; r.emAndamentoQtd++; r.emAndamentoCentavos += Number(p.totalCentavos) || 0;
+      r.emAndamentoLista.push({ numero: String(p.numeroPedido || String(p.id || '').slice(0, 6)), status: p.status, valorCentavos: Number(p.totalCentavos) || 0 });
+      jaNaGaveta += jaDe(p).dinheiro;
+      for (const parte of partesDoPagamento(p)) {
+        if (parte.forma === 'dinheiro') r.emAndamentoDinheiroCentavos += parte.valorCentavos;
+        if (!pagoOnline(p) && FORMAS_CARTAO.has(parte.forma)) contagemExtra.cartao += parte.valorCentavos;
+        else if (!pagoOnline(p) && parte.forma === 'pix') contagemExtra.pix += parte.valorCentavos;
+      }
+      continue; // não é faturamento deste fechamento: entra no turno em que concluir
+    }
+    if (p.status !== 'concluido') continue;
+    jaNaGaveta += jaDe(p).dinheiro;
+    jaContadoConcluidos.cartao += jaDe(p).cartao; jaContadoConcluidos.pix += jaDe(p).pix;
     // Conta 1 venda: parte de mesa (pagamento parcial) e consumo interno não contam (igual a Relatórios → Vendas)
     const partesQtd = partesDoPagamento(p);
     if (!(p.mesa && p.mesa.parte) && !(partesQtd.length && partesQtd.every(x => x.forma === 'consumo'))) r.quantidade++;
@@ -344,8 +366,11 @@ function calcularResumo(pedidos, estado) {
   const soma = (tipo) => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + valor(m), 0);
   // Pagar em dinheiro na entrega/retirada e ainda não concluído: o dinheiro ainda não chegou na gaveta
   r.dinheiroAReceberCentavos = pedidos.filter(p => dinheiroAReceber(p) && !dinheiroComMotoboy(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
-  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - r.dinheiroAReceberCentavos
-    - r.estornosOutroCaixaDinheiroCentavos;
+  r.dinheiroJaNaGavetaCentavos = jaNaGaveta;
+  r.contagemCartaoEsperadoCentavos = r.canais.presencial.cartao + contagemExtra.cartao - jaContadoConcluidos.cartao;
+  r.contagemPixEsperadoCentavos = r.canais.presencial.pix + contagemExtra.pix - jaContadoConcluidos.pix;
+  r.dinheiroBalcaoCentavos = (r.porPagamento.Dinheiro || 0) + r.emAndamentoDinheiroCentavos - pedidos.filter(dinheiroComMotoboy).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - r.dinheiroAReceberCentavos
+    - r.estornosOutroCaixaDinheiroCentavos - jaNaGaveta;
   r.dinheiroPendenteMotoboyCentavos = pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   r.motoboyEntradaCentavos = soma('entrada_motoboy') + soma('troco_motoboy_volta');
   // Troco enviado ao motoboy e ainda na rua: sai da gaveta "em trânsito" (não é furo de caixa) e volta no acerto dele
@@ -695,13 +720,14 @@ export async function fecharCaixa(estado, opcoes = {}) {
 
   // Passo 1: pendências (pedidos em andamento, troco na rua, motoboys sem acerto)
   const NOME_STATUS = { novo: 'Novo', preparo: 'Em preparo', entrega: 'Em rota' };
-  const emAndamento = pedidos.filter(p => NOME_STATUS[p.status]).map(p => ({ numero: p.numeroPedido || p.id.slice(0, 6), status: NOME_STATUS[p.status],
+  const emAndamento = pedidos.filter(p => NOME_STATUS[p.status] || p.status === 'pronto').map(p => ({ id: p.id, numero: p.numeroPedido || p.id.slice(0, 6), status: NOME_STATUS[p.status] || 'Pronto',
     valorCentavos: Number(p.totalCentavos) || 0, entrega: p.tipoEntrega === 'entrega',
     dinheiro: p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado', motoboy: p.motoboyNome ? String(p.motoboyNome).split(/\s+/)[0] : null }));
   const trocos = (estado.movimentos || []).filter(m => m.tipo === 'troco_motoboy' && m.status === 'em_transito').map(m => ({ motoboyId: m.motoboyId || null, nome: m.motoboyNome, valorCentavos: Number(m.valorCentavos) || 0 }));
   const semAcerto = new Set(pedidos.filter(p => p.motoboyId && p.status === 'concluido' && !p.acertoId).map(p => p.motoboyId)).size;
   const guarda = await guardaPendencias({ emAndamento, trocos, acertosPendentes: aoPendencias ? 0 : semAcerto, motoboysPendentes: (r.motoboys || []).filter(m => m.pendente) });
   if (!guarda) return false;
+  // Passar para o próximo turno: quem transfere é o servidor ao selar (turnoId vazio + já contado marcado).
   const ocorrencias = [...guarda.ocorrencias];
   if (aoPendencias && semAcerto) ocorrencias.push(`Fechado com ${semAcerto} motoboy(s) sem acerto (liberado no caixa)`);
   if (r.motoboyTransferidoCentavos) ocorrencias.push(`Dinheiro com motoboys passou para o próximo turno: ${formatarCentavos(r.motoboyTransferidoCentavos)}`);
@@ -718,7 +744,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
   // ⚖️ Tolerância do dono (0 a R$ 50,00) e 💳 cartão/💠 Pix às cegas (ligado por padrão; o dono desliga em ⚙ Caixa e taxas)
   const lojaCfg = AppState.lojaDados || {};
   const tolerancia = Math.min(5000, Math.max(0, Math.round(Number(lojaCfg.toleranciaCaixaCentavos) || 0)));
-  const cartaoPix = lojaCfg.contagemCartaoPix === false ? null : { cartao: Number(r.canais.presencial.cartao) || 0, pix: Number(r.canais.presencial.pix) || 0 };
+  const cartaoPix = lojaCfg.contagemCartaoPix === false ? null : { cartao: Number(r.contagemCartaoEsperadoCentavos) || 0, pix: Number(r.contagemPixEsperadoCentavos) || 0 };
   const contagem = await contagemCega({ turnoId: estado.turnoId, esperado: r.dinheiroEsperadoCentavos, cartaoPix, tolerancia,
     registrar: (contado, tentativas, cp) => apiCaixa({ acao: 'registrarContagem', turnoId: estado.turnoId, terminalId: estado.terminalId || undefined, contadoCentavos: contado, tentativas,
       ...(cp ? { cartaoCentavos: cp.cartao, pixCentavos: cp.pix } : {}) }) });
@@ -827,5 +853,5 @@ export async function reabrirFechamento(turnoId, { dono = false, operadorNome = 
   showToast(`Fechamento reaberto. Conte a gaveta de novo para gerar a versão v${d.versaoNova}.`, 6000);
   const t = d.turno || {};
   return fecharCaixa({ turnoId, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno, operadorNome: t.operadorNome, fundoTrocoCentavos: t.fundoTrocoCentavos,
-    abertoEm: t.abertoEmMs ? Timestamp.fromMillis(t.abertoEmMs) : null }, { dono, secundario: true, semBastao: true, operadorNome });
+    abertoEm: t.abertoEmMs ? Timestamp.fromMillis(t.abertoEmMs) : null }, { dono, secundario: true, operadorNome });
 }

@@ -31,7 +31,14 @@ globalThis.__fb = {
   arrayUnion: (...x) => ({ arrayUnion: x }),
   serverTimestamp: () => 'TS', Timestamp: { now: () => 'agora' }
 };
-const cfg = await import(new URL('stubs/config.mjs', 'file://' + process.cwd() + '/').href); cfg.auth.currentUser = { uid: 'dono1' };
+const cfg = await import(new URL('stubs/config.mjs', 'file://' + process.cwd() + '/').href); cfg.auth.currentUser = { uid: 'dono1', getIdToken: async () => 'tok' };
+// Pagar vai pelo servidor (/api/contas-pagar): o fetch de mentira guarda o que a tela mandou
+globalThis.fetch = async (url, op = {}) => {
+  const corpo = JSON.parse(op.body || '{}');
+  gravados.push({ tipo: 'api', url: String(url), corpo });
+  const parcial = corpo.valorCentavos < 12000 && !corpo.quitar;
+  return { ok: true, status: 200, json: async () => ({ ok: true, quitada: !parcial, saldoCentavos: parcial ? 12000 - corpo.valorCentavos : 0 }) };
+};
 const fsMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js');
 fsMod.Timestamp.now = () => 'agora'; // o stub exporta funções; o Timestamp.now de verdade é um método
 const m = await import(process.env.RAIZ + '/js/contas-pagar.js');
@@ -58,12 +65,10 @@ ok(j.querySelector('[data-ok]').disabled && /A gaveta não tem esse dinheiro/.te
 j.querySelector('[data-turno]').value = 'tCX1'; j.querySelector('[data-turno]').dispatchEvent(new w.Event('change'));
 ok(!j.querySelector('[data-ok]').disabled && /Depois de pagar: <b>R\$ 80,00/.test(j.querySelector('[data-efeito]').innerHTML), 'gaveta com R$ 200,00 paga e mostra que sobram R$ 80,00');
 j.querySelector('[data-ok]').click(); await espera(60);
-const lote = gravados.find(g => g.tipo === 'lote');
-ok(lote && lote.ops.length === 2, 'grava num lote só: despesa + conta');
-const mov = lote && lote.ops[0].dados.movimentos.arrayUnion[0];
-ok(lote && lote.ops[0].ref === 'lojas/L1/turnos/tCX1' && mov.tipo === 'despesa' && mov.origem === 'gaveta' && mov.valorCentavos === 12000 && mov.por === 'dono1' && mov.descricao === 'Conta: Botijão de gás', 'despesa no caixa CX1 com valor, origem gaveta e quem lançou', JSON.stringify(mov));
-const cd = lote && lote.ops[1].dados;
-ok(cd && cd.pagoDe === 'gaveta' && cd.pagoTurnoId === 'tCX1' && cd.status === 'paga' && cd.pagaValorCentavos === 12000, 'conta paga marcada "da gaveta" com o caixa', JSON.stringify(cd));
+const api = gravados.find(g => g.tipo === 'api');
+ok(api && api.url === '/api/contas-pagar' && api.corpo.acao === 'pagar', 'pagar vai pelo servidor (transacional, sem dobrar despesa)');
+const cd = api && api.corpo;
+ok(cd && cd.origem === 'gaveta' && cd.turnoId === 'tCX1' && cd.contaId === 'c1' && cd.valorCentavos === 12000 && /^[A-Za-z0-9_-]{8,}$/.test(cd.pagamentoId || ''), 'manda conta, caixa, valor e chave de idempotência', JSON.stringify(cd));
 ok(!document.querySelector('.cp-janela'), 'janela fecha depois de pagar');
 
 // Banco: não mexe no caixa
@@ -74,8 +79,8 @@ ok(!j.querySelector('[data-forma]').hidden && j.querySelector('[data-qual-caixa]
 j.querySelector('[data-forma-sel]').value = 'Boleto';
 j.querySelector('[data-dia]').value = '2026-12-15';
 j.querySelector('[data-ok]').click(); await espera(60);
-const up = gravados.find(g => g.tipo === 'update');
-ok(up && !gravados.some(g => g.tipo === 'lote') && up.dados.pagoDe === 'banco' && up.dados.formaPagamento === 'Boleto' && up.dados.pagaEm === '2026-12-15' && up.dados.pagoTurnoId === null, 'banco: só a conta, com boleto e o dia escolhido', JSON.stringify(up));
+const up = gravados.find(g => g.tipo === 'api');
+ok(up && up.corpo.origem === 'banco' && up.corpo.formaPagamento === 'Boleto' && up.corpo.pagaEm === '2026-12-15' && up.corpo.turnoId === null, 'banco: manda boleto e o dia escolhido, sem caixa', JSON.stringify(up));
 
 // Um caixa só, com R$ 50,00: o botão mostra o que tem e não deixa pagar R$ 120,00
 turnos = [{ id: 'tLoja', status: 'aberto', numeroTurno: 11, fundoTrocoCentavos: 5000, movimentos: [] }];

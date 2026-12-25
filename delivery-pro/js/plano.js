@@ -1,5 +1,7 @@
 // Situação da assinatura da loja. A MESMA conta existe no Worker — se mudar aqui, mude lá.
 // loja.plano: 'teste' (até loja.trialAte) | 'essencial' | 'pro' (até loja.pagoAte + 48h de tolerância) | 'bloqueada'
+// Downgrade pago (Pro→Essencial, ou Essencial assinado ainda no teste): o plano de agora continua
+// até loja.planoPendenteEm e só então vale loja.planoPendente (o período já pago/grátis não é cortado).
 // Lojas sem o campo "plano" (antigas) ficam liberadas.
 export const CARENCIA_MS = 48 * 60 * 60 * 1000;
 // Dias de teste grátis de loja nova. O Worker tem o MESMO número (DIAS_TESTE em worker/index.js): mude os dois juntos.
@@ -16,8 +18,15 @@ const emMs = (v) => {
 
 // Recursos só do Pro (relatórios, auditoria, acerto e repasse dos motoboys): Essencial não tem.
 // Teste grátis e lojas antigas sem plano ficam com o Pro. A MESMA regra existe no Worker.
-export function temPro(loja) {
-  return !(loja && loja.plano === 'essencial');
+// Plano que vale AGORA: se a troca agendada já chegou a hora, é o plano pendente.
+export function planoEfetivo(loja, agora = Date.now()) {
+  if (!loja) return null;
+  const em = emMs(loja.planoPendenteEm);
+  if (['essencial', 'pro'].includes(loja.planoPendente) && em && em <= agora) return loja.planoPendente;
+  return loja.plano || null;
+}
+export function temPro(loja, agora = Date.now()) {
+  return planoEfetivo(loja, agora) !== 'essencial';
 }
 // Quantos funcionários (além do dono), motoboys e caixas cada plano tem. O Master pode mudar por loja (loja.limites).
 export const LIMITES_PLANO = { essencial: { equipe: 1, motoboys: 2, caixas: 1 }, pro: { equipe: 10, motoboys: 15, caixas: 8 } };
@@ -79,19 +88,23 @@ export function limitesLoja(loja) {
 }
 
 export function statusAssinatura(loja, agora = Date.now()) {
-  const plano = loja && loja.plano;
-  if (!plano) return { ativa: true, plano: 'livre' };
-  if (plano === 'bloqueada') return { ativa: false, plano, motivo: 'bloqueada' };
+  const planoBruto = loja && loja.plano;
+  if (!planoBruto) return { ativa: true, plano: 'livre' };
+  if (planoBruto === 'bloqueada') return { ativa: false, plano: planoBruto, motivo: 'bloqueada' };
+  const pendenteEm = emMs(loja.planoPendenteEm);
+  const pendente = ['essencial', 'pro'].includes(loja.planoPendente) && pendenteEm ? loja.planoPendente : null;
+  const plano = planoEfetivo(loja, agora);
+  const proximo = pendente && pendenteEm > agora ? { planoPendente: pendente, planoPendenteEm: pendenteEm } : {};
   if (plano === 'teste') {
     const fim = emMs(loja.trialAte);
-    if (!fim) return { ativa: true, plano, emTeste: true };
+    if (!fim) return { ativa: true, plano, emTeste: true, ...proximo };
     return fim > agora
-      ? { ativa: true, plano, emTeste: true, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS) }
+      ? { ativa: true, plano, emTeste: true, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS), ...proximo }
       : { ativa: false, plano, motivo: 'teste_vencido', fim };
   }
   const fim = emMs(loja.pagoAte);
-  if (!fim) return { ativa: true, plano };
-  if (fim > agora) return { ativa: true, plano, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS) };
-  if (fim + CARENCIA_MS > agora) return { ativa: true, plano, fim, emCarencia: true };
+  if (!fim) return { ativa: true, plano, ...proximo };
+  if (fim > agora) return { ativa: true, plano, fim, diasRestantes: Math.ceil((fim - agora) / DIA_MS), ...proximo };
+  if (fim + CARENCIA_MS > agora) return { ativa: true, plano, fim, emCarencia: true, ...proximo };
   return { ativa: false, plano, motivo: 'pagamento_vencido', fim };
 }

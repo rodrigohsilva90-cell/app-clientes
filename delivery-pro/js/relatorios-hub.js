@@ -152,20 +152,21 @@ function abaDinheiro(box) {
       const g = grupos[k];
       const nivel = g && n(g.total) ? (n(g.total) / max > 0.75 ? 3 : n(g.total) / max > 0.4 ? 2 : 1) : 0;
       const fut = k > hoje;
-      cal += `<button type="button" class="rh-d ${nivel ? `v${nivel}` : ''} ${k === hoje ? 'hj' : ''}" data-dia="${k}" ${fut ? 'disabled' : ''} aria-label="${i} de ${MESES[st.mes - 1]}: ${g ? reais(g.total) : 'sem caixa fechado'}"><b>${i}</b><span>${g ? curto(g.total) : fut ? '' : '—'}</span></button>`;
+      cal += `<button type="button" class="rh-d ${nivel ? `v${nivel}` : ''} ${k === hoje ? 'hj' : ''}" data-dia="${k}" ${fut ? 'disabled' : ''} aria-label="${i} de ${MESES[st.mes - 1]}: ${g ? reais(g.total) : 'sem vendas'}"><b>${i}</b><span>${g ? curto(g.total) : fut ? '' : '—'}</span></button>`;
     }
     const comDados = Object.keys(grupos).sort();
     const atrasado = d.maisAntigoMs && comDados.length && new Date(d.maisAntigoMs) > new Date(st.ano, st.mes - 1, 2);
     vista.innerHTML = `
       <div class="rh-hero"><small>Recebido no mês${pref === hoje.slice(0, 7) ? ' (até hoje)' : ''}</small><strong>${reais(t.total)}</strong>${comp}
-        <span class="rh-hero-l">${n(t.pedidos)} pedido${n(t.pedidos) === 1 ? '' : 's'} · ${n(t.caixas)} caixa${n(t.caixas) === 1 ? '' : 's'} fechado${n(t.caixas) === 1 ? '' : 's'}${comDados.length ? ` · média ${reais(Math.round(n(t.total) / comDados.length))} por dia` : ''}</span></div>
+        <span class="rh-hero-l">${n(t.pedidos)} pedido${n(t.pedidos) === 1 ? '' : 's'} · ${n(t.caixas)} caixa${n(t.caixas) === 1 ? '' : 's'} fechado${n(t.caixas) === 1 ? '' : 's'}${n(t.caixasAbertos) ? ` · 🔓 ${n(t.caixasAbertos)} aberto(s) já incluído(s) (${reais(t.abertoTotal)})` : ''}${n(t.semTurno) ? ` · ⚠️ ${n(t.semTurno)} venda(s) sem caixa (${reais(t.semTurnoTotal)})` : ''}${comDados.length ? ` · média ${reais(Math.round(n(t.total) / comDados.length))} por dia` : ''}</span></div>
+      ${d.criterio ? `<p class="gc-dica">📅 ${esc(d.criterio)}</p>` : ''}
       ${n(t.total) ? mix(t) : ''}
       ${atrasado ? `<p class="in-nota">📅 Contando a partir de <b>${new Date(d.maisAntigoMs).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</b>: é o primeiro caixa fechado pelo fechamento novo.</p>` : ''}
       <h4 class="rh-tit">📅 Quanto entrou em cada dia</h4>
       <div class="rh-cal">${cal}</div>
       <p class="gc-dica">Toque num dia para ver o detalhe 👇</p>
       <div data-detalhe></div>
-      ${n(t.total) ? '' : vazioMsg('Nenhum caixa fechado neste mês')}
+      ${n(t.total) ? '' : vazioMsg('Nenhuma venda neste mês')}
       ${n(t.total) ? `<button type="button" class="btn-outline-sm rh-largo" data-csv>📥 Baixar planilha do mês (dia a dia)</button>` : ''}`;
     const det = vista.querySelector('[data-detalhe]');
     const abrirDia = async (k) => {
@@ -185,12 +186,12 @@ function abaDinheiro(box) {
     const g = (d.grupos || {})[k];
     const dt = new Date(k + 'T12:00:00');
     const titulo = `${SEMANA[dt.getDay()][0].toUpperCase()}${SEMANA[dt.getDay()].slice(1)} ${dd(dt.getDate())}/${dd(dt.getMonth() + 1)}`;
-    if (!g) return sozinho ? vazioMsg('Nenhum caixa fechado neste dia') : `<div class="rh-dia"><div class="rh-l rh-cab"><span><b>${titulo}</b><small>Nenhum caixa fechado neste dia.</small></span></div></div>`;
+    if (!g) return sozinho ? vazioMsg('Nenhuma venda neste dia') : `<div class="rh-dia"><div class="rh-l rh-cab"><span><b>${titulo}</b><small>Nenhuma venda neste dia.</small></span></div></div>`;
     const saidas = n(g.despesas) + n(g.sangrias) + n(g.equipe);
     const caixas = d.caixasDoDia || [];
     const l = (a, sub, v, cls = '') => `<div class="rh-l ${cls}"><span>${a}${sub ? `<small>${sub}</small>` : ''}</span><b>${v}</b></div>`;
     return `<div class="rh-dia">
-      ${l(`<b>${titulo}</b>`, `${g.caixas} caixa${g.caixas === 1 ? '' : 's'} fechado${g.caixas === 1 ? '' : 's'} · ${g.pedidos} pedido${g.pedidos === 1 ? '' : 's'}`, reais(g.total), 'rh-cab')}
+      ${l(`<b>${titulo}</b>`, `${g.caixas} caixa${g.caixas === 1 ? '' : 's'} fechado${g.caixas === 1 ? '' : 's'}${n(g.caixasAbertos) ? ` · 🔓 ${n(g.caixasAbertos)} aberto(s) incluído(s) (${reais(g.abertoTotal)})` : ''}${n(g.semTurno) ? ` · ⚠️ ${n(g.semTurno)} venda(s) sem caixa (${reais(g.semTurnoTotal)})` : ''} · ${g.pedidos} pedido${g.pedidos === 1 ? '' : 's'}`, reais(g.total), 'rh-cab')}
       ${l('💠 Pix', 'entra na conta da loja', reais(g.pix))}
       ${l('💳 Cartão', 'cai pela maquininha', reais(g.cartao))}
       ${l('💵 Dinheiro', 'vendas pagas em dinheiro', reais(g.dinheiro))}
@@ -203,7 +204,7 @@ function abaDinheiro(box) {
       ${n(g.divergentes) ? l('⚠️ Conferência do servidor', `${g.divergentes} caixa${g.divergentes === 1 ? '' : 's'} com conta diferente da do app`, 'conferir', 'rh-neg') : ''}
       ${n(g.avisosPreco) ? l('⚠️ Preço abaixo do cardápio', 'itens vendidos no caixa por menos que o cardápio', String(n(g.avisosPreco)), 'rh-neg') : ''}
       ${explicaMalote(g)}
-      ${caixas.length ? `<p class="rh-sub">Caixas deste dia (toque para ver o fechamento)</p>${caixas.map(c => `<button type="button" class="rh-cx" data-fech="${esc(c.id)}"><span><b>${esc(c.terminalId || 'Painel')}${c.numeroTurno ? ` · turno #${dd(c.numeroTurno)}` : ''}</b><small>${c.abertoEmMs ? new Date(c.abertoEmMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}–${new Date(c.fechadoEmMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${c.diaFechou && c.diaFechou !== k ? ` · <span class="rh-negt">🕒 fechado só em ${esc(c.diaFechou.slice(8, 10))}/${esc(c.diaFechou.slice(5, 7))}</span>` : ''}${c.fechou ? ` · fechou: ${esc(String(c.fechou).split(/\s+/)[0])}` : ''}${c.diferenca ? ` · <span class="rh-negt">${c.diferenca > 0 ? 'sobrou' : 'faltou'} ${reais(Math.abs(c.diferenca))}</span>` : ''}${c.divergente ? ` · <span class="rh-negt">⚠️ servidor: ${c.totalServidor != null ? reais(c.totalServidor) : 'não bateu'}</span>` : ''}${c.avisosPreco ? ` · <span class="rh-negt">${c.avisosPreco} preço${c.avisosPreco === 1 ? '' : 's'} abaixo</span>` : ''}</small></span><b>${reais(c.total)} ›</b></button>`).join('')}` : ''}
+      ${caixas.length ? `<p class="rh-sub">Caixas deste dia (toque para ver o fechamento)</p>${caixas.map(c => `<button type="button" class="rh-cx" data-fech="${esc(c.id)}"><span><b>${esc(c.terminalId || 'Painel')}${c.numeroTurno ? ` · turno #${dd(c.numeroTurno)}` : ''}</b><small>${c.semTurno ? 'venda concluída com o caixa fechado' : c.abertoAgora ? `🔓 aberto agora · saldo na gaveta ${reais(c.saldoGavetaCentavos)}${c.emAndamentoQtd ? ` · em andamento fora: ${c.emAndamentoQtd} · ${reais(c.emAndamentoCentavos)}` : ''}` : `${c.reaberto ? '↺ reaberto para recontar · ' : ''}${c.abertoEmMs ? new Date(c.abertoEmMs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}–${c.fechadoEmMs ? new Date(c.fechadoEmMs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}`}${c.diaFechou && c.diaFechou !== k ? ` · <span class="rh-negt">🕒 fechado só em ${esc(c.diaFechou.slice(8, 10))}/${esc(c.diaFechou.slice(5, 7))}</span>` : ''}${c.fechou ? ` · fechou: ${esc(String(c.fechou).split(/\s+/)[0])}` : ''}${c.diferenca ? ` · <span class="rh-negt">${c.diferenca > 0 ? 'sobrou' : 'faltou'} ${reais(Math.abs(c.diferenca))}</span>` : ''}${c.divergente ? ` · <span class="rh-negt">⚠️ servidor: ${c.totalServidor != null ? reais(c.totalServidor) : 'não bateu'}</span>` : ''}${c.avisosPreco ? ` · <span class="rh-negt">${c.avisosPreco} preço${c.avisosPreco === 1 ? '' : 's'} abaixo</span>` : ''}</small></span><b>${reais(c.total)} ›</b></button>`).join('')}` : ''}
     </div>`;
   }
   // 💡 Malote ≠ dinheiro das vendas: explica em palavras simples (sem mudar nenhuma conta)
@@ -231,7 +232,7 @@ function abaDinheiro(box) {
     const mesAtual = st.ano === agora.getFullYear() ? agora.getMonth() : 99;
     vista.innerHTML = `
       <div class="rh-hero"><small>Recebido em ${st.ano}</small><strong>${reais(t.total)}</strong>${melhor ? `<em>Melhor mês: ${MESES[melhor.i]} (${reais(melhor.g.total)})</em>` : ''}
-        <span class="rh-hero-l">${n(t.pedidos)} pedidos · ${n(t.caixas)} caixas fechados</span></div>
+        <span class="rh-hero-l">${n(t.pedidos)} pedidos · ${n(t.caixas)} caixas fechados${n(t.caixasAbertos) ? ` · 🔓 ${n(t.caixasAbertos)} aberto(s) incluído(s)` : ''}${n(t.semTurno) ? ` · ⚠️ ${n(t.semTurno)} venda(s) sem caixa` : ''}</span></div>
       ${n(t.total) ? mix(t) : ''}
       <h4 class="rh-tit">📈 Mês a mês <small>(toque num mês para ver os dias)</small></h4>
       <div class="rh-barras">${meses.map(m => `<button type="button" class="${m.i === mesAtual ? 'atual' : ''}" data-mes="${m.i + 1}" ${m.i > mesAtual && st.ano >= agora.getFullYear() ? 'disabled' : ''} aria-label="${MESES[m.i]}: ${reais(m.g && m.g.total)}"><i style="height:${m.g ? Math.max(3, Math.round((n(m.g.total) / max) * 100)) : 0}%"></i><em>${MESES[m.i].slice(0, 3)}</em></button>`).join('')}</div>

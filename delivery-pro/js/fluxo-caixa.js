@@ -68,7 +68,9 @@ export function htmlFluxoDia(r, filtro = 'tudo') {
   const meios = Object.entries(t.porMeio || {}).filter(([, v]) => v.entradas || v.saidas);
   const ea = r.emAndamento || {};
   const avisos = [
-    r.caixasAbertos ? `🔓 ${r.caixasAbertos === 1 ? '1 caixa ainda está aberto' : `${r.caixasAbertos} caixas ainda estão abertos`}: as vendas dele entram aqui (em Entradas) quando o caixa fechar. Despesas e sangrias já aparecem. A sobra/falta de um fechamento aparece no dia em que o caixa fechou.` : '',
+    r.caixasAbertos ? `🔓 ${r.caixasAbertos === 1 ? '1 caixa ainda está aberto' : `${r.caixasAbertos} caixas ainda estão abertos`}: as vendas concluídas dele aparecem abaixo em "Dia em andamento" e entram em Entradas quando o caixa fechar (no dia em que ele abriu). Despesas e sangrias já aparecem. A sobra/falta aparece só no dia em que o caixa fechou.` : '',
+    r.semTurno && r.semTurno.pedidos ? `⚠️ ${r.semTurno.pedidos} venda(s) sem caixa (${reais(r.semTurno.faturamentoCentavos)}) já estão nas Entradas deste dia, marcadas "Vendas sem caixa".` : '',
+    r.criterioDia ? `📅 ${esc(r.criterioDia)}` : '',
     r.soDonoOcultos ? `🔒 ${r.soDonoOcultos === 1 ? '1 lançamento' : `${r.soDonoOcultos} lançamentos`} de pagamento da equipe só o dono vê.` : '',
     r.possiveisDobros ? `⚠️ ${r.possiveisDobros} saída(s) com o mesmo valor em lugares diferentes. Confira se não é a mesma coisa lançada duas vezes.` : ''
   ].filter(Boolean);

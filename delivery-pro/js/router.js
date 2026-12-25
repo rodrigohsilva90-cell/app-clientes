@@ -208,7 +208,7 @@ async function resolverRota() {
           const antes = AppState.lojaDados;
           const dados = novo.data();
           // Mudou o plano (pagou/venceu): recarrega para mostrar a tela certa; o resto atualiza sem piscar
-          const chavePlano = (l) => JSON.stringify([l.plano || null, l.pagoAte && l.pagoAte.seconds || null, l.trialAte && l.trialAte.seconds || null]);
+          const chavePlano = (l) => JSON.stringify([l.plano || null, l.pagoAte && l.pagoAte.seconds || null, l.trialAte && l.trialAte.seconds || null, l.planoPendente || null, l.planoPendenteEm && l.planoPendenteEm.seconds || null]);
           if (chavePlano(antes) !== chavePlano(dados)) { location.reload(); return; }
           Object.assign(AppState.lojaDados, dados);
         }, 0))

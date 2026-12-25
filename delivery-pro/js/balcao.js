@@ -282,6 +282,11 @@ export async function iniciarBalcao(opcoes = {}) {
     setTimeout(() => obs.disconnect(), 5000);
   };
   const abrirCentral = async () => {
+    // Saldo em caixa e vendido do turno INTEIRO vêm do servidor (mesma conta do fechamento e de Como está a loja)
+    let resumoServidor = null;
+    if (estadoCaixa.caixaAberto && estadoCaixa.turnoId) {
+      try { resumoServidor = await apiCaixa({ acao: 'saldoGaveta', turnoId: estadoCaixa.turnoId }); } catch (_) { resumoServidor = null; }
+    }
     try {
       (await import('./indicadores.js')).abrirCentralCaixa({
         dono: ehDono, caixaAberto: Boolean(estadoCaixa.caixaAberto),
@@ -293,15 +298,19 @@ export async function iniciarBalcao(opcoes = {}) {
           const andamento = doTurno ? doTurno.filter(p => ['novo', 'preparo', 'entrega'].includes(p.status)) : null;
           return {
             abertoEm: estadoCaixa.abertoEm, terminalId: estadoCaixa.terminalId || '', fundoTrocoCentavos: estadoCaixa.fundoTrocoCentavos || 0,
-            vendidoCentavos: concluidos ? concluidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null,
-            pedidos: concluidos ? concluidos.length : null,
-            emAndamento: andamento ? andamento.length : null,
-            emAndamentoCentavos: andamento ? andamento.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null
+            // Turno inteiro (servidor), não só hoje: turno aberto há dias é rotulado com a data de abertura na Central
+            vendidoCentavos: resumoServidor && resumoServidor.vendidoTurnoCentavos != null ? resumoServidor.vendidoTurnoCentavos
+              : concluidos ? concluidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null,
+            vendidoSoHoje: !(resumoServidor && resumoServidor.vendidoTurnoCentavos != null),
+            saldoGavetaCentavos: resumoServidor && resumoServidor.saldoCentavos != null ? resumoServidor.saldoCentavos : null,
+            pedidos: resumoServidor && resumoServidor.pedidosConcluidos != null ? resumoServidor.pedidosConcluidos : concluidos ? concluidos.length : null,
+            emAndamento: resumoServidor && resumoServidor.emAndamentoQtd != null ? resumoServidor.emAndamentoQtd : andamento ? andamento.length : null,
+            emAndamentoCentavos: resumoServidor && resumoServidor.emAndamentoCentavos != null ? resumoServidor.emAndamentoCentavos : andamento ? andamento.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null
           };
         })(),
         // 🔒 Abrir e fechar o caixa é só do operador do caixa (pedido do dono, 20/12/2026): a Central não tem mais esse botão
         abrirFecharCaixa: null,
-        despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono }),
+        despesa: () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinMovimento }),
         troco: () => document.getElementById('btn-troco-motoboy').click(),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
         equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar(),
@@ -364,6 +373,7 @@ export async function iniciarBalcao(opcoes = {}) {
     m.montarMural(el, { dono: ehDono, modo: muralLado ? 'lado' : 'recolhivel', abrir: {
       acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
       caixas: () => abrirMenuRelatorios('caixas'),
+      excecoes: () => abrirMenuRelatorios('excecoes'),
       fechamento: (e) => { if (e && e.fechamentoId) import('./indicadores.js').then(m => m.abrirFechamentoSelado(e.fechamentoId)).catch(() => abrirMenuRelatorios('caixas')); else abrirMenuRelatorios('caixas'); },
       ...(ehDono ? { contas: () => exigirPro('As contas a pagar') && abrirMenuRelatorios('contas'), equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar() } : {})
     } });
@@ -403,7 +413,7 @@ export async function iniciarBalcao(opcoes = {}) {
   }
   escutarPedidosDeAjuda();
   // Dono e gerente lançam despesa/sangria pela Central do caixa (um botão só); o caixa (balcão) tem o atalho
-  if (document.getElementById('btn-despesa')) document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinDono });
+  if (document.getElementById('btn-despesa')) document.getElementById('btn-despesa').onclick = () => lancarMovimento(estadoCaixa, { pedirPin: pedirPinMovimento });
   // 💵 Troco ao motoboy: o botão fica sempre à vista. Com o caixa fechado, oferece abrir o caixa e já segue para o troco.
   const abrirTrocoDoCaixa = () => abrirTrocoMotoboy({ turnoId: estadoCaixa.turnoId, terminalId: estadoCaixa.terminalId || null });
   document.getElementById('btn-troco-motoboy').onclick = () => {
@@ -726,7 +736,9 @@ function escutarPixPendentes() {
     if (!box) return;
     const limite = Date.now() - 40 * 60000;
     const lista = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .filter(p => (p.criadoEm?.toMillis ? p.criadoEm.toMillis() : 0) > limite)
+      // v295-B: Pix com valor divergente não some da tela depois de 40 min: fica até o dono resolver
+      // (aceitar a diferença ou devolver, em Relatórios → Exceções → A devolver)
+      .filter(p => (p.criadoEm?.toMillis ? p.criadoEm.toMillis() : 0) > limite || (p.pixDivergente && !p.pixDivergenteResolvido))
       .sort((a, b) => (b.criadoEm?.toMillis?.() || 0) - (a.criadoEm?.toMillis?.() || 0));
     box.classList.toggle('hidden', !lista.length);
     if (!lista.length) { box.innerHTML = ''; return; }
@@ -736,7 +748,7 @@ function escutarPixPendentes() {
       ${lista.map(p => `<div class="mb-bag-linha" style="align-items:center;">
         <span>#${esc(p.numeroPedido || p.id.slice(0, 4))} · ${esc(String(p.clienteNome || '').split(/\s+/)[0])} · ${formatarCentavos(p.totalCentavos)} <small>· há ${Math.max(0, Math.round((Date.now() - (p.criadoEm?.toMillis?.() || Date.now())) / 60000))} min</small></span>
         <button type="button" class="btn-outline-sm" data-verificar-pix="${esc(p.id)}">🔄 Verificar no banco</button>
-      </div>${p.pixDivergente ? `<p class="mb-alerta-pino">⚠️ #${esc(p.numeroPedido || '')}: o banco aprovou um Pix de ${formatarCentavos(p.pixDivergente.pagoCentavos)}, mas o pedido é de ${formatarCentavos(p.pixDivergente.esperadoCentavos)}. Confira no Mercado Pago e combine com o cliente antes de liberar.</p>` : ''}`).join('')}`;
+      </div>${p.pixDivergente ? `<p class="mb-alerta-pino">⚠️ #${esc(p.numeroPedido || '')}: o banco aprovou um Pix de ${formatarCentavos(p.pixDivergente.pagoCentavos)}, mas o pedido é de ${formatarCentavos(p.pixDivergente.esperadoCentavos)}. Resolva em Relatórios → ⚠️ Exceções → A devolver: aceitar a diferença ou devolver. Ele fica aqui até resolver.</p>` : ''}`).join('')}`;
     box.querySelectorAll('[data-verificar-pix]').forEach(b => {
       b.onclick = async () => {
         b.disabled = true; b.textContent = 'Conferindo...';
@@ -808,7 +820,7 @@ function desenharAgendados() {
       const p = agendadosAtuais.find(x => x.id === b.dataset.agCancelar);
       if (!p) return;
       const pago = p.pagamentoStatus === 'aprovado';
-      const motivo = prompt(`Cancelar o pedido agendado de ${String(p.clienteNome || '').split(/\s+/)[0]} (${quandoAgendado(p)})?${pago ? '\n\nATENÇÃO: o cliente JÁ PAGOU pelo Pix. Devolva o dinheiro pelo Mercado Pago.' : ''}\n\nMotivo (o cliente vê):`, 'Não vamos conseguir atender nesse horário');
+      const motivo = prompt(`Cancelar o pedido agendado de ${String(p.clienteNome || '').split(/\s+/)[0]} (${quandoAgendado(p)})?${pago ? `\n\nATENÇÃO: o cliente JÁ PAGOU ${p.pagamentoOnline === 'cartao' ? 'no cartão. Devolva o valor no cartão.' : p.pagamentoOnline === 'infinitepay' ? 'pela InfinitePay. Devolva pelo app da InfinitePay.' : 'pelo Pix. Devolva o dinheiro pelo Mercado Pago.'}` : ''}\n\nMotivo (o cliente vê):`, 'Não vamos conseguir atender nesse horário');
       if (motivo === null) return;
       b.disabled = true;
       try { await apiAgendados({ acao: 'cancelar', pedidoId: p.id, motivo }); avisarCliente(p.id); showToast(pago ? (p.pagamentoOnline === 'cartao' ? 'Cancelado. Devolva o valor no cartão em Relatórios › Exceções.' : p.pagamentoOnline === 'infinitepay' ? 'Cancelado. Devolva o valor pelo app da InfinitePay e marque em Relatórios › Exceções.' : 'Cancelado. Lembre de devolver o Pix ao cliente.') : 'Pedido agendado cancelado.', 6000); }
@@ -832,10 +844,11 @@ function escutarPedidosEmTempoReal() {
     where('status', 'in', ['novo', 'preparo', 'entrega'])
   );
 
-  // Concluídos de hoje (entregueEm a partir da meia-noite): consulta simples, sem índice composto
-  const meiaNoite = new Date();
-  meiaNoite.setHours(0, 0, 0, 0);
-  onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('entregueEm', '>=', meiaNoite)), (snap) => {
+  // Concluídos do dia da loja (vira às 5h, igual fechar o dia): de madrugada, ainda é o dia anterior
+  const inicioDiaLoja = new Date();
+  inicioDiaLoja.setHours(5, 0, 0, 0);
+  if (Date.now() < inicioDiaLoja.getTime()) inicioDiaLoja.setDate(inicioDiaLoja.getDate() - 1);
+  onSnapshot(query(collection(db, 'lojas', AppState.lojaId, 'pedidos'), where('entregueEm', '>=', inicioDiaLoja)), (snap) => {
     const ms = (p) => (p.entregueEm?.toMillis ? p.entregueEm.toMillis() : 0);
     concluidosHoje = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.status === 'concluido' || p.status === 'ocorrencia').sort((a, b) => ms(b) - ms(a));
     renderizarConcluidos();
@@ -918,7 +931,7 @@ function desenharNumeros() {
     let oculto = false;
     try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
     const valor = formatarCentavos(feitos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0));
-    pinta('hoje', oculto ? 'R$ ••••' : valor, `💰 Vendido hoje · ${qtd} ${qtd === 1 ? 'pedido' : 'pedidos'}`);
+    pinta('hoje', oculto ? 'R$ ••••' : valor, `💰 Vendido no dia da loja (vira às 5h) · ${qtd} ${qtd === 1 ? 'pedido' : 'pedidos'} concluído(s)`);
     if (olho) {
       olho.hidden = false;
       olho.textContent = oculto ? '🙈' : '👁️';
@@ -1196,7 +1209,8 @@ function escolherMotivoRecusa(p, { pago = false, pixCombinado = false, atrasado 
           <button type="button" class="fc-xr" data-rc-voltar aria-label="Voltar">✕</button>
         </div>
         ${pago && p.pagamentoOnline === 'infinitepay' ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU pela InfinitePay.</strong> Depois de cancelar, devolva o valor pelo app da InfinitePay. O pedido fica em Relatórios → ⚠️ Exceções → "Pix a devolver" até você marcar como devolvido.</div>' : ''}
-        ${pago && p.pagamentoOnline !== 'infinitepay' ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU no Pix.</strong> Depois de cancelar, devolva o dinheiro pelo seu banco. O pedido fica em Relatórios → ⚠️ Exceções → "Pix a devolver" até você marcar como devolvido.</div>' : ''}
+        ${pago && p.pagamentoOnline === 'cartao' ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU no cartão.</strong> Depois de cancelar, devolva o valor no cartão em Relatórios → ⚠️ Exceções.</div>' : ''}
+        ${pago && p.pagamentoOnline !== 'infinitepay' && p.pagamentoOnline !== 'cartao' ? '<div class="pedido-aviso">💸 <strong>Este cliente JÁ PAGOU no Pix.</strong> Depois de cancelar, devolva o dinheiro pelo seu banco. O pedido fica em Relatórios → ⚠️ Exceções → "Pix a devolver" até você marcar como devolvido.</div>' : ''}
         ${pixCombinado ? '<div class="pedido-aviso">🛡️ Pix combinado: confira no extrato da sua conta se o cliente já mandou o Pix. Se mandou, devolva o dinheiro a ele.</div>' : ''}
         <p class="rc-sub">Escolha o motivo:</p>
         <div class="rc-motivos">
@@ -1395,7 +1409,9 @@ function criarCardPedidoBalcao(p) {
       });
       avisarCliente(p.id);
       devolverEstoque(p.id);
-      showToast(pago ? `Pedido #${p.numeroPedido || ''} cancelado. Devolva ${p.pagamentoOnline === 'infinitepay' ? 'o valor pelo app da InfinitePay' : 'o Pix ao cliente'} (Relatórios → ⚠️ Exceções → Pix a devolver).` : `Pedido #${p.numeroPedido || ''} cancelado.`, pago ? 8000 : 3000);
+      showToast(pago ? (p.pagamentoOnline === 'cartao'
+        ? `Pedido #${p.numeroPedido || ''} cancelado. Devolva o valor no cartão em Relatórios → ⚠️ Exceções.`
+        : `Pedido #${p.numeroPedido || ''} cancelado. Devolva ${p.pagamentoOnline === 'infinitepay' ? 'o valor pelo app da InfinitePay' : 'o Pix ao cliente'} (Relatórios → ⚠️ Exceções → Pix a devolver).`) : `Pedido #${p.numeroPedido || ''} cancelado.`, pago ? 8000 : 3000);
     } catch (err) { console.error(err); e.target.disabled = false; showToast('Não foi possível cancelar agora. Tente de novo.'); }
   });
 
@@ -2255,6 +2271,11 @@ async function apiPin(corpo) {
 // aut = { tipo, pedidoId, valorCentavos }: o servidor guarda uma autorização presa a AQUELE pedido e o id fica em
 // ultimaAutorizacao (as regras do Firebase pedem esse id para cancelar, tirar a taxa e confirmar Pix na mão)
 let ultimaAutorizacao = null;
+// v295-B: lançamento da gaveta grava pelo servidor com a autorização do PIN presa ao valor
+async function pedirPinMovimento(acao, aut = null) {
+  const ok = await pedirPinDono(acao, aut);
+  return ok ? { ok: true, autorizacaoId: ultimaAutorizacao } : false;
+}
 function pedirPinDono(acao, aut = null) {
   ultimaAutorizacao = null;
   if (papel === 'dono') return Promise.resolve(true);

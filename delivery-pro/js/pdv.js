@@ -391,9 +391,9 @@ function tecla(t) {
   else if (t === 'sangria') {
     if (!estado.caixaAberto) return showToast('Abra o caixa primeiro.');
     lancarMovimento(estado, {
-      aoLancar: (tipo, valorCentavos, descricao) => registrarLog(tipo === 'sangria' ? 'SANGRIA' : tipo === 'suprimento' ? 'SUPRIMENTO' : 'DESPESA', { valorCentavos, descricao }),
+      // v295-B: grava pelo servidor com a autorização do PIN (a auditoria também é do servidor)
       aoTransferir: terminal && terminal.possuiGavetaDinheiro ? abrirTransferencia : null,
-      pedirPin: pedirSupervisor
+      pedirPin: async (acao, aut) => { const r = await pedirSupervisor(acao, aut); return r ? { ok: true, autorizacaoId: ultimaAutorizacao } : false; }
     });
   }
   else if (t === 'reimprimir') reimprimir();
@@ -1257,6 +1257,21 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
   };
   const baixa = itens.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); })
     .map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes || {} }));
+  // v295-B: com internet, o servidor confere itens × cardápio, soma × total e pagamentos × total antes de gravar.
+  // Divergência bloqueia aqui (produto avulso/recarga fora do cardápio não bloqueia: fica marcado p/ o dono).
+  if (navigator.onLine) {
+    try {
+      const conf = await comPrazo(apiPdv({ acao: 'conferirVenda', dados }), 6000);
+      if (!conf.ok) {
+        const d0 = (conf.divergencias || [])[0] || {};
+        const detalhe = d0.tipo === 'preco_acima' || d0.tipo === 'preco_abaixo' ? `${d0.item}: ${reais(d0.cobradoCentavos)} (cardápio ${reais(d0.cardapioCentavos)})`
+          : d0.tipo === 'pagamentos' ? `pagamentos ${reais(d0.pagamentosCentavos)} × total ${reais(d0.totalCentavos)}`
+          : d0.tipo === 'total' ? `soma ${reais(d0.esperadoCentavos)} × total ${reais(d0.totalCentavos)}` : 'soma dos itens não bate';
+        showToast(`⚠️ Venda não gravada: ${detalhe}. Corrija o item/valor e conclua de novo.`, 9000);
+        return;
+      }
+    } catch (err) { if (err && err.status) { showToast(err.message, 7000); return; } /* sem resposta: grava na fila e o servidor carimba depois */ }
+  }
   const entrada = { id: ref.id, dados, criadoEmMs: agora, concluido: status === 'concluido', baixa, numero: null, ...(vale ? { vale: { codigo: vale.codigo, valorCentavos: vale.valorCentavos } } : {}), ...(docNota && docNota.numero ? { fiscalDoc: docNota.numero } : {}) };
   await gravarFila([...lerFila(), entrada]); // só limpa o carrinho depois que a venda está guardada no aparelho
   registrarLog('VENDA', { codigoRecibo, pedidoId: ref.id, totalCentavos: dados.totalCentavos, formas, itens: itens.reduce((a, i) => a + i.quantidade, 0), tipo: telefone ? (entrega ? 'entrega' : 'retirada') : 'balcao', ...(dados.descontoCentavos ? { descontoCentavos: dados.descontoCentavos } : {}) });
@@ -1305,8 +1320,10 @@ function processarFila() {
           try { await apiPdv({ acao: 'usarVale', codigo: e.vale.codigo, valorCentavos: e.vale.valorCentavos, pedidoId: e.id }); }
           catch (err) {
             if (err instanceof TypeError) throw err;
-            e.dados.valeErro = String(err.message).slice(0, 120);
-            showToast(`⚠️ Vale ${e.vale.codigo}: ${err.message} Confira a venda ${e.dados.codigoRecibo}.`, 8000);
+            // v295-B: vale não baixou (ex.: usado em outro caixa): o desconto fica, mas marcado na venda
+            // pelo servidor e visível nas Exceções do dono — não some em silêncio.
+            e.valeErro = { codigo: e.vale.codigo, valorCentavos: e.vale.valorCentavos, erro: String(err.message).slice(0, 160) };
+            showToast(`⚠️ Vale ${e.vale.codigo}: ${err.message} A venda ${e.dados.codigoRecibo} ficou marcada para o dono conferir em Exceções.`, 9000);
           }
           e.valeUsado = true; salvar(e);
         }
@@ -1318,6 +1335,18 @@ function processarFila() {
           ...(Date.now() - e.criadoEmMs > 60000 ? { pendenteConferenciaOffline: true } : {})
         }), 10000);
         e.gravado = true; salvar(e);
+        if (e.valeErro && !e.valeErroMarcado) {
+          try { await apiPdv({ acao: 'marcarValeErro', pedidoId: e.id, ...e.valeErro }); e.valeErroMarcado = true; salvar(e); }
+          catch (err) { if (err instanceof TypeError || !err.status) throw err; e.valeErroMarcado = true; salvar(e); }
+        }
+        if (!e.conferidoServidor) {
+          // Carimbo da conferência (itens/total/pagamentos); se falhar, as Exceções recalculam do mesmo jeito
+          try {
+            const conf = await apiPdv({ acao: 'conferirVenda', pedidoId: e.id });
+            if (!conf.ok) showToast(`⚠️ Venda ${e.dados.codigoRecibo}: o servidor marcou divergência de valor para o dono conferir em Exceções.`, 9000);
+          } catch (_) {}
+          e.conferidoServidor = true; salvar(e);
+        }
         if (e.fiscalDoc && !e.fiscalGuardado) {
           try { await chamarFiscal(AppState.lojaId, { acao: 'guardar', pedidoId: e.id, documento: e.fiscalDoc }); }
           catch (err) {
@@ -1530,13 +1559,20 @@ function avisoTrocoSemGaveta(troco, saldo) {
       const btn = e.submitter || $m('[data-form-ref] button');
       btn.disabled = true;
       try {
-        await Promise.race([
-          updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), {
-            movimentos: arrayUnion({ tipo: 'suprimento', valorCentavos: v, descricao: 'Reforço de troco (venda no caixa)', em: Timestamp.now(), por: auth.currentUser?.uid || null })
-          }),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('tempo')), 6000))
-        ]);
-        registrarLog('SUPRIMENTO', { valorCentavos: v, descricao: 'Reforço de troco (venda no caixa)' });
+        // v295-B: reforço grava pelo servidor (quem/valor na auditoria). Sem internet, grava direto
+        // para não travar a venda — fica sem autorização e aparece marcado nas Exceções do dono.
+        try {
+          await comPrazo(apiPdv({ acao: 'lancarMovimento', turnoId: estado.turnoId, tipo: 'suprimento', valorCentavos: v, descricao: 'Reforço de troco (venda no caixa)', reforcoVenda: true }), 6000);
+        } catch (err) {
+          if (err && err.status) throw err; // servidor recusou (ex.: turno de outro operador): não grava por fora
+          await Promise.race([
+            updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), {
+              movimentos: arrayUnion({ tipo: 'suprimento', valorCentavos: v, descricao: 'Reforço de troco (venda no caixa)', em: Timestamp.now(), por: auth.currentUser?.uid || null })
+            }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('tempo')), 6000))
+          ]);
+          registrarLog('SUPRIMENTO', { valorCentavos: v, descricao: 'Reforço de troco (venda no caixa)', semServidor: true });
+        }
         showToast(`Reforço de ${reais(v)} lançado.`);
         m.fechar(true); resolver(v);
       } catch (err) {

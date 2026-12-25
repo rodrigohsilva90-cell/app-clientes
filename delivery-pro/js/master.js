@@ -569,7 +569,7 @@ async function desenharMercadoPago(box) {
 async function desenharCobrancas(box) {
   try {
     const { cobrancas = [] } = await api({ acao: 'cobrancas' });
-    const rotulo = { aprovado: '✅ pago', pendente: '⏳ aguardando', expirado: '⌛ expirou' };
+    const rotulo = { aprovado: '✅ pago', pendente: '⏳ aguardando', expirado: '⌛ expirou', recusado: '🚫 recusado', estornado: '↩️ estornado (prazo retirado)', estorno_parcial: '↩️ estorno parcial', divergente: '⚠️ valor divergente' };
     box.innerHTML = cobrancas.length ? cobrancas.slice(0, 20).map(c => `
       <div class="av-linha">
         <span>${esc(c.lojaNome || c.lojaId)} · ${c.plano === 'pro' ? 'Pro' : 'Essencial'}</span>
