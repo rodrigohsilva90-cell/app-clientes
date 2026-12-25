@@ -2241,3 +2241,19 @@ v297 — 25/12/2026 (indicadores de "Como esta a loja"; previa aprovada)
   e28465bcbac965d011bd194cfa61c49027760d3c (dois envios); publicado na
   Cloudflare (9 bindings antes e depois).
   worker.js sha 39a6fb25317074df7d89fb5ae317f62ffc6acc2219cec0c54fa7be813c4bcc82; no ar = repositorio, site 200 v297.
+
+v298 — 25/12/2026 (acerto do dono/frota em dinheiro; previa aprovada)
+  Simulacao ao vivo achou: dono entregando pelo Modo Entregador caia
+  como frota do app, fora do acerto; dinheiro fisico sumia da gaveta,
+  do dinheiro na rua e de pendente. Botao "Acertado com o caixa" nao
+  gravava nada. Agora dono/equipe e motoboy da loja (cartao de
+  acerto, retroativo aparece pendente); frota com dinheiro/cartao
+  vira pendente visivel; baixa credita na gaveta sem dobrar; botao
+  do motoboy encerra turno e avisa o caixa. Distancia do cartao
+  pelas ruas, igual a barra do mapa. sw.js delivery-pro-v298.
+  Teste novo acerto-frota-v298 16 ok; suite 26 arquivos 0 falhas.
+  GitHub 70f361e8cdff8a5fcf2a1a3b348ee94e22ab0955 +
+  6cd6e7465ee8e25d15e37f6d24ea686149a801e7 (dois envios); publicado
+  na Cloudflare (9 bindings antes e depois).
+  worker.js sha de2bc23bb61aba83686fccfe6429bdf3b4ce03ef702fc91691d7f15bbd336039;
+  no ar = repositorio, site 200 v298.
