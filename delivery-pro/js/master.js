@@ -30,14 +30,69 @@ async function api(corpo) {
 const dataBr = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
 const diasDesde = (iso) => (iso ? Math.floor((Date.now() - Date.parse(iso)) / DIA_MS) : null);
 
+// 🔐 Tela de bloqueio do Master (v305): sempre com caminho de verdade.
+// usuario = quem está logado (ou null); slugLoja = loja para voltar (ou null).
+export function htmlBloqueioMaster(usuario, slugLoja) {
+  const e = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const quem = usuario ? (usuario.email || usuario.displayName || 'conta sem e-mail') : '';
+  const voltar = slugLoja
+    ? `<a class="btn-outline-sm" id="ms-voltar-loja" href="/${e(slugLoja)}/painel">🏪 Voltar para a loja</a>`
+    : '<a class="btn-outline-sm" id="ms-voltar-loja" href="/">🏠 Voltar para o início</a>';
+  if (!usuario) {
+    return `<div class="card"><h2>🔐 Painel Master</h2>
+      <p>Entre com a sua conta de administrador para abrir o Painel Master.</p>
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+        <button class="btn-primary" type="button" id="ms-entrar-admin">Entrar como administrador</button>
+        ${voltar}
+      </p></div>`;
+  }
+  return `<div class="card"><h2>🔒 Acesso restrito</h2>
+    <p>Você está logado como <strong>${e(quem)}</strong>, e essa conta não é de administrador.</p>
+    <p>Para abrir o Painel Master, troque para a conta de administrador.</p>
+    <p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+      <button class="btn-primary" type="button" id="ms-trocar-conta">Trocar de conta / Entrar como administrador</button>
+      ${voltar}
+    </p></div>`;
+}
+
+function slugParaVoltar() {
+  try {
+    const ultima = localStorage.getItem('dp_ultima_loja') || '';
+    if (/^[a-z0-9-]{2,40}$/.test(ultima)) return ultima;
+    const d = JSON.parse(sessionStorage.getItem('dp_minhas_lojas') || 'null');
+    const slug = d && Array.isArray(d.lojas) && d.lojas[0] && d.lojas[0].slug;
+    if (/^[a-z0-9-]{2,40}$/.test(String(slug || ''))) return slug;
+  } catch (_) {}
+  return null;
+}
+
+function mostrarBloqueioMaster(root) {
+  root.innerHTML = htmlBloqueioMaster(auth.currentUser, slugParaVoltar());
+  const entrar = root.querySelector('#ms-entrar-admin');
+  if (entrar) entrar.onclick = () => document.getElementById('btn-auth-action')?.click();
+  const trocar = root.querySelector('#ms-trocar-conta');
+  if (trocar) trocar.onclick = async () => {
+    trocar.disabled = true;
+    trocar.textContent = 'Saindo desta conta...';
+    try { sessionStorage.setItem('dp_master_login', '1'); } catch (_) {}
+    try { const m = await import('./conta-cliente.js'); await m.sairDeTudo(auth); }
+    catch (_) { try { const { signOut } = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'); await signOut(auth); } catch (_) {} }
+    window.location.href = '/master';
+  };
+}
+
 export async function iniciarMaster() {
   const root = document.getElementById('app-root');
   document.getElementById('global-topbar')?.classList.remove('hidden');
   const nomeTopo = document.getElementById('topbar-store-name');
   if (nomeTopo) nomeTopo.textContent = 'Painel Master';
 
+  // Espera o login carregar antes de decidir: sem isso, quem já estava logado
+  // caía na tela de "entrar" com o botão Sair no topo (beco sem saída da v304).
+  root.innerHTML = '<div class="card"><p>Conferindo o seu login...</p></div>';
+  try { await auth.authStateReady(); } catch (_) {}
   if (!auth.currentUser) {
-    root.innerHTML = '<div class="card"><h2>🔐 Painel Master</h2><p>Entre com sua conta de administrador (botão "Entrar" no topo).</p></div>';
+    mostrarBloqueioMaster(root);
     return;
   }
   root.innerHTML = '<div class="card"><p>Carregando lojas...</p></div>';
@@ -45,7 +100,8 @@ export async function iniciarMaster() {
     const r = await api({ acao: 'listar' });
     lojas = r.lojas || [];
   } catch (err) {
-    root.innerHTML = `<div class="card"><h2>🔒 Acesso restrito</h2><p>${esc(err.status === 403 ? 'Esta conta não é de administrador.' : err.message)}</p></div>`;
+    if (err.status === 403) { mostrarBloqueioMaster(root); return; }
+    root.innerHTML = `<div class="card"><h2>🔒 Painel Master</h2><p>${esc(err.message || 'Não foi possível abrir agora.')}</p><p style="margin-top:14px"><button class="btn-primary" type="button" onclick="location.reload()">Tentar de novo</button></p></div>`;
     return;
   }
   render();

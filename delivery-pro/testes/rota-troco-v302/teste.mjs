@@ -8,7 +8,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const mot = ler('js/motoboy.js'), worker = ler('worker/index.js'), sw = ler('sw.js'), trocoJs = ler('js/troco-motoboy.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v302', sw.includes("const CACHE_NAME = 'delivery-pro-v304';"));
+conf('sw v302', sw.includes("const CACHE_NAME = 'delivery-pro-v305';"));
 conf('tela chama trocoOpcoes', trocoJs.includes("acao: 'trocoOpcoes'"));
 conf('servidor monta com 3 fontes', worker.includes('montarOpcoesTroco') && worker.includes("'pronto', 200") && worker.includes("'entrega', 500"));
 conf('distancia atualiza com navegacao', mot.includes('atualizarCerca(); // v302'));

@@ -331,7 +331,9 @@ async function ehMaster() {
   try {
     const u = auth.currentUser;
     if (!u) return false;
+    if (AppState.masterCache && AppState.masterCache.uid === u.uid) return AppState.masterCache.valor;
     const r = await fetch('/api/master', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ acao: 'souMaster' }) });
+    AppState.masterCache = { uid: u.uid, valor: r.ok };
     return r.ok;
   } catch (_) { return false; }
 }
@@ -360,6 +362,13 @@ onAuthStateChanged(auth, async (user) => {
     authBtn.textContent = 'Entrar';
     switcher.classList.add('hidden');
     mostrarAtalhoPainel(null, authBtn);
+    // Troca de conta para o Master (v305): volta para /master já abrindo o login
+    try {
+      if (window.location.pathname === '/master' && sessionStorage.getItem('dp_master_login') === '1') {
+        sessionStorage.removeItem('dp_master_login');
+        abrirModalLogin();
+      }
+    } catch (_) {}
   }
 });
 
@@ -376,6 +385,12 @@ function configurarAlternadorPerfil(selectEl, profile) {
   if (!papeis.includes(AppState.modoAtual) && NOMES_MODO[AppState.modoAtual]) papeis.push(AppState.modoAtual);
   // 🏪 Quem trabalha em mais de uma loja também troca de loja por aqui (lista guardada ao entrar)
   const outrasLojas = (lojasGuardadas() || []).length > 1;
+  // 🛡️ Modo Master no alternador só para administrador da plataforma (o servidor confere)
+  const souMaster = Boolean(AppState.masterCache && auth.currentUser && AppState.masterCache.uid === auth.currentUser.uid && AppState.masterCache.valor);
+  if (souMaster && !papeis.includes('master')) papeis.push('master');
+  else if (!souMaster && auth.currentUser && !(AppState.masterCache && AppState.masterCache.uid === auth.currentUser.uid)) {
+    ehMaster().then(v => { if (v) configurarAlternadorPerfil(selectEl, profile); }).catch(() => {});
+  }
   if (papeis.length <= 1 && !outrasLojas) return;
 
   selectEl.innerHTML = papeis.map(r => `<option value="${r}">${NOMES_MODO[r] || r}</option>`).join('')
@@ -539,6 +554,8 @@ function abrirModalLogin() {
       // Sem loja: se for a conta do administrador, vai para o Painel Master
       if (await ehMaster()) { window.location.href = '/master'; return; }
     }
+    // Entrou estando no /master (troca de conta): fica no Master
+    if (window.location.pathname === '/master') { window.location.reload(); return; }
     // Conta Google nova, sem loja: já abre o cadastro da loja com essa conta
     if (google && !perfil && !(lojas && lojas.length) && !(await ehMaster())) {
       fechar();
