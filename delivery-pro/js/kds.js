@@ -34,6 +34,8 @@ const inicioDe = (p) => p.agendaLiberadaEm?.toMillis ? p.agendaLiberadaEm.toMill
 const minutosDesde = (p) => { const t = inicioDe(p); return t ? Math.max(0, Math.floor((Date.now() - t) / 60000)) : 0; };
 // 0–10 min neutro · 11–20 âmbar · mais de 20 vermelho
 const corTempo = (min) => (min > 20 ? 'kds-t-vermelho' : min > 10 ? 'kds-t-ambar' : 'kds-t-neutro');
+// Tempo legível (v293): 2649 min vira "1 d 20 h"; pedido antigo ganha destaque
+export const tempoTexto = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min` : `${Math.floor(min / 1440)} d ${Math.floor((min % 1440) / 60)} h`);
 // Cancelado (venda estornada, pedido cancelado): fica em "Novos", no topo, em vermelho, até a cozinha tocar em "Ciente"
 const etapaDe = (p) => (p._cancelado || p.cancelado ? 'novo' : p.status === 'novo' ? 'novo' : p.pronto ? 'pronto' : 'preparo');
 // 🍳 Vai para a cozinha? Exceção do produto (vaiParaKds true/false) ou o padrão da categoria (vaiParaKds:false = não vai)
@@ -109,7 +111,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
     document.getElementById('btn-auth-action')?.click();
   };
   const voltarEl = document.getElementById('kds-voltar');
-  if (voltarEl) voltarEl.onclick = (e) => { if (!confirm('Sair da cozinha e voltar ao balcão?')) e.preventDefault(); };
+  // Voltar direto, sem confirmação (v293): o confirm podia não aparecer e o botão parecia quebrado
 
   // Tela sempre acesa: pede ao entrar e de novo quando a tela volta a aparecer
   let travaTela = null;
@@ -203,11 +205,12 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
       : `${p._mesa ? `<button type="button" class="kds-acao kds-acao-pronto" data-servido="${esc(p.id)}">${p.tipo === 'balcao' ? '🧾 Cliente retirou' : '🍽 Garçom levou'}</button>` : ''}<button type="button" class="kds-acao kds-acao-desfazer" data-desfazer="${esc(p.id)}"${tipo}>↩ Voltar para preparo</button>`;
     const todosCancelados = p._mesa && (p.itens || []).length && (p.itens || []).every(i => i.cancelado);
     return `
-      <article class="kds-card kds-etapa-${etapa}${p._mesa ? ' kds-card-mesa' : ''}">
+      <article class="kds-card kds-etapa-${etapa}${p._mesa ? ' kds-card-mesa' : ''}${min >= 120 ? ' kds-card-antigo' : ''}">
         <div class="kds-topo">
-          <strong class="kds-num">${p._mesa && p.tipo !== 'balcao' ? `MESA ${esc(p.mesa)}${p.mesaAntes ? ` <small class="kds-era">(era ${esc(p.mesaAntes)})</small>` : ''}` : `#${esc(p.numeroPedido || String(p.pedidoId || p.id).slice(0, 4))}`}</strong>
+          <strong class="kds-num">${p._mesa && p.tipo !== 'balcao' ? `MESA ${esc(p.mesa)}${p.mesaAntes ? ` <small class="kds-era">(era ${esc(p.mesaAntes)})</small>` : ''}` : `${p._mesa && p.terminalId ? `${esc(p.terminalId)} ` : p.origem === 'pdv' && p.terminalId ? `${esc(p.terminalId)} ` : ''}#${esc(p.numeroPedido || String(p.pedidoId || p.id).slice(0, 4))}`}</strong>
           ${modalidade(p)}
-          <span class="kds-tempo ${corTempo(min)}">⏱ ${min} min</span>
+          <span class="kds-tempo ${corTempo(min)}">⏱ ${tempoTexto(min)}</span>
+          ${min >= 120 ? '<span class="kds-antigo">⚠️ antigo — confira se ainda vale</span>' : ''}
         </div>
         ${p.liberadoEm ? '<div class="kds-liberado">📤 Balcão já chamou o motoboy</div>' : ''}
         ${p._mesa && p.garcomNome ? `<div class="kds-garcom">🧑 ${esc(p.garcomNome)}${p.origem === 'qr' ? ` · 📲 pedido pelo celular${p.clienteNome ? ` (${esc(p.clienteNome)})` : ''}` : ''}</div>` : ''}

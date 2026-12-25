@@ -97,13 +97,37 @@ export function abrirIndicadores(opcoes = {}) {
       return `<div class="in-pagamentos">${itens.map(([nome, v]) => `<span><small>${nome}</small><b>${reais(v)}</b>${v ? `<em>${Math.round((v / total) * 100)}%</em>` : ''}</span>`).join('')}</div>`;
     };
 
-    // Nenhum caixa fechado no período: explica o que fazer, sem números vazios
+    // Atenção primeiro (v293): divergência aparece mesmo sem caixa fechado no período
+    const desenharAtencao = () => {
+      const MOTIVO = {
+        quebra: (m) => m.valorCentavos < 0 ? `💸 Faltou ${reais(Math.abs(m.valorCentavos))} na gaveta` : `💰 Sobrou ${reais(m.valorCentavos)} na gaveta`,
+        consumo: (m) => `🍔 Consumo interno alto (${reais(m.valorCentavos)})`,
+        acerto: () => '🛵 Motoboy ficou sem acerto',
+        passagem: (m) => { const dif = n(m.informadoCentavos) - n(m.esperadoCentavos); return `💵 ${m.origem === 'padrao' ? `Abertura de caixa: fundo padrão ${reais(m.esperadoCentavos)}` : `Passagem de caixa: deixaram ${reais(m.esperadoCentavos)}`}, abriu com ${reais(m.informadoCentavos)} (${dif < 0 ? `faltou ${reais(-dif)}` : `sobrou ${reais(dif)}`})${m.motivo ? ` · motivo: ${esc(m.motivo)}` : ''}`; },
+        longe: (m) => `📍 ${n(m.qtd)} entrega${n(m.qtd) === 1 ? '' : 's'} concluída${n(m.qtd) === 1 ? '' : 's'} longe do endereço`
+      };
+      const detalhesLonge = (x) => x.motivos.filter(m => m.tipo === 'longe').flatMap(m => m.itens || []).map(it =>
+        `<small class="in-longe">#${esc(it.numero)} · ${esc(String(it.motoboy || '').split(/\s+/)[0])}${it.metros != null ? ` · a ${n(it.metros) >= 1000 ? `${(n(it.metros) / 1000).toFixed(1).replace('.', ',')} km` : `${n(it.metros)} m`}` : ''} · “${esc(it.motivo)}”</small>`).join('');
+      if (!(d.alertas || []).length) { $('[data-atencao]').innerHTML = ''; return; }
+      $('[data-atencao]').innerHTML = `
+        <div class="in-atencao" role="alert">
+          <strong>⚠️ Precisa da sua atenção</strong>
+          ${(d.alertas || []).map(x => x.aberto
+            ? `<div class="in-atencao-item in-atencao-aberto">
+            <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b>${detalhesLonge(x)}<small>${x.semCaixa ? 'Pedido já concluído · ainda sem fechamento de caixa' : `${esc(x.terminalId || 'Caixa')} · caixa aberto agora${x.operador ? ` por ${esc(String(x.operador).split(/\s+/)[0])}` : ''}${x.abertoEmMs ? ` · abriu ${quando(x.abertoEmMs)}` : ''}`}</small></span></div>`
+            : `<button type="button" class="in-atencao-item" data-snap="${esc(x.id)}">
+            <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b>${detalhesLonge(x)}<small>${esc(x.terminalId || 'Caixa')} · fechado ${quando(x.fechadoEmMs)}</small></span><em>Ver ›</em></button>`).join('')}
+        </div>`;
+      overlay.querySelectorAll('[data-atencao] [data-snap]').forEach(bt => bt.onclick = () => abrirFechamentoSelado(bt.dataset.snap));
+    };
+    desenharAtencao();
+    // Nenhum caixa fechado no período: explica o que fazer, sem números vazios (a atenção acima continua visível)
     if (!turnos) {
       $('[data-resumo]').innerHTML = `
         <div class="in-vazio-grande">
           <span>📭</span>
           <strong>Nenhum caixa fechado ${esc(quandoTxt)}</strong>
-          <p>Os números aparecem aqui sozinhos quando um caixa é fechado.</p>
+          <p>Os números de vendas aparecem aqui sozinhos quando um caixa é fechado. ${(d.alertas || []).length ? 'O que precisa da sua atenção está logo acima.' : ''}</p>
           <ol><li>No fim do turno, toque em <b>💰 Caixa</b>.</li><li>Escolha <b>Fechar o caixa agora</b> e conte o dinheiro.</li><li>Pronto: as vendas, o tempo de entrega e os mais vendidos aparecem aqui.</li></ol>
         </div>`;
       return;
@@ -156,17 +180,10 @@ export function abrirIndicadores(opcoes = {}) {
     const dataCurta = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
     const longos = (d.turnos || []).filter(t => n(t.abertoEmMs) && n(t.fechadoEmMs) && dataCurta(t.abertoEmMs) !== dataCurta(t.fechadoEmMs));
     const extraLongo = longos.length ? `<div class="in-atencao-item in-atencao-info"><span><b>🕒 ${longos.length === 1 ? '1 caixa ficou aberto' : `${longos.length} caixas ficaram abertos`} mais de um dia</b>${longos.slice(0, 5).map(t => `<small>${esc(t.terminalId || 'Caixa da loja')}${t.numeroTurno ? ` · turno ${String(t.numeroTurno).padStart(2, '0')}` : ''}: aberto ${dataCurta(t.abertoEmMs)}, fechado ${dataCurta(t.fechadoEmMs)} · ${reais(t.faturamentoCentavos)}</small>`).join('')}<small>As vendas de todos esses dias contam no dia em que o caixa foi <b>aberto</b> (igual no relatório 💵 Dinheiro). Para cada dia ficar certo, feche o caixa no fim de cada dia.</small></span></div>` : '';
-    if ((d.alertas || []).length || extraCancel || extraLongo) {
-      $('[data-atencao]').innerHTML = `
-        <div class="in-atencao" role="alert">
-          <strong>⚠️ Precisa da sua atenção</strong>
-          ${(d.alertas || []).map(x => x.aberto
-            ? `<div class="in-atencao-item in-atencao-aberto">
-            <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b><small>${esc(x.terminalId || 'Caixa')} · caixa aberto agora${x.operador ? ` por ${esc(String(x.operador).split(/\s+/)[0])}` : ''}${x.abertoEmMs ? ` · abriu ${quando(x.abertoEmMs)}` : ''}</small></span></div>`
-            : `<button type="button" class="in-atencao-item" data-snap="${esc(x.id)}">
-            <span><b>${x.motivos.map(m => esc(MOTIVO[m.tipo] ? MOTIVO[m.tipo](m) : m.tipo)).join(' · ')}</b>${detalhesLonge(x)}<small>${esc(x.terminalId || 'Caixa')} · fechado ${quando(x.fechadoEmMs)}</small></span><em>Ver ›</em></button>`).join('')}
-          ${extraCancel}${extraLongo}
-        </div>`;
+    if (extraCancel || extraLongo) {
+      const box = $('[data-atencao] .in-atencao');
+      if (box) box.insertAdjacentHTML('beforeend', `${extraCancel}${extraLongo}`);
+      else $('[data-atencao]').innerHTML = `<div class="in-atencao" role="alert"><strong>⚠️ Precisa da sua atenção</strong>${extraCancel}${extraLongo}</div>`;
     }
 
     // 3. Cartões: cada um com ícone, valor grande, um selo (bom/atenção) e uma frase simples
@@ -344,14 +361,15 @@ export function abrirCentralCaixa(opcoes = {}) {
   const lista = grupos.flatMap(g => g.itens);
   // Cartão do topo: situação do caixa com o botão principal
   const t = opcoes.turno || {};
-  const desde = opcoes.caixaAberto && t.abertoEm && t.abertoEm.toDate ? t.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-  const linha2 = [desde ? `Desde ${desde}` : '', t.terminalId ? esc(t.terminalId) : ''].filter(Boolean).join(' · ');
+  const desde = opcoes.caixaAberto && t.abertoEm && t.abertoEm.toDate ? (() => { const d = t.abertoEm.toDate(); const hoje = new Date(); const mesmaData = d.toDateString() === hoje.toDateString(); return `turno aberto ${mesmaData ? 'hoje' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`; })() : '';
+  const linha2 = [desde, t.terminalId ? esc(t.terminalId) : ''].filter(Boolean).join(' · ');
   let oculto = false;
   try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
   const numeros = opcoes.caixaAberto ? [
     ['Fundo de troco', formatarCentavos(t.fundoTrocoCentavos || 0)],
-    ...(t.vendidoCentavos != null ? [['Vendido no turno', oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
-    ...(t.pedidos != null ? [['Pedidos no turno', String(t.pedidos)]] : [])
+    ...(t.vendidoCentavos != null ? [['Vendido no turno (concluídos)', oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
+    ...(t.pedidos != null ? [['Pedidos concluídos', String(t.pedidos)]] : []),
+    ...(t.emAndamento ? [['Em andamento (não somado)', `${t.emAndamento} · ${oculto ? 'R$ ••••' : formatarCentavos(t.emAndamentoCentavos || 0)}`]] : [])
   ] : [];
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';

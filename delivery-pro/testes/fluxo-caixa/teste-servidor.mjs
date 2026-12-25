@@ -149,7 +149,7 @@ conferir('duas despesas de R$ 120 no caixa (gás e embalagens) não viram aviso'
 conferir('o fluxo só lê: nada gravado, mudado ou apagado', JSON.stringify([...DB.entries()]) === antes);
 
 r = await pdv({ acao: 'fluxoDia', dia: '2026-12-19' }, 'dono1');
-conferir('dia sem movimento: lista vazia', r.st === 200 && r.linhas.length === 0 && r.totais.saldo === 0, JSON.stringify(r).slice(0, 200));
+conferir('v293: sobra aparece no dia do fechamento', r.st === 200 && r.linhas.length === 1 && r.linhas[0].categoria === 'Sobra no caixa', JSON.stringify(r).slice(0, 200));
 r = await pdv({ acao: 'fluxoDia', dia: '2099-01-01' }, 'dono1');
 conferir('dia no futuro distante é recusado', r.st === 400, JSON.stringify(r));
 set('lojas/L1', { nome: 'Pizzaria Teste', plano: 'essencial', ativo: true, fusoHorario: 'America/Sao_Paulo' });

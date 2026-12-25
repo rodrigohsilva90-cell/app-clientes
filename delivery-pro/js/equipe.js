@@ -4,12 +4,13 @@ import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { limitesLoja, temPro, recursoLiberado } from './plano.js';
+import { textoLoja, ehVarejo } from './frete.js';
 import { camposCombinado, ligarCampos, textoCombinado, salvarCombinado, apiEquipe, proximoVencimento, dataComDia } from './pagamento-combinado.js';
 import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FUNCOES = {
   balcao: { nome: 'Balcão', icone: '🧾', dica: 'Pedidos, caixa e pedido de balcão' },
-  cozinha: { nome: 'Cozinha', icone: '🍳', dica: 'Só a tela da cozinha, sem valores' },
+  cozinha: { nome: 'Cozinha', icone: '🍳', dica: 'Só a tela da cozinha/separação, sem valores' },
   garcom: { nome: 'Garçom', icone: '🍽', dica: 'Só as mesas: lança rodadas e pede a conta' },
   entregador: { nome: 'Entregador', icone: '🛵', dica: 'App do motoboy com GPS' },
   dono: { nome: 'Dono', icone: '👑', dica: 'Acesso completo' }
@@ -35,7 +36,7 @@ export function abrirEquipe() {
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
     <div class="card cfg-janela">
-      ${cabecalhoCfg('👥', 'Equipe da loja', 'Quem entra no painel, na cozinha, nas mesas e no app do motoboy.')}
+      ${cabecalhoCfg('👥', 'Equipe da loja', ehVarejo(AppState.lojaDados) ? 'Quem entra no painel, na separação e no app do motoboy.' : 'Quem entra no painel, na cozinha, nas mesas e no app do motoboy.')}
       <div class="cfg-rolagem">
         <div id="eq-lista"><p class="cfg-ajuda">Carregando...</p></div>
         <button type="button" class="btn-primary eq-abrir-add" data-abrir-add>➕ Adicionar pessoa</button>
@@ -45,7 +46,7 @@ export function abrirEquipe() {
           <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Função">
             ${['balcao', 'cozinha', 'garcom', 'entregador'].map((f, i) => `
               <label class="cfg-opcao"><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} ${f === 'cozinha' && !kdsLiberado() ? 'disabled' : ''} />
-                <span>${FUNCOES[f].icone} ${FUNCOES[f].nome}<small>${FUNCOES[f].dica}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}${f === 'cozinha' && !kdsLiberado() ? ' · 🔒 não liberada para a sua loja' : ''}</small></span>
+                <span>${ehVarejo(AppState.lojaDados) && f === 'cozinha' ? '🧺 Separador' : `${FUNCOES[f].icone} ${FUNCOES[f].nome}`}<small>${textoLoja(FUNCOES[f].dica, AppState.lojaDados)}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}${f === 'cozinha' && !kdsLiberado() ? ' · 🔒 não liberada para a sua loja' : ''}</small></span>
               </label>`).join('')}
           </div>
           <div class="eq-aviso-salao" data-aviso-salao hidden>

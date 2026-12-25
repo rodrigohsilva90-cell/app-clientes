@@ -66,8 +66,9 @@ export function htmlFluxoDia(r, filtro = 'tudo') {
   const t = r.totais || {};
   const linhas = (r.linhas || []).filter(l => filtro === 'tudo' || l.tipo === filtro);
   const meios = Object.entries(t.porMeio || {}).filter(([, v]) => v.entradas || v.saidas);
+  const ea = r.emAndamento || {};
   const avisos = [
-    r.caixasAbertos ? `🔓 ${r.caixasAbertos === 1 ? '1 caixa ainda está aberto' : `${r.caixasAbertos} caixas ainda estão abertos`}: as vendas dele entram aqui quando fechar. Despesas e sangrias já aparecem.` : '',
+    r.caixasAbertos ? `🔓 ${r.caixasAbertos === 1 ? '1 caixa ainda está aberto' : `${r.caixasAbertos} caixas ainda estão abertos`}: as vendas dele entram aqui (em Entradas) quando o caixa fechar. Despesas e sangrias já aparecem. A sobra/falta de um fechamento aparece no dia em que o caixa fechou.` : '',
     r.soDonoOcultos ? `🔒 ${r.soDonoOcultos === 1 ? '1 lançamento' : `${r.soDonoOcultos} lançamentos`} de pagamento da equipe só o dono vê.` : '',
     r.possiveisDobros ? `⚠️ ${r.possiveisDobros} saída(s) com o mesmo valor em lugares diferentes. Confira se não é a mesma coisa lançada duas vezes.` : ''
   ].filter(Boolean);
@@ -79,6 +80,9 @@ export function htmlFluxoDia(r, filtro = 'tudo') {
       <div><small>Falta no caixa</small><b class="${t.faltas ? 'fx-neg' : ''}">${t.faltas ? '−' : ''}${reais(t.faltas)}</b></div>
       <div class="fx-saldo"><small>Saldo do dia</small><b class="${(t.saldo || 0) < 0 ? 'fx-neg' : 'fx-pos'}">${reais(t.saldo)}</b></div>
     </div>
+    ${(ea.pedidos || ea.emRota) ? `<div class="fx-andamento"><strong>🕒 Dia em andamento (ainda fora do fluxo acima)</strong>
+      <span>${ea.pedidos ? `${ea.pedidos} pedido(s) concluído(s) hoje · <b>${reais(ea.vendidoCentavos)}</b> vendidos` : ''}${ea.emRota ? `${ea.pedidos ? ' · ' : ''}${ea.emRota} em rota · <b>${reais(ea.emRotaCentavos)}</b> (só conta quando entregar)` : ''}</span>
+      <small>É o mesmo total do painel. Ele entra nas Entradas quando o caixa fechar — por isso o fluxo pode estar menor (ou zerado) durante o dia, sem nada ter sumido.</small></div>` : ''}
     ${meios.length ? `<div class="fx-meios">${meios.map(([m, v]) => `<span>${MEIOS[m] || esc(m)}: ${v.entradas ? `+${reais(v.entradas)}` : ''}${v.entradas && v.saidas ? ' ' : ''}${v.saidas ? `−${reais(v.saidas)}` : ''}</span>`).join('')}</div>` : ''}
     ${avisos.map(a => `<p class="gc-dica fx-nota">${a}</p>`).join('')}
     <div class="rl-periodos fx-filtros">

@@ -3066,10 +3066,13 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
     .sort((a, b) => String(b.saiuEm || b.em).localeCompare(String(a.saiuEm || a.em)));
   // Ganhos de hoje para o card do app do motoboy (v276): corridas entregues hoje + diária do dia + bônus se a meta bateu
   const corridasHojeCentavos = hojeLista.filter(c => c.etapa !== 'em_rota' && !c.cancelado && !c.ocorrencia).reduce((a, c) => a + (Number(c.repasseCentavos) || 0), 0);
+  // Vendido nas entregas de HOJE (dia de trabalho, só concluídas, já acertadas ou não) — a tela de acertos
+  // somava as pendentes de até 45 dias e chamava de "hoje" (v293: R$ 521,30 x R$ 519,50)
+  const vendidoHojeCentavos = pedidos.filter(p => p.status === 'concluido' && diaTrabalho(loja, quando(p)) === hojeTrab).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   const diariaHojeCentavos = dias.includes(hojeTrab) ? (Number(rep.diariaCentavos) || 0) : 0;
   const bonusHojeCentavos = meta && entregasHoje >= meta ? (Number(rep.bonusMetaCentavos) || 0) : 0;
   return {
-    hoje, hojeLista, corridasHojeCentavos, diariaHojeCentavos, bonusHojeCentavos,
+    hoje, hojeLista, corridasHojeCentavos, diariaHojeCentavos, bonusHojeCentavos, vendidoHojeCentavos,
     ganhosHojeCentavos: corridasHojeCentavos + diariaHojeCentavos + bonusHojeCentavos,
     status: (turno && turno.status) || 'aberto', encerradoEm: (turno && turno.encerradoEm) || null,
     caixaEscolhido: (turno && turno.caixaEscolhido && turno.caixaEscolhido.turnoId) ? turno.caixaEscolhido : null,
@@ -5170,7 +5173,7 @@ async function muralApi(request, env) {
       if (f.semContagem) partes.push('sem contagem');
       else partes.push(dif === 0 ? 'gaveta bateu' : `${dif < 0 ? 'faltou' : 'sobrou'} ${(Math.abs(dif) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`);
       if (f.divergente) partes.push('conferência do servidor não bateu');
-      add({ tipo: 'caixaFechado', nivel: dif !== 0 || f.divergente ? 'atencao' : 'ok', icone: '🔒', emMs: Number(f.fechadoEmMs) || null, abrir: 'caixas', texto: partes.join(' · ') });
+      add({ tipo: 'caixaFechado', nivel: dif !== 0 || f.divergente ? 'atencao' : 'ok', icone: '🔒', emMs: Number(f.fechadoEmMs) || null, abrir: 'fechamento', fechamentoId: f.id, texto: partes.join(' · ') });
     }
 
     // 🍽 Garçons (quem mexeu nas mesas hoje) e mesas abertas
@@ -5212,7 +5215,7 @@ async function muralApi(request, env) {
 //  - pagamentos fora da gaveta (Pix/banco: equipePagamentos sem turno) e contas pagas que não saíram da gaveta.
 // Quem vê o quê (escolha do dono, 20/12/2026): o gerente vê só o caixa e os motoboys; pagamento da equipe
 // (garçom, balcão, cozinha) e contas pagas só o dono. O gerente recebe só quantos lançamentos ficaram de fora.
-function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos = [], contas = [], dono = false }) {
+function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos = [], contas = [], pedidos = [], dono = false }) {
   const n = (v) => Math.round(Number(v) || 0);
   const diaDe = (ms) => diaDaLoja(loja, new Date(ms));
   const nomeCx = (t) => (t && t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja');
@@ -5222,15 +5225,19 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
   const meioMov = (m) => (m.pagoComo === 'pix' || m.origem === 'conta_pix' ? 'pix' : 'dinheiro');
   // Vendas e sobra/falta (só fechamentos selados; reaberto não conta)
   const fechs = fechamentos.filter(f => f.status !== 'reaberto' && diaDe(n(f.abertoEmMs) || n(f.fechadoEmMs)) === dia);
-  for (const f of fechs) {
+  // Sobra/falta é do dia em que o caixa FECHOU (v293): turno aberto dia 20 e fechado dia 25 com sobra de
+  // R$ 10 não aparecia em nenhum dia do fluxo. As vendas continuam no dia da abertura (regra dos relatórios).
+  const fechsSobra = fechamentos.filter(f => f.status !== 'reaberto' && n(f.diferencaCentavos) && diaDe(n(f.fechadoEmMs)) === dia && !fechs.includes(f));
+  for (const f of [...fechs, ...fechsSobra]) {
     const cx = `${nomeCx(f)}${f.numeroTurno ? ` (turno ${f.numeroTurno})` : ''}`;
     const base = { emMs: n(f.fechadoEmMs), caixa: cx, quem: textoLimpo(f.fechadoPorNome || f.fechou || '', 40) || null, origemTipo: 'fechamento', origemId: f.id || null };
     const cn = f.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
-    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas no Pix · ${cx}`, meio: 'pix', valorCentavos: n(on.pix) + n(pr.pix) });
-    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas no cartão · ${cx}`, meio: 'cartao', valorCentavos: n(on.cartao) + n(pr.cartao) });
-    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas em dinheiro · ${cx}`, meio: 'dinheiro', valorCentavos: n(pr.dinheiro) });
-    if (cn.apps && typeof cn.apps === 'object') for (const [app, v] of Object.entries(cn.apps)) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas pelo ${textoLimpo(app, 30) || 'app'} · ${cx}`, meio: 'app', valorCentavos: v });
-    add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Outras formas · ${cx}`, meio: 'outro', valorCentavos: n(pr.outros) });
+    const soSobra = !fechs.includes(f); // fechou hoje mas abriu outro dia: só a sobra/falta é de hoje
+    if (!soSobra) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas no Pix · ${cx}`, meio: 'pix', valorCentavos: n(on.pix) + n(pr.pix) });
+    if (!soSobra) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas no cartão · ${cx}`, meio: 'cartao', valorCentavos: n(on.cartao) + n(pr.cartao) });
+    if (!soSobra) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas em dinheiro · ${cx}`, meio: 'dinheiro', valorCentavos: n(pr.dinheiro) });
+    if (!soSobra && cn.apps && typeof cn.apps === 'object') for (const [app, v] of Object.entries(cn.apps)) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Vendas pelo ${textoLimpo(app, 30) || 'app'} · ${cx}`, meio: 'app', valorCentavos: v });
+    if (!soSobra) add({ ...base, tipo: 'entrada', categoria: 'Vendas', oque: `Outras formas · ${cx}`, meio: 'outro', valorCentavos: n(pr.outros) });
     const dif = n(f.diferencaCentavos);
     if (dif) add({ ...base, tipo: 'ajuste', sinal: dif > 0 ? 1 : -1, categoria: dif > 0 ? 'Sobra no caixa' : 'Falta no caixa', meio: 'dinheiro', valorCentavos: Math.abs(dif),
       oque: `${dif > 0 ? 'Sobrou' : 'Faltou'} na gaveta ao fechar · ${cx}`, motivo: f.justificativa ? textoLimpo(f.justificativa, 140) : null,
@@ -5251,13 +5258,13 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
     pagamento_equipe: (m) => ({ tipo: 'saida', categoria: m.tipoPessoa === 'motoboy' ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: 'dinheiro', soDono: m.tipoPessoa !== 'motoboy' })
   };
   for (const t of turnos) {
-    if (diaDe(msDe(t.abertoEm)) !== dia) continue;
     const cx = `${nomeCx(t)}${t.numeroTurno ? ` (turno ${t.numeroTurno})` : ''}`;
     for (const m of Array.isArray(t.movimentos) ? t.movimentos : []) {
       const f = TIPOS[m && m.tipo];
       if (!f) continue;
       const c = f(m);
       if (c.soDono && !dono) { soDono++; continue; }
+      if (diaDe(msDe(m.em) || msDe(t.abertoEm)) !== dia) continue; // lançamento conta no dia em que foi feito (v293)
       add({ ...c, soDono: undefined, emMs: msDe(m.em) || msDe(t.abertoEm), caixa: cx, oque: textoLimpo(m.descricao, 80) || c.categoria, valorCentavos: m.valorCentavos,
         quem: textoLimpo(m.motoboyNome || '', 40) || null, origemTipo: m.acertoId ? 'acerto' : 'turno', origemId: m.acertoId || t.id || null,
         ...(m.tipo === 'troco_motoboy' && m.status === 'em_transito' ? { situacao: 'na rua' } : {}) });
@@ -5296,8 +5303,13 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
     porMeio: ['pix', 'cartao', 'dinheiro', 'app', 'banco', 'outro'].reduce((o, m) => { o[m] = { entradas: soma(l => l.meio === m && l.tipo === 'entrada'), saidas: soma(l => l.meio === m && l.tipo === 'saida') }; return o; }, {})
   };
   totais.saldo = totais.entradas - totais.saidas + totais.sobras - totais.faltas;
-  const abertos = turnos.filter(t => t.status === 'aberto' && diaDe(msDe(t.abertoEm)) === dia).length;
-  return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
+  const abertos = turnos.filter(t => t.status === 'aberto').length;
+  // Dia em andamento (v293): pedidos de hoje ainda fora de fechamento selado, para o fluxo não parecer zerado
+  const concluidos = pedidos.filter(p => p.status === 'concluido');
+  const emAndamento = { pedidos: concluidos.length, vendidoCentavos: concluidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0),
+    emRota: pedidos.filter(p => p.status === 'entrega').length,
+    emRotaCentavos: pedidos.filter(p => p.status === 'entrega').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) };
+  return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, emAndamento, soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
 }
 
 // ⏸ Caixa parado (pedido do dono, 20/12/2026): abrir e fechar o caixa é só do operador, mas um caixa sem venda nem
@@ -5605,7 +5617,10 @@ async function pdvApi(request, env) {
       const cardapio = await fs.ler(`${base}/publico/cardapio_completo`).catch(() => null);
       const produtos = (cardapio && cardapio.produtos) || [], categorias = (cardapio && cardapio.categorias) || [];
       const itens = Array.isArray(p.itens) ? p.itens : [];
-      const daCozinha = itens.filter(i => vaiParaCozinha(produtos.find(x => x.id === i.produtoId), categorias));
+      // Varejo (v293): venda de balcão já entregue só vai para a separação se o produto/categoria foi marcado
+      // para isso (vaiParaKds true) — antes todo produto ia e a venda concluída virava "Novo" para separar
+      const varejo = lojaPlano && lojaPlano.layoutVitrine === 'varejo';
+      const daCozinha = itens.filter(i => { const prod = produtos.find(x => x.id === i.produtoId); const cat = categorias.find(x => x && prod && x.id === prod.categoriaId); return varejo ? (prod && prod.vaiParaKds === true) || (cat && cat.vaiParaKds === true && !(prod && prod.vaiParaKds === false)) : vaiParaCozinha(prod, categorias); });
       if (!daCozinha.length) return jsonResponse({ ok: true, ticketId: null, semItens: true });
       const ticketId = `pdv_${pedidoId}`;
       const agora = Date.now();
@@ -6090,13 +6105,16 @@ async function pdvApi(request, env) {
       const ini = instanteNoFuso(fuso, dia, 0), fim = ini + 24 * 3600000;
       if (!Number.isFinite(ini) || ini > Date.now() + 86400000) throw new ErroPedido('Dia inválido.');
       const dono = papel === 'dono';
-      const [turnos, fechamentos, pagamentos, contas] = await Promise.all([
+      const [turnosDia, turnosAbertos, fechamentos, pagamentos, contas, pedidosDia] = await Promise.all([
         fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
+        fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
         fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', ini, fim + 3 * 86400000, 300).catch(() => []),
         fs.consultarEntre(base, 'equipePagamentos', 'em', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
-        dono ? fs.consultarIgual(base, 'contas_pagar', 'pagaEm', dia, 300).catch(() => []) : Promise.resolve([])
+        dono ? fs.consultarIgual(base, 'contas_pagar', 'pagaEm', dia, 300).catch(() => []) : Promise.resolve([]),
+        fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(ini), new Date(fim), 1000).catch(() => [])
       ]);
-      return jsonResponse({ ...montarFluxoDia({ dia, loja, turnos, fechamentos, pagamentos, contas, dono }), hoje: diaDaLoja(loja), dono });
+      const turnos = [...new Map([...turnosDia, ...turnosAbertos].map(t => [t.id, t])).values()];
+      return jsonResponse({ ...montarFluxoDia({ dia, loja, turnos, fechamentos, pagamentos, contas, pedidos: pedidosDia, dono }), hoje: diaDaLoja(loja), dono });
     }
 
     if (acao === 'dinheiro') {
@@ -6176,8 +6194,9 @@ async function pdvApi(request, env) {
       const agora = Date.now();
       const desde = Math.max(agora - 62 * 86400000, Math.round(Number(corpo.desdeMs)) || 0);
       const antes = Math.min(desde, Math.max(agora - 124 * 86400000, Math.round(Number(corpo.antesMs)) || desde));
-      const [lista, loja, abertos] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
-        fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => [])]);
+      const [lista, loja, abertos, pedidosPeriodo] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
+        fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
+        fs.consultarMaiorIgual(base, 'pedidos', 'criadoEm', new Date(desde), 1500).catch(() => [])]);
       const validos = lista.filter(s => s.status !== 'reaberto');
       // Dia do caixa = quando ele ABRIU (igual ao relatório 💵 Dinheiro): um caixa aberto ontem e fechado hoje conta ontem.
       // Antes era pelo fechamento, e os dois relatórios davam totais diferentes para o mesmo dia.
@@ -6219,7 +6238,9 @@ async function pdvApi(request, env) {
       const limite = n(loja && loja.limiteConsumoInternoCentavos);
       const mediaConsumo = atual.length ? ra.consumo / atual.length : 0;
       const alertas = [];
-      for (const s of [...atual].sort((x, y) => n(y.fechadoEmMs) - n(x.fechadoEmMs))) {
+      // Alertas também dos caixas FECHADOS no período (mesmo abertos antes): sobra/falta de hoje não some (v293)
+      const paraAlerta = [...new Map([...atual, ...validos.filter(x => n(x.fechadoEmMs) >= desde)].map(x => [x.id, x])).values()];
+      for (const s of paraAlerta.sort((x, y) => n(y.fechadoEmMs) - n(x.fechadoEmMs))) {
         const motivos = [];
         if (n(s.diferencaCentavos)) motivos.push({ tipo: 'quebra', valorCentavos: n(s.diferencaCentavos) });
         if (n(s.consumoInternoCentavos) > 0 && n(s.consumoInternoCentavos) > (limite || 2 * mediaConsumo) && (limite || atual.length > 1)) motivos.push({ tipo: 'consumo', valorCentavos: n(s.consumoInternoCentavos) });
@@ -6230,6 +6251,19 @@ async function pdvApi(request, env) {
         if (longe.length) motivos.push({ tipo: 'longe', qtd: longe.length, itens: longe.slice(0, 5).map(x => ({ numero: textoLimpo(x.numero, 12), motoboy: textoLimpo(x.motoboy, 40), metros: Number.isFinite(Number(x.metros)) && x.metros !== null ? Math.round(Number(x.metros)) : null, motivo: textoLimpo(x.motivo, 140) })) });
         if (motivos.length) alertas.push({ id: s.id, snapshotId: s.snapshotId || s.id, terminalId: s.terminalId || null, fechadoEmMs: n(s.fechadoEmMs), motivos });
         if (alertas.length >= 15) break;
+      }
+      // Entrega longe do endereço em pedido já concluído, mesmo sem caixa fechado (v293: o aviso do painel
+      // abria esta tela e a divergência não aparecia). Não repete o que já veio num fechamento.
+      const jaAlertados = new Set(alertas.flatMap(x => x.motivos.filter(m => m.tipo === 'longe').flatMap(m => (m.itens || []).map(it => String(it.numero)))));
+      const longePedidos = (pedidosPeriodo || []).filter(p => p.status === 'concluido' && p.tipoEntrega !== 'retirada' && p.justificativaBaixa && !jaAlertados.has(String(p.numeroPedido || '')));
+      if (longePedidos.length) {
+        const itens = longePedidos.slice(0, 5).map(p => {
+          const d = p.destinoCoords, b = p.coordsBaixa;
+          const ok = (c) => c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng));
+          return { numero: textoLimpo(p.numeroPedido || String(p.id || '').slice(0, 6), 12), motoboy: textoLimpo(p.motoboyNome || 'Motoboy', 40),
+            metros: ok(d) && ok(b) ? Math.round(distanciaRetaKm(b, d) * 1000) : null, motivo: textoLimpo(p.justificativaBaixa, 140) };
+        });
+        alertas.unshift({ id: null, aberto: true, semCaixa: true, terminalId: null, motivos: [{ tipo: 'longe', qtd: longePedidos.length, itens }] });
       }
       // Caixas ainda abertos: a diferença na abertura já aparece (o dono não precisa esperar o fechamento)
       for (const t of (abertos || []).filter(t => t.divergenciaPassagem && typeof t.divergenciaPassagem === 'object').slice(0, 10)) {
@@ -7885,7 +7919,8 @@ const paraMin = (t) => {
 };
 const paraHora = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 function situacaoLoja(loja, estado, data = new Date()) {
-  if (estado && estado.pausada) return { aberta: false, pausada: true, texto: 'Pausada no momento' };
+  // Pausa com hora para voltar (v293): passou da hora, a loja volta a receber sozinha
+  if (estado && estado.pausada && !(Number(estado.pausadaAteMs) > 0 && Number(estado.pausadaAteMs) <= data.getTime())) return { aberta: false, pausada: true, pausadaAteMs: Number(estado.pausadaAteMs) || null, texto: 'Pausada no momento' };
   const h = loja && loja.horarios;
   if (!h) return { aberta: true, semHorario: true, texto: 'Aberto' };
   const { dia, min } = agoraNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', data);

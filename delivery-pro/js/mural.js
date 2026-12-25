@@ -51,7 +51,7 @@ function escreverRecado(depois) {
   ov.innerHTML = `
     <div class="card gc-form cfg-janela mu-janela" role="dialog" aria-modal="true" aria-labelledby="mu-tit">
       <h3 id="mu-tit">✍️ Recado para a equipe</h3>
-      <p class="cfg-ajuda">Aparece no painel do balcão, na cozinha e na tela das mesas.</p>
+      <p class="cfg-ajuda">Aparece no painel do balcão e nas outras telas da equipe.</p>
       <label>Recado<textarea name="texto" maxlength="200" rows="3" required placeholder="Ex.: Hoje a loja fecha às 22h. Acabou a calabresa."></textarea></label>
       <small class="mu-conta" aria-live="polite">0 de 200</small>
       <label class="mu-ate">Tirar sozinho no fim do dia
@@ -161,7 +161,7 @@ export function montarMural(el, { dono = false, abrir = {}, modo = 'cartao' } = 
     if (esc_) esc_.onclick = () => escreverRecado(atualizar);
     const mais = el.querySelector('[data-mais]');
     if (mais) mais.onclick = () => { todos = !todos; desenhar(); };
-    el.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { const e = visiveis[Number(b.dataset.ir)]; if (e && abrir[e.abrir]) abrir[e.abrir](); }; });
+    el.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { const e = visiveis[Number(b.dataset.ir)]; if (e && abrir[e.abrir]) abrir[e.abrir](e); }; });
     ligarTirar(el, atualizar);
   };
 

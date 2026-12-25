@@ -802,10 +802,11 @@ export async function fecharCaixa(estado, opcoes = {}) {
 }
 
 // Pausa/retoma os pedidos online na hora (imprevisto, cozinha lotada...)
-export async function pausarPedidos(pausar) {
+export async function pausarPedidos(pausar, minutos = 0) {
   try {
-    await setDoc(refEstado(), { pausada: !!pausar, pausadaEm: pausar ? serverTimestamp() : null }, { merge: true });
-    showToast(pausar ? '⏸ Pedidos online pausados.' : '▶ Pedidos online liberados.');
+    const ateMs = pausar && minutos > 0 ? Date.now() + minutos * 60000 : null;
+    await setDoc(refEstado(), { pausada: !!pausar, pausadaEm: pausar ? serverTimestamp() : null, pausadaAteMs: ateMs }, { merge: true });
+    showToast(pausar ? `⏸ Pedidos online pausados${ateMs ? ` até ${new Date(ateMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} (volta sozinho)` : ''}.` : '▶ Pedidos online liberados.');
   } catch (err) {
     console.error(err);
     showToast('Não foi possível alterar. Confira as regras do Firestore.');

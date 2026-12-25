@@ -289,10 +289,14 @@ export async function iniciarBalcao(opcoes = {}) {
           // Resumo do turno aberto para o cartão do topo (pedidos não cancelados deste turno)
           if (!estadoCaixa.caixaAberto) return {};
           const doTurno = estadoCaixa.turnoId ? [...ultimosPedidos, ...concluidosHoje].filter(p => p.turnoId === estadoCaixa.turnoId && p.status !== 'cancelado') : null;
+          const concluidos = doTurno ? doTurno.filter(p => p.status === 'concluido') : null;
+          const andamento = doTurno ? doTurno.filter(p => ['novo', 'preparo', 'entrega'].includes(p.status)) : null;
           return {
             abertoEm: estadoCaixa.abertoEm, terminalId: estadoCaixa.terminalId || '', fundoTrocoCentavos: estadoCaixa.fundoTrocoCentavos || 0,
-            vendidoCentavos: doTurno ? doTurno.filter(p => p.status === 'concluido').reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null,
-            pedidos: doTurno ? doTurno.length : null
+            vendidoCentavos: concluidos ? concluidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null,
+            pedidos: concluidos ? concluidos.length : null,
+            emAndamento: andamento ? andamento.length : null,
+            emAndamentoCentavos: andamento ? andamento.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null
           };
         })(),
         // 🔒 Abrir e fechar o caixa é só do operador do caixa (pedido do dono, 20/12/2026): a Central não tem mais esse botão
@@ -360,6 +364,7 @@ export async function iniciarBalcao(opcoes = {}) {
     m.montarMural(el, { dono: ehDono, modo: muralLado ? 'lado' : 'recolhivel', abrir: {
       acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
       caixas: () => abrirMenuRelatorios('caixas'),
+      fechamento: (e) => { if (e && e.fechamentoId) import('./indicadores.js').then(m => m.abrirFechamentoSelado(e.fechamentoId)).catch(() => abrirMenuRelatorios('caixas')); else abrirMenuRelatorios('caixas'); },
       ...(ehDono ? { contas: () => exigirPro('As contas a pagar') && abrirMenuRelatorios('contas'), equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar() } : {})
     } });
   }).catch(err => console.error('mural', err));
@@ -436,7 +441,26 @@ export async function iniciarBalcao(opcoes = {}) {
   const btnAjuda = document.getElementById('btn-ajuda');
   if (btnAjuda) btnAjuda.onclick = () => import('./ajuda.js').then(m => m.abrirAjuda()).catch(() => showToast('Não foi possível abrir o guia agora.'));
 
-  document.getElementById('btn-pausa').onclick = () => pausarPedidos(!estadoCaixa.pausada);
+  document.getElementById('btn-pausa').onclick = () => {
+    const sit = situacaoLoja(AppState.lojaDados, estadoCaixa);
+    if (sit.pausada) return pausarPedidos(false); // retomar continua 1 toque
+    const overlay = document.createElement('div');
+    overlay.className = 'gc-overlay';
+    overlay.innerHTML = `
+      <div class="card" style="max-width:380px; width:100%; margin:0;">
+        <h3>⏸️ Pausar os pedidos?</h3>
+        <p class="gc-dica" style="margin:6px 0 12px;">Enquanto estiver pausado, <strong>o cliente não consegue pedir</strong> pela loja online. Os pedidos que já entraram continuam aqui normalmente.</p>
+        <button class="btn-primary" type="button" data-pausa="15">Pausar por 15 minutos</button>
+        <button class="btn-outline-sm" type="button" data-pausa="30" style="width:100%; margin-top:8px;">Pausar por 30 minutos</button>
+        <button class="btn-outline-sm" type="button" data-pausa="0" style="width:100%; margin-top:8px;">Pausar até eu retomar</button>
+        <button class="btn-outline-sm" type="button" data-fechar style="width:100%; margin-top:8px;">Cancelar</button>
+        <p class="gc-dica" style="margin-top:10px;">Com tempo escolhido, a loja volta a receber sozinha quando o tempo acabar.</p>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-fechar]').onclick = () => overlay.remove();
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+    overlay.querySelectorAll('[data-pausa]').forEach(b => b.onclick = () => { overlay.remove(); pausarPedidos(true, Number(b.dataset.pausa)); });
+  };
   document.addEventListener('loja-atualizada', atualizarStatusLoja);
 
   // Caixa por turno
@@ -943,10 +967,12 @@ function atualizarStatusLoja() {
   const btn = document.getElementById('btn-pausa');
   if (!el || !btn) return;
   const sit = situacaoLoja(AppState.lojaDados, estadoCaixa);
-  if (sit.pausada) chipStatus(el, 'perigo', '⏸️ Pedidos online PAUSADOS · clientes não conseguem pedir');
-  else if (sit.aberta) chipStatus(el, 'ok', sit.semHorario ? 'Recebendo pedidos · sem horário (sempre aberto)' : `Recebendo pedidos · ${sit.texto.replace('Aberto · ', '')}`);
+  const modo = modoOperacaoAtual(AppState.lojaDados);
+  const sufixoModo = modo === 'retirada' ? ' · 🟡 só retirada' : modo === 'propria' ? ' · 🔵 entrega própria' : '';
+  if (sit.pausada) chipStatus(el, 'perigo', `⏸️ Pedidos online PAUSADOS${sit.pausadaAteMs ? ` até ${new Date(sit.pausadaAteMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''} · clientes não conseguem pedir`);
+  else if (sit.aberta) chipStatus(el, modo === 'completo' ? 'ok' : 'alerta', `${sit.semHorario ? 'Recebendo pedidos · sem horário (sempre aberto)' : `Recebendo pedidos · ${sit.texto.replace('Aberto · ', '')}`}${sufixoModo}`);
   else chipStatus(el, 'neutro', `🌙 Fora do horário · ${sit.texto.replace('Fechado · ', '')}`);
-  if (estadoCaixa.pausada) tile(btn, '▶️', 'Pausado · retomar', 'pt-tile-laranja');
+  if (sit.pausada) tile(btn, '▶️', 'Pausado · retomar', 'pt-tile-laranja');
   else tile(btn, '⏸️', 'Pausar pedidos', '');
 }
 
@@ -1309,9 +1335,19 @@ function criarCardPedidoBalcao(p) {
       ${p.descontoCupomCentavos ? `<div class="pedido-premio">🏷️ Cupom ${esc(p.cupom?.codigo || '')}: −${formatarCentavos(p.descontoCupomCentavos)} (já descontado do total)</div>` : ''}
       ${p.cashbackUsadoCentavos ? `<div class="pedido-premio">💸 Cashback usado: −${formatarCentavos(p.cashbackUsadoCentavos)} (já descontado do total)</div>` : ''}
       ${(p.itens || []).length ? `<div class="pc-itens">
-        ${p.itens.map(i => `<div>${esc(i.quantidade)}x ${esc(i.nome)} ${i.detalhes?.length ? `(${esc(i.detalhes.join(', '))})` : ''}</div>`).join('')}
+        ${p.itens.map(i => { const unit = Number(i.unitarioCentavos ?? i.precoCentavos); return `<div class="pc-item-linha"><span>${esc(i.quantidade)}x ${esc(i.nome)} ${i.detalhes?.length ? `(${esc(i.detalhes.join(', '))})` : ''}</span>${Number.isFinite(unit) && unit > 0 ? `<b>${formatarCentavos(unit * (Number(i.quantidade) || 1))}</b>` : ''}</div>`; }).join('')}
       </div>` : ''}
-      ${p.freteCentavos ? `<div class="pc-linha pc-resumo" style="color:var(--text-muted);"><span>🛵 Entrega${p.distanciaKm ? ` (${esc(p.distanciaKm)} km)` : ''}</span><span>${formatarCentavos(p.freteCentavos)}</span></div>` : ''}
+      ${(() => { const sub = (p.itens || []).reduce((a, i) => { const u = Number(i.unitarioCentavos ?? i.precoCentavos); return Number.isFinite(u) ? a + u * (Number(i.quantidade) || 1) : a; }, 0); const desc = (Number(p.descontoCupomCentavos) || 0) + (Number(p.descontoFidelidadeCentavos) || 0) + (Number(p.cashbackUsadoCentavos) || 0);
+        return `<div class="pc-quebra">
+          ${sub ? `<div class="pc-linha pc-resumo"><span>Subtotal dos itens</span><span>${formatarCentavos(sub)}</span></div>` : ''}
+          ${p.freteCentavos ? `<div class="pc-linha pc-resumo"><span>🛵 Entrega${p.distanciaKm ? ` (${esc(p.distanciaKm)} km)` : ''}</span><span>${formatarCentavos(p.freteCentavos)}</span></div>` : ''}
+          ${desc ? `<div class="pc-linha pc-resumo"><span>Descontos</span><span>− ${formatarCentavos(desc)}</span></div>` : ''}
+          <div class="pc-linha pc-resumo pc-total-linha"><span>Total</span><b>${formatarCentavos(p.totalCentavos)}</b></div>
+        </div>`; })()}
+      ${p.motoboyId || p.motoboyNome ? `<p class="pc-linha">🛵 Entregador: <strong>${esc(p.motoboyNome || 'entregador do app (sem nome no pedido)')}</strong>${p.entregaPropria ? ' · entrega própria' : ''}</p>` : ''}
+      ${(() => { const h = (t) => (t && t.toDate ? t.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''));
+        const partes = [p.criadoEm ? `Pedido às ${h(p.criadoEm)}` : '', p.saiuParaEntregaEm ? `saiu às ${h(p.saiuParaEntregaEm)}` : '', p.entregueEm ? `entregue às ${h(p.entregueEm)}` : ''].filter(Boolean);
+        return partes.length ? `<p class="pc-linha" style="color:var(--text-muted);">🕒 ${partes.join(' · ')}</p>` : ''; })()}
       <div class="pc-sec">${secundarios}</div>
     </details>
   `;

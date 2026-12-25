@@ -5279,3 +5279,17 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .mb3d-seta { width: 54px; height: 54px; border-radius: 50%; background: #fff; border: 4px solid #1d4ed8; color: #1d4ed8; font-size: 30px; line-height: 46px; text-align: center; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .mb3d-pino { font-size: 42px; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
 .gc-overlay.mb-popup-3d { z-index: 1500; }
+
+/* v293: correções dos testes no painel */
+.badge { background: #111827; color: #fff; font-weight: 700; }
+.gc-dica { font-size: 13px; color: #475569; }
+.rl-periodos { flex-wrap: wrap; overflow-x: visible; }
+.rl-chip.ativo { background: #111827; border-color: #111827; color: #fff; }
+.pdv-finalizar:disabled { background: #94a3b8; opacity: 1; cursor: not-allowed; }
+.fx-andamento { background: #fffbeb; border: 1px solid #f59e0b; border-radius: 12px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 4px; }
+.fx-andamento small { color: #475569; }
+.pc-item-linha { display: flex; justify-content: space-between; gap: 12px; }
+.pc-quebra { border-top: 1px dashed var(--border); margin-top: 6px; padding-top: 6px; }
+.pc-total-linha { font-weight: 800; }
+.kds-antigo { background: #dc2626; color: #fff; border-radius: 99px; padding: 2px 10px; font-weight: 800; font-size: 13px; }
+.kds-card-antigo { outline: 3px solid #dc2626; }

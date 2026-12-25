@@ -20,7 +20,7 @@ const paraMin = (t) => {
 const paraHora = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 export function situacaoLoja(loja, estado, data = new Date()) {
-  if (estado && estado.pausada) return { aberta: false, pausada: true, texto: 'Pausada no momento' };
+  if (estado && estado.pausada && !(Number(estado.pausadaAteMs) > 0 && Number(estado.pausadaAteMs) <= data.getTime())) return { aberta: false, pausada: true, pausadaAteMs: Number(estado.pausadaAteMs) || null, texto: 'Pausada no momento' };
   const h = loja && loja.horarios;
   if (!h) return { aberta: true, semHorario: true, texto: 'Aberto' };
   const { dia, min } = agoraNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', data);

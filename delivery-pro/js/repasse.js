@@ -196,14 +196,15 @@ export function montarAcertos(raiz, ctx = null) {
     let d;
     try { d = await api({ acao: 'listar' }); } catch (err) { corpo.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; return; }
     PIN_PROPRIO = d.pinProprio === true;
-    const tot = d.entregadores.reduce((a, e) => ({ entregas: a.entregas + e.entregas + e.acertadoHoje.entregas, vendido: a.vendido + e.vendidoCentavos + e.acertadoHoje.vendidoCentavos, ganho: a.ganho + e.receberCentavos + e.acertadoHoje.receberCentavos, rua: a.rua + e.dinheiroRecebidoCentavos }), { entregas: 0, vendido: 0, ganho: 0, rua: 0 });
+    // Totais de HOJE de verdade (v293): antes somava as corridas pendentes de até 45 dias + acertos de hoje
+    const tot = d.entregadores.reduce((a, e) => ({ entregas: a.entregas + (Number(e.entregasHoje) || 0), vendido: a.vendido + (Number(e.vendidoHojeCentavos) || 0), ganho: a.ganho + (Number(e.ganhosHojeCentavos) || 0), rua: a.rua + e.dinheiroRecebidoCentavos }), { entregas: 0, vendido: 0, ganho: 0, rua: 0 });
     corpo.innerHTML = `
       ${d.repasse && d.repasse.tipo ? '' : '<p class="gc-dica">ℹ️ Sem regra própria de pagamento: cada motoboy ganha a <strong>taxa de entrega que o cliente pagou</strong>. Para pagar diferente (valor fixo, por km, diária), configure em ⚙ Configurações → 🛵 Repasse dos motoboys.</p>'}
       ${d.caixaAberto ? (CTX && CTX.terminalId ? `<p class="gc-dica">💵 Dinheiro do acerto entra/sai da gaveta do <strong>${esc(CTX.terminalNome || CTX.terminalId)}</strong>.</p>` : '') : '<p class="mb-alerta-pino">🔒 O caixa está fechado: o acerto fica registrado, mas o dinheiro só entra na gaveta do caixa se ele estiver aberto. Abra o caixa antes de acertar.</p>'}
       <div class="ac-totais">
         <div><small>Entregas hoje</small><strong>${tot.entregas}</strong></div>
-        <div><small>Vendido nas entregas</small><strong>${formatarCentavos(tot.vendido)}</strong></div>
-        <div><small>Ganho dos motoboys</small><strong>${formatarCentavos(tot.ganho)}</strong></div>
+        <div><small>Vendido nas entregas hoje</small><strong>${formatarCentavos(tot.vendido)}</strong></div>
+        <div><small>Ganho dos motoboys hoje</small><strong>${formatarCentavos(tot.ganho)}</strong></div>
         <div><small>Dinheiro na rua</small><strong>${formatarCentavos(tot.rua)}</strong></div>
       </div>
       <button class="btn-outline-sm" type="button" data-chuva style="margin:8px 0;">${d.repasse && d.repasse.chuvaAtiva ? '🌧 Adicional de chuva: LIGADO (tocar para desligar)' : '☀ Adicional de chuva: desligado (tocar para ligar)'}</button>

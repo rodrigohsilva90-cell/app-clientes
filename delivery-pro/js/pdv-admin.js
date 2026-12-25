@@ -144,7 +144,7 @@ function cartaoTurno(t, lista, { fechavel = false, fechando = false } = {}) {
       <p class="gc-dica">👤 ${esc(String(t.operadorNome || '—').split(/\s+/)[0])}${t.numeroTurno ? ` · Turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}${minutos !== null ? ` · há ${minutos >= 60 ? `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, '0')}` : `${minutos} min`}` : ''}${ultima ? ` · última venda ${new Date(ultima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</p>
       <div class="pa-numeros">
         <div><small>Vendas</small><strong>${validos.length}</strong></div>
-        <div><small>Faturamento</small><strong>${reais(total)}</strong></div>
+        <div><small>Faturamento (concluídos)</small><strong>${reais(total)}</strong></div>
         <div><small>Na gaveta (esperado)</small><strong>${reais(esperado)}</strong></div>
       </div>
       <p class="gc-dica">${Object.entries(porForma).map(([f, v]) => `${esc(nomes[f] || f)} ${reais(v)}`).join(' · ') || 'Sem vendas ainda.'}</p>
@@ -292,7 +292,10 @@ export function fechamentoGeral(box) {
         ehHoje ? getDocs(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('status', '==', 'aberto'))) : Promise.resolve({ docs: [] }),
         ehHoje ? apiAcertos({ acao: 'listar' }).catch(() => null) : Promise.resolve(null)
       ]);
-      const pedidos = sp.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !['cancelado', 'aguardando_pagamento', 'agendado', 'ocorrencia'].includes(p.status));
+      const todosDia = sp.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !['cancelado', 'aguardando_pagamento', 'agendado', 'ocorrencia'].includes(p.status));
+      // Faturamento só de pedido concluído (v293): em rota aparece separado, não soma como venda do dia
+      const pedidos = todosDia.filter(p => p.status === 'concluido');
+      const emAndamentoDia = todosDia.filter(p => p.status !== 'concluido');
       const turnos = new Map();
       [...st.docs, ...sa.docs].forEach(d => turnos.set(d.id, { id: d.id, ...d.data() }));
       // Bloco A: uma linha por caixa/turno (só o que foi pago no caixa: sem os pedidos pagos online)
@@ -341,10 +344,11 @@ export function fechamentoGeral(box) {
         <h4 class="gc-subtitulo">📊 Consolidado do dia</h4>
         <div class="pa-numeros"><div><small>Faturamento</small><strong>${reais(faturamentoDia)}</strong></div><div><small>Online (automático)</small><strong>${reais(totalOnline)}</strong></div>${totalApps ? `<div><small>📱 Apps de entrega</small><strong>${reais(totalApps)}</strong></div>` : ''}<div><small>Presencial</small><strong>${reais(presencialDia)}</strong></div>
           <div><small>Sangrias e despesas</small><strong>${reais(saidasDia)}</strong></div><div><small>Retirado das gavetas</small><strong>${reais(retiradasDia)}</strong></div><div><small>Consumo interno</small><strong>${reais(consumo)}</strong></div></div>
-        <p class="gc-dica">O fundo de troco não é somado (ele fica na gaveta e passa para o próximo turno).${fechadosSemSelo ? ` ${fechadosSemSelo} caixa(s) fechado(s) no modelo antigo não têm o valor retirado.` : ''}</p>
+        ${emAndamentoDia.length ? `<p class="gc-dica">🕒 <strong>Em andamento, fora do faturamento:</strong> ${emAndamentoDia.length} pedido(s) · ${reais(emAndamentoDia.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0))} (ex.: em rota). Entra no faturamento quando concluir. É por isso que este total bate com o painel, e o fluxo de caixa só recebe as vendas quando o caixa fecha.</p>` : ''}
+        <p class="gc-dica">O fundo de troco não é somado (ele fica na gaveta e passa para o próximo turno). A coluna <strong>Cartão</strong> junta débito, crédito e cartão na entrega (maquininha). A coluna <strong>Motoboys (saiu da gaveta)</strong> é o dinheiro que saiu da gaveta para motoboy (troco levado + pagamento), não o ganho dele — o ganho está no bloco C e nos Acertos.${fechadosSemSelo ? ` ${fechadosSemSelo} caixa(s) fechado(s) no modelo antigo não têm o valor retirado.` : ''}</p>
         <h4 class="gc-subtitulo">A) Caixas da loja</h4>
         ${linhasA.length ? `<div class="pa-tabela"><table>
-          <thead><tr><th>Caixa</th><th>Operador</th><th>Dinheiro</th><th>Pix</th><th>Débito</th><th>Crédito</th><th>Sangria/despesa</th><th>Motoboys</th><th>Quebra/sobra</th><th>Retirado</th><th>Situação</th></tr></thead>
+          <thead><tr><th>Caixa</th><th>Operador</th><th>Dinheiro</th><th>Pix</th><th>Débito</th><th>Cartão</th><th>Sangria/despesa</th><th>Motoboys (saiu da gaveta)</th><th>Quebra/sobra</th><th>Retirado</th><th>Situação</th></tr></thead>
           <tbody>${linhasA.map(l => `<tr><td><strong>${esc(l.caixa)}</strong> <small>${esc(l.turno)}</small>${l.snapshotId ? `<br/><small>#${esc(l.snapshotId)}</small>` : ''}</td><td>${esc(l.operador)}</td><td>${reais(l.dinheiro)}</td><td>${reais(l.pix)}</td><td>${reais(l.debito)}</td><td>${reais(l.credito + l.cartao)}</td><td>${reais(l.sangrias)}</td><td>${reais(l.motoboy)}</td><td>${dif(l.diferenca)}</td><td>${l.retirada === null ? '—' : reais(l.retirada)}</td><td>${situacao(l)}</td></tr>`).join('')}</tbody>
         </table></div>` : '<p class="gc-dica">Nenhum caixa neste dia.</p>'}
         <h4 class="gc-subtitulo">B) Pago online no app</h4>
@@ -354,13 +358,13 @@ export function fechamentoGeral(box) {
         <h4 class="gc-subtitulo">C) Motoboys</h4>
         ${motos === null ? `<p class="gc-dica">${ehHoje ? 'Não foi possível carregar os motoboys agora.' : 'Os motoboys aparecem só no dia de hoje. Para dias antigos, veja 💰 Motoboys → Histórico.'}</p>`
           : motos.length ? `<div class="pa-tabela"><table><thead><tr><th>Motoboy</th><th>Entregas</th><th>Já pago hoje</th><th>A pagar</th></tr></thead>
-            <tbody>${motos.map(e => `<tr><td>${esc(e.nome)}${e.disputas ? ' ⚠️' : ''}</td><td>${e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)}</td><td>${reais((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0)}</td><td><strong>${reais(e.receberCentavos)}</strong></td></tr>`).join('')}</tbody></table></div>`
+            <tbody>${motos.map(e => `<tr><td>${esc(e.nome)}${e.disputas ? ' ⚠️' : ''}</td><td>${Number(e.entregasHoje) || 0}</td><td>${reais((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0)}</td><td><strong>${reais(e.receberCentavos)}</strong></td></tr>`).join('')}</tbody></table></div>`
           : '<p class="gc-dica">Nenhum motoboy cadastrado.</p>'}`;
-      linhasCsv = [['Bloco', 'Caixa / Motoboy', 'Operador', 'Dinheiro', 'Pix', 'Débito', 'Crédito', 'Sangria/despesa', 'Pago a motoboys', 'Quebra/sobra', 'Entregas', 'Já pago', 'A pagar', 'Online', 'Retirado da gaveta', 'Situação', 'ID do fechamento']]
+      linhasCsv = [['Bloco', 'Caixa / Motoboy', 'Operador', 'Dinheiro', 'Pix', 'Débito', 'Cartão', 'Sangria/despesa', 'Motoboys (saiu da gaveta)', 'Quebra/sobra', 'Entregas', 'Já pago', 'A pagar', 'Online', 'Retirado da gaveta', 'Situação', 'ID do fechamento']]
         .concat([['Consolidado', 'Dia', '', '', '', '', '', num(saidasDia), '', '', '', '', '', num(totalOnline), num(retiradasDia), `Faturamento ${num(faturamentoDia)}`, '']])
         .concat(linhasA.map(l => ['A Caixas', `${l.caixa} ${l.turno}`, l.operador, num(l.dinheiro), num(l.pix), num(l.debito), num(l.credito + l.cartao), num(l.sangrias), num(l.motoboy), l.diferenca === null ? 'aberto' : num(l.diferenca), '', '', '', '', l.retirada === null ? '' : num(l.retirada), l.status !== 'fechado' ? 'Aberto' : (l.diferenca ? 'Diferença' : 'Bateu') + (l.revisado ? ' (Revisado v2)' : ''), l.snapshotId]))
         .concat([['B Online', 'Pago no app', '', '', '', '', '', '', '', '', String(online.length), '', '', num(totalOnline), '', '', '']])
-        .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(e.entregas + ((e.acertadoHoje && e.acertadoHoje.entregas) || 0)), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '', '', '', '']));
+        .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(Number(e.entregasHoje) || 0), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '', '', '', '']));
       box.querySelector('[data-csv]').disabled = false;
       const dono = AppState.papelLoja === 'dono';
       alvo.querySelectorAll('[data-reabrir]').forEach(b => b.onclick = async () => { if (await reabrirFechamento(b.dataset.reabrir, { dono })) carregar(); else carregar(); });

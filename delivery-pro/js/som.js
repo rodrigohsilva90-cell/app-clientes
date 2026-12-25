@@ -19,6 +19,8 @@ export function destravarSom() {
   const c = contextoSom();
   if (!c) return;
   try { if (c.state !== 'running') c.resume(); } catch (_) {}
+  // Lembra nesta sessão que o som já foi liberado: trocar de página tenta religar sem novo toque (v293)
+  try { if (c.state === 'running') sessionStorage.setItem('dp_som_liberado', '1'); } catch (_) {}
   try { const b = c.createBuffer(1, 1, 22050), f = c.createBufferSource(); f.buffer = b; f.connect(c.destination); f.start(0); } catch (_) {}
 }
 let ouvindo = false;
@@ -31,7 +33,9 @@ function aoToque() {
 }
 // Chame ao abrir a tela: destrava no primeiro toque em qualquer lugar
 export function prepararSom() {
-  if (ouvindo || typeof document === 'undefined') return;
+  if (typeof document === 'undefined') return;
+  try { if (sessionStorage.getItem('dp_som_liberado') === '1') destravarSom(); } catch (_) {}
+  if (ouvindo) return;
   ouvindo = true;
   ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, aoToque, true));
 }

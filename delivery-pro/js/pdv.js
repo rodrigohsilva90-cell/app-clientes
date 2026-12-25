@@ -282,6 +282,7 @@ function fecharPdv() {
 }
 
 const $ = (sel) => raiz.querySelector(sel);
+const limparBuscaPdv = () => { const b = raiz && $('#pdv-busca'); if (b) b.value = ''; };
 const focarBusca = () => { const b = raiz && $('#pdv-busca'); if (b && !modais.length && !raiz.querySelector('.pdv-dir.aberta') && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-form-cliente]'))) b.focus({ preventScroll: true }); };
 
 // ===================== Eventos e atalhos =====================
@@ -913,6 +914,7 @@ function renderTotais() {
   const n = venda.itens.reduce((a, i) => a + i.quantidade, 0);
   $('[data-barra-resumo]').textContent = `${n} ${n === 1 ? 'item' : 'itens'}`;
   $('[data-finalizar]').innerHTML = `${venda.modo === 'balcao' ? 'FINALIZAR VENDA' : 'LANÇAR PEDIDO'} <small class="pdv2-tecla">Alt+4</small>`;
+  $('[data-finalizar]').disabled = !venda.itens.length;
 }
 
 // ID da venda separado antes de gravar: a autorização do PIN (desconto, consumo) fica presa a esta venda
@@ -1128,6 +1130,7 @@ async function porNaContaDaMesa() {
     registrarLog('MESA_CAIXA', { mesa, totalCentavos: total0, itens: venda.itens.map(i => `${i.quantidade}x ${i.nome}`) });
     limparRascunho();
     venda = novaVenda(venda.modo);
+    limparBuscaPdv();
     renderFormCliente(); renderRecibo(); renderGrade();
     showToast(`✅ Lançado na conta da mesa ${mesa}${r.ticketId ? ' e mandado para a cozinha' : ''}. Total da mesa: ${reais(r.conta ? r.conta.total : total0)}.`, 6000);
   } catch (err) {
@@ -1162,10 +1165,10 @@ export function vaiParaCozinha(prod, cats) {
 async function mandarParaCozinha(pedidoId, numero, tentativa = 0) {
   try {
     const r = await apiPdv({ acao: 'ticketCozinha', pedidoId, numeroPedido: numero || null });
-    if (r.ticketId) showToast(`🍳 Mandado para a cozinha${numero ? ` (#${numero})` : ''}.`, 3500);
+    if (r.ticketId) showToast(AppState.lojaDados.layoutVitrine === 'varejo' ? `🧺 Mandado para a separação${numero ? ` (#${numero})` : ''}.` : `🍳 Mandado para a cozinha${numero ? ` (#${numero})` : ''}.`, 3500);
   } catch (err) {
     if (tentativa < 4 && (err instanceof TypeError || err.status === 409)) { setTimeout(() => mandarParaCozinha(pedidoId, numero, tentativa + 1), 4000 * (tentativa + 1)); return; }
-    showToast(`⚠️ A cozinha não foi avisada${numero ? ` do #${numero}` : ''} (${err.message}). Avise a cozinha.`, 9000);
+    showToast(AppState.lojaDados.layoutVitrine === 'varejo' ? `⚠️ A separação não foi avisada${numero ? ` do #${numero}` : ''} (${err.message}). Avise quem separa.` : `⚠️ A cozinha não foi avisada${numero ? ` do #${numero}` : ''} (${err.message}). Avise a cozinha.`, 9000);
   }
 }
 // 🔔 Pedido do balcão pronto na cozinha: aparece no caixa com som até tocar em "Entregue"
@@ -1262,6 +1265,7 @@ async function registrar({ status, pagamentos = null, trocoParaCentavos = 0, aut
   const recibo = { ...dados, id: ref.id, criadoEmMs: agora, numeroPedido: null, ...(docNota && docNota.numero ? { documentoNota: docNota.numero } : {}) };
   limparRascunho();
   venda = novaVenda(venda.modo);
+  limparBuscaPdv();
   renderFormCliente(); renderRecibo(); renderGrade();
   $('[data-dir]').classList.remove('aberta');
   await processarFila();
@@ -1387,7 +1391,7 @@ function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
         <label class="pdv-levar"><input type="checkbox" data-levar /> <span>💵 Cobrar agora e <b>levar na mesa</b></span>
           <select data-levar-mesa aria-label="Número da mesa">${Array.from({ length: salaoDaLoja(AppState.lojaDados).mesas }, (_, i) => String(i + 1).padStart(2, '0')).map(n => `<option value="${n}">Mesa ${n}</option>`).join('')}</select></label>
       </div>` : ''}
-      <p class="gc-dica">Teclas 1 a 4 escolhem a forma. Enter lança o valor. Dá para misturar (ex.: parte no Pix, parte em dinheiro).</p>
+      <p class="gc-dica">Teclas 1 a 5 escolhem a forma. Enter lança o valor. Dá para misturar (ex.: parte no Pix, parte em dinheiro).</p>
       <div class="pdv-formas">${FORMAS.map(f => `<button type="button" data-forma="${f.id}" ${f.id === 'dinheiro' && !gaveta ? 'disabled title="Este caixa não tem gaveta de dinheiro"' : ''}><span class="pdv2-fi" aria-hidden="true">${f.icone}</span>${f.nome}<kbd class="pdv2-k">${f.tecla}</kbd></button>`).join('')}</div>
       ${gaveta ? '' : '<p class="gc-dica">💡 Este caixa não tem gaveta: dinheiro só no caixa com gaveta.</p>'}
       <label data-rotulo>Valor recebido (R$)<input data-valor inputmode="decimal" autocomplete="off" /></label>
@@ -1418,9 +1422,9 @@ function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
       el.querySelector('[data-linhas]').innerHTML = linhas.map((l, i) => `<div><span>${NOME_FORMA[l.forma]}${l.codigo ? ` ${esc(l.codigo)}` : ''}${l.trocoCentavos ? ` <small>(recebeu ${reais(l.recebidoCentavos)}, troco ${reais(l.trocoCentavos)})</small>` : ''}</span><strong>${reais(l.valorCentavos)}</strong><button type="button" data-tirar-pag="${i}" aria-label="Tirar">✕</button></div>`).join('');
       el.querySelectorAll('[data-tirar-pag]').forEach(b => b.onclick = () => { linhas.splice(Number(b.dataset.tirarPag), 1); inp.value = (falta() / 100).toFixed(2).replace('.', ','); render(); inp.focus(); });
       el.querySelector('[data-falta]').innerHTML = falta() ? `Falta: <strong>${reais(falta())}</strong>` : '✅ Pago';
-      el.querySelector('[data-confirmar]').disabled = falta() > 0 && !(forma && v >= falta() && v > 0);
+      el.querySelector('[data-confirmar]').disabled = falta() > 0; // só libera com o pagamento lançado (v293)
     };
-    // focarCampo: vai para o valor (para digitar quanto recebeu); sem ele, o foco fica nas formas (teclas 1 a 4)
+    // focarCampo: vai para o valor (para digitar quanto recebeu); sem ele, o foco fica nas formas (teclas 1 a 5)
     const escolher = async (f, focarCampo = false) => {
       if (f === 'dinheiro' && !gaveta) { showToast('Este caixa não tem gaveta de dinheiro: use Pix ou cartão.'); return; }
       if (f === 'consumo' && !autorizadoConsumo) {
@@ -1490,7 +1494,7 @@ function pedirPagamento(valorTotal, iniciais = [], opc = {}) {
         if (document.activeElement && document.activeElement.matches('[data-tirar-pag]')) return;
         e.preventDefault();
         if (!falta()) return confirmar();
-        if (lancar()) { if (!falta()) confirmar(); else escolher(forma); } // pagamento misto: escolha a próxima forma (1 a 4)
+        if (lancar()) { if (!falta()) confirmar(); else escolher(forma); } // pagamento misto: escolha a próxima forma (1 a 5)
       }
     };
     escolher(forma);
@@ -1557,7 +1561,7 @@ function telaConcluida(r, { voltarMesa = null } = {}) {
       ${troco ? `<p class="pdv-troco">TROCO: <strong>${reais(troco)}</strong></p>` : ''}
       ${r.pendente ? '<p class="pdv-aviso">📶 Sem internet: a venda ficou guardada neste aparelho e sobe sozinha quando a conexão voltar.</p>' : ''}
       <div class="pdv-ok-botoes">
-        <button type="button" class="btn-outline-sm" data-imprimir>🖨 Imprimir (Alt+9)</button>
+        <button type="button" class="btn-outline-sm" data-imprimir>🖨 Imprimir</button>
         ${android ? `<a class="btn-outline-sm" data-externo data-rawbt href="${esc(linkRawbt(r))}">🖨 Impressora Bluetooth (RawBT)</a>` : ''}
         <a class="btn-outline-sm btn-whats" data-externo target="_blank" rel="noopener" href="https://wa.me/${tel.length >= 10 ? '55' + esc(tel.replace(/^55/, '')) : ''}?text=${encodeURIComponent(textoRecibo(r))}">📲 Enviar no WhatsApp</a>
         <button type="button" class="btn-outline-sm" data-copiar>📋 Copiar recibo</button>
