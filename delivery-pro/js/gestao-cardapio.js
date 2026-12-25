@@ -74,7 +74,7 @@ export async function abrirGestaoCardapio() {
           <h3><span class="gc2-tit-lista">Produtos e preços</span><span class="gc2-tit-prod" id="gc-tit-prod"></span></h3>
           <small><span class="gc2-tit-lista" id="gc-contagem"></span><span class="gc2-tit-prod" id="gc-sub-prod"></span></small>
         </div>
-        ${recursoLoja('kds') ? '<button class="btn-outline-sm gc2-separador" id="gc-separador" type="button" title="Abrir a tela que separa e prepara os pedidos">📦 Modo separador</button>' : ''}
+        ${recursoLoja('kds') ? '<button class="btn-outline-sm gc2-separador" id="gc-separador" type="button" title="Abrir a tela que separa e prepara os pedidos">🧺 Modo separador</button>' : ''}
         <button class="cfg-x" id="gc-fechar" type="button" aria-label="Fechar">✕</button>
       </header>
       <div class="gc-corpo">

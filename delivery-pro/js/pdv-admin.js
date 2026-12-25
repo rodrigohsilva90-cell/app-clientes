@@ -208,7 +208,7 @@ function popupCaixaAberto(bloqueios) {
   ov.className = 'gc-overlay';
   ov.innerHTML = `<div class="card gc-form" role="alertdialog" aria-label="Caixa ainda aberto">
     <h3>🔒 O dia ainda não pode fechar</h3>
-    <p>Não é defeito do botão: o fechamento do dia só libera depois que todos os caixas fecham.</p>
+    <p>O fechamento do dia só libera depois que todos os caixas fecham.</p>
     <ul class="fd-lista">${bloqueios.map(p => `<li class="fd-bloqueia">⛔ ${esc(p.texto)}</li>`).join('')}</ul>
     <p><strong>O que fazer:</strong> abra <strong>Caixas → Caixa ao vivo</strong> e toque em <strong>🔒 Fechar caixa</strong> em cada caixa aberto (conte a gaveta e confirme com seu PIN). Depois volte aqui e feche o dia.</p>
     <button type="button" class="btn-primary" data-entendi>Entendi</button>

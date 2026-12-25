@@ -5251,3 +5251,18 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 #mapa-motoboy.mb-noturno .leaflet-tile-pane { filter: invert(90%) hue-rotate(180deg) brightness(.92) contrast(.9); }
 #mapa-motoboy.mb-noturno { background: #111827; }
 .mb-chegada-pulsa { animation: mb-nav-pulsa 1s ease-in-out infinite alternate; outline: 3px solid #22c55e; }
+
+/* v289 pacote visual */
+.ass-faixa.pl-fx.discreta { margin-left:auto; width:fit-content; max-width:94%; padding:5px 8px 5px 10px; border-radius:999px; gap:7px; }
+.ass-faixa.pl-fx.discreta .pl-fx-ic { width:24px; height:24px; font-size:13px; border-radius:999px; }
+.ass-faixa.pl-fx.discreta .pl-fx-txt { flex:none; }
+.ass-faixa.pl-fx.discreta .pl-fx-txt strong { font-size:12px; font-weight:700; }
+.ass-faixa.pl-fx.discreta .pl-fx-txt small, .ass-faixa.pl-fx.discreta .pl-barra { display:none; }
+.ass-faixa.pl-fx.discreta .pl-fx-btn { padding:4px 10px; font-size:12px; border-radius:999px; }
+.ce-faz-entrega-compacta { padding:0 0 8px; font-size:13px; }
+.ce-faz-entrega-compacta .gc-dica { font-size:11.5px; }
+.pt2 .modo-op { align-items:flex-end; }
+.pt2 .modo-op-btn { padding:5px 10px !important; font-size:12px !important; }
+.pt-loja { display:flex; align-items:center; gap:9px; }
+.pt-foto-dono { width:34px; height:34px; border-radius:50%; object-fit:cover; flex-shrink:0; }
+.cc-ver-mais { margin:8px 0 4px; }

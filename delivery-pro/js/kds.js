@@ -63,7 +63,7 @@ function modalidade(p) {
 export function iniciarKds(nome = '', { voltar = false } = {}) {
   const varejo = AppState.lojaDados.layoutVitrine === 'varejo';
   const P = varejo
-    ? { icone: '📦', area: 'Modo separador', iniciar: '▶ Iniciar separação', etapa: 'Separando' }
+    ? { icone: '🧺', area: 'Modo separador', iniciar: '▶ Iniciar separação', etapa: 'Separando' }
     : { icone: '👨‍🍳', area: 'Modo separador', iniciar: '▶ Iniciar preparo', etapa: 'Preparo' };
   const ETAPAS = [
     { id: 'novo', titulo: 'Novos' },

@@ -125,7 +125,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <div class="card painel-topo pt2">
       <div class="pt-cabeca">
         <div class="pt-ident">
-          <div class="pt-loja">${esc(AppState.lojaDados.nome)}</div>
+          <div class="pt-loja">${ehDono && auth.currentUser && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(auth.currentUser.photoURL || '')) ? `<img class="pt-foto-dono" src="${esc(auth.currentUser.photoURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${esc(AppState.lojaDados.nome)}</div>
           ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
         </div>
         <div class="pt-chips">
@@ -159,7 +159,7 @@ export async function iniciarBalcao(opcoes = {}) {
       <div class="painel-botoes pt-grade">
         <button id="btn-pausa" class="pt-tile" type="button"><i>⏸️</i><span>Pausar pedidos</span></button>
         ${AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLoja('mesas') ? `<a id="btn-mesas" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/garcom"><i>🍽</i><span>Mesas</span></a>` : ''}
-        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>📦</i><span>Modo separador</span></a>` : ''}
+        ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🧺</i><span>Modo separador</span></a>` : ''}
         <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
         ${veIndicadores ? '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>' : ''}
         <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>

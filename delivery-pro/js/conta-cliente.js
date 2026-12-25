@@ -287,15 +287,15 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
     <button type="button" class="cc-cta" id="cc-novo">🛒 Fazer um novo pedido</button>
     <div id="cc-carteirinha"><div class="cc-esq"></div></div>
     <h4 class="cc-tit">🧾 Meus pedidos</h4>
-    ${pedidos.length ? `<ul class="cc-lista">${pedidos.map(p => {
+    ${pedidos.length ? `<ul class="cc-lista">${pedidos.map((p, i) => {
       const cor = COR_STATUS[p.status] || 'anda';
-      return `<li><a href="/${encodeURIComponent(slug)}/pedido/${encodeURIComponent(p.id)}${p.chave ? `#k=${encodeURIComponent(p.chave)}` : ''}">
+      return `<li${i >= 3 ? ' class="cc-pedido-extra hidden"' : ''}><a href="/${encodeURIComponent(slug)}/pedido/${encodeURIComponent(p.id)}${p.chave ? `#k=${encodeURIComponent(p.chave)}` : ''}">
           <i class="cc-ic cc-${cor}" aria-hidden="true">${ICONE_STATUS[p.status] || '🧾'}</i>
           <span class="cc-meio"><span class="cc-l1"><b>${p.numero ? `#${esc(p.numero)}` : 'Pedido'}</b><small>${esc(dataCurta(p.em))}</small></span>
             <small class="cc-itens">${esc((p.itens || []).join(', '))}</small>
             <span class="cc-pill cc-${cor}">${esc(STATUS[p.status] || p.status || '')}</span></span>
           <span class="cc-dir"><b>${formatarCentavos(p.totalCentavos || 0)}</b>${p.cashbackGanhoCentavos ? `<small class="cc-ganho">+${formatarCentavos(p.cashbackGanhoCentavos)} cashback</small>` : ''}<span class="cc-seta" aria-hidden="true">›</span></span>
-        </a></li>`; }).join('')}</ul>` : '<p class="cc-vazio">🍽️ Os pedidos feitos com esta conta aparecem aqui.</p>'}
+        </a></li>`; }).join('')}</ul>${pedidos.length > 3 ? `<button type="button" class="btn-outline-sm cc-ver-mais" id="cc-ver-mais">Ver mais pedidos (${pedidos.length - 3})</button>` : ''}` : '<p class="cc-vazio">🍽️ Os pedidos feitos com esta conta aparecem aqui.</p>'}
     <div id="cc-enderecos"></div>
     ${!daConta.length && enderecos.length ? `<h4 class="cc-tit">📍 Endereços dos seus pedidos aqui</h4><ul class="cc-end">${enderecos.map(e => `<li><i aria-hidden="true">${iconeEnd(e.apelido)}</i><span>${e.apelido ? `<b>${esc(e.apelido)}</b>` : ''}<span>${esc(e.rua)}, ${esc(e.numero)}${e.compl ? ` (${esc(e.compl)})` : ''}${e.bairro ? ` · ${esc(e.bairro)}` : ''}</span></span></li>`).join('')}</ul>
       <small class="gc-dica">Para usar em outro aparelho, deixe marcado "Guardar este endereço na minha conta Google" ao finalizar o pedido.</small>` : ''}
@@ -313,6 +313,8 @@ export async function abrirMinhaConta(slug, { aoSair = null } = {}) {
     // O atalho da loja aberta já está na lista: o quadro "Ir para o painel" do fim fica só com a dica
     const eq = corpo.querySelector('.cc-equipe .cc-painel'); if (eq) eq.remove();
   });
+  const verMais = corpo.querySelector('#cc-ver-mais');
+  if (verMais) verMais.onclick = () => { corpo.querySelectorAll('.cc-pedido-extra').forEach(li => li.classList.remove('hidden')); verMais.remove(); };
   corpo.querySelector('#cc-novo').onclick = () => {
     fechar();
     if (!new RegExp(`^/${slug}/?$`).test(location.pathname)) { location.href = `/${encodeURIComponent(slug)}`; return; }

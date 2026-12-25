@@ -177,7 +177,7 @@ export async function bannerAssinatura(ass) {
   const botao = cfg.pagamentoOnline
     ? `<button class="pl-fx-btn" type="button" data-pagar-assinatura="${planoAtual}">${rotulo}</button>`
     : (link ? `<a class="pl-fx-btn" href="${esc(link)}" target="_blank" rel="noopener">${rotulo}</a>` : '');
-  return `<div class="ass-faixa pl-fx${ass.emCarencia || renovarLogo ? ' alerta' : ''}" role="status">
+  return `<div class="ass-faixa pl-fx${ass.emCarencia || renovarLogo ? ' alerta' : ' discreta'}" role="status">
     <span class="pl-fx-ic" aria-hidden="true">${icone}</span>
     <span class="pl-fx-txt"><strong>${titulo}</strong><small>${sub}</small>${barra}</span>
     ${botao}

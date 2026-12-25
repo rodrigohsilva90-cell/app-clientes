@@ -45,10 +45,6 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
   overlay.innerHTML = `
     <div class="gc-janela cfg-janela ce-janela">
       ${cabecalhoCfg('🛵', 'Entrega e frete', 'Endereço da loja, quanto cobrar, adicionais, áreas e motoboys.').replace('data-fechar', 'data-fechar id="ce-fechar"')}
-      <div class="ce-faz-entrega" data-sem-sujo>
-        ${chaveCfg('', loja.modoPadrao !== 'retirada', '🛵 A loja faz entrega', 'Desligado, o cliente vê na página da loja que ela não faz entrega e só consegue pedir para retirar no balcão. Vale na hora, sem precisar salvar.', 'id="ce-faz-entrega"')}
-        <p class="gc-dica" id="ce-faz-entrega-st"></p>
-      </div>
       <div class="ce-corpo">
         <div>
           ${aviso ? `<p class="ce-aviso-inicio">📍 ${esc(aviso)}</p>` : ''}
@@ -79,7 +75,11 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
           <div data-sem-sujo>${chaveCfg('', false, '🧪 Simular frete', 'Toque no mapa = casa de um cliente. Não muda nada na loja.', 'id="ce-simular"')}</div>
         </div>
         <div class="gc-form">
-          <p class="cfg-secao ce-passo"><b>2</b> Quanto cobrar pela entrega?</p>
+                <div class="ce-faz-entrega ce-faz-entrega-compacta" data-sem-sujo>
+        ${chaveCfg('', loja.modoPadrao !== 'retirada', '🛵 A loja faz entrega', 'Desligado, o cliente vê na página da loja que ela não faz entrega e só consegue pedir para retirar no balcão. Vale na hora, sem precisar salvar.', 'id="ce-faz-entrega ce-faz-entrega-compacta"')}
+        <p class="gc-dica" id="ce-faz-entrega-st"></p>
+      </div>
+<p class="cfg-secao ce-passo"><b>2</b> Quanto cobrar pela entrega?</p>
           ${usaKmTravado ? `<p class="cfg-dica-box">🔒 O frete por km não está liberado para a sua loja. Hoje os clientes pagam a <strong>taxa única de ${formatarCentavos(freteSemKm(f).fixoCentavos)}</strong>. Escolha outro jeito de cobrar ou fale com o suporte.</p>` : ''}
           <div class="ce-modos">
             ${[['fixo', '🎯 Taxa única', 'Mesmo valor para qualquer endereço. O mais simples.'],

@@ -248,11 +248,11 @@ export function montarAcertos(raiz, ctx = null) {
       b.onclick = () => { const ov = raiz.closest('.gc-overlay'); if (ov) ov.remove(); abrirEquipeAPagar(ctx, 'motoboy', { pagarId: b.dataset.pagarGuardado }); };
     });
     corpo.querySelectorAll('[data-confirmar]').forEach(b => {
-      b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.confirmar), d.caixaAberto, turnos, { caixas: d.caixasAbertos });
+      b.onclick = () => { const e = d.entregadores.find(x => x.uid === b.dataset.confirmar); if (e && e.emRota) return popupAcertoTravado(e); confirmarAcerto(e, d.caixaAberto, turnos, { caixas: d.caixasAbertos }); };
     });
     // 🕰 Corridas com mais de 45 dias sem acerto: incluir neste acerto (com PIN no confirmar) ou marcar como pagas por fora
     corpo.querySelectorAll('[data-antigas-incluir]').forEach(b => {
-      b.onclick = () => confirmarAcerto(d.entregadores.find(x => x.uid === b.dataset.antigasIncluir), d.caixaAberto, turnos, { incluirAntigas: true, caixas: d.caixasAbertos });
+      b.onclick = () => { const e = d.entregadores.find(x => x.uid === b.dataset.antigasIncluir); if (e && e.emRota) return popupAcertoTravado(e); confirmarAcerto(e, d.caixaAberto, turnos, { incluirAntigas: true, caixas: d.caixasAbertos }); };
     });
     corpo.querySelectorAll('[data-antigas-fora]').forEach(b => {
       b.onclick = async () => {
@@ -275,6 +275,18 @@ export function montarAcertos(raiz, ctx = null) {
     });
   }
 
+  function popupAcertoTravado(e) {
+    const ov = document.createElement('div'); ov.className = 'gc-overlay';
+    ov.innerHTML = `<div class="card gc-form" role="alertdialog" aria-label="Acerto ainda não liberado">
+      <h3>🛵 O acerto ainda não pode ser feito</h3>
+      <p><strong>${esc(e.nome)}</strong> ainda tem <strong>${e.emRota} entrega(s) na rua</strong>.</p>
+      <p><strong>O que fazer:</strong> espere ele terminar as entregas da bag e encerrar o turno no app do motoboy. Depois volte aqui e toque em <strong>✅ Fazer acerto</strong>.</p>
+      <button type="button" class="btn-primary" data-entendi>Entendi</button></div>`;
+    document.body.appendChild(ov);
+    const fechar = () => ov.remove();
+    ov.querySelector('[data-entendi]').onclick = fechar;
+    ov.onclick = (ev) => { if (ev.target === ov) fechar(); };
+  }
   // Cartão de cada motoboy (21/12/2026, "informações confusas e misturadas"): em seções separadas.
   // 🧾 Acerto do turno (o que ele devolve e o que ganhou agora) · 💰 Já acertado, falta pagar (guardado e vale) · detalhes embaixo
   function cartao(e) {
@@ -303,7 +315,7 @@ export function montarAcertos(raiz, ctx = null) {
           ${e.corridas.filter(c => c.disputa).map(c => `<div class="mb-bag-linha"><span>#${esc(c.numero || '')} ${esc(c.bairro || '')} · ${formatarCentavos(c.repasseCentavos)} · “${esc(c.divergencia || '')}”</span><button class="btn-outline-sm" type="button" data-resolver="${esc(c.id)}" data-uid="${esc(e.uid)}">Resolver</button></div>`).join('')}</div>` : ''}
         ${an ? `<div class="mb-alerta-pino ac-antigas">🕰 <strong>${an.qtd} corrida(s) com mais de 45 dias sem acerto</strong> (${formatarCentavos(an.centavos)})${an.desde ? `, desde ${new Date(an.desde).toLocaleDateString('pt-BR')}` : ''}. Elas não entram na conta sozinhas.
           <div class="cl-acoes" style="margin-top:6px; flex-wrap:wrap;">
-            <button class="btn-outline-sm" type="button" data-antigas-incluir="${esc(e.uid)}" ${e.emRota ? 'disabled' : ''}>➕ Incluir neste acerto</button>
+            <button class="btn-outline-sm" type="button" data-antigas-incluir="${esc(e.uid)}" >➕ Incluir neste acerto</button>
             <button class="btn-outline-sm" type="button" data-antigas-fora="${esc(e.uid)}">✔ Já paguei por fora</button>
           </div></div>` : ''}
         ${temAcerto ? `
@@ -313,7 +325,7 @@ export function montarAcertos(raiz, ctx = null) {
             <div><small>Ele devolve no caixa</small><strong>${formatarCentavos(e.devolverCentavos)}</strong><small>dinheiro dos clientes${troco ? ' + troco' : ''}</small></div>
             <div><small>Ganho dele</small><strong>${formatarCentavos(e.receberCentavos)}</strong><small>${partesGanho}</small></div>
           </div>
-          <button class="btn-primary ac-acertar" type="button" data-confirmar="${esc(e.uid)}" ${e.emRota ? 'disabled title="Ainda tem entrega na rua"' : ''}>✅ Fazer acerto</button>
+          <button class="btn-primary ac-acertar" type="button" data-confirmar="${esc(e.uid)}" >✅ Fazer acerto</button>
           ${e.emRota ? '<p class="gc-dica">O acerto libera quando ele terminar as entregas que estão na bag.</p>' : ''}
         </div>` : ''}
         ${guardado || vale ? `
