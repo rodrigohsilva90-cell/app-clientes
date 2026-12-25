@@ -2130,3 +2130,10 @@ v287 — 25/12/2026 (pino na rua errada e GPS fraco; previa aprovada)
   sw.js delivery-pro-v287. Testes 6 novos + anteriores verdes.
   GitHub 2578028da457a19b2c3262b556dde17678e98674; publicado na Cloudflare (9 bindings mantidos).
   worker.js sha 2fd80bedb07574de726d28508b0bff41e579fe94d4cb05d8bc6c4400b9e8243b; conferido no ar = repositorio, site 200 v287.
+
+v288 — 25/12/2026 (fechar caixa/dia sem armadilha; previa aprovada)
+  Popup explicativo ao clicar Fechar o dia com caixa aberto; todo caixa no Caixa ao vivo
+  tem botao Fechar com numero do turno (proprio do dono e reaberto incluidos).
+  sw.js delivery-pro-v288. Testes 6 novos + anteriores verdes.
+  GitHub 2085e9c32e49c5de17418124488099a4a804aeee; publicado na Cloudflare.
+  worker.js sha bf41d76f674d8fee18f642ecec6a631679593aa4fceeed6642455bffdc4a1287; no ar = repositorio, site 200 v288.
