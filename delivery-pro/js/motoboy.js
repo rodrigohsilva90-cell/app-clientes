@@ -4,7 +4,7 @@ import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse, coordsValidas } from './frete.js';
 import { recursoLiberado } from './plano.js';
-import { desenharHoje, htmlHistoricoPago } from './motoboy-financeiro.js';
+import { desenharHoje, htmlHistoricoPago, ajudaHtml } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { somLigado, contextoSom, botaoSom } from './som.js';
 import { aplicarCorDaTela } from './tema.js';
@@ -129,7 +129,12 @@ function iniciarTelaMotoboy() {
           <span id="gps-status-badge" class="mb2-gps" style="color:var(--warning);">📡 Ligando GPS…</span>
           <span id="mb-ao-vivo" class="mb-ao-vivo amarelo" role="status" title="Conectando à loja">🟡 Conectando…</span>
         </div>
-        <div class="mb2-cat" role="group" aria-label="Ajustes"><small>Ajustes</small><span id="mb-som"></span></div>
+        <div class="mb2-cat" role="group" aria-label="Ajustes"><small>Ajustes</small><span id="mb-som"></span>
+          <button type="button" class="mb2-chip mb-ajuste-grande" id="mb-olho-topo" aria-label="Esconder ou mostrar valores"></button>
+          <button type="button" class="mb2-chip mb-ajuste-grande" id="mb-voz-ajuste" aria-label="Ligar ou desligar a voz da navegação"></button>
+          <button type="button" class="mb2-chip mb-ajuste-grande" id="mb-mapa-ajuste" aria-label="Mapa padrão 2D ou 3D"></button>
+          <button type="button" class="mb2-chip mb-ajuste-grande" id="mb-ajuda-btn">🆘 Ajuda</button>
+        </div>
       </div>
     </div>
 
@@ -168,6 +173,7 @@ function iniciarTelaMotoboy() {
       <div id="mb-hoje" class="card mb-placar">${skeleton(3, { blocos: 1 })}</div>
     </div>
 
+    <div data-painel="ajuda" class="hidden"><div class="card mb-placar" id="mb-ajuda"></div></div>
     <div data-painel="acerto" class="hidden">
       <!-- Placar de ganhos do turno: a receber agora, chave Pix, encerrar turno -->
       <div id="mb-placar" class="card mb-placar">${skeleton(4)}</div>
@@ -206,6 +212,7 @@ function iniciarTelaMotoboy() {
 
   { const lugar = document.getElementById('mb-som'); if (lugar) { lugar.replaceWith(botaoSom('motoboy', { classe: 'mb2-chip mb2-som' })); } }
   { const som = document.querySelector('.mb2-som'); if (som && !document.getElementById('mb-luz')) { som.after(botaoLuzMotoboy()); aplicarContrasteRua(); } }
+  ligarAjustesMotoboy();
   carregarExtrato();
   setInterval(carregarExtrato, 3 * 60 * 1000);
   escutarTrocoLevado(user.uid);
@@ -682,7 +689,7 @@ function processarEntregas(motoboyUid) {
     if (atualId !== ultimoAtualId) { ultimoAtualId = atualId; if (atualId && ultimaPosicao && navigator.onLine) enviarPosicaoParaRota(ultimaPosicao); }
 
     const trocoEl = document.getElementById('carteira-troco-valor');
-    if (trocoEl) trocoEl.textContent = formatarCentavos(trocoTotalCentavos);
+    if (trocoEl) trocoEl.textContent = val(trocoTotalCentavos);
 
     // Só redesenha a tela se mudou algo além do GPS (senão o mapa piscaria a cada 8 s)
     // Balcão liberou pedido novo: bip + vibração (não toca na primeira abertura do app)
@@ -1196,6 +1203,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15, podeGirar ? { rotate: true, rotateControl: false, touchRotate: false, bearing: 0 } : {});
       ligarControleGiro(mapaMotoboy);
       ligarBotao3D(mapaMotoboy);
+      if (mapaPadrao() === '3d') setTimeout(() => abrirMapa3D(), 400); // ajuste lembrado no aparelho (v299)
       aplicarModoNoturno();
       ligarCentralizar(mapaMotoboy);
       ligarVelocimetro(mapaMotoboy); // por último: fica embaixo, grande e visível (v291)
@@ -2686,12 +2694,39 @@ async function carregarExtrato() {
   try { extratoAtual = await chamarTurno('extrato'); desenharPlacar(); } catch (_) {}
 }
 
+// ⚙️ Ajustes grandes para luva (v299): valores, voz, mapa padrão e ajuda — lembrados no aparelho
+const mapaPadrao = () => { try { return localStorage.getItem('motoboy_mapa_padrao') === '3d' ? '3d' : '2d'; } catch (_) { return '2d'; } };
+function pintarAjustesMotoboy() {
+  const olho = document.getElementById('mb-olho-topo');
+  if (olho) olho.textContent = ocultar() ? '👁 Mostrar valores' : '🙈 Esconder valores';
+  const voz = document.getElementById('mb-voz-ajuste');
+  if (voz) voz.textContent = lerJson('motoboy_voz', true) ? '🔊 Voz ligada' : '🔇 Voz desligada';
+  const mapa = document.getElementById('mb-mapa-ajuste');
+  if (mapa) mapa.textContent = mapaPadrao() === '3d' ? '🗺️ Mapa padrão: 3D' : '🗺️ Mapa padrão: 2D';
+}
+function ligarAjustesMotoboy() {
+  pintarAjustesMotoboy();
+  const olho = document.getElementById('mb-olho-topo');
+  if (olho) olho.onclick = () => { try { localStorage.setItem(CHAVE_OLHO, ocultar() ? '0' : '1'); } catch (_) {} pintarAjustesMotoboy(); desenharPlacar(); assinaturaTela = ''; };
+  const voz = document.getElementById('mb-voz-ajuste');
+  if (voz) voz.onclick = () => { gravarJson('motoboy_voz', !lerJson('motoboy_voz', true)); pintarAjustesMotoboy(); showToast(lerJson('motoboy_voz', true) ? '🔊 Voz da navegação ligada' : '🔇 Voz da navegação desligada'); };
+  const mapa = document.getElementById('mb-mapa-ajuste');
+  if (mapa) mapa.onclick = () => { try { localStorage.setItem('motoboy_mapa_padrao', mapaPadrao() === '3d' ? '2d' : '3d'); } catch (_) {} pintarAjustesMotoboy(); showToast(mapaPadrao() === '3d' ? '🗺️ O mapa vai abrir em 3D' : '🗺️ O mapa vai abrir em 2D'); };
+  const ajuda = document.getElementById('mb-ajuda-btn');
+  if (ajuda) ajuda.onclick = () => {
+    const box = document.getElementById('mb-ajuda');
+    if (box) { box.innerHTML = ajudaHtml(AppState.lojaDados.nome); box.querySelector('[data-ajuda-voltar]').onclick = () => mostrarAbaMotoboy('fila'); }
+    mostrarAbaMotoboy('ajuda');
+  };
+  if (!window.__dpMetaMotoboy) { window.__dpMetaMotoboy = true; document.addEventListener('dp:meta-motoboy', () => desenharPlacar()); }
+}
+
 function desenharPlacar() {
   const box = document.getElementById('mb-placar');
   const e = extratoAtual;
   // 💰 Topo da tela: dinheiro recebido dos clientes no turno (atualiza ~3 s depois de cada entrega)
   const recEl = document.getElementById('mb-recebido-valor');
-  if (recEl && e) recEl.textContent = formatarCentavos(Number(e.dinheiroRecebidoCentavos) || 0);
+  if (recEl && e) recEl.textContent = val(Number(e.dinheiroRecebidoCentavos) || 0);
   desenharHoje(document.getElementById('mb-hoje'), e, val);
   const faixa = document.getElementById('mb-ganhos-faixa');
   if (faixa && e) {
@@ -2699,7 +2734,8 @@ function desenharPlacar() {
     let metaPessoalFaixa = 0;
     try { metaPessoalFaixa = Math.max(0, Math.round(Number(localStorage.getItem('motoboy_meta_pessoal')) || 0)); } catch (_) {}
     const metaFaixa = Number(e.meta) || metaPessoalFaixa;
-    faixa.innerHTML = `💰 Hoje: <strong>${val(Number(e.ganhosHojeCentavos) || 0)}</strong> · ${entreguesHoje} entrega${entreguesHoje === 1 ? '' : 's'}${metaFaixa ? ` · 🎯 ${entreguesHoje}/${metaFaixa}${entreguesHoje >= metaFaixa ? ' 🎉' : ''}` : ''} <span aria-hidden="true">›</span>`;
+    const pctFaixa = metaFaixa ? Math.min(100, Math.round((entreguesHoje / metaFaixa) * 100)) : 0;
+    faixa.innerHTML = `💰 Ganhos de hoje: <strong>${val(Number(e.ganhosHojeCentavos) || 0)}</strong> · ${entreguesHoje} entrega${entreguesHoje === 1 ? '' : 's'}${metaFaixa ? ` · 🎯 Meta ${entreguesHoje}/${metaFaixa}${entreguesHoje >= metaFaixa ? ' 🎉' : ''}<span class="mb-meta-mini" role="progressbar" aria-valuenow="${pctFaixa}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pctFaixa}%"></i></span>` : ''} <span aria-hidden="true">›</span>`;
     faixa.classList.remove('hidden');
     faixa.onclick = () => mostrarAbaMotoboy('hoje');
   }
@@ -2740,20 +2776,26 @@ function desenharPlacar() {
   const hojeMN = new Date(); hojeMN.setHours(0, 0, 0, 0);
   const avisoProximo = e.freqPagamento ? `<div class="mb-prox-pag">📅 <span><strong>${proxPag ? (proxPag < hojeMN ? `Pagamento previsto: ${dataComDia(proxPag)}` : proxPag.getTime() === hojeMN.getTime() ? 'Hoje é dia de receber' : `Próximo pagamento: ${dataComDia(proxPag)}`) : 'Pagamento combinado'}${e.formaPagamento ? ` · por ${FORMAS[e.formaPagamento].replace(/^\S+\s/, '')}` : ''}</strong>
       <small>Combinado com a loja: ${textoCombinado(comb)}.${e.formaPagamento === 'pix' && !e.chavePix && !e.chavePixCombinada ? ' Cadastre sua chave Pix no menu para receber.' : ''}</small></span></div>` : '';
-  const receberAgora = Math.max(0, (Number(e.receberCentavos) || 0) + (Number(e.aPagarCentavos) || 0) - vale);
+  const pendenteAcerto = Math.max(0, Number(e.receberCentavos) || 0);
+  const guardadoLiquido = Math.max(0, guardado - vale);
+  const receberAgora = pendenteAcerto + guardadoLiquido;
   box.innerHTML = `
     ${avisoAntigas}
     ${atrasado ? avisoAcerto : ''}
     <div class="mb-acerto-simples">
       <div class="mb-acerto-hero">
-        <small>💰 Você vai receber</small>
-        <strong>${val(receberAgora)}</strong>
-        <span>${e.entregas} entrega${e.entregas === 1 ? '' : 's'} a acertar${Number(e.recebidoMesCentavos) ? ` · já recebeu ${val(e.recebidoMesCentavos)} no mês` : ''}</span>
-        ${vale > 0 ? `<span class="mb-acerto-vale">💸 Já descontado o vale de ${val(vale)}</span>` : ''}
-        <button class="btn-outline-sm" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar valores' : '🙈 Esconder valores'}</button>
+        <small>💰 Você ainda tem para receber no acerto</small>
+        <strong>${val(pendenteAcerto)}</strong>
+        <span>${e.entregas} entrega${e.entregas === 1 ? '' : 's'} sem acerto (período pendente) · ganhos de hoje ${val(Number(e.ganhosHojeCentavos) || 0)}</span>
+        <button class="btn-outline-sm mb-ajuste-grande" type="button" data-olho title="Esconder/mostrar valores">${ocultar() ? '👁 Mostrar valores' : '🙈 Esconder valores'}</button>
       </div>
+      ${guardado > 0 ? `<div class="mb-acerto-guardado">
+        <small>💰 Já acertado, guardado para a loja pagar</small>
+        <strong>${val(guardadoLiquido)}</strong>
+        <span>${e.freqPagamento ? `Cai ${textoCombinado(comb)}${proxPag ? ` · próximo pagamento ${dataComDia(proxPag)}` : ''}` : 'Combine com a loja o dia do pagamento.'}${vale > 0 ? ` · 💸 já descontado o vale de ${val(vale)}` : ''}</span>
+      </div>` : ''}
       <div class="mb-acerto-entregar">
-        <small>🏧 Você entrega no caixa</small>
+        <small>🏧 A entregar no caixa (pendente)</small>
         <strong>${val(rua + troco)}</strong>
         <span>${val(rua)} dos clientes + ${val(troco)} de troco</span>
       </div>
@@ -2761,11 +2803,11 @@ function desenharPlacar() {
       ${e.chuvaAtiva ? '<div class="mb-placar-dados"><span>🌧 Adicional de chuva ligado</span></div>' : ''}
       <details class="mb-extrato"><summary>Ver os detalhes da conta</summary>
         <div class="mb-bag-linha"><span>Diária</span><strong>${val(e.diariaCentavos)}</strong></div>
-        <div class="mb-bag-linha"><span>Corridas (${e.entregas})</span><strong>${val(e.somaCorridasCentavos)}</strong></div>
+        <div class="mb-bag-linha"><span>Corridas sem acerto, período pendente (${e.entregas})</span><strong>${val(e.somaCorridasCentavos)}</strong></div>
         ${e.bonusCentavos ? `<div class="mb-bag-linha"><span>Bônus da meta</span><strong>${val(e.bonusCentavos)}</strong></div>` : ''}
         ${guardado > 0 ? `<div class="mb-bag-linha"><span>Já acertado, guardado</span><strong>${val(guardado)}</strong></div>` : ''}
         ${vale > 0 ? `<div class="mb-bag-linha"><span>Vale a descontar</span><strong>− ${val(vale)}</strong></div>` : ''}
-        <div class="mb-bag-linha"><span><strong>Total que você vai receber</strong></span><strong>${val(receberAgora)}</strong></div>
+        <div class="mb-bag-linha"><span><strong>Total geral a receber (pendente + guardado)</strong></span><strong>${val(receberAgora)}</strong></div>
         ${(e.guardadoLista || []).length ? (e.guardadoLista || []).map(l => `<div class="mb-bag-linha"><span>Acerto guardado de ${quando(l.em)}${l.entregas ? ` · ${l.entregas} entrega${l.entregas > 1 ? 's' : ''}` : ''}</span><strong>${val(l.valorCentavos)}</strong></div>`).join('') : ''}
         ${datas.length && !atrasado ? `<p class="gc-dica">⏳ ${datas.length} corrida${datas.length > 1 ? 's' : ''} esperando acerto desde ${quando(desde)}. O caixa confere no fim do turno.</p>` : ''}
       </details>
@@ -2791,7 +2833,7 @@ function desenharPlacar() {
           <button class="btn-primary" type="button" data-reabrir style="width:100%; margin-top:10px;">▶️ Iniciar turno de novo</button>
           <small class="gc-dica">Voltou a trabalhar? Toque acima para pegar entregas. O acerto que falta continua guardado e o caixa acerta tudo junto depois.</small></div>`
       : '<button class="btn-outline-sm" type="button" data-encerrar style="width:100%; margin-top:8px;">🧾 Encerrar meu turno</button>'}`;
-  box.querySelector('[data-olho]').onclick = () => { try { localStorage.setItem(CHAVE_OLHO, ocultar() ? '0' : '1'); } catch (_) {} desenharPlacar(); };
+  box.querySelector('[data-olho]').onclick = () => { try { localStorage.setItem(CHAVE_OLHO, ocultar() ? '0' : '1'); } catch (_) {} pintarAjustesMotoboy(); desenharPlacar(); };
   box.querySelectorAll('[data-divergencia]').forEach(b => b.onclick = async () => {
     const c = e.corridas.find(x => x.id === b.dataset.divergencia);
     const motivo = prompt(`Corrida #${c ? c.numero || '' : ''}: o que está errado?\n(ex.: o bairro era outro, o valor deveria ser R$ 9,00)`);

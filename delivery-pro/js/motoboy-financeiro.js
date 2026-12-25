@@ -6,15 +6,7 @@ import { skeleton, estadoVazio } from './ui.js';
 // Dia de trabalho no fuso de São Paulo (AAAA-MM-DD), igual ao "dataOperacional" gravado no pedido
 export function hojeSP(data = new Date()) {
   return data.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-  box.querySelector('[data-meta-pessoal]')?.addEventListener('click', () => {
-    let atual = '';
-    try { atual = localStorage.getItem('motoboy_meta_pessoal') || ''; } catch (_) {}
-    const r = prompt('Quantas entregas você quer fazer por dia?\n(Deixe vazio ou 0 para tirar a meta)', atual);
-    if (r === null) return;
-    const n = Math.max(0, Math.min(200, Math.round(Number(String(r).replace(',', '.')) || 0)));
-    try { if (n) localStorage.setItem('motoboy_meta_pessoal', String(n)); else localStorage.removeItem('motoboy_meta_pessoal'); } catch (_) {}
-    desenharHoje(box, e, val);
-  });
+
 }
 
 const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '');
@@ -43,6 +35,8 @@ export function desenharHoje(box, e, val = formatarCentavos) {
   const meta = metaLoja || metaPessoal;
   const pct = meta ? Math.min(100, Math.round((entregues / meta) * 100)) : 0;
   const faltam = meta ? Math.max(0, meta - entregues) : 0;
+  const pendenteEntregar = (Number(e.dinheiroRecebidoCentavos) || 0) + (Number(e.fundoTrocoCentavos) || 0);
+  const jaAcertadoHoje = lista.filter(c => c.acertado).reduce((a, c) => a + (Number(c.dinheiroCentavos) || 0), 0);
   const media = entregues ? Math.round((soma('a_receber') + soma('pago')) / entregues) : 0;
   let celebrou = false;
   try {
@@ -73,8 +67,12 @@ export function desenharHoje(box, e, val = formatarCentavos) {
     ${htmlMeta}
     <div class="mf-resumo">
       <div><small>Entregas hoje</small><strong>${entregues}</strong></div>
-      <div class="mf-receber-box"><small>A receber</small><strong>${val(soma('a_receber'))}</strong></div>
-      <div class="mf-pago-box"><small>Já pago</small><strong>${val(soma('pago'))}</strong></div>
+      <div class="mf-receber-box"><small>Ganho de hoje a receber (sem acerto)</small><strong>${val(soma('a_receber'))}</strong></div>
+      <div class="mf-pago-box"><small>Ganho de hoje já pago</small><strong>${val(soma('pago'))}</strong></div>
+    </div>
+    <div class="mf-dinheiro-hoje">
+      <div class="mf-devolve-pendente"><small>🏧 A entregar no caixa (pendente)</small><strong>${val(pendenteEntregar)}</strong><span>dinheiro dos clientes + troco com você</span></div>
+      <div><small>✅ Dinheiro já acertado hoje</small><strong>${val(jaAcertadoHoje)}</strong><span>já entrou no caixa, não deve mais</span></div>
     </div>
     <p class="gc-dica">Dia ${esc(dia)} (horário de Brasília). Diária e bônus da meta aparecem na aba 🧾 Acerto.</p>
     ${lista.length ? lista.map(c => `<div class="mf-linha${c.cancelado ? ' mf-cancelado' : ''}">
@@ -84,7 +82,8 @@ export function desenharHoje(box, e, val = formatarCentavos) {
         ${c.disputa ? '<span class="mf-legado">⚠️ Em conferência</span>' : ''}
       </div>
       ${selo(c, val)}
-    </div>`).join('') : estadoVazio({ icone: 'rota', titulo: 'Nenhuma corrida hoje ainda', texto: 'Pegue uma na aba 📦 Assumir entrega.' })}`;
+    </div>`).join('') : estadoVazio({ icone: 'rota', titulo: 'Nenhuma corrida hoje ainda', texto: 'Pegue uma na aba 📦 Assumir entrega.' })}    ${historicoHtml(e, val)}`;
+  box.querySelector('[data-meta-pessoal]')?.addEventListener('click', () => abrirMetaPessoal(box, e, val));
 }
 
 // 🧾 Aba Acerto: histórico do que já foi pago (soma do mês + últimos acertos)
@@ -94,4 +93,65 @@ export function htmlHistoricoPago(e, val = formatarCentavos) {
     ${e && e.pagoHistorico && e.pagoHistorico.corridas ? `<p class="gc-dica">Desde o início: <strong class="dp-money">${val(e.pagoHistorico.centavos)}</strong> em ${e.pagoHistorico.corridas} corrida(s) paga(s).</p>` : ''}
     ${lista.length ? lista.map(a => `<div class="mb-bag-linha"><span>${dataCurta(a.em)} ${hora(a.em)} · ${a.entregas} entrega(s)${a.forma ? ' · ' + (a.forma === 'pix' ? 'Pix' : a.forma === 'vale' ? '💸 descontado do vale' : 'dinheiro') : ''}</span><strong>${a.forma === 'vale' ? val(a.valeAbatidoCentavos) : val(a.receberCentavos)}</strong></div>`).join('') : '<p class="gc-dica">Nenhum acerto confirmado ainda.</p>'}
   </details>`;
+}
+
+// 🎯 Meta pessoal (v299): janela de verdade com campo grande (antes o clique não fazia nada:
+// o código do botão tinha ficado preso depois de um return e nunca executava).
+export function abrirMetaPessoal(box, e, val) {
+  let atual = '';
+  try { atual = localStorage.getItem('motoboy_meta_pessoal') || ''; } catch (_) {}
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.innerHTML = `<div class="card gc-form mb-meta-janela" role="dialog" aria-modal="true" aria-label="Minha meta de entregas">
+    <h3>🎯 Minha meta de entregas por dia</h3>
+    <p class="gc-dica">Quantas entregas você quer fazer por dia? A barra de progresso aparece aqui e no topo da tela.</p>
+    <label class="mb-ent-campo">Entregas por dia
+      <input data-meta-num type="number" inputmode="numeric" min="1" max="200" placeholder="Ex.: 15" value="${esc(atual)}" /></label>
+    <button type="button" class="btn-primary mb-ajuste-grande" data-meta-salvar style="width:100%;">Salvar meta</button>
+    ${atual ? '<button type="button" class="btn-outline-sm mb-ajuste-grande" data-meta-tirar style="width:100%; margin-top:6px;">Tirar minha meta</button>' : ''}
+    <button type="button" class="btn-outline-sm mb-ajuste-grande" data-meta-cancelar style="width:100%; margin-top:6px;">Cancelar</button>
+  </div>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  ov.querySelector('[data-meta-salvar]').onclick = () => {
+    const n = Math.max(0, Math.min(200, Math.round(Number(ov.querySelector('[data-meta-num]').value) || 0)));
+    try { if (n) localStorage.setItem('motoboy_meta_pessoal', String(n)); else localStorage.removeItem('motoboy_meta_pessoal'); } catch (_) {}
+    fechar(); desenharHoje(box, e, val);
+    document.dispatchEvent(new CustomEvent('dp:meta-motoboy'));
+  };
+  const tirar = ov.querySelector('[data-meta-tirar]');
+  if (tirar) tirar.onclick = () => { try { localStorage.removeItem('motoboy_meta_pessoal'); } catch (_) {} fechar(); desenharHoje(box, e, val); document.dispatchEvent(new CustomEvent('dp:meta-motoboy')); };
+  ov.querySelector('[data-meta-cancelar]').onclick = fechar;
+  ov.onclick = (ev) => { if (ev.target === ov) fechar(); };
+  ov.querySelector('[data-meta-num]').focus();
+}
+
+// 📜 Histórico além de hoje (v299): semana e mês, só leitura
+export function historicoHtml(e, val = formatarCentavos) {
+  const h = (e && e.historico) || {};
+  const a = (e && e.historicoAcertos) || {};
+  const cartao = (titulo, x, ac) => `<div class="mf-hist-cartao"><small>${titulo}</small>
+    <strong>${val((x && x.ganhosCentavos) || 0)}</strong>
+    <span>${(x && x.entregas) || 0} entrega(s) · já acertado ${val((x && x.acertadoCentavos) || 0)} · pendente ${val((x && x.pendenteCentavos) || 0)}</span>
+    <span>Recebido da loja: ${val((ac && ac.centavos) || 0)} em ${(ac && ac.qtd) || 0} pagamento(s)</span></div>`;
+  return `<div class="mf-historico"><h4>📜 Seu histórico (só leitura)</h4>
+    <div class="mf-hist-grade">${cartao('Últimos 7 dias', h.semana, a.semana)}${cartao('Últimos 30 dias', h.mes, a.mes)}</div></div>`;
+}
+
+// 🆘 Ajuda do motoboy (v299): sem WhatsApp/ligação direta ao cliente (regra do dono)
+export function ajudaHtml(nomeLoja = 'a loja') {
+  return `<div class="mb-ajuda">
+    <h3>🆘 Ajuda</h3>
+    <div class="mb-ajuda-item"><strong>🚨 Acidente ou emergência</strong>
+      <p>Pare num lugar seguro. Polícia: <a href="tel:190">190</a> · SAMU (ambulância): <a href="tel:192">192</a>. Depois avise ${esc(nomeLoja)} pelo botão de imprevisto na rota ou volte para a loja.</p></div>
+    <div class="mb-ajuda-item"><strong>👤 Problema com o cliente</strong>
+      <p>Use o 💬 chat do pedido no app (o telefone fica protegido dos dois lados). Se ele não atende, toque em “Cheguei”, espere no local seguro e use o imprevisto na rota para a loja decidir.</p></div>
+    <div class="mb-ajuda-item"><strong>💵 Pagamento ou troco</strong>
+      <p>Confira o valor no cartão da entrega antes de sair. Se o cliente pagar diferente do combinado, não discuta: anote no imprevisto e acerte com o caixa na volta. O que você deve entregar aparece na aba 🧾 Acerto.</p></div>
+    <div class="mb-ajuda-item"><strong>📍 Não acho o endereço</strong>
+      <p>Confira o pino no mapa e o número/complemento no cartão. Mande “Não achei o nº” no chat do pedido. Achou a casa em outro ponto? Use “Marcar aqui” para corrigir o pino para a próxima vez.</p></div>
+    <div class="mb-ajuda-item"><strong>🏪 Falar com a loja</strong>
+      <p>Use o imprevisto na rota ou o chat do pedido — a loja vê na hora no painel. Para dinheiro e acerto, passe no caixa com a aba 🧾 Acerto aberta.</p></div>
+    <button type="button" class="btn-primary mb-ajuste-grande" data-ajuda-voltar style="width:100%;">Voltar</button>
+  </div>`;
 }

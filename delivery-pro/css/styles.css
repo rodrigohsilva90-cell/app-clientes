@@ -5293,3 +5293,22 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .pc-total-linha { font-weight: 800; }
 .kds-antigo { background: #dc2626; color: #fff; border-radius: 99px; padding: 2px 10px; font-weight: 800; font-size: 13px; }
 .kds-card-antigo { outline: 3px solid #dc2626; }
+
+/* v299: ajustes grandes para luva, ajuda, histórico e meta do motoboy */
+.mb-ajuste-grande{min-height:52px;padding:10px 14px;font-size:15px;font-weight:800;border-radius:14px}
+.mb2-cat .mb-ajuste-grande{margin:2px}
+.mb-meta-mini{display:block;height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-top:6px}
+.mb-meta-mini i{display:block;height:100%;background:var(--primary)}
+.mb-acerto-guardado{border:2px solid var(--primary);border-radius:16px;padding:14px;margin:10px 0;display:grid;gap:2px}
+.mb-acerto-guardado strong{font-size:28px}
+.mf-dinheiro-hoje{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.mf-dinheiro-hoje>div{border:1px solid var(--border);border-radius:14px;padding:12px;display:grid;gap:2px}
+.mf-dinheiro-hoje strong{font-size:22px}
+.mf-devolve-pendente{border-color:var(--warning)!important}
+.mf-historico{margin-top:14px}.mf-hist-grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mf-hist-cartao{border:1px solid var(--border);border-radius:14px;padding:12px;display:grid;gap:2px}
+.mf-hist-cartao strong{font-size:22px}
+.mb-ajuda-item{border:1px solid var(--border);border-radius:14px;padding:14px;margin:10px 0}
+.mb-ajuda-item p{margin:6px 0 0;line-height:1.5}
+.mb-meta-janela input{font-size:22px;min-height:56px;width:100%}
+@media(max-width:420px){.mf-dinheiro-hoje,.mf-hist-grade{grid-template-columns:1fr}}

@@ -19,9 +19,9 @@ function pegar(src, nome) {
 }
 const val = (c) => 'R$ ' + (Number(c || 0) / 100).toFixed(2).replace('.', ',');
 const esc = (s) => String(s ?? '');
-const desenharHoje = new Function('esc', 'skeleton', 'estadoVazio', 'localStorage', 'hora',
-  pegar(fin, 'selo') + '\n' + pegar(fin, 'desenharHoje') + '\nreturn desenharHoje;')(
-  esc, () => '', (o) => o.titulo, { getItem: () => null, setItem() {}, removeItem() {} }, () => '20:00');
+const desenharHoje = new Function('esc', 'skeleton', 'estadoVazio', 'localStorage', 'hora', 'historicoHtml', 'abrirMetaPessoal',
+  pegar(fin, 'selo') + '\n' + pegar(fin, 'historicoHtml') + '\n' + pegar(fin, 'desenharHoje') + '\nreturn desenharHoje;')(
+  esc, () => '', (o) => o.titulo, { getItem: () => null, setItem() {}, removeItem() {} }, () => '20:00', null, () => {});
 const box = { innerHTML: '', querySelector: () => null };
 const lista = Array.from({ length: 12 }, (_, i) => ({ numero: 100 + i, bairro: 'Centro', etapa: i < 9 ? 'a_receber' : 'pago', repasseCentavos: 800, em: '2026-12-23T20:00:00Z' }));
 desenharHoje(box, { hoje: '2026-12-23', hojeLista: lista, meta: 15, bonusMetaCentavos: 3000, ganhosHojeCentavos: 14600, diariaHojeCentavos: 5000, bonusHojeCentavos: 0 }, val);

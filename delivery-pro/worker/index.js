@@ -3385,7 +3385,10 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
         km: Number(p.distanciaKm) > 0 ? Math.round(Number(p.distanciaKm) * 10) / 10 : null,
         etapa: p.status === 'entrega' ? 'em_rota' : pagoJa ? 'pago' : 'a_receber',
         repasseCentavos: valor, legado, parada: Boolean(c && c.parada), cancelado: p.status === 'cancelado', ocorrencia: p.status === 'ocorrencia',
-        disputa: p.repasseMotoboyStatus === 'disputa', saiuEm: p.saiuParaEntregaEm || null, em: p.entregueEm || p.canceladoEm || null
+        disputa: p.repasseMotoboyStatus === 'disputa', saiuEm: p.saiuParaEntregaEm || null, em: p.entregueEm || p.canceladoEm || null,
+        // v299: resumo de hoje sem contradição — dinheiro já acertado não aparece como dívida
+        acertado: Boolean(p.acertoId), valorCentavos: p.status === 'concluido' ? Number(p.totalCentavos) || 0 : 0,
+        dinheiroCentavos: p.status === 'concluido' && !pago(p) && p.formaPagamento === 'dinheiro' ? Number(p.totalCentavos) || 0 : 0
       };
     })
     .sort((a, b) => String(b.saiuEm || b.em).localeCompare(String(a.saiuEm || a.em)));
@@ -3396,8 +3399,20 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
   const vendidoHojeCentavos = pedidos.filter(p => p.status === 'concluido' && diaTrabalho(loja, quando(p)) === hojeTrab).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
   const diariaHojeCentavos = dias.includes(hojeTrab) ? (Number(rep.diariaCentavos) || 0) : 0;
   const bonusHojeCentavos = meta && entregasHoje >= meta ? (Number(rep.bonusMetaCentavos) || 0) : 0;
+  // 📜 Histórico semana/mês do motoboy (v299, só leitura): entregas, ganhos, acertado x pendente
+  const historico = (() => {
+    const soma = (dias) => {
+      const corte = Date.now() - dias * 24 * 60 * 60 * 1000;
+      const lista = pedidos.filter(p => p.status === 'concluido' && quando(p) >= corte);
+      const ganho = (p) => p.repasseMotoboyCentavos != null ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, loja);
+      return { entregas: lista.length, ganhosCentavos: lista.reduce((a, p) => a + ganho(p), 0),
+        acertadoCentavos: lista.filter(p => p.acertoId || p.repasseMotoboyStatus === 'pago').reduce((a, p) => a + ganho(p), 0),
+        pendenteCentavos: lista.filter(p => !p.acertoId && p.repasseMotoboyStatus !== 'pago').reduce((a, p) => a + ganho(p), 0) };
+    };
+    return { semana: soma(7), mes: soma(30) };
+  })();
   return {
-    hoje, hojeLista, corridasHojeCentavos, diariaHojeCentavos, bonusHojeCentavos, vendidoHojeCentavos,
+    hoje, hojeLista, historico, corridasHojeCentavos, diariaHojeCentavos, bonusHojeCentavos, vendidoHojeCentavos,
     ganhosHojeCentavos: corridasHojeCentavos + diariaHojeCentavos + bonusHojeCentavos,
     status: (turno && turno.status) || 'aberto', encerradoEm: (turno && turno.encerradoEm) || null,
     caixaEscolhido: (turno && turno.caixaEscolhido && turno.caixaEscolhido.turnoId) ? turno.caixaEscolhido : null,
@@ -3602,7 +3617,9 @@ async function turnoMotoboy(request, env) {
       aPagarCentavos: Number(contaAPagar && contaAPagar.aPagarCentavos) || 0, valeCentavos: Math.max(0, Number(contaAPagar && contaAPagar.valeCentavos) || 0), freqPagamento: (contaAPagar && contaAPagar.freq) || null, ultimoPagamentoEm: (contaAPagar && contaAPagar.ultimoPagamentoEm) || null,
       cicloDesdeEm: (contaAPagar && contaAPagar.cicloDesdeEm) || null, ...(contaAPagar ? combinadoDaConta(contaAPagar) : {}),
       // Histórico do que já foi pago (aba Acerto)
-      acertosRecentes: recebidos.slice(0, 10) };
+      acertosRecentes: recebidos.slice(0, 10),
+      historicoAcertos: { semana: { qtd: recebidos.filter(a => Date.parse(a.em) >= Date.now() - 7 * 86400000).length, centavos: recebidos.filter(a => Date.parse(a.em) >= Date.now() - 7 * 86400000).reduce((x, a) => x + a.receberCentavos, 0) },
+        mes: { qtd: recebidos.filter(a => Date.parse(a.em) >= Date.now() - 30 * 86400000).length, centavos: recebidos.filter(a => Date.parse(a.em) >= Date.now() - 30 * 86400000).reduce((x, a) => x + a.receberCentavos, 0) } } };
     // 🏧 Onde foi o último acerto (em qual caixa ele entregou o dinheiro e quem conferiu)
     const ult = meus.filter(a => a.confirmadoEm).sort((a, b) => String(b.confirmadoEm).localeCompare(String(a.confirmadoEm)))[0];
     if (ult) ext.ultimoAcerto = { em: ult.confirmadoEm, caixaNome: ult.caixaNome || null, porNome: textoLimpo(String(ult.confirmadoPorNome || '').split(/\s+/)[0], 30) || null,
