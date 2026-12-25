@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v298 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v298`).
+- **v299 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v299`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -83,6 +83,10 @@
   - v298: dono/equipe entregando é motoboy da loja no acerto; frota com
     dinheiro/cartão vira pendente visível; baixa credita na gaveta sem
     dobrar; distância do cartão pelas ruas, igual à barra do mapa.
+  - v299: app do motoboy — acerto com número principal e data do
+    guardado, resumo de hoje sem contradição, meta do dia funcionando
+    com progresso, esconder valores, ajuda, histórico semana/mês e
+    ajustes grandes para luva (voz e mapa padrão 2D/3D).
 
 ## Fluxo de trabalho obrigatório
 
@@ -169,4 +173,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v298 no ar.*
+*Última atualização: 25/12/2026, com a v299 no ar.*

@@ -2257,3 +2257,19 @@ v298 — 25/12/2026 (acerto do dono/frota em dinheiro; previa aprovada)
   na Cloudflare (9 bindings antes e depois).
   worker.js sha de2bc23bb61aba83686fccfe6429bdf3b4ce03ef702fc91691d7f15bbd336039;
   no ar = repositorio, site 200 v298.
+
+v299 — 25/12/2026 (app do motoboy; previa aprovada)
+  Auditoria ao vivo do app do motoboy. Acerto com numero principal
+  ("ainda tem R$ X para receber" + quando o guardado em A pagar
+  cai); resumo de hoje sem contradicao (ja acertado rotulado);
+  meta do dia funcionando (botao estava morto, codigo preso apos
+  return) com barra de progresso; rotulos hoje x periodo; olhinho
+  esconder valores; ajuda/suporte sem WhatsApp/ligacao direta ao
+  cliente; historico semana/mes; ajustes grandes para luva (som,
+  tema, voz, mapa padrao 2D/3D). sw.js delivery-pro-v299.
+  Teste novo motoboy-v299 19 ok; suite 27 arquivos 0 falhas.
+  GitHub 5be73a81b1a17ee2306be4cfa671910834d672cc +
+  c2130433128ad88e6a06650aaa9fe3ab29857388 (dois envios); publicado
+  na Cloudflare (9 bindings antes e depois).
+  worker.js sha f0493b0003115bb76c576b6eb0a99b0bb60a72042fc87474b4f6aee1c44cbf4c;
+  no ar = repositorio, site 200 v299.
