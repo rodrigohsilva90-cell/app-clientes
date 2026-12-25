@@ -20,7 +20,7 @@ conf('pausar com confirmação e tempo', balcao.includes('Pausar por 15 minutos'
 conf('pausa volta sozinha cliente+servidor', horario.includes('pausadaAteMs') && worker.includes('pausadaAteMs') && turno.includes('pausadaAteMs: ateMs'));
 conf('retomar 1 toque', balcao.includes('if (sit.pausada) return pausarPedidos(false)'));
 // 3 divergência
-conf('atenção antes do vazio', ind.indexOf('desenharAtencao();') < ind.indexOf('if (!turnos)'));
+conf('atenção antes do vazio', ind.indexOf('desenharAtencao();') < ind.indexOf('if (!n(a.pedidos)'));
 conf('longe de pedido concluído no servidor', worker.includes('longePedidos') && worker.includes('semCaixa: true'));
 conf('mural abre fechamento', worker.includes('fechamentoId: f.id') && balcao.includes('abrirFechamentoSelado(e.fechamentoId)') && mural.includes('abrir[e.abrir](e)'));
 // 4 separador
@@ -46,5 +46,5 @@ conf('confirmar só com pagamento', pdv.includes("querySelector('[data-confirmar
 conf('finalizar sem itens desabilitado', pdv.includes("$('[data-finalizar]').disabled = !venda.itens.length;"));
 conf('busca limpa após venda', pdv.includes('limparBuscaPdv();'));
 conf('sem frase defeito botão', ![balcao, pdv, ind].some(x => x.includes('não é defeito do botão')));
-conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v296';"));
+conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v297';"));
 console.log(`testes-painel-v293: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

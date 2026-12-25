@@ -16,12 +16,12 @@ const inicioHoje = () => { const d = new Date(); d.setHours(5, 0, 0, 0); if (Dat
 
 function periodo(id) {
   const hoje = inicioHoje();
-  if (id === '7d') { const desde = hoje - 6 * DIA; return { desde, antes: desde - 7 * DIA, nome: 'últimos 7 dias', comparar: 'os 7 dias anteriores' }; }
-  if (id === '30d') { const desde = hoje - 29 * DIA; return { desde, antes: desde - 30 * DIA, nome: 'últimos 30 dias', comparar: 'os 30 dias anteriores' }; }
+  if (id === '7d') { const desde = hoje - 6 * DIA; return { desde, fim: hoje + DIA, antes: desde - 7 * DIA, nome: 'últimos 7 dias', comparar: 'os 7 dias anteriores' }; }
+  if (id === '30d') { const desde = hoje - 29 * DIA; return { desde, fim: hoje + DIA, antes: desde - 30 * DIA, nome: 'últimos 30 dias', comparar: 'os 30 dias anteriores' }; }
   // Hoje compara com a média dos mesmos dias da semana anteriores (ex.: sexta x sextas passadas)
   const dia = ['domingos', 'segundas', 'terças', 'quartas', 'quintas', 'sextas', 'sábados'][new Date(hoje).getDay()];
   const masc = /^(domingos|sábados)$/.test(dia);
-  return { desde: hoje, antes: hoje - 28 * DIA, nome: 'hoje', comparar: `a média ${masc ? 'dos últimos' : 'das últimas'} ${dia}`, semana: true, dia, masc };
+  return { desde: hoje, fim: hoje + DIA, antes: hoje - 28 * DIA, nome: 'hoje', comparar: `a média ${masc ? 'dos últimos' : 'das últimas'} ${dia}`, semana: true, dia, masc };
 }
 
 // opcoes: { dono, atalhos: [{ icone, nome, abrir }], abrirConfigCaixa(foco) }
@@ -73,7 +73,7 @@ export function abrirIndicadores(opcoes = {}) {
     $('[data-resumo]').innerHTML = '<div class="in-carregando">Carregando os números...</div>';
     ['[data-atencao]', '[data-kpis]', '[data-top]', '[data-turnos-bloco]'].forEach(q => { $(q).innerHTML = ''; });
     let d;
-    try { d = await apiCaixa({ acao: 'indicadores', desdeMs: p.desde, antesMs: p.antes, ...(p.semana ? { comparar: 'semana' } : {}) }); }
+    try { d = await apiCaixa({ acao: 'indicadores', desdeMs: p.desde, fimMs: p.fim, antesMs: p.antes, ...(p.semana ? { comparar: 'semana' } : {}) }); }
     catch (err) { $('[data-resumo]').innerHTML = `<div class="in-vazio-grande"><span>📡</span><strong>Não deu para carregar agora</strong><p>${esc(err.message)}</p></div>`; return; }
     if (perAtual !== id || !overlay.isConnected) return;
     desenhar(d, p, id);
@@ -123,23 +123,23 @@ export function abrirIndicadores(opcoes = {}) {
       overlay.querySelectorAll('[data-atencao] [data-snap]').forEach(bt => bt.onclick = () => abrirFechamentoSelado(bt.dataset.snap));
     };
     desenharAtencao();
-    // Nenhum caixa fechado, aberto nem venda sem caixa no período: explica o que fazer, sem números vazios
-    if (!turnos) { if (!n(a.caixasAbertos) && !n(a.semTurnoPedidos)) {
+    // Sem venda, sem caixa fechado e sem caixa aberto no período: explica, sem números vazios.
+    // Venda com caixa ainda aberto (mesmo aberto dias antes) NÃO é vazio: aparece igual ao painel (v297).
+    if (!n(a.pedidos) && !turnos && !n(a.caixasAbertos)) {
       $('[data-resumo]').innerHTML = `
         <div class="in-vazio-grande">
           <span>📭</span>
-          <strong>Nenhum caixa fechado ${esc(quandoTxt)}</strong>
-          <p>Os números de vendas aparecem aqui sozinhos quando um caixa é fechado. ${(d.alertas || []).length ? 'O que precisa da sua atenção está logo abaixo.' : ''}</p>
-          <ol><li>No fim do turno, toque em <b>💰 Caixa</b>.</li><li>Escolha <b>Fechar o caixa agora</b> e conte o dinheiro.</li><li>Pronto: as vendas, o tempo de entrega e os mais vendidos aparecem aqui.</li></ol>
+          <strong>Nenhuma venda concluída ${esc(quandoTxt)}</strong>
+          <p>Quando um pedido for concluído, as vendas, o tempo de entrega e os mais vendidos aparecem aqui sozinhos — não precisa esperar fechar o caixa. ${(d.alertas || []).length ? 'O que precisa da sua atenção está logo abaixo.' : ''}</p>
         </div>`;
       return;
-    } }
+    }
 
     // 1. Resumo grande: quanto vendeu, quantos pedidos e a comparação com o período anterior
-    let confiavel = turnos >= 3;
+    let confiavel = n(b.faturamento) > 0;
     if (p.semana) {
       const sem = n(b.semanas);
-      if (sem) confiavel = true; // dia inteiro x mesmo dia da semana: vale mesmo com 1 caixa
+      if (sem) confiavel = true; // dia inteiro x mesmo dia da semana, vendas dos pedidos nos dois lados
       p = { ...p, comparar: sem === 1 ? (p.masc ? `o ${p.dia.replace(/s$/, '')} passado` : `a ${p.dia.replace(/s$/, '')} passada`) : `a média ${p.masc ? 'dos últimos' : 'das últimas'} ${sem} ${p.dia}` };
       if (!sem) b.faturamento = 0;
     }
@@ -155,14 +155,15 @@ export function abrirIndicadores(opcoes = {}) {
       <div class="in-hero">
         <small>Vendas ${esc(quandoTxt)}</small>
         <strong class="in-hero-valor">${reais(a.faturamento)}</strong>
-        <div class="in-hero-linha"><span>🧾 <b>${n(a.pedidos)}</b> pedido${n(a.pedidos) === 1 ? '' : 's'}</span><span>🔒 <b>${turnos}</b> caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'}${n(a.caixasAbertos) ? ` · 🔓 <b>${n(a.caixasAbertos)}</b> aberto(s) já incluído(s) (${reais(a.vendasCaixaAbertoCentavos)})` : ''}${n(a.semTurnoPedidos) ? ` · ⚠️ <b>${n(a.semTurnoPedidos)}</b> venda(s) sem caixa (${reais(a.semTurnoCentavos)})` : ''}</span>${n(a.cancelados) ? `<span>✖ <b>${n(a.cancelados)}</b> cancelado${n(a.cancelados) === 1 ? '' : 's'}</span>` : ''}</div>
+        <div class="in-hero-linha"><span>🧾 <b>${n(a.pedidos)}</b> pedido${n(a.pedidos) === 1 ? '' : 's'}</span><span>${turnos ? `🔒 <b>${turnos}</b> caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'} no período` : '🔓 Nenhum caixa fechado no período ainda'}${n(a.caixasAbertosNoPeriodo) ? ` · vendas de caixa ainda aberto já incluídas (${reais(a.vendasCaixaAbertoCentavos)})` : ''}${n(a.semTurnoPedidos) ? ` · ⚠️ <b>${n(a.semTurnoPedidos)}</b> venda(s) sem caixa (${reais(a.semTurnoCentavos)})` : ''}</span>${n(a.cancelados) ? `<span>✖ <b>${n(a.cancelados)}</b> cancelado${n(a.cancelados) === 1 ? '' : 's'}</span>` : ''}</div>
         ${comparacao}
         ${totalEntRet ? `<div class="in-split" aria-label="${n(a.entregas)} entregas e ${n(a.retiradas)} retiradas"><i style="width:${pctEnt}%"></i></div>
         <div class="in-split-legenda"><span>🛵 ${n(a.entregas)} entrega${n(a.entregas) === 1 ? '' : 's'}</span><span>🏪 ${n(a.retiradas)} retirada${n(a.retiradas) === 1 ? '' : 's'}</span></div>` : ''}
         ${mixPagamentos(a.pagamentos)}
+        ${n(a.taxaServico) ? `<div class="in-split-legenda"><span>🍽️ O mix acima inclui ${reais(a.taxaServico)} de taxa de serviço da equipe, que fica fora das vendas.</span></div>` : ''}
+        <div class="in-split-legenda"><span>🗓️ Conta o pedido concluído ${esc(quandoTxt)} (dia da loja vira às 5h, igual ao painel), mesmo com o caixa ainda aberto.</span></div>
       </div>
-      ${!p.semana && d.maisAntigoMs && Number(d.maisAntigoMs) > p.desde + DIA ? `<p class="in-nota">📅 Contando a partir de <b>${new Date(Number(d.maisAntigoMs)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</b>: é o primeiro caixa fechado pelo fechamento novo. Caixas fechados antes disso não entram nos relatórios, e os ${esc(p.nome)} vão se completando a cada dia.</p>` : ''}
-      ${confiavel ? '' : `<p class="in-nota">ℹ️ Só ${turnos} caixa${turnos === 1 ? '' : 's'} fechado${turnos === 1 ? '' : 's'} até agora. ${p.semana ? `A comparação com ${p.masc ? 'os' : 'as'} ${esc(p.dia)} anteriores aparece quando houver histórico.` : 'A comparação aparece a partir de 3.'}</p>`}`;
+      ${confiavel ? '' : `<p class="in-nota">ℹ️ Ainda sem histórico para comparar: a comparação com ${esc(p.comparar)} aparece quando houver vendas nesse período anterior.</p>`}`;
 
     // 2. Faixa de atenção: só aparece se houver algo fora do normal
     const MOTIVO = {
@@ -181,7 +182,7 @@ export function abrirIndicadores(opcoes = {}) {
     // Caixa que ficou aberto mais de um dia: as vendas de todos esses dias entram no dia em que ele foi ABERTO
     const dataCurta = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
     const longos = (d.turnos || []).filter(t => n(t.abertoEmMs) && n(t.fechadoEmMs) && dataCurta(t.abertoEmMs) !== dataCurta(t.fechadoEmMs));
-    const extraLongo = longos.length ? `<div class="in-atencao-item in-atencao-info"><span><b>🕒 ${longos.length === 1 ? '1 caixa ficou aberto' : `${longos.length} caixas ficaram abertos`} mais de um dia</b>${longos.slice(0, 5).map(t => `<small>${esc(t.terminalId || 'Caixa da loja')}${t.numeroTurno ? ` · turno ${String(t.numeroTurno).padStart(2, '0')}` : ''}: aberto ${dataCurta(t.abertoEmMs)}, fechado ${dataCurta(t.fechadoEmMs)} · ${reais(t.faturamentoCentavos)}</small>`).join('')}<small>As vendas de todos esses dias contam no dia em que o caixa foi <b>aberto</b> (igual no relatório 💵 Dinheiro). Para cada dia ficar certo, feche o caixa no fim de cada dia.</small></span></div>` : '';
+    const extraLongo = longos.length ? `<div class="in-atencao-item in-atencao-info"><span><b>🕒 ${longos.length === 1 ? '1 caixa ficou aberto' : `${longos.length} caixas ficaram abertos`} mais de um dia</b>${longos.slice(0, 5).map(t => `<small>${esc(t.terminalId || 'Caixa da loja')}${t.numeroTurno ? ` · turno ${String(t.numeroTurno).padStart(2, '0')}` : ''}: aberto ${dataCurta(t.abertoEmMs)}, fechado ${dataCurta(t.fechadoEmMs)} · ${reais(t.faturamentoCentavos)}</small>`).join('')}<small>As vendas contam no dia em que cada pedido foi <b>concluído</b> (igual ao painel); o fechamento inteiro aparece aqui no dia em que o caixa fechou. Para a gaveta ficar certa por dia, feche o caixa no fim de cada dia.</small></span></div>` : '';
     if (extraCancel || extraLongo) {
       const box = $('[data-atencao] .in-atencao');
       if (box) box.insertAdjacentHTML('beforeend', `${extraCancel}${extraLongo}`);
@@ -208,16 +209,22 @@ export function abrirIndicadores(opcoes = {}) {
     }
     if (dono) {
       const saldo = n(a.saldo);
-      // Não é lucro: ainda falta descontar o custo dos produtos (não tirar esse valor como se fosse lucro)
-      cards.push(card('📒', saldo >= 0 ? 'azul' : 'vermelho', 'SALDO OPERACIONAL', reais(saldo),
-        saldo < 0 ? chip('ruim', 'Ficou negativo') : '',
-        `Vendas menos motoboys, despesas e taxas. Ainda sem o custo dos produtos, então não é o lucro.${n(a.saldoTurnos) < turnos ? ` Calculado em ${n(a.saldoTurnos)} de ${turnos} caixas.` : ''}`,
-        engrenagem('taxa', `Taxas ${String(taxaPct).replace('.', ',')}%`)));
+      const pc = a.saldoParcelas || {};
+      // Não é lucro: ainda falta descontar o custo dos produtos (não tirar esse valor como se fosse lucro).
+      // Só existe com caixa fechado no período: sem fechamento é "—" explicado, nunca R$ 0,00 mudo (v297).
+      cards.push(n(a.saldoTurnos)
+        ? card('📒', saldo >= 0 ? 'azul' : 'vermelho', 'SALDO OPERACIONAL (CAIXAS FECHADOS NO PERÍODO)', reais(saldo),
+          saldo < 0 ? chip('ruim', 'Ficou negativo') : '',
+          `Conta: vendas dos caixas fechados ${reais(pc.faturamentoCentavos)} − corridas ${reais(pc.corridasCentavos)} − diárias/bônus ${reais(pc.diariasBonusCentavos)} − despesas ${reais(pc.despesasCentavos)} − taxas ${reais(pc.taxasCentavos)}. Ainda sem o custo dos produtos, então não é o lucro.${n(a.saldoTurnos) < turnos ? ` Calculado em ${n(a.saldoTurnos)} de ${turnos} caixas fechados.` : ''}`,
+          engrenagem('taxa', `Taxas ${String(taxaPct).replace('.', ',')}%`))
+        : card('📒', 'cinza', 'SALDO OPERACIONAL', '—', '',
+          `Aparece quando um caixa fechar ${esc(quandoTxt)}: é vendas − corridas − diárias/bônus − despesas − taxas dos caixas fechados. Não é zero — é falta de fechamento para apurar.`,
+          engrenagem('taxa', `Taxas ${String(taxaPct).replace('.', ',')}%`)));
     }
     const varTicket = confiavel && n(b.ticket) && n(b.faturamento) ? Math.round(((n(a.ticket) - n(b.ticket)) / n(b.ticket)) * 100) : null;
     cards.push(card('🎟️', 'azul', 'VALOR MÉDIO POR PEDIDO', reais(a.ticket),
       varTicket === null || varTicket === 0 ? '' : chip(varTicket > 0 ? 'ok' : 'alerta', `${varTicket > 0 ? '▲ +' : '▼ '}${varTicket}% vs. ${esc(p.comparar)}`),
-      'Quanto cada cliente gasta, em média, em um pedido.'));
+      n(a.pedidos) ? 'Quanto cada cliente gasta, em média, em um pedido.' : `Sem pedido concluído ${esc(quandoTxt)} para calcular a média.`));
     const tempo = a.tempoMedioMin;
     if (tempo != null) {
       const pctMeta = Math.min(100, Math.round((tempo / (meta * 1.5)) * 100));
@@ -227,12 +234,15 @@ export function abrirIndicadores(opcoes = {}) {
         `Do pedido até o cliente receber. Sua meta é ${meta} min.`,
         `<div class="in-meta" aria-hidden="true"><i style="width:${pctMeta}%"></i><b style="left:${marca}%"></b></div>${engrenagem('meta', `Meta ${meta} min`)}`));
     } else {
-      cards.push(card('⏱️', 'cinza', 'TEMPO DE ENTREGA', '—', '', `Aparece quando houver entregas concluídas ${esc(quandoTxt)}. Sua meta é ${meta} min.`, engrenagem('meta', `Meta ${meta} min`)));
+      cards.push(card('⏱️', 'cinza', 'TEMPO DE ENTREGA', '—', '', n(a.entregas) ? `Houve ${n(a.entregas)} entrega(s) ${esc(quandoTxt)}, mas sem horário de pedido/entrega gravado para calcular a média. Sua meta é ${meta} min.` : `Aparece quando houver entregas concluídas ${esc(quandoTxt)}. Sua meta é ${meta} min.`, engrenagem('meta', `Meta ${meta} min`)));
     }
     const bateu = turnos - n(a.quebras);
-    cards.push(card('🧮', n(a.quebras) ? 'vermelho' : 'verde', 'DINHEIRO DA GAVETA', `${bateu} de ${turnos}`,
-      n(a.quebras) ? chip('ruim', n(a.diferenca) < 0 ? `Faltou ${reais(Math.abs(n(a.diferenca)))} no total` : `Diferença de ${reais(n(a.diferenca))}`) : chip('ok', '✔ Caixa batido'),
-      'Caixas em que o dinheiro contado bateu com o que o sistema esperava.'));
+    cards.push(turnos
+      ? card('🧮', n(a.quebras) ? 'vermelho' : 'verde', 'DINHEIRO DA GAVETA (FECHADOS NO PERÍODO)', `${bateu} de ${turnos}`,
+        n(a.quebras) ? chip('ruim', n(a.diferenca) < 0 ? `Faltou ${reais(Math.abs(n(a.diferenca)))} no total` : `Diferença de ${reais(n(a.diferenca))}`) : chip('ok', '✔ Caixa batido'),
+        'Caixas fechados no período em que o dinheiro contado bateu com o que o sistema esperava.')
+      : card('🧮', 'cinza', 'DINHEIRO DA GAVETA', '—', '',
+        `Nenhum caixa fechou ${esc(quandoTxt)} para conferir a gaveta. O saldo esperado agora está no cartão de saldo em caixa.`));
     $('[data-kpis]').innerHTML = cards.join('');
 
     // 4. Mais vendidos
@@ -262,6 +272,7 @@ export function abrirIndicadores(opcoes = {}) {
     const lista = d.turnos || [];
     $('[data-turnos-bloco]').innerHTML = `
       <h4 class="in-titulo">🔒 Caixas fechados ${esc(quandoTxt)}</h4>
+      ${lista.length ? '' : `<p class="in-nota">Nenhum caixa fechou ${esc(quandoTxt)} ainda. As vendas acima já contam mesmo assim, igual ao painel.</p>`}
       <div class="in-turnos">${lista.map(t => {
         const dif = n(t.diferencaCentavos);
         const selo = !dif ? chip('ok', '✔ Bateu') : chip('ruim', dif < 0 ? `Faltou ${reais(Math.abs(dif))}` : `Sobrou ${reais(dif)}`);

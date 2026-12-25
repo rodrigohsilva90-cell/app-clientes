@@ -5049,6 +5049,68 @@ function resumoVendasSemTurno(pedidos) {
   }
   return { pedidos: lista.length, faturamentoCentavos: total - consumo - taxa - vale, canais, lista };
 }
+
+// Indicadores "Como está a loja" (v297): vendas pelo MESMO critério do painel — pedido concluído
+// pela entrega dentro do período (dia da loja vira às 5h, o cliente manda desde/fim nesse critério).
+// Antes somava fechamentos pelo dia em que o caixa ABRIU: turno aberto em 20/12 e vendendo em 25/12
+// zerava Vendas/Ticket/Tempo (6 pedidos, R$ 644,30 no painel x R$ 0,00 aqui). Faturamento segue a
+// regra única do fechamento/Vendas: total − taxa de serviço − consumo interno − vale-troca.
+function resumoIndicadoresPedidos(pedidos, inicioMs, fimMs) {
+  const n = (v) => Number(v) || 0;
+  const a = { faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, taxaServico: 0,
+    pagamentos: { pix: 0, cartao: 0, dinheiro: 0, outros: 0, apps: 0 }, tempoSoma: 0, tempoQtd: 0,
+    semTurnoPedidos: 0, semTurnoCentavos: 0 };
+  const prod = new Map();
+  for (const p of Array.isArray(pedidos) ? pedidos : []) {
+    if (!p) continue;
+    if (p.status === 'cancelado') {
+      const mc = msDe(p.canceladoEm) || msDe(p.criadoEm);
+      if (mc >= inicioMs && mc < fimMs) a.cancelados++;
+      continue;
+    }
+    if (p.status !== 'concluido') continue;
+    const mc = msConclusao(p);
+    if (!(mc >= inicioMs && mc < fimMs)) continue;
+    const partes = partesPagamentoSrv(p);
+    const consumo = partes.filter(x => x.forma === 'consumo').reduce((x, y) => x + n(y.valorCentavos), 0);
+    const vale = partes.filter(x => x.forma === 'vale').reduce((x, y) => x + n(y.valorCentavos), 0);
+    const taxa = n(p.taxaServicoCentavos);
+    const valor = Math.max(0, n(p.totalCentavos) - taxa - consumo - vale);
+    const conta = !(p.mesa && p.mesa.parte) && !(consumo && !valor);
+    a.faturamento += valor; a.consumo += consumo; a.taxaServico += taxa;
+    if (!p.turnoId && conta) { a.semTurnoPedidos++; a.semTurnoCentavos += valor; }
+    if (conta) {
+      a.pedidos++;
+      if (p.tipoEntrega === 'retirada') a.retiradas++; else a.entregas++;
+    }
+    const online = p.pagamentoStatus === 'aprovado' && (p.formaPagamento === 'pix' || FORMAS_CARTAO_SRV.has(p.formaPagamento));
+    for (const parte of partes) {
+      if (parte.forma === 'consumo' || parte.forma === 'vale') continue; // fora do faturamento, fora do mix
+      if (parte.forma === 'app') a.pagamentos.apps += n(parte.valorCentavos);
+      else if (parte.forma === 'dinheiro') a.pagamentos.dinheiro += n(parte.valorCentavos);
+      else if (FORMAS_CARTAO_SRV.has(parte.forma)) a.pagamentos.cartao += n(parte.valorCentavos);
+      else if (parte.forma === 'pix') a.pagamentos.pix += n(parte.valorCentavos);
+      else a.pagamentos.outros += n(parte.valorCentavos);
+    }
+    // Tempo de entrega: do pedido (ou pagamento/agenda liberada) até a entrega, só entrega de verdade
+    const ini = msDe(p.agendaLiberadaEm) || msDe(p.pagoEm) || msDe(p.criadoEm);
+    const fimEnt = msDe(p.entregueEm);
+    if (p.tipoEntrega === 'entrega' && ini && fimEnt && fimEnt > ini && fimEnt - ini <= 3 * 3600000) {
+      a.tempoSoma += (fimEnt - ini) / 60000; a.tempoQtd++;
+    }
+    if (valor) for (const i of Array.isArray(p.itens) ? p.itens : []) {
+      const nome = textoLimpo(i && i.nome, 60); if (!nome) continue;
+      const q = Number(i.quantidade) || 1;
+      const x = prod.get(nome) || { nome, qtd: 0, valorCentavos: 0 };
+      x.qtd += q; x.valorCentavos += n(i.unitarioCentavos) * q; prod.set(nome, x);
+    }
+  }
+  a.ticket = a.pedidos ? Math.round(a.faturamento / a.pedidos) : 0;
+  a.tempoMedioMin = a.tempoQtd ? Math.round(a.tempoSoma / a.tempoQtd) : null;
+  a.topProdutos = [...prod.values()].sort((x, y) => y.qtd - x.qtd).slice(0, 12);
+  delete a.tempoSoma;
+  return a;
+}
 // Fechamento reaberto para recontar (v295): enquanto não houver versão nova selada do mesmo turno, o valor
 // antigo continua nos relatórios (marcado reaberto) — as vendas não somem no meio da recontagem.
 function fechamentosValidos(lista) {
@@ -7156,24 +7218,30 @@ async function pdvApi(request, env) {
       const agora = Date.now();
       const desde = Math.max(agora - 62 * 86400000, Math.round(Number(corpo.desdeMs)) || 0);
       const antes = Math.min(desde, Math.max(agora - 124 * 86400000, Math.round(Number(corpo.antesMs)) || desde));
-      const [lista, loja, abertos, pedidosPeriodo] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
-        fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
-        fs.consultarMaiorIgual(base, 'pedidos', 'entregueEm', new Date(desde), 1500).catch(() => [])]);
-      const validos = fechamentosValidos(lista); // reaberto sem versão nova continua contando (v295)
-      // Dia do caixa = quando ele ABRIU (igual ao relatório 💵 Dinheiro): um caixa aberto ontem e fechado hoje conta ontem.
-      // Antes era pelo fechamento, e os dois relatórios davam totais diferentes para o mesmo dia.
-      const refMs = (s) => Number(s.abertoEmMs) || Number(s.fechadoEmMs) || 0;
-      const atual = validos.filter(s => refMs(s) >= desde);
       // "Hoje" pode comparar com a média dos mesmos dias da semana anteriores (até 4 semanas)
       const porSemana = corpo.comparar === 'semana';
+      const fim = Math.min(desde + 31 * 86400000, Math.max(desde + 3600000,
+        Math.round(Number(corpo.fimMs)) || desde + (porSemana ? 86400000 : Math.max(86400000, desde - antes))));
+      const [lista, loja, abertos, concluidosPeriodo, canceladosPeriodo] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
+        fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
+        fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(antes), new Date(fim), 5000).catch(() => []),
+        fs.consultarEntre(base, 'pedidos', 'canceladoEm', new Date(antes), new Date(fim), 1000).catch(() => [])]);
+      const pedidosPeriodo = [...new Map([...(concluidosPeriodo || []), ...(canceladosPeriodo || [])].map(x => [x.id, x])).values()];
+      const validos = fechamentosValidos(lista); // reaberto sem versão nova continua contando (v295)
+      // Vendas (v297): pedido concluído pela entrega no período, igual ao painel (dia vira às 5h).
+      // Fechamento só entra no que é dele: saldo operacional, quebra da gaveta e lista de caixas
+      // fechados NO período (pelo fechamento, mesmo aberto dias antes).
+      const fechouEm = (s) => Number(s.fechadoEmMs) || 0;
+      const atual = validos.filter(s => fechouEm(s) >= desde && fechouEm(s) < fim);
       const janelasSemana = porSemana ? [1, 2, 3, 4].map(k => [desde - k * 7 * 86400000, desde - k * 7 * 86400000 + 86400000]) : [];
       const anterior = porSemana
-        ? validos.filter(s => janelasSemana.some(([i, f]) => refMs(s) >= i && refMs(s) < f))
-        : validos.filter(s => refMs(s) < desde && refMs(s) >= antes);
-      const semanas = porSemana ? janelasSemana.filter(([i, f]) => anterior.some(s => refMs(s) >= i && refMs(s) < f)).length : 0;
+        ? validos.filter(s => janelasSemana.some(([i, f]) => fechouEm(s) >= i && fechouEm(s) < f))
+        : validos.filter(s => fechouEm(s) < desde && fechouEm(s) >= antes);
+      const semanas = porSemana
+        ? janelasSemana.filter(([i, f]) => resumoIndicadoresPedidos(pedidosPeriodo, i, f).pedidos > 0).length : 0;
       const n = (v) => Number(v) || 0;
       const somar = (l) => {
-        const a = { pagamentos: { pix: 0, cartao: 0, dinheiro: 0, outros: 0, apps: 0 }, turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0 };
+        const a = { pagamentos: { pix: 0, cartao: 0, dinheiro: 0, outros: 0, apps: 0 }, turnos: l.length, faturamento: 0, pedidos: 0, cancelados: 0, entregas: 0, retiradas: 0, consumo: 0, diferenca: 0, quebras: 0, retirada: 0, tempoSoma: 0, tempoQtd: 0, saldo: 0, saldoTurnos: 0, taxas: 0, saldoParcelas: { faturamentoCentavos: 0, corridasCentavos: 0, diariasBonusCentavos: 0, despesasCentavos: 0, taxasCentavos: 0 } };
         const prod = new Map();
         for (const s of l) {
           const cn = s.canais || {}, on = cn.online || {}, pr = cn.presencial || {};
@@ -7183,7 +7251,10 @@ async function pdvApi(request, env) {
           a.entregas += n(s.entregas); a.retiradas += n(s.retiradas); a.consumo += n(s.consumoInternoCentavos); a.retirada += n(s.retiradaCentavos);
           if (n(s.diferencaCentavos)) { a.quebras++; a.diferenca += n(s.diferencaCentavos); }
           if (n(s.entregasComTempo) && n(s.tempoMedioEntregaMin)) { a.tempoSoma += n(s.tempoMedioEntregaMin) * n(s.entregasComTempo); a.tempoQtd += n(s.entregasComTempo); }
-          if (s.financeiro && Number.isFinite(Number(s.financeiro.saldoLiquidoCentavos))) { a.saldo += n(s.financeiro.saldoLiquidoCentavos); a.saldoTurnos++; a.taxas += n(s.financeiro.taxasCentavos); }
+          if (s.financeiro && Number.isFinite(Number(s.financeiro.saldoLiquidoCentavos))) { a.saldo += n(s.financeiro.saldoLiquidoCentavos); a.saldoTurnos++; a.taxas += n(s.financeiro.taxasCentavos);
+            a.saldoParcelas.faturamentoCentavos += n(s.financeiro.faturamentoCentavos != null ? s.financeiro.faturamentoCentavos : s.faturamentoCentavos);
+            a.saldoParcelas.corridasCentavos += n(s.financeiro.corridasCentavos); a.saldoParcelas.diariasBonusCentavos += n(s.financeiro.diariasBonusCentavos);
+            a.saldoParcelas.despesasCentavos += n(s.financeiro.despesasCentavos); a.saldoParcelas.taxasCentavos += n(s.financeiro.taxasCentavos); }
           for (const p of Array.isArray(s.topProdutos) ? s.topProdutos : []) {
             const nomeP = textoLimpo(p && p.nome, 60); if (!nomeP) continue;
             const x = prod.get(nomeP) || { nome: nomeP, qtd: 0, valorCentavos: 0 }; x.qtd += n(p.qtd); x.valorCentavos += n(p.valorCentavos); prod.set(nomeP, x);
@@ -7193,10 +7264,20 @@ async function pdvApi(request, env) {
         a.tempoMedioMin = a.tempoQtd ? Math.round(a.tempoSoma / a.tempoQtd) : null;
         a.topProdutos = [...prod.values()].sort((x, y) => y.qtd - x.qtd).slice(0, 12);
         delete a.tempoSoma;
-        if (soOperacional) { delete a.saldo; delete a.saldoTurnos; delete a.taxas; }
+        if (soOperacional) { delete a.saldo; delete a.saldoTurnos; delete a.taxas; delete a.saldoParcelas; }
         return a;
       };
       const ra = somar(atual), rb = somar(anterior);
+      // Vendas/ticket/tempo/mais vendidos: dos pedidos do período (não do fechamento) — turno aberto
+      // há dias vendendo hoje aparece hoje, igual ao painel. Anterior no mesmo critério.
+      const vendasAtual = resumoIndicadoresPedidos(pedidosPeriodo, desde, fim);
+      const vendasAnterior = porSemana
+        ? janelasSemana.reduce((acc, [i, f]) => { const v = resumoIndicadoresPedidos(pedidosPeriodo, i, f);
+            acc.faturamento += v.faturamento; acc.pedidos += v.pedidos; return acc; }, { faturamento: 0, pedidos: 0 })
+        : resumoIndicadoresPedidos(pedidosPeriodo, antes, desde);
+      Object.assign(ra, vendasAtual);
+      rb.faturamento = vendasAnterior.faturamento; rb.pedidos = vendasAnterior.pedidos;
+      rb.ticket = rb.pedidos ? Math.round(rb.faturamento / rb.pedidos) : 0;
       // Caixa aberto + venda sem caixa no período (v295) e saldo em caixa: a MESMA conta da Central (saldoGaveta).
       const caixasAbertos = [];
       for (const t of (abertos || []).filter(t => !String(t.id).startsWith('bastao_'))) {
@@ -7210,31 +7291,20 @@ async function pdvApi(request, env) {
           entregas: srv.entregas, retiradas: srv.retiradas, cancelados: srv.cancelados, consumoInternoCentavos: srv.consumoInternoCentavos,
           topProdutos: srv.topProdutos });
       }
-      const semTurnoPeriodo = resumoVendasSemTurno((pedidosPeriodo || []).filter(x => x.status === 'concluido' && !x.turnoId && msConclusao(x) >= desde));
-      const abertosNoPeriodo = caixasAbertos.filter(t => (t.abertoEmMs || 0) >= desde);
-      const somarExtra = (canais, faturamento, pedidosQtd) => {
-        const cn = canais || {}, on = cn.online || {}, pr = cn.presencial || {};
-        ra.pagamentos.pix += n(on.pix) + n(pr.pix); ra.pagamentos.cartao += n(on.cartao) + n(pr.cartao);
-        ra.pagamentos.dinheiro += n(pr.dinheiro); ra.pagamentos.outros += n(pr.outros);
-        if (cn.apps && typeof cn.apps === 'object') for (const v of Object.values(cn.apps)) ra.pagamentos.apps += n(v);
-        ra.faturamento += n(faturamento); ra.pedidos += n(pedidosQtd);
-      };
-      for (const t of abertosNoPeriodo) {
-        somarExtra(t.canais, t.vendidoCentavos, t.pedidos);
-        ra.entregas += n(t.entregas); ra.retiradas += n(t.retiradas); ra.cancelados += n(t.cancelados); ra.consumo += n(t.consumoInternoCentavos);
-      }
-      if (semTurnoPeriodo.pedidos) somarExtra(semTurnoPeriodo.canais, semTurnoPeriodo.faturamentoCentavos, semTurnoPeriodo.pedidos);
-      ra.ticket = ra.pedidos ? Math.round(ra.faturamento / ra.pedidos) : 0;
-      ra.caixasAbertos = caixasAbertos.length; ra.caixasAbertosNoPeriodo = abertosNoPeriodo.length;
-      ra.vendasCaixaAbertoCentavos = abertosNoPeriodo.reduce((a, t) => a + n(t.vendidoCentavos), 0);
-      ra.semTurnoPedidos = semTurnoPeriodo.pedidos;
-      ra.semTurnoCentavos = semTurnoPeriodo.faturamentoCentavos;
+      const idsAbertos = new Set(caixasAbertos.map(t => t.turnoId));
+      const vendasAberto = resumoIndicadoresPedidos(
+        (pedidosPeriodo || []).filter(x => x.turnoId && idsAbertos.has(x.turnoId)), desde, fim);
+      ra.caixasAbertos = caixasAbertos.length;
+      ra.caixasAbertosNoPeriodo = new Set((pedidosPeriodo || [])
+        .filter(x => x.status === 'concluido' && x.turnoId && idsAbertos.has(x.turnoId)
+          && msConclusao(x) >= desde && msConclusao(x) < fim).map(x => x.turnoId)).size;
+      ra.vendasCaixaAbertoCentavos = vendasAberto.faturamento;
       ra.saldoGavetaCentavos = caixasAbertos.reduce((a, t) => a + n(t.saldoGavetaCentavos), 0);
       const limite = n(loja && loja.limiteConsumoInternoCentavos);
       const mediaConsumo = atual.length ? ra.consumo / atual.length : 0;
       const alertas = [];
-      // Alertas também dos caixas FECHADOS no período (mesmo abertos antes): sobra/falta de hoje não some (v293)
-      const paraAlerta = [...new Map([...atual, ...validos.filter(x => n(x.fechadoEmMs) >= desde)].map(x => [x.id, x])).values()];
+      // Alertas dos caixas FECHADOS no período (mesmo abertos antes): sobra/falta de hoje não some (v293)
+      const paraAlerta = atual;
       for (const s of paraAlerta.sort((x, y) => n(y.fechadoEmMs) - n(x.fechadoEmMs))) {
         const motivos = [];
         if (n(s.diferencaCentavos)) motivos.push({ tipo: 'quebra', valorCentavos: n(s.diferencaCentavos) });
@@ -7250,7 +7320,7 @@ async function pdvApi(request, env) {
       // Entrega longe do endereço em pedido já concluído, mesmo sem caixa fechado (v293: o aviso do painel
       // abria esta tela e a divergência não aparecia). Não repete o que já veio num fechamento.
       const jaAlertados = new Set(alertas.flatMap(x => x.motivos.filter(m => m.tipo === 'longe').flatMap(m => (m.itens || []).map(it => String(it.numero)))));
-      const longePedidos = (pedidosPeriodo || []).filter(p => p.status === 'concluido' && p.tipoEntrega !== 'retirada' && p.justificativaBaixa && !jaAlertados.has(String(p.numeroPedido || '')));
+      const longePedidos = (pedidosPeriodo || []).filter(p => p.status === 'concluido' && p.tipoEntrega !== 'retirada' && p.justificativaBaixa && msConclusao(p) >= desde && msConclusao(p) < fim && !jaAlertados.has(String(p.numeroPedido || '')));
       if (longePedidos.length) {
         const itens = longePedidos.slice(0, 30).map(p => {
           const d = p.destinoCoords, b = p.coordsBaixa;
@@ -7272,7 +7342,7 @@ async function pdvApi(request, env) {
         fechadoEmMs: n(s.fechadoEmMs), abertoEmMs: n(s.abertoEmMs) || null, faturamentoCentavos: n(s.faturamentoCentavos), diferencaCentavos: n(s.diferencaCentavos),
         retiradaCentavos: n(s.retiradaCentavos), quantidade: n(s.quantidade), fechou: s.fechou || s.fechadoPorNome || null }));
       const media = (v) => (semanas ? Math.round(v / semanas) : v);
-      return jsonResponse({ atual: ra, caixasAbertos, criterioDia: 'Vendas contam no dia em que o caixa abriu (caixa aberto já entra, marcado). Venda sem caixa conta no dia em que concluiu. Saldo em caixa é o dinheiro esperado na gaveta agora, igual na Central do caixa.', anterior: { turnos: rb.turnos, faturamento: media(rb.faturamento), pedidos: media(rb.pedidos), ticket: rb.ticket, semanas, ...(soOperacional ? {} : { saldo: media(rb.saldo), saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional, maisAntigoMs: validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) === Infinity ? null : validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) });
+      return jsonResponse({ atual: ra, caixasAbertos, criterioDia: 'Vendas contam pelo pedido concluído no período (dia da loja vira às 5h, igual ao painel), mesmo com o caixa ainda aberto ou aberto dias antes. Saldo operacional e quebra são dos caixas fechados no período. Saldo em caixa é o dinheiro esperado na gaveta agora, igual na Central do caixa.', anterior: { turnos: rb.turnos, faturamento: media(rb.faturamento), pedidos: media(rb.pedidos), ticket: rb.ticket, semanas, ...(soOperacional ? {} : { saldo: media(rb.saldo), saldoTurnos: rb.saldoTurnos }) }, alertas, turnos, soOperacional, maisAntigoMs: validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) === Infinity ? null : validos.reduce((m, s) => Math.min(m, Number(s.fechadoEmMs) || m), Infinity) });
     }
 
     // ---------- Transferência de dinheiro (troco) entre caixas: sai de um, entra no outro no mesmo envio ----------

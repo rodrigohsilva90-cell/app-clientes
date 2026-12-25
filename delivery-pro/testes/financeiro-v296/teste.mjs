@@ -55,11 +55,11 @@ conferir('fluxo mostra dia e turno separados, sem chamar turno de dia',
 conferir('central mostra conta aberta e dia x turno', ind.includes('Dinheiro das vendas do turno') && ind.includes('Vendido no dia da loja (vira às 5h, igual ao painel)') && ind.includes('Vendido no turno inteiro'));
 conferir('como está a loja mostra o mesmo saldo com a conta resumida', ind.includes('SALDO EM CAIXA (GAVETA AGORA)') && ind.includes('contaSaldo'));
 conferir('caixas abertos contam todos (saldo não some com turno antigo)', worker.includes('ra.caixasAbertos = caixasAbertos.length'));
-conferir('divergências pelo entregueEm desde as 5h (igual ao painel)', worker.includes("consultarMaiorIgual(base, 'pedidos', 'entregueEm', new Date(desde)"));
+conferir('divergências pelo entregueEm desde as 5h (igual ao painel)', worker.includes("consultarEntre(base, 'pedidos', 'entregueEm', new Date(antes), new Date(fim)") && worker.includes('msConclusao(p) >= desde && msConclusao(p) < fim'));
 conferir('fila a devolver visível mesmo vazia + item na Central',
   admin.includes('Nada a devolver') && ind.includes('A devolver ao cliente') && balcao.includes("aDevolver: () => abrirMenuRelatorios('excecoes')"));
 conferir('dinheiro na rua com quebra sempre visível', repasse.includes('Dinheiro na rua, por parte') && repasse.includes('Por motoboy:'));
-conferir('sw.js na v296', sw.includes("delivery-pro-v296"));
+conferir('sw.js na v296', sw.includes("delivery-pro-v297"));
 
 console.log(`\n${ok} ok, ${falhas} falhas`);
 process.exit(falhas ? 1 : 0);
