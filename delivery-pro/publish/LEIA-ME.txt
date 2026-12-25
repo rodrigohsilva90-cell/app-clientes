@@ -2308,3 +2308,17 @@ v301 — 25/12/2026 (Assumir e Rota do motoboy; previa aprovada)
   na Cloudflare (9 bindings antes e depois).
   worker.js sha 2cc33ab7abf810456862088ecad9afb2e2d5dd86f39ba223e754c9c9799acc80;
   no ar = repositorio, site 200 v301.
+
+v302 — 25/12/2026 (distancia na rota e troco do caixa; previa aprovada)
+  Dois itens da v301 que nao pegaram ao vivo: distancia/tempo
+  unicos sempre visiveis no cartao da rota (pino colado diz que
+  a distancia nao e confiavel, sem sumir) e lista de troco do
+  caixa/PDV com tres fontes (entrega na mao, turno aberto,
+  cadastro), quem esta entregando sempre aparece, dono primeiro.
+  sw.js delivery-pro-v302.
+  Teste novo rota-troco-v302 19 ok; suite 30 arquivos 0 falhas.
+  GitHub c22de2bc251f08f555b4dac998c4b34c19541250 +
+  2ed38022940bf37239945ff6d3a7f1a9d4d148a0 (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 28a0bfc3e2b9a3aee58c1eec9f21e7a001a13dd633706658a024dbc41d74767e;
+  no ar = repositorio, site 200 v302.

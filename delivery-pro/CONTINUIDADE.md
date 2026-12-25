@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v301 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v301`).
+- **v302 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v302`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -97,6 +97,10 @@
     cartão, troco pelo caixa para quem está com a entrega (dono/
     equipe/frota), botão de troco próprio de dois toques e chegada
     só com pino confiável.
+  - v302: distância/tempo únicos sempre visíveis no cartão da
+    rota (pino colado avisa que não é confiável, sem sumir) e
+    lista de troco do caixa/PDV com três fontes — quem está
+    entregando sempre aparece, dono primeiro.
 
 ## Fluxo de trabalho obrigatório
 
