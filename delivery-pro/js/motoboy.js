@@ -489,7 +489,8 @@ async function iniciarTelemetriaGPS(motoboyUid) {
           else mapaMotoboy.panTo(centro, { animate: true, duration: 1 });
         }
         atualizarVelocimetro(coords, speed);
-      } else if (marcadorMoto) marcadorMoto.moverSuavemente(coords, 1500);
+        atualizarMapa3D(coords);
+      } else if (marcadorMoto) { marcadorMoto.moverSuavemente(coords, 1500); atualizarMapa3D(coords); }
 
       if (agora - ultimoEnvioTimestamp >= intervaloMinimo) {
         ultimoEnvioTimestamp = agora;
@@ -963,6 +964,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
     box.classList.add('hidden');
     box.innerHTML = '';
     document.body.classList.remove('mb-mapa-aberto');
+    fecharMapa3D();
     mapaMotoboy = null;
     marcadorMoto = null;
     linhaRotaMoto = null;
@@ -1190,9 +1192,10 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
       if (!inicio) { mapContainer.classList.add('hidden'); return; } // sem GPS, sem pino e sem loja no mapa: nada honesto para mostrar
       mapaMotoboy = criarMapaRastreamento('mapa-motoboy', inicio, 15, podeGirar ? { rotate: true, rotateControl: false, touchRotate: false, bearing: 0 } : {});
       ligarControleGiro(mapaMotoboy);
-      ligarVelocimetro(mapaMotoboy);
+      ligarBotao3D(mapaMotoboy);
       aplicarModoNoturno();
       ligarCentralizar(mapaMotoboy);
+      ligarVelocimetro(mapaMotoboy); // por último: fica embaixo, grande e visível (v291)
       if (destinoCoords) L.marker([destinoCoords.lat, destinoCoords.lng]).addTo(mapaMotoboy).bindPopup(pedido.pinoAproximado ? 'Destino do Cliente (aproximado)' : 'Destino do Cliente');
       marcadorMoto = criarMarcadorMoto(mapaMotoboy, inicio);
       mapaMotoboy.on('dragstart zoomstart', () => { mapaMexidoEm = Date.now(); });
@@ -1218,7 +1221,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
   // Mapa em tela cheia: a seta e a rua ficam em cima, o endereço embaixo
   const alternarTelaCheia = (ligar) => {
     telaCheiaMapa = ligar;
-    if (!ligar) sairTelaEscura('');
+    if (!ligar) { sairTelaEscura(''); fecharMapa3D(); }
     box.classList.toggle('mb-tela-cheia', ligar);
     document.body.classList.toggle('mb-mapa-aberto', ligar);
     try {
@@ -1434,7 +1437,9 @@ function atualizarVelocimetro(coords, speedGps) {
   velUltima = { ...coords, em: Date.now() };
   if (kmh === null || !Number.isFinite(kmh)) return;
   velSuave = velSuave * 0.6 + Math.min(kmh, 160) * 0.4;
-  if (elVelocimetro) elVelocimetro.textContent = String(velSuave < 3 ? 0 : Math.round(velSuave));
+  const textoVel = String(velSuave < 3 ? 0 : Math.round(velSuave));
+  if (elVelocimetro) elVelocimetro.textContent = textoVel;
+  if (elVelocimetro3D) elVelocimetro3D.textContent = textoVel;
 }
 // Botão redondo de centralizar (volta a câmera para a moto na hora)
 function ligarCentralizar(mapa) {
@@ -1447,6 +1452,113 @@ function ligarCentralizar(mapa) {
       const aqui = ultimaLeitura || ultimaPosicao;
       if (aqui) mapa.setView(centroAdiantado(aqui, zoomNavegacao()), zoomNavegacao(), { animate: true });
     };
+    return b;
+  }});
+  new Ctrl().addTo(mapa);
+}
+
+// ===================== Mapa 3D (v291): opção inclinada estilo navegação =====================
+// O padrão continua o 2D (Leaflet). O 3D é só uma camada de visualização por cima:
+// GPS, rota, voz, tela escura e chegada continuam os mesmos por baixo.
+// MapLibre GL JS + estilo gratuito OpenFreeMap, carregados só quando o motoboy toca em 3D.
+let mapa3D = null, marcador3D = null, pino3D = null, elVelocimetro3D = null, maplibreCarregando = null;
+function carregarMapLibre() {
+  if (window.maplibregl) return Promise.resolve(true);
+  if (!maplibreCarregando) maplibreCarregando = new Promise((resolve) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+    document.head.appendChild(css);
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+    s.onload = () => resolve(Boolean(window.maplibregl));
+    s.onerror = () => { maplibreCarregando = null; resolve(false); };
+    document.head.appendChild(s);
+    setTimeout(() => resolve(Boolean(window.maplibregl)), 8000); // sem internet: avisa e segue no 2D
+  });
+  return maplibreCarregando;
+}
+function popupMapa3DFalhou() {
+  const ov = document.createElement('div'); ov.className = 'gc-overlay mb-popup-3d';
+  ov.innerHTML = `<div class="card gc-form" role="alertdialog" aria-label="Mapa 3D indisponível agora">
+    <h3>🗺️ O mapa 3D não abriu agora</h3>
+    <p>O mapa 3D precisa de internet para carregar o desenho das ruas, e agora não foi possível.</p>
+    <p><strong>O que fazer:</strong> continue no mapa 2D, que segue funcionando com a rota e a voz. Quando o sinal voltar, toque em <strong>3D</strong> de novo.</p>
+    <button type="button" class="btn-primary" data-entendi>Entendi</button>
+  </div>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+  ov.querySelector('[data-entendi]').addEventListener('click', fechar);
+}
+function pontosRota3D(aqui, destino) {
+  const caminho = linhaRotaMoto && linhaRotaMoto.caminho && linhaRotaMoto.caminho();
+  if (caminho && caminho.length > 1) return caminho.map(p => [p.lng, p.lat]);
+  return destino ? [[aqui.lng, aqui.lat], [destino.lng, destino.lat]] : [[aqui.lng, aqui.lat]];
+}
+async function abrirMapa3D() {
+  if (mapa3D) return;
+  const aqui = ultimaLeitura || ultimaPosicao;
+  const destino = pedidoEmRotaAtual && pedidoEmRotaAtual.destinoCoords;
+  if (!aqui) { showToast('Sem GPS agora. Espere o sinal pegar e toque em 3D de novo.', 4000); return; }
+  const ov = document.createElement('div');
+  ov.id = 'mb-mapa-3d'; ov.className = 'mb-mapa-3d';
+  ov.innerHTML = `<div id="mb-mapa-3d-canvas" class="mb-mapa-3d-canvas"></div>
+    <button type="button" class="mb-btn-3d mb-btn-voltar-2d" id="mb-btn-voltar-2d" aria-label="Voltar ao mapa 2D">2D</button>
+    <div class="mb-velocimetro mb-velocimetro-3d"><strong>${velSuave < 3 ? 0 : Math.round(velSuave)}</strong><small>km/h</small></div>
+    <div class="mb-3d-carregando">Abrindo o mapa 3D...</div>`;
+  document.body.appendChild(ov);
+  elVelocimetro3D = ov.querySelector('.mb-velocimetro-3d strong');
+  ov.querySelector('#mb-btn-voltar-2d').addEventListener('click', fecharMapa3D);
+  const ok = await carregarMapLibre();
+  if (!ok || !document.getElementById('mb-mapa-3d')) { fecharMapa3D(); if (!ok) popupMapa3DFalhou(); return; }
+  try {
+    mapa3D = new window.maplibregl.Map({
+      container: 'mb-mapa-3d-canvas',
+      style: 'https://tiles.openfreemap.org/styles/liberty',
+      center: [aqui.lng, aqui.lat], zoom: 17, pitch: 55, bearing: rumoAtual || 0,
+      attributionControl: { compact: true }
+    });
+  } catch (_) { fecharMapa3D(); popupMapa3DFalhou(); return; }
+  mapa3D.on('error', () => { /* tile falhou: o 3D segue com o que já carregou; o 2D continua por baixo */ });
+  mapa3D.on('load', () => {
+    const carregando = ov.querySelector('.mb-3d-carregando'); if (carregando) carregando.remove();
+    mapa3D.addSource('rota-3d', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: pontosRota3D(aqui, destino) } } });
+    mapa3D.addLayer({ id: 'rota-3d-contorno', type: 'line', source: 'rota-3d', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 13, 'line-opacity': 0.9 } });
+    mapa3D.addLayer({ id: 'rota-3d-linha', type: 'line', source: 'rota-3d', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563eb', 'line-width': 8 } });
+    const seta = document.createElement('div'); seta.className = 'mb3d-seta'; seta.textContent = '▲';
+    marcador3D = new window.maplibregl.Marker({ element: seta, rotationAlignment: 'map' }).setLngLat([aqui.lng, aqui.lat]).addTo(mapa3D);
+    if (destino) {
+      const pino = document.createElement('div'); pino.className = 'mb3d-pino'; pino.textContent = '📍';
+      pino3D = new window.maplibregl.Marker({ element: pino, anchor: 'bottom' }).setLngLat([destino.lng, destino.lat]).addTo(mapa3D);
+    }
+    atualizarMapa3D(ultimaLeitura || ultimaPosicao || aqui);
+  });
+}
+function atualizarMapa3D(coords) {
+  if (!mapa3D || !coords) return;
+  try {
+    if (marcador3D) marcador3D.setLngLat([coords.lng, coords.lat]);
+    const destino = pedidoEmRotaAtual && pedidoEmRotaAtual.destinoCoords;
+    if (pino3D && destino) pino3D.setLngLat([destino.lng, destino.lat]);
+    const fonte = mapa3D.getSource && mapa3D.getSource('rota-3d');
+    if (fonte) fonte.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: pontosRota3D(coords, destino) } });
+    if (!telaEscura) mapa3D.easeTo({ center: [coords.lng, coords.lat], bearing: rumoAtual === null ? mapa3D.getBearing() : rumoAtual, pitch: 55, zoom: 17, padding: { top: 0, bottom: 190, left: 0, right: 0 }, duration: 900 });
+  } catch (_) {}
+}
+function fecharMapa3D() {
+  if (mapa3D) { try { mapa3D.remove(); } catch (_) {} mapa3D = null; }
+  marcador3D = null; pino3D = null; elVelocimetro3D = null;
+  document.getElementById('mb-mapa-3d')?.remove();
+}
+// Botão grande 3D no canto do mapa 2D (para luva); no 3D, o botão 2D volta
+function ligarBotao3D(mapa) {
+  const Ctrl = L.Control.extend({ options: { position: 'topright' }, onAdd() {
+    const b = L.DomUtil.create('button', 'mb-btn-3d');
+    b.type = 'button'; b.textContent = '3D'; b.title = 'Abrir o mapa inclinado em 3D';
+    b.setAttribute('aria-label', 'Abrir o mapa em 3D');
+    L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => abrirMapa3D();
     return b;
   }});
   new Ctrl().addTo(mapa);
@@ -2044,6 +2156,7 @@ function escolherMotivo({ titulo, texto, opcoes }) {
 
 // 4. Validação de Cerca de 100m + Justificativa Auditável + Fila Offline
 async function tentarFinalizarEntrega(pedido, tipoAcao) {
+  fecharMapa3D(); // concluiu/reportou: fecha a camada 3D e volta à tela principal
   let justificativa = '';
 
   if (pedido.destinoCoords && ultimaPosicao) {

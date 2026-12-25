@@ -5233,10 +5233,10 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 /* Mapa do motoboy estilo navegação (v282): seta grande, velocímetro, centralizar, zoom p/ luva */
 #mapa-motoboy .moto-icone { width: 48px; height: 48px; border: 3px solid #1d4ed8; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 #mapa-motoboy.mb-girando .moto-icone::after { border-left-width: 13px; border-right-width: 13px; border-bottom-width: 26px; }
-.mb-velocimetro { background: #fff; color: #111; border-radius: 50%; width: 64px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(0,0,0,.35); border: 2px solid rgba(0,0,0,.15); margin-bottom: 76px; }
-.mb-velocimetro strong { font-size: 24px; line-height: 1; }
-.mb-velocimetro small { font-size: 11px; color: #555; }
-.mb-btn-centralizar { background: #fff; color: #1d4ed8; border: 2px solid rgba(0,0,0,.15); border-radius: 50%; width: 52px; height: 52px; font-size: 26px; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.35); margin-bottom: 76px; }
+.mb-velocimetro { background: #fff; color: #111; border-radius: 50%; width: 84px; height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.4); border: 3px solid #1d4ed8; margin-bottom: 10px; }
+.mb-velocimetro strong { font-size: 34px; line-height: 1; }
+.mb-velocimetro small { font-size: 13px; color: #555; font-weight: 700; }
+.mb-btn-centralizar { background: #fff; color: #1d4ed8; border: 2px solid rgba(0,0,0,.15); border-radius: 50%; width: 56px; height: 56px; font-size: 28px; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.35); margin-bottom: 8px; }
 #mapa-motoboy .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
 
 /* Tela escura em rota longa (v283) */
@@ -5266,3 +5266,15 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .pt-loja { display:flex; align-items:center; gap:9px; }
 .pt-foto-dono { width:34px; height:34px; border-radius:50%; object-fit:cover; flex-shrink:0; }
 .cc-ver-mais { margin:8px 0 4px; }
+
+/* v291: velocímetro grande e levantado + mapa 3D opcional */
+.mb-tela-cheia #mapa-motoboy .leaflet-bottom { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+.mb-btn-3d { background: #1d4ed8; color: #fff; border: 2px solid #fff; border-radius: 14px; width: 60px; height: 60px; font-size: 22px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.mb-mapa-3d { position: fixed; inset: 0; z-index: 1250; background: #dbeafe; }
+.mb-mapa-3d-canvas { position: absolute; inset: 0; }
+.mb-btn-voltar-2d { position: absolute; top: calc(158px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 5; }
+.mb-velocimetro-3d { position: absolute; right: 12px; bottom: calc(100px + env(safe-area-inset-bottom, 0px)); z-index: 5; margin: 0; }
+.mb-3d-carregando { position: absolute; left: 50%; top: 45%; transform: translate(-50%,-50%); background: rgba(17,24,39,.85); color: #fff; padding: 14px 20px; border-radius: 14px; font-size: 18px; font-weight: 700; z-index: 6; }
+.mb3d-seta { width: 54px; height: 54px; border-radius: 50%; background: #fff; border: 4px solid #1d4ed8; color: #1d4ed8; font-size: 30px; line-height: 46px; text-align: center; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.mb3d-pino { font-size: 42px; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
+.gc-overlay.mb-popup-3d { z-index: 1500; }
