@@ -5,6 +5,7 @@ import { formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { apiCaixa } from './turno.js';
 import { cabecalhoCfg } from './ui.js';
+import { ehVarejo } from './frete.js';
 
 const reais = (c) => formatarCentavos(Number(c) || 0);
 const DIA = 86400000;
@@ -121,13 +122,13 @@ export function abrirIndicadores(opcoes = {}) {
       overlay.querySelectorAll('[data-atencao] [data-snap]').forEach(bt => bt.onclick = () => abrirFechamentoSelado(bt.dataset.snap));
     };
     desenharAtencao();
-    // Nenhum caixa fechado no período: explica o que fazer, sem números vazios (a atenção acima continua visível)
+    // Nenhum caixa fechado no período: explica o que fazer, sem números vazios (a atenção abaixo continua visível)
     if (!turnos) {
       $('[data-resumo]').innerHTML = `
         <div class="in-vazio-grande">
           <span>📭</span>
           <strong>Nenhum caixa fechado ${esc(quandoTxt)}</strong>
-          <p>Os números de vendas aparecem aqui sozinhos quando um caixa é fechado. ${(d.alertas || []).length ? 'O que precisa da sua atenção está logo acima.' : ''}</p>
+          <p>Os números de vendas aparecem aqui sozinhos quando um caixa é fechado. ${(d.alertas || []).length ? 'O que precisa da sua atenção está logo abaixo.' : ''}</p>
           <ol><li>No fim do turno, toque em <b>💰 Caixa</b>.</li><li>Escolha <b>Fechar o caixa agora</b> e conte o dinheiro.</li><li>Pronto: as vendas, o tempo de entrega e os mais vendidos aparecem aqui.</li></ol>
         </div>`;
       return;
@@ -347,7 +348,7 @@ export function abrirCentralCaixa(opcoes = {}) {
       ...(opcoes.caixaAberto && opcoes.despesa ? [{ icone: '💸', nome: esc('Despesa, sangria ou suprimento'), dica: 'Lançar uma saída ou entrada de dinheiro', abrir: opcoes.despesa }] : []),
       ...(opcoes.caixaAberto && opcoes.troco ? [{ icone: '💵', nome: esc('Troco ao motoboy'), dica: 'Dinheiro da gaveta que o motoboy leva para o troco', abrir: opcoes.troco }] : []),
       ...(opcoes.acertos ? [{ icone: '🛵', nome: pro('Acerto dos motoboys'), dica: 'Receber o dinheiro e o troco que estão com o motoboy', abrir: opcoes.acertos }] : []),
-      ...(opcoes.equipe ? [{ icone: '💰', nome: pro('Equipe: a pagar'), dica: '10% dos garçons e ganho dos motoboys guardados até o dia de pagar', abrir: opcoes.equipe }] : [])
+      ...(opcoes.equipe ? [{ icone: '💰', nome: pro('Equipe: a pagar'), dica: ehVarejo(AppState.lojaDados) ? 'Ganho dos motoboys e valores da equipe guardados até o dia de pagar' : '10% dos garçons e ganho dos motoboys guardados até o dia de pagar', abrir: opcoes.equipe }] : [])
     ] },
     { titulo: 'Acompanhar', cor: 'azul', itens: [
       { icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora, com o botão para fechar', abrir: () => opcoes.painelCaixas('aovivo') },

@@ -2933,6 +2933,36 @@ const DIAS_EXTRATO = 45;
 // O turno da noite que passa da meia-noite é um turno só: uma diária e uma meta (antes contava 2 diárias e dividia a meta).
 const VIRADA_DIA_TRABALHO_MS = 5 * 60 * 60 * 1000;
 const diaTrabalho = (loja, ms) => diaDaLoja(loja, new Date((Number(ms) || 0) - VIRADA_DIA_TRABALHO_MS));
+// Resumo de HOJE da loja inteira (v294): TODAS as entregas concluídas do dia de trabalho, de qualquer
+// entregador — motoboy da loja, equipe ou entregador do app/frota (que não tem cartão de acerto).
+// Antes o topo dos Acertos somava só os motoboys cadastrados: na fofurinhas, 3 das 4 entregas do dia
+// eram do entregador do app e o topo dizia "1 entrega · R$ 324,80", contra o painel (4 · R$ 519,50).
+// Baixa pelo app, pelo balcão ou manual contam igual: o critério é status concluído + dia da entrega.
+function resumoEntregasHoje(pedidos, loja, hojeTrab, uidsAcerto = new Set()) {
+  const rep = (loja && loja.repasse) || {};
+  const quando = (p) => Date.parse(p.entregueEm || p.canceladoEm || p.criadoEm) || 0;
+  const ganhoDe = (p) => p.repasseMotoboyCentavos != null && !(!rep.tipo && Number(p.repasseMotoboyCentavos) === 0)
+    ? Number(p.repasseMotoboyCentavos) || 0 : calcularRepasse(rep, p, loja);
+  const doDia = (Array.isArray(pedidos) ? pedidos : []).filter(p => p && p.status === 'concluido' && p.motoboyId && diaTrabalho(loja, quando(p)) === hojeTrab);
+  const soma = (lista) => ({
+    entregas: lista.length,
+    vendidoCentavos: lista.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0),
+    ganhoCentavos: lista.reduce((a, p) => a + ganhoDe(p), 0)
+  });
+  const fora = doDia.filter(p => !uidsAcerto.has(p.motoboyId));
+  const porUid = new Map();
+  for (const p of fora) {
+    const x = porUid.get(p.motoboyId) || { uid: p.motoboyId, nome: String(p.motoboyNome || '').trim() || 'Entregador (app)', pedidos: [] };
+    x.pedidos.push(p); porUid.set(p.motoboyId, x);
+  }
+  return {
+    ...soma(doDia),
+    foraDoAcerto: {
+      ...soma(fora),
+      porEntregador: [...porUid.values()].map(x => ({ uid: x.uid, nome: x.nome, ...soma(x.pedidos) }))
+    }
+  };
+}
 // 📅 Presença do motoboy: o dia em que ele veio trabalhar conta a diária mesmo sem nenhuma entrega
 // (regra do dono, 19/12/2026: "diária apenas no dia que ele veio trabalhar"). Vale igual para quem acerta todo dia
 // e para quem acerta a cada 15 dias. Marcada quando o caixa dá troco, quando ele encerra o turno no app,
@@ -4205,7 +4235,18 @@ async function acertosMotoboy(request, env) {
         acertadoHoje: { acertos: meus.length, entregas: meus.reduce((x, a) => x + (Number(a.entregas) || 0), 0), receberCentavos: meus.reduce((x, a) => x + (Number(a.receberCentavos) || 0), 0), vendidoCentavos: meus.reduce((x, a) => x + (Number(a.vendidoCentavos) || 0), 0) } };
     }));
     const caixasAbertos = await caixasAbertosLista(fs, lojaId).catch(() => []);
-    return jsonResponse({ entregadores: lista, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(turnoPdv || caixasAbertos.length || await caixaAberto(fs, lojaId)), caixasAbertos,
+    // Totais de hoje da loja inteira (v294): inclui entregador do app/frota, que não tem cartão de acerto.
+    // Busca pelas entregas recentes (entregueEm em carimbo ou texto ISO — os dois caminhos de baixa) e
+    // filtra pelo dia de trabalho; diária/bônus de hoje dos motoboys da loja entram no ganho.
+    const pedidosRecentes = await fs.consultarMaiorIgual(`lojas/${lojaId}`, 'pedidos', 'entregueEm', new Date(Date.now() - 36 * 60 * 60 * 1000), 2000).catch(() => []);
+    const resumoHoje = resumoEntregasHoje(pedidosRecentes, loja, diaTrabalho(loja, Date.now()), new Set(lista.map(e => e.uid)));
+    const totaisHoje = {
+      entregas: resumoHoje.entregas,
+      vendidoCentavos: resumoHoje.vendidoCentavos,
+      ganhoCentavos: resumoHoje.ganhoCentavos + lista.reduce((a, e) => a + (Number(e.diariaHojeCentavos) || 0) + (Number(e.bonusHojeCentavos) || 0), 0),
+      foraDoAcerto: resumoHoje.foraDoAcerto
+    };
+    return jsonResponse({ entregadores: lista, totaisHoje, repasse: (loja && loja.repasse) || null, caixaAberto: Boolean(turnoPdv || caixasAbertos.length || await caixaAberto(fs, lojaId)), caixasAbertos,
       pinProprio: Boolean(pinProprioNoAcerto(caixasAbertos, quem, papel, gerente, corpo.turnoId)) });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);

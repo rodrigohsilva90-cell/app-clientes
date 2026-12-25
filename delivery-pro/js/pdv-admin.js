@@ -329,6 +329,10 @@ export function fechamentoGeral(box) {
       const totalOnline = online.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0);
       // Bloco C: motoboys
       const motos = mot && Array.isArray(mot.entregadores) ? mot.entregadores : null;
+      // Entregador do app/frota (v294): entregou hoje mas não tem acerto na loja — entra no bloco C
+      // com as entregas de hoje, senão o relatório conta menos entregas que o painel.
+      const motosFora = mot && mot.totaisHoje && mot.totaisHoje.foraDoAcerto && Array.isArray(mot.totaisHoje.foraDoAcerto.porEntregador)
+        ? mot.totaisHoje.foraDoAcerto.porEntregador : [];
       // Consolidado do dia: soma faturamento, canais, saídas e o que foi retirado das gavetas.
       // O fundo de troco NÃO entra (ele passa de um turno para o outro no mesmo caixa).
       const consumo = pedidos.reduce((a, p) => a + partesDoPagamento(p).filter(x => x.forma === 'consumo').reduce((b, x) => b + x.valorCentavos, 0), 0);
@@ -357,14 +361,15 @@ export function fechamentoGeral(box) {
         <div class="pa-numeros">${[...apps.entries()].map(([n, x]) => `<div><small>${esc(n)} · ${x.qtd} pedido(s)</small><strong>${reais(x.valor)}</strong></div>`).join('')}</div>` : ''}
         <h4 class="gc-subtitulo">C) Motoboys</h4>
         ${motos === null ? `<p class="gc-dica">${ehHoje ? 'Não foi possível carregar os motoboys agora.' : 'Os motoboys aparecem só no dia de hoje. Para dias antigos, veja 💰 Motoboys → Histórico.'}</p>`
-          : motos.length ? `<div class="pa-tabela"><table><thead><tr><th>Motoboy</th><th>Entregas</th><th>Já pago hoje</th><th>A pagar</th></tr></thead>
-            <tbody>${motos.map(e => `<tr><td>${esc(e.nome)}${e.disputas ? ' ⚠️' : ''}</td><td>${Number(e.entregasHoje) || 0}</td><td>${reais((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0)}</td><td><strong>${reais(e.receberCentavos)}</strong></td></tr>`).join('')}</tbody></table></div>`
+          : motos.length || motosFora.length ? `<div class="pa-tabela"><table><thead><tr><th>Motoboy</th><th>Entregas hoje</th><th>Já pago hoje</th><th>A pagar</th></tr></thead>
+            <tbody>${motos.map(e => `<tr><td>${esc(e.nome)}${e.disputas ? ' ⚠️' : ''}</td><td>${Number(e.entregasHoje) || 0}</td><td>${reais((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0)}</td><td><strong>${reais(e.receberCentavos)}</strong></td></tr>`).join('')}${motosFora.map(e => `<tr><td>${esc(e.nome)} <small>(app, fora do acerto)</small></td><td>${Number(e.entregas) || 0}</td><td>—</td><td>—</td></tr>`).join('')}</tbody></table></div>`
           : '<p class="gc-dica">Nenhum motoboy cadastrado.</p>'}`;
       linhasCsv = [['Bloco', 'Caixa / Motoboy', 'Operador', 'Dinheiro', 'Pix', 'Débito', 'Cartão', 'Sangria/despesa', 'Motoboys (saiu da gaveta)', 'Quebra/sobra', 'Entregas', 'Já pago', 'A pagar', 'Online', 'Retirado da gaveta', 'Situação', 'ID do fechamento']]
         .concat([['Consolidado', 'Dia', '', '', '', '', '', num(saidasDia), '', '', '', '', '', num(totalOnline), num(retiradasDia), `Faturamento ${num(faturamentoDia)}`, '']])
         .concat(linhasA.map(l => ['A Caixas', `${l.caixa} ${l.turno}`, l.operador, num(l.dinheiro), num(l.pix), num(l.debito), num(l.credito + l.cartao), num(l.sangrias), num(l.motoboy), l.diferenca === null ? 'aberto' : num(l.diferenca), '', '', '', '', l.retirada === null ? '' : num(l.retirada), l.status !== 'fechado' ? 'Aberto' : (l.diferenca ? 'Diferença' : 'Bateu') + (l.revisado ? ' (Revisado v2)' : ''), l.snapshotId]))
         .concat([['B Online', 'Pago no app', '', '', '', '', '', '', '', '', String(online.length), '', '', num(totalOnline), '', '', '']])
-        .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(Number(e.entregasHoje) || 0), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '', '', '', '']));
+        .concat((motos || []).map(e => ['C Motoboys', e.nome, '', '', '', '', '', '', '', '', String(Number(e.entregasHoje) || 0), num((e.acertadoHoje && e.acertadoHoje.receberCentavos) || 0), num(e.receberCentavos), '', '', '', '']))
+        .concat(motosFora.map(e => ['C Motoboys', `${e.nome} (app, fora do acerto)`, '', '', '', '', '', '', '', '', String(Number(e.entregas) || 0), '', '', '', '', '', '']));
       box.querySelector('[data-csv]').disabled = false;
       const dono = AppState.papelLoja === 'dono';
       alvo.querySelectorAll('[data-reabrir]').forEach(b => b.onclick = async () => { if (await reabrirFechamento(b.dataset.reabrir, { dono })) carregar(); else carregar(); });
