@@ -438,7 +438,8 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
   async function garantirRota(pos, destino) {
     if (buscando) return buscando;
     const proj = pontos ? projetarNoCaminho(pontos, pos) : null;
-    leiturasFora = proj && proj.distancia > 40 ? leiturasFora + 1 : 0;
+    const desvioEfetivo = proj ? Math.max(0, proj.distancia - Math.min(Number(pos.accuracy) || 0, 40)) : 0; // GPS fraco: pulo de leitura não é sair da rota
+    leiturasFora = proj && desvioEfetivo > 40 ? leiturasFora + 1 : 0;
     const destinoMudou = !destinoUsado || destinoUsado.lat !== destino.lat || destinoUsado.lng !== destino.lng;
     const pertoDoCliente = calcularDistanciaMetros(pos.lat, pos.lng, destino.lat, destino.lng) <= 70;
     // Sem rota de verdade (só a reta), tenta de novo em 10 s — antes esperava 90 s e a reta ficava grudada.
@@ -479,7 +480,7 @@ export function criarLinhaRota(map, { cor = '#2563eb' } = {}) {
     // (o caminho de moto pode dar a volta no quarteirão por causa de mão única ou do pino perto de outra rua)
     const ateDestino = destinoUsado ? calcularDistanciaMetros(pos.lat, pos.lng, destinoUsado.lat, destinoUsado.lng) : Infinity;
     const rotaNova = recalculou; recalculou = false;
-    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: proj.distancia > 60, desvio: proj.distancia, ateDestino, precisao: Number(pos.accuracy) || 0, recalculou: rotaNova, semRota });
+    aoInstrucao({ passo: prox, metros: Math.max(0, prox.d - aqui), depois: futuras[1] || null, faltaTotal: Math.max(0, total - aqui), foraDaRota: Math.max(0, proj.distancia - Math.min(Number(pos.accuracy) || 0, 40)) > 60, desvio: Math.max(0, proj.distancia - Math.min(Number(pos.accuracy) || 0, 40)), ateDestino, precisao: Number(pos.accuracy) || 0, recalculou: rotaNova, semRota });
   }
 
   function desenhar(proj) {

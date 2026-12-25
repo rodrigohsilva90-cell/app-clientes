@@ -1532,8 +1532,9 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
   const porta = esc([ep.rua, ep.numero].filter(Boolean).join(', ') || p.enderecoTexto || '');
   const referencia = ep.compl ? ` · 🏠 ${esc(ep.compl)}` : '';
   // 1) Já está no cliente (pela distância real até o pino, não pelo caminho de moto)
-  const raioChegada = Math.max(45, Math.min(80, precisao));
-  if (ateDestino <= raioChegada) {
+  const gpsFraco = precisao > 50; // leitura pulada não declara chegada
+  const raioChegada = Math.max(45, Math.min(50, precisao));
+  if (!gpsFraco && ateDestino <= raioChegada) {
     box.classList.remove('mb-nav-esperando', 'mb-nav-perto');
     box.classList.add('mb-nav-chegou');
     box.innerHTML = `

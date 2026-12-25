@@ -1272,12 +1272,12 @@ async function localizarEndereco(c, perto) {
   if (!c.rua) return null;
   const caixa = perto ? `&viewbox=${perto.lng - 0.35},${perto.lat + 0.35},${perto.lng + 0.35},${perto.lat - 0.35}` : '';
   const tentativas = [];
-  const params = new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'br', 'accept-language': 'pt-BR', street: `${c.numero ? c.numero + ' ' : ''}${c.rua}` });
+  const params = new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'br', addressdetails: '1', 'accept-language': 'pt-BR', street: `${c.numero ? c.numero + ' ' : ''}${c.rua}` });
   if (c.cidade) params.set('city', c.cidade);
   if (c.uf) params.set('state', c.uf);
   if (soDigitos(c.cep).length === 8) params.set('postalcode', soDigitos(c.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2'));
   tentativas.push(params.toString() + caixa);
-  tentativas.push(new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'br', 'accept-language': 'pt-BR', q: [c.rua + (c.numero ? ', ' + c.numero : ''), c.bairro, c.cidade, c.uf].filter(Boolean).join(', ') }).toString() + caixa);
+  tentativas.push(new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'br', addressdetails: '1', 'accept-language': 'pt-BR', q: [c.rua + (c.numero ? ', ' + c.numero : ''), c.bairro, c.cidade, c.uf].filter(Boolean).join(', ') }).toString() + caixa);
   const chaveCache = tentativas[0];
   if (cacheEndereco.has(chaveCache)) return cacheEndereco.get(chaveCache);
   let achou = null;
@@ -1286,7 +1286,15 @@ async function localizarEndereco(c, perto) {
       const r = await fetch(`https://nominatim.openstreetmap.org/search?${t}`);
       if (!r.ok) break; // bloqueado ou fora do ar (429/5xx): vai direto para o 2º serviço
       const lista = await r.json();
-      if (Array.isArray(lista) && lista[0]) { achou = { lat: Number(lista[0].lat), lng: Number(lista[0].lon), exato: ['house', 'building', 'place'].includes(lista[0].addresstype) }; break; }
+      if (Array.isArray(lista) && lista[0]) {
+        const ad = lista[0].address || {};
+        const ruaAchada = ad.road || ad.pedestrian || ad.residential || '';
+        const limparRua = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^(rua|r\.|avenida|av\.?|travessa|tv\.?|alameda|al\.?|estrada|rodovia|praca)\s+/, '').trim();
+        const digitada = limparRua(c.rua), achadaLimpa = limparRua(ruaAchada);
+        const suspeito = Boolean(ruaAchada && digitada && !achadaLimpa.includes(digitada) && !digitada.includes(achadaLimpa));
+        achou = { lat: Number(lista[0].lat), lng: Number(lista[0].lon), exato: !suspeito && ['house', 'building', 'place'].includes(lista[0].addresstype), suspeito, ruaAchada };
+        break;
+      }
     } catch (_) { break; }
   }
   if (!achou) achou = await localizarPhoton(c, perto);
@@ -1861,7 +1869,7 @@ function abrirModalCheckout() {
     pontoDoTexto = { lat: p.lat, lng: p.lng, texto: [c.rua, c.numero].filter(Boolean).join(', ') };
     marcar(p);
     if (mapa) mapa.setView([p.lat, p.lng], p.exato ? 18 : 17);
-    statusMapa(p.exato ? '✅ Achamos! Confira se o pino está na sua porta.' : '📍 Achamos a rua. <strong>Arraste o mapa</strong> até o pino ficar na sua casa.');
+    statusMapa(p.suspeito ? `⚠ O pino caiu na <strong>${esc(p.ruaAchada)}</strong>, não na ${esc(c.rua)}. <strong>Arraste o mapa</strong> até o pino ficar na sua casa.` : p.exato ? '✅ Achamos! Confira se o pino está na sua porta.' : '📍 Achamos a rua. <strong>Arraste o mapa</strong> até o pino ficar na sua casa.');
   }
   // Procura só quando a pessoa para de digitar (2 s) ou sai do campo — nunca a cada letra
   const agendarBusca = () => { clearTimeout(timerBusca); timerBusca = setTimeout(localizarNoMapa, 2000); };

@@ -3096,7 +3096,7 @@ async function extratoTurno(fs, lojaId, uid, loja, { periodo = 'semana', incluir
 const RESERVA_VALIDA_MS = 90 * 60 * 1000;
 // 📍 Motoboy corrige o pino: marca onde ele está (achou a casa) e a correção fica guardada
 // para o endereço (hash rua+número, igual chaveEndereco) — o próximo pedido já nasce certo.
-// Travas: só o motoboy da entrega, só a até 500 m do pino original, registro de quem/quando.
+// Travas: só o motoboy da entrega, só a até 1,5 km do pino original, registro de quem/quando.
 async function corrigirPinoMotoboy(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -3120,7 +3120,7 @@ async function corrigirPinoMotoboy(request, env) {
     if (p.motoboyId !== usuario.sub) throw new ErroPedido('Só o motoboy desta entrega pode corrigir o pino.', 403);
     if (!coordsValidas(p.destinoCoords)) throw new ErroPedido('Este pedido não tem pino para corrigir.', 409);
     const metros = Math.round(distanciaRetaKm(p.destinoCoords, novo) * 1000);
-    if (metros > 500) throw new ErroPedido(`Você está a ${metros} m do pino. A correção só vale perto do endereço (até 500 m).`, 409);
+    if (metros > 1500) throw new ErroPedido(`Você está a ${metros} m do pino. A correção só vale perto do endereço (até 1,5 km).`, 409);
     const chave = await chaveEndereco(p.enderecoPartes);
     if (!chave) throw new ErroPedido('Este endereço não tem rua e número para guardar a correção.', 409);
     await fs.incrementar(`lojas/${lojaId}/pinosCorrigidos/${chave}`, { correcoes: 1 },
