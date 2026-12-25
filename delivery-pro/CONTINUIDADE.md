@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v295 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v295`).
+- **v296 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v296`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -70,9 +70,13 @@
   - v295: pacote financeiro da auditoria (fechamento oficial do servidor,
     venda em andamento fora do selo, fluxo sem dobrar sobra, sangria com
     PIN, fila "a devolver" com saldo, assinatura somando o teste, saldo em
-    caixa único, mural antifraude). **Pendente do Rodrigo:** publicar
-    `delivery-pro/firestore.rules` no console do Firebase para a trava de
-    lançamento direto valer (servidor/tela já protegem sem isso).
+    caixa único, mural antifraude). As `firestore.rules` foram publicadas
+    no console do Firebase em 25/12/2026 às 19:31 — trava de lançamento
+    direto valendo.
+  - v296: dia da loja separado do turno aberto no Fluxo/Central, saldo
+    em caixa com conta aberta e mesmo número em "Como está a loja",
+    divergências com o mesmo critério nas telas, fila "a devolver" sempre
+    visível, dinheiro na rua com quebra.
 
 ## Fluxo de trabalho obrigatório
 
@@ -159,4 +163,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v295 no ar.*
+*Última atualização: 25/12/2026, com a v296 no ar.*

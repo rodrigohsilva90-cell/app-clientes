@@ -2212,3 +2212,18 @@ v295 — 25/12/2026 (pacote financeiro da auditoria; previa aprovada)
   0fcdd1fec4cc26a4ec6fd3c870aa3aee24c7665b (dois envios); publicado na
   Cloudflare (9 bindings antes e depois).
   worker.js sha aa5532c067f6babaf2019bf5cc10874ea1a8122becb9cd61c04fbda1d72f65d8; no ar = repositorio, site 200 v295.
+
+v296 — 25/12/2026 (restante da conferencia ao vivo da v295; previa aprovada)
+  Dia da loja (vira as 5h, igual ao painel) separado do turno aberto
+  inteiro no Fluxo e na Central, sem chamar turno de dia. Saldo em caixa
+  com conta aberta (cada parcela visivel) e cartao de saldo de volta em
+  "Como esta a loja" com o mesmo numero. Divergencias com o mesmo
+  criterio (entregueEm) no painel e em "Precisa da sua atencao", sem
+  corte de 5. Fila "a devolver" sempre visivel em Excecoes (mesmo vazia)
+  e item na Central. Dinheiro na rua com quebra sempre visivel.
+  sw.js delivery-pro-v296. Teste novo financeiro-v296 15 ok; suite
+  24 arquivos 0 falhas.
+  GitHub 2b44fdbf917fea77f9d75714e53129c4f61a254c +
+  a235f300f4b4e70e2b9d533df2de2f615732ac54 (dois envios); publicado na
+  Cloudflare (9 bindings antes e depois).
+  worker.js sha 3332c9664879dcd3729e38182106e556a18fb4bc23f3784a45b1423deb1b6019; no ar = repositorio, site 200 v296.
