@@ -78,6 +78,16 @@ const distLojaPino = (p) => { const l = lojaCoords(); return l && p && p.destino
 const pinoColadoNaLoja = (p) => { const d = distLojaPino(p); return d !== null && d < 100; };
 const pinoConfiavel = (p) => Boolean(p && p.destinoCoords) && !pinoColadoNaLoja(p);
 const fmtKm = (m) => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m)} m`;
+// v302: a linha de distância da rota NUNCA some. Pino não confiável diz isso em vez de apagar o número
+// (na v301 o alerta de pino colado substituía a distância e a tela ficava sem número nenhum).
+function textoDistanciaRota({ pinoColado = false, semPino = false, faltaRuas = null, faltaPino = null, minutos = null, chegou = false } = {}) {
+  if (semPino) return '📍 Sem pino no mapa: distância não confiável — siga o endereço escrito.';
+  if (pinoColado) return '⚠️ Pino colado na loja: distância não confiável — confira o endereço escrito e fale pelo chat se não achar.';
+  if (chegou && Number.isFinite(faltaPino)) return `📍 Você chegou (${Math.round(faltaPino)} m do pino).`;
+  if (Number.isFinite(faltaRuas) && faltaRuas > 0) return `📍 Faltam ${fmtKm(faltaRuas)} pelas ruas${Number.isFinite(minutos) && minutos > 0 ? ` · cerca de ${Math.round(minutos)} min` : ''}.`;
+  if (Number.isFinite(faltaPino)) return `📍 Faltam ${fmtKm(faltaPino)} até o cliente (buscando o caminho pelas ruas...).`;
+  return '📍 Calculando a distância até o cliente...';
+}
 const tempoEstimadoMin = (m) => Math.max(1, Math.round(m / 417)); // ~25 km/h de moto na cidade
 function resumoItens(p) {
   const itens = Array.isArray(p && p.itens) ? p.itens : [];
@@ -585,20 +595,20 @@ function atualizarCerca() {
   const el = document.getElementById('mb-distancia');
   const btn = document.getElementById('btn-concluir-entrega');
   const p = pedidoEmRotaAtual;
-  if (!el || !btn || !p || !p.destinoCoords || !ultimaPosicao) return;
-  const v = validarCercaEntrega(ultimaPosicao, p.destinoCoords, raioCerca(p));
-  // v301: pino colado na loja não declara chegada ao sair; confira pelo endereço escrito
-  if (pinoColadoNaLoja(p)) {
-    el.textContent = '⚠️ Pino colado na loja — confira o endereço escrito e fale pelo chat se não achar.';
-    btn.classList.remove('mb-na-cerca');
-    return;
-  }
-  // Um número só (v298/v301): distância PELAS RUAS + tempo, igual à barra do mapa, também fora do mapa cheio
+  if (!el || !p) return;
+  // v302: sem GPS ainda ou sem pino, a linha continua visível dizendo o que falta — nunca some nem fica muda
+  const v = ultimaPosicao && p.destinoCoords ? validarCercaEntrega(ultimaPosicao, p.destinoCoords, raioCerca(p)) : null;
   const pelasRuas = Number.isFinite(navFalta) && navFalta > 0;
-  const falta = pelasRuas ? navFalta : v.distanciaMetros;
-  const tempo = pelasRuas ? textoMinutos(p.id) : '';
-  el.textContent = v.permitido && !aindaNaLoja(p) ? `📍 Você chegou (${v.distanciaMetros} m do pino).` : `📍 Faltam ${fmtKm(falta)} até o cliente${pelasRuas ? ' (pelas ruas)' : ''}${tempo}.`;
-  btn.classList.toggle('mb-na-cerca', v.permitido && !aindaNaLoja(p));
+  const min = pelasRuas ? faltaSegDe(p.id) : null;
+  el.textContent = textoDistanciaRota({
+    pinoColado: pinoColadoNaLoja(p),
+    semPino: !p.destinoCoords,
+    faltaRuas: pelasRuas ? navFalta : null,
+    faltaPino: v ? v.distanciaMetros : null,
+    minutos: min === null ? null : Math.max(1, Math.round(min / 60)),
+    chegou: Boolean(v && v.permitido && !aindaNaLoja(p) && pinoConfiavel(p))
+  });
+  if (btn) btn.classList.toggle('mb-na-cerca', Boolean(v && v.permitido && !aindaNaLoja(p) && pinoConfiavel(p)));
 }
 
 function mostrarAbaMotoboy(aba) {
@@ -1116,7 +1126,7 @@ function renderizarEntregaAtiva(pedido, motoboyUid) {
         <div class="mb-nav-texto"><strong>Calculando o caminho...</strong><small>A seta mostra onde virar quando o GPS pegar.</small></div>
         <button type="button" class="mb-nav-voz" id="mb-nav-voz" aria-label="Ligar ou desligar a voz">${lerJson('motoboy_voz', true) ? '🔊' : '🔇'}</button>
       </div>` : ''}
-      <p class="mb-distancia" id="mb-distancia">${pedido.destinoCoords ? '📍 Calculando a distância até o cliente...' : ''}</p>
+      <p class="mb-distancia" id="mb-distancia">${textoDistanciaRota({ pinoColado: pinoColadoNaLoja(pedido), semPino: !pedido.destinoCoords })}</p>
       <div class="mb-atalhos">
         ${pedido.destinoCoords ? '<button type="button" class="mb-btn-mapa-cheio" id="btn-mapa-cheio">🗺️<span>Mapa cheio</span></button>' : ''}
         <a href="${wazeUrl}" target="_blank" rel="noopener" data-aviso-externo="Waze">🧭<span>Rota (Waze)</span></a>
@@ -1730,6 +1740,7 @@ function avaliarTelaEscura({ metros, faltaTotal, ateDestino, desvio = 0, recalcu
 
 function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDestino = Infinity, precisao = 0, recalculou = false, semRota = false, desvio = 0 }) {
   navMetros = metros; navFalta = faltaTotal;
+  atualizarCerca(); // v302: o cartão da rota acompanha o mesmo número do mapa cheio, na hora
   aplicarModoNoturno();
   const eta = document.getElementById('mb-cheio-eta');
   if (eta) eta.textContent = `Faltam ${fmtDist(faltaTotal)}${textoMinutos((pedidoEmRotaAtual || {}).id)} · `;

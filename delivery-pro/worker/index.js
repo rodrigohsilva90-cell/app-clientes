@@ -3984,6 +3984,44 @@ async function pagarEquipe(fs, lojaId, { pessoaId, valorCentavos, pagoComo, turn
   return { pagamento: { id: pagamentoId, ...pagamento, em: agora.toISOString() }, noCaixa };
 }
 
+// v302: lista da janela "Troco para o motoboy" (painel e PDV chamam trocoOpcoes).
+// Causa do dono sumir ao vivo mesmo após a v301: a lista dependia SÓ da consulta de pedidos
+// status='entrega' limitada a 40 sem ordem — pedido fora dessa página (ou ainda 'pronto'/'preparo'
+// na bag) e o motoboy não aparecia. Agora são três fontes que se completam: cadastro, pedidos
+// na mão (entrega/pronto/preparo) e turno de motoboy aberto — quem está entregando sempre aparece.
+function montarOpcoesTroco({ ents = [], equipe = [], turnosMb = [], pedidosAbertos = [], loja = null } = {}) {
+  const tm = new Map(turnosMb.map(t => [t.id, t]));
+  const naMao = pedidosAbertos.filter(p => p.motoboyId && ['entrega', 'pronto', 'preparo'].includes(p.status));
+  const rota = new Map();
+  naMao.forEach(p => rota.set(p.motoboyId, (rota.get(p.motoboyId) || 0) + 1));
+  const porUid = new Map();
+  const por = (uid, nome) => {
+    if (!uid) return;
+    const t = tm.get(uid) || {};
+    const atual = porUid.get(uid);
+    if (atual) { if ((!atual.nome || atual.nome === 'Entregador') && nome) atual.nome = nome; return; }
+    porUid.set(uid, { uid, nome: nome || 'Entregador', trocoCentavos: Number(t.fundoTrocoCentavos) || 0,
+      encerrado: t.status === 'aguardando_acerto', emRota: rota.get(uid) || 0, noTurno: tm.has(uid) || rota.has(uid) });
+  };
+  // 1) Quem está com entrega na mão vem primeiro na montagem (dono, equipe ou frota, com ou sem cadastro)
+  naMao.forEach(p => por(p.motoboyId, String(p.motoboyNome || '').trim() || (loja && loja.donoUid === p.motoboyId ? 'Dono (entregando)' : 'Entregador (app)')));
+  // 2) Turno de motoboy aberto (ou aguardando acerto): está trabalhando, pode precisar de troco
+  turnosMb.filter(t => t.status === 'aberto' || t.status === 'aguardando_acerto' || rota.has(t.id))
+    .forEach(t => por(t.id, String(t.nome || '').trim() || (loja && loja.donoUid === t.id ? 'Dono (entregando)' : 'Entregador (app)')));
+  // 3) Cadastrados ativos (espelho de troco só entra se estiver entregando/no turno, pelas fontes acima)
+  ents.filter(e => e.ativo !== false && !e.soEspelhoTroco).slice(0, 60).forEach(e => por(e.id, e.nome));
+  equipe.filter(m => rota.has(m.id)).forEach(m => por(m.id, m.nome));
+  if (loja && loja.donoUid && rota.has(loja.donoUid)) por(loja.donoUid, 'Dono (entregando)');
+  const entregadores = [...porUid.values()].sort((a, b) => (Number(b.emRota > 0) - Number(a.emRota > 0)) || (Number(b.noTurno) - Number(a.noTurno)) || a.nome.localeCompare(b.nome));
+  const pedidos = pedidosAbertos.filter(p => p.tipoEntrega === 'entrega')
+    .sort((a, b) => String(b.criadoEm || '').localeCompare(String(a.criadoEm || ''))).slice(0, 60).map(p => {
+      const total = Number(p.totalCentavos) || 0, nota = Number(p.trocoParaCentavos) || 0;
+      const precisa = p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && total > 0 && nota > total ? nota - total : 0;
+      return { id: p.id, numero: p.numeroPedido || null, status: p.status, motoboyId: p.motoboyId || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
+        trocoCentavos: precisa, trocoParaCentavos: precisa ? nota : 0 };
+    });
+  return { entregadores, pedidos };
+}
 const ACERTOS_LIVRES_ESSENCIAL = new Set(['historico', 'equipeLista', 'equipeFreq', 'avisoDonoPedidos', 'avisoDonoTeste', 'avisoDonoInscrever', 'avisoDonoSair', 'avisoDonoStatus',
   'fundoTroco', 'caixasAbertos', 'trocoOpcoes', 'enviarTroco',
   // Motoboy entrega o dinheiro no caixa (v262): o caixa confere e o ganho fica "A pagar". Faz parte do caixa, fica livre.
@@ -4226,7 +4264,7 @@ async function acertosMotoboy(request, env) {
       return jsonResponse({ ok: true, ...r });
     }
     const uid = String(corpo.uid || '');
-    if (corpo.acao !== 'listar' && corpo.acao !== 'trocoOpcoes' && corpo.acao !== 'caixasAbertos' && !/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Entregador inválido.');
+    if (corpo.acao !== 'listar' && corpo.acao !== 'trocoOpcoes' && corpo.acao !== 'caixasAbertos' && !/^[A-Za-z0-9_-]{6,128}$/.test(uid)) throw new ErroPedido('Entregador inválido.'); // v302: uid com hífen/underline (dono/demo) também recebe troco
     const turnoPdv = corpo.turnoId && /^[A-Za-z0-9]{6,40}$/.test(String(corpo.turnoId)) ? String(corpo.turnoId) : null;
     if (corpo.acao === 'fundoTroco') {
       const v = Math.round(Number(corpo.centavos) || 0);
@@ -4266,37 +4304,15 @@ async function acertosMotoboy(request, env) {
     // 🏧 Caixas abertos (o acerto feito pelo painel escolhe em qual entrou o dinheiro)
     if (corpo.acao === 'caixasAbertos') return jsonResponse({ caixas: await caixasAbertosLista(fs, lojaId) });
     if (corpo.acao === 'trocoOpcoes') {
-      const [ents, equipe, turnosMb, emRota, preparo, novos] = await Promise.all([
+      // v302: limites maiores + status 'pronto' + turno aberto como fonte (ver montarOpcoesTroco)
+      const [ents, equipe, turnosMb, emRota, pronto, preparo, novos] = await Promise.all([
         fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/equipe`).catch(() => []), fs.listar(`lojas/${lojaId}/turnosMotoboy`),
-        fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'entrega', 40),
-        fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'preparo', 40),
-        fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'novo', 40)
+        fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'entrega', 500),
+        fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'pronto', 200).catch(() => []),
+        fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'preparo', 200),
+        fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'novo', 100)
       ]);
-      const tm = new Map(turnosMb.map(t => [t.id, t]));
-      const rota = new Map();
-      emRota.forEach(p => { if (p.motoboyId) rota.set(p.motoboyId, (rota.get(p.motoboyId) || 0) + 1); });
-      // v301: quem está com a entrega aparece para receber troco — cadastrado, equipe, dono ou frota.
-      // Antes só entregadores cadastrados apareciam e o dono entregando ficava sem troco pelo caixa.
-      const porUid = new Map();
-      const por = (uid, nome, extra = {}) => {
-        if (!uid || porUid.has(uid)) return;
-        const t = tm.get(uid) || {};
-        porUid.set(uid, { uid, nome: nome || 'Entregador', trocoCentavos: Number(t.fundoTrocoCentavos) || 0, encerrado: t.status === 'aguardando_acerto', emRota: rota.get(uid) || 0, noTurno: tm.has(uid) || rota.has(uid), ...extra });
-      };
-      ents.filter(e => e.ativo !== false && !e.soEspelhoTroco).slice(0, 40).forEach(e => por(e.id, e.nome));
-      [...emRota, ...preparo].forEach(p => { if (p.motoboyId) por(p.motoboyId, String(p.motoboyNome || '').trim() || (loja && loja.donoUid === p.motoboyId ? 'Dono (entregando)' : 'Entregador (app)')); });
-      equipe.filter(m => rota.has(m.id)).forEach(m => por(m.id, m.nome));
-      if (loja && loja.donoUid && rota.has(loja.donoUid)) por(loja.donoUid, 'Dono (entregando)');
-      const entregadores = [...porUid.values()].sort((a, b) => (Number(b.emRota > 0) - Number(a.emRota > 0)) || (Number(b.noTurno) - Number(a.noTurno)) || a.nome.localeCompare(b.nome));
-      const pedidos = [...emRota, ...preparo, ...novos].filter(p => p.tipoEntrega === 'entrega')
-        .slice(0, 60).map(p => {
-          // Troco que o pedido precisa: cliente paga em dinheiro (ainda não pago) com nota maior que o total
-          const total = Number(p.totalCentavos) || 0, nota = Number(p.trocoParaCentavos) || 0;
-          const precisa = p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado' && total > 0 && nota > total ? nota - total : 0;
-          return { id: p.id, numero: p.numeroPedido || null, status: p.status, motoboyId: p.motoboyId || null, bairro: (p.enderecoPartes && p.enderecoPartes.bairro) || '',
-            trocoCentavos: precisa, trocoParaCentavos: precisa ? nota : 0 };
-        });
-      return jsonResponse({ entregadores, pedidos });
+      return jsonResponse(montarOpcoesTroco({ ents, equipe, turnosMb, pedidosAbertos: [...emRota, ...pronto, ...preparo, ...novos], loja }));
     }
     // 💵 Enviar troco ao motoboy (separado de sangria/despesa): sai da gaveta agora e volta no acerto dele
     if (corpo.acao === 'enviarTroco') {
