@@ -5655,7 +5655,7 @@ async function pdvApi(request, env) {
       ]);
       const nomeCx = (t) => (t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja');
       const pend = [];
-      for (const t of abertos) pend.push({ tipo: 'caixaAberto', bloqueia: true, texto: `${nomeCx(t)} está aberto${t.operadorNome ? ` (${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)})` : ''}${turnoEsquecido(lojaPlano, msDe(t.abertoEm)) ? ` · ${turnoEsquecido(lojaPlano, msDe(t.abertoEm))}` : ''}. Feche o caixa antes.` });
+      for (const t of abertos) pend.push({ tipo: 'caixaAberto', bloqueia: true, texto: `${nomeCx(t)}${t.numeroTurno ? ` (turno #${String(t.numeroTurno).padStart(2, '0')})` : ''} está aberto${t.operadorNome ? ` (${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)})` : ''}${turnoEsquecido(lojaPlano, msDe(t.abertoEm)) ? ` · ${turnoEsquecido(lojaPlano, msDe(t.abertoEm))}` : ''}. Feche o caixa antes.` });
       for (const m of motoboys) {
         if (m.status === 'aguardando_acerto') pend.push({ tipo: 'motoboy', texto: `${textoLimpo(m.nome || 'Motoboy', 40)} encerrou e falta o acerto.` });
         else if (m.status === 'aberto' && (Number(m.fundoTrocoCentavos) || 0) > 0) pend.push({ tipo: 'motoboy', texto: `${textoLimpo(m.nome || 'Motoboy', 40)} ainda está com ${brlDia(m.fundoTrocoCentavos)} de troco e sem acerto.` });

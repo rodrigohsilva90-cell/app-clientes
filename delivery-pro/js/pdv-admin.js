@@ -97,7 +97,7 @@ function caixaAoVivo(box, { dono = true, pedirPinGerencial = null, meuNome: nome
     const lista = [...turnos.values()].sort((a, b) => String(a.terminalId || 'CX0').localeCompare(String(b.terminalId || 'CX0'), 'pt-BR', { numeric: true }));
     box.innerHTML = `
       <p class="gc-dica">Atualiza sozinho a cada venda. O dinheiro esperado é o fundo de troco + vendas em dinheiro − sangrias/despesas/pagamentos de motoboy + suprimentos ± dinheiro passado entre caixas.</p>
-      ${lista.length ? lista.map(t => cartaoTurno(t, pedidos.get(t.id) || [], { fechavel: t.reaberto !== true && (t.operadorId || t.abertoPor) !== (auth.currentUser && auth.currentUser.uid), fechando: fechando.has(t.id) })).join('') : '<p class="gc-dica">Nenhum caixa aberto agora.</p>'}
+      ${lista.length ? lista.map(t => cartaoTurno(t, pedidos.get(t.id) || [], { fechavel: true, fechando: fechando.has(t.id) })).join('') : '<p class="gc-dica">Nenhum caixa aberto agora.</p>'}
       ${dono ? `<h4 class="gc-subtitulo">🚨 Alertas das últimas 24 horas</h4>
       <div data-alertas>${alertas === null ? '<p class="gc-dica">Carregando...</p>' : alertas.length ? alertas.slice(0, 30).map(linhaLog).join('') : '<p class="gc-dica">Nada fora do normal.</p>'}</div>` : ''}`;
   };
@@ -149,7 +149,7 @@ function cartaoTurno(t, lista, { fechavel = false, fechando = false } = {}) {
       </div>
       <p class="gc-dica">${Object.entries(porForma).map(([f, v]) => `${esc(nomes[f] || f)} ${reais(v)}`).join(' · ') || 'Sem vendas ainda.'}</p>
       ${descontos || soma('sangria') || lista.some(p => p.estornado) ? `<p class="gc-dica">${descontos ? `Descontos ${reais(descontos)} · ` : ''}${soma('sangria') ? `Sangrias ${reais(soma('sangria'))} · ` : ''}${lista.filter(p => p.estornado).length ? `Estornos ${lista.filter(p => p.estornado).length}` : ''}</p>` : ''}
-      ${fechavel ? `<div class="pa-turno-acoes"><button type="button" class="btn-outline-sm" data-fechar-turno="${esc(t.id)}"${fechando ? ' disabled' : ''}>${fechando ? 'Fechando...' : `🔒 Fechar ${esc(t.terminalId || 'caixa')}`}</button></div>` : t.reaberto === true ? '<p class="gc-dica">Reaberto para recontar: feche em Histórico e consolidado.</p>' : ''}
+      ${t.reaberto === true ? '<p class="gc-dica">Reaberto para recontar.</p>' : ''}${fechavel ? `<div class="pa-turno-acoes"><button type="button" class="btn-outline-sm" data-fechar-turno="${esc(t.id)}"${fechando ? ' disabled' : ''}>${fechando ? 'Fechando...' : `🔒 Fechar ${esc(t.terminalId || 'caixa')}${t.numeroTurno ? ` · turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}`}</button></div>` : ''}
     </div>`;
 }
 
@@ -203,6 +203,21 @@ async function apiAcertos(corpo) {
 // ===================== 🌙 Fechar o dia (pedido do dono, 20/12/2026) =====================
 // Confere caixas abertos, acertos dos motoboys, equipe a pagar vencida e pedidos em andamento, e grava o fechamento do dia.
 // Caixa aberto sempre impede. As outras pendências só passam com o dono (logado ou PIN do dono) e o motivo.
+function popupCaixaAberto(bloqueios) {
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.innerHTML = `<div class="card gc-form" role="alertdialog" aria-label="Caixa ainda aberto">
+    <h3>🔒 O dia ainda não pode fechar</h3>
+    <p>Não é defeito do botão: o fechamento do dia só libera depois que todos os caixas fecham.</p>
+    <ul class="fd-lista">${bloqueios.map(p => `<li class="fd-bloqueia">⛔ ${esc(p.texto)}</li>`).join('')}</ul>
+    <p><strong>O que fazer:</strong> abra <strong>Caixas → Caixa ao vivo</strong> e toque em <strong>🔒 Fechar caixa</strong> em cada caixa aberto (conte a gaveta e confirme com seu PIN). Depois volte aqui e feche o dia.</p>
+    <button type="button" class="btn-primary" data-entendi>Entendi</button>
+  </div>`;
+  document.body.appendChild(ov);
+  const fecharPopup = () => ov.remove();
+  ov.querySelector('[data-entendi]').onclick = fecharPopup;
+  ov.onclick = (e) => { if (e.target === ov) fecharPopup(); };
+}
 export async function painelFecharDia(el, aoFechar = null) {
   if (!el) return;
   const dono = AppState.papelLoja === 'dono';
@@ -228,10 +243,11 @@ export async function painelFecharDia(el, aoFechar = null) {
       ${dono ? '' : '<label>PIN do dono<input type="password" inputmode="numeric" maxlength="6" data-pin autocomplete="off" /></label>'}
     </div>
     <p class="gc-dica" data-erro-dia></p>
-    <button type="button" class="btn-primary" data-fechar-dia-btn ${bloqueia ? 'disabled' : ''}>${bloqueia ? 'Feche os caixas abertos primeiro' : pend.length ? '🌙 Fechar o dia mesmo assim' : '🌙 Fechar o dia'}</button>`;
+    <button type="button" class="btn-primary" data-fechar-dia-btn>${bloqueia ? 'Feche os caixas abertos primeiro' : pend.length ? '🌙 Fechar o dia mesmo assim' : '🌙 Fechar o dia'}</button>`;
   const forcar = el.querySelector('[data-forcar]'), erro = el.querySelector('[data-erro-dia]'), btn = el.querySelector('[data-fechar-dia-btn]');
   if (pend.length && !bloqueia) forcar.hidden = false;
   btn.onclick = async () => {
+    if (bloqueia) { popupCaixaAberto(pend.filter(p => p.bloqueia)); return; }
     erro.textContent = '';
     const corpo = { acao: 'fecharDia' };
     if (pend.length) {
