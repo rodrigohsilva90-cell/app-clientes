@@ -2227,3 +2227,17 @@ v296 — 25/12/2026 (restante da conferencia ao vivo da v295; previa aprovada)
   a235f300f4b4e70e2b9d533df2de2f615732ac54 (dois envios); publicado na
   Cloudflare (9 bindings antes e depois).
   worker.js sha 3332c9664879dcd3729e38182106e556a18fb4bc23f3784a45b1423deb1b6019; no ar = repositorio, site 200 v296.
+
+v297 — 25/12/2026 (indicadores de "Como esta a loja"; previa aprovada)
+  Cartoes do topo somavam fechamentos pelo dia de abertura do caixa;
+  turno aberto dias antes vendendo hoje zerava Vendas/Ticket/Saldo/Tempo.
+  Agora vendas, pedidos, ticket, mix, tempo medio e mais vendidos vem dos
+  pedidos concluidos no periodo, mesmo criterio do painel (dia da loja
+  vira as 5h). Saldo operacional e quebra so de caixas fechados no
+  periodo, com conta aberta; sem fechamento, "-" explicado, nunca zero
+  mudo. sw.js delivery-pro-v297. Teste novo indicadores-v297 16 ok;
+  suite 25 arquivos 0 falhas.
+  GitHub 34c2037745e608b556e240b0d698a81fbb9b2bf9 +
+  e28465bcbac965d011bd194cfa61c49027760d3c (dois envios); publicado na
+  Cloudflare (9 bindings antes e depois).
+  worker.js sha 39a6fb25317074df7d89fb5ae317f62ffc6acc2219cec0c54fa7be813c4bcc82; no ar = repositorio, site 200 v297.

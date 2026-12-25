@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v296 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v296`).
+- **v297 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v297`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -77,6 +77,9 @@
     em caixa com conta aberta e mesmo número em "Como está a loja",
     divergências com o mesmo critério nas telas, fila "a devolver" sempre
     visível, dinheiro na rua com quebra.
+  - v297: indicadores de "Como está a loja" no mesmo critério do painel
+    (dia da loja vira às 5h, pedidos concluídos); saldo operacional só de
+    caixas fechados no período, com conta aberta ou "—" explicado.
 
 ## Fluxo de trabalho obrigatório
 
@@ -163,4 +166,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v296 no ar.*
+*Última atualização: 25/12/2026, com a v297 no ar.*
