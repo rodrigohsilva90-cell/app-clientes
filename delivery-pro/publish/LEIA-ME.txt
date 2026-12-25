@@ -2322,3 +2322,22 @@ v302 — 25/12/2026 (distancia na rota e troco do caixa; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 28a0bfc3e2b9a3aee58c1eec9f21e7a001a13dd633706658a024dbc41d74767e;
   no ar = repositorio, site 200 v302.
+
+v303 — 25/12/2026 (encerramento com conta aberta; previa aprovada)
+  Investigacao dos "R$ 74,80 em comprovantes" ao encerrar o turno
+  do motoboy: era pedido antigo pago na maquininha, ainda sem
+  acerto (extrato soma ate 45 dias), sem dizer qual pedido nem
+  de que dia. Parcela nomeada na fonte (dinheiro, maquininha,
+  Pix nao confirmado, online ja pago separados; online aprovado
+  e venda paga no caixa nunca viram comprovante). Encerramento
+  com conta aberta: cada parcela com pedidos e dia, nada de
+  "comprovantes" sem origem. Entradas da gaveta nomeadas em
+  linhas separadas (suprimento/sobra, acerto de motoboy, troco
+  que voltou, outro caixa) somando o total.
+  sw.js delivery-pro-v303.
+  Teste novo encerrar-v303 24 ok; suite 31 arquivos 0 falhas.
+  GitHub d9f294d81183a3fa39b051531605cfd19375d552 +
+  0086a55600ab4642a10237bdb480d8a69b28102d (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 728b422574eb385b8c06457567b020c0640c697db346d3968273d770bae81c11;
+  no ar = repositorio, site 200 v303.

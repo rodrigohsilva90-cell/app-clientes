@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v302 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v302`).
+- **v303 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v303`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -101,6 +101,11 @@
     rota (pino colado avisa que não é confiável, sem sumir) e
     lista de troco do caixa/PDV com três fontes — quem está
     entregando sempre aparece, dono primeiro.
+  - v303: encerramento do turno do motoboy com conta aberta —
+    cada parcela nomeada com pedido e dia (o "comprovantes" de
+    R$ 74,80 era pedido antigo na maquininha sem acerto); Pix/
+    cartão online já pago fora; entradas da gaveta nomeadas em
+    linhas separadas somando o total.
 
 ## Fluxo de trabalho obrigatório
 
