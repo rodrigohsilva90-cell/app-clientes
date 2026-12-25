@@ -2152,3 +2152,11 @@ v290 — 25/12/2026 (SEO: cidade e categoria no titulo das lojas; previa aprovad
   sw.js delivery-pro-v290. Testes 14 novos + anteriores verdes.
   GitHub 68a2ab4255bccd3d2b66ec3ac4377cca9b462ae1; publicado na Cloudflare.
   worker.js sha d03afd75c6935146d3fc025f2c71db869e498175e89f8530863c56ac33cfcccd; no ar = repositorio.
+
+v291 — 25/12/2026 (velocimetro grande + mapa 3D/2D do motoboy; previa aprovada)
+  Velocimetro maior e levantado (antes empilhava e era cortado); botao 3D abre
+  navegacao inclinada MapLibre/OpenFreeMap seguindo GPS/rumo, rota azul e
+  velocimetro grande; botao 2D volta; sem internet popup explicativo e fica no 2D.
+  sw.js delivery-pro-v291. Testes 18 novos + anteriores verdes (17 arquivos).
+  GitHub 2a20e189aa8280568951a318e73f4f6b6a5239e9; publicado na Cloudflare (9 bindings).
+  worker.js sha b4920f9a93c55b0fcf9d487de5f1c4db338cf51050d78c9a3c526b5d0e7b7e1c; no ar = repositorio, site 200 v291.
