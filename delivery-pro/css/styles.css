@@ -5312,3 +5312,7 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .mb-ajuda-item p{margin:6px 0 0;line-height:1.5}
 .mb-meta-janela input{font-size:22px;min-height:56px;width:100%}
 @media(max-width:420px){.mf-dinheiro-hoje,.mf-hist-grade{grid-template-columns:1fr}}
+
+/* v301: botão do troco próprio grande para luva + estado armado visível */
+.mb-troco-proprio-btn { min-height: 52px; width: 100%; font-size: 15px; margin-top: 8px; }
+.mb-troco-armado { background: #b45309; color: #fff; border-color: #b45309; }

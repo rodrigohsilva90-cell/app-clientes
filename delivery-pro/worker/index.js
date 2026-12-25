@@ -3759,8 +3759,14 @@ async function somarTrocoMotoboy(fs, lojaId, uid, montar) {
 }
 // Troco com o motoboy: o app dele lê este espelho (entregadores/{uid}) para atualizar o card "Troco levado" na hora
 async function espelharTroco(fs, lojaId, uid, centavos) {
-  try { await fs.atualizar(`lojas/${lojaId}/entregadores/${uid}`, { trocoLevadoCentavos: Math.max(0, Math.round(centavos)), trocoAtualizadoEm: new Date() }); }
-  catch (err) { console.error('espelharTroco', err && err.message); }
+  const dados = { trocoLevadoCentavos: Math.max(0, Math.round(centavos)), trocoAtualizadoEm: new Date() };
+  try { await fs.atualizar(`lojas/${lojaId}/entregadores/${uid}`, dados); }
+  catch (_) {
+    // v301: dono/equipe/frota entregando pode não ter cadastro de entregador; cria só o espelho
+    // do troco (inativo, fora das listas) para o app dele liberar a trava na hora.
+    try { await fs.criarSeNaoExiste(`lojas/${lojaId}/entregadores/${uid}`, { ...dados, nome: 'Entregador', ativo: false, soEspelhoTroco: true }); }
+    catch (err) { console.error('espelharTroco', err && err.message); }
+  }
 }
 // No acerto: as saídas de troco "em trânsito" daquele motoboy viram "devolvido" (o dinheiro voltou no acerto)
 const ISO_DATA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -4260,8 +4266,8 @@ async function acertosMotoboy(request, env) {
     // 🏧 Caixas abertos (o acerto feito pelo painel escolhe em qual entrou o dinheiro)
     if (corpo.acao === 'caixasAbertos') return jsonResponse({ caixas: await caixasAbertosLista(fs, lojaId) });
     if (corpo.acao === 'trocoOpcoes') {
-      const [ents, turnosMb, emRota, preparo, novos] = await Promise.all([
-        fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/turnosMotoboy`),
+      const [ents, equipe, turnosMb, emRota, preparo, novos] = await Promise.all([
+        fs.listar(`lojas/${lojaId}/entregadores`), fs.listar(`lojas/${lojaId}/equipe`).catch(() => []), fs.listar(`lojas/${lojaId}/turnosMotoboy`),
         fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'entrega', 40),
         fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'preparo', 40),
         fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'status', 'novo', 40)
@@ -4269,10 +4275,19 @@ async function acertosMotoboy(request, env) {
       const tm = new Map(turnosMb.map(t => [t.id, t]));
       const rota = new Map();
       emRota.forEach(p => { if (p.motoboyId) rota.set(p.motoboyId, (rota.get(p.motoboyId) || 0) + 1); });
-      const entregadores = ents.filter(e => e.ativo !== false).slice(0, 40).map(e => {
-        const t = tm.get(e.id) || {};
-        return { uid: e.id, nome: e.nome || 'Entregador', trocoCentavos: Number(t.fundoTrocoCentavos) || 0, encerrado: t.status === 'aguardando_acerto', emRota: rota.get(e.id) || 0, noTurno: tm.has(e.id) || rota.has(e.id) };
-      }).sort((a, b) => (Number(b.noTurno) - Number(a.noTurno)) || a.nome.localeCompare(b.nome));
+      // v301: quem está com a entrega aparece para receber troco — cadastrado, equipe, dono ou frota.
+      // Antes só entregadores cadastrados apareciam e o dono entregando ficava sem troco pelo caixa.
+      const porUid = new Map();
+      const por = (uid, nome, extra = {}) => {
+        if (!uid || porUid.has(uid)) return;
+        const t = tm.get(uid) || {};
+        porUid.set(uid, { uid, nome: nome || 'Entregador', trocoCentavos: Number(t.fundoTrocoCentavos) || 0, encerrado: t.status === 'aguardando_acerto', emRota: rota.get(uid) || 0, noTurno: tm.has(uid) || rota.has(uid), ...extra });
+      };
+      ents.filter(e => e.ativo !== false && !e.soEspelhoTroco).slice(0, 40).forEach(e => por(e.id, e.nome));
+      [...emRota, ...preparo].forEach(p => { if (p.motoboyId) por(p.motoboyId, String(p.motoboyNome || '').trim() || (loja && loja.donoUid === p.motoboyId ? 'Dono (entregando)' : 'Entregador (app)')); });
+      equipe.filter(m => rota.has(m.id)).forEach(m => por(m.id, m.nome));
+      if (loja && loja.donoUid && rota.has(loja.donoUid)) por(loja.donoUid, 'Dono (entregando)');
+      const entregadores = [...porUid.values()].sort((a, b) => (Number(b.emRota > 0) - Number(a.emRota > 0)) || (Number(b.noTurno) - Number(a.noTurno)) || a.nome.localeCompare(b.nome));
       const pedidos = [...emRota, ...preparo, ...novos].filter(p => p.tipoEntrega === 'entrega')
         .slice(0, 60).map(p => {
           // Troco que o pedido precisa: cliente paga em dinheiro (ainda não pago) com nota maior que o total
@@ -4289,8 +4304,16 @@ async function acertosMotoboy(request, env) {
       if (v <= 0 || v > 500000) throw new ErroPedido('Valor inválido (até R$ 5.000,00).');
       const turnoId = turnoPdv || await caixaAberto(fs, lojaId);
       if (!turnoId) throw new ErroPedido('Abra o caixa primeiro: o troco sai da gaveta.', 409);
-      const [tu, t0, ent] = await Promise.all([fs.ler(`lojas/${lojaId}/turnos/${turnoId}`), fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`), fs.ler(`lojas/${lojaId}/entregadores/${uid}`)]);
+      const [tu, t0, entCad] = await Promise.all([fs.ler(`lojas/${lojaId}/turnos/${turnoId}`), fs.ler(`lojas/${lojaId}/turnosMotoboy/${uid}`), lerEntregadorOuEquipe(fs, lojaId, uid)]);
       if (!tu || tu.status !== 'aberto') throw new ErroPedido('O turno deste caixa não está aberto.', 409);
+      // v301: dono/equipe/frota com entrega na mão também recebe troco pelo caixa
+      let ent = entCad;
+      if (!ent && loja && loja.donoUid === uid) ent = { nome: 'Dono (entregando)' };
+      if (!ent) {
+        const naMao = await fs.consultarIgual(`lojas/${lojaId}`, 'pedidos', 'motoboyId', uid, 5).catch(() => []);
+        const ativo = naMao.find(p => p.status === 'entrega' || p.status === 'preparo');
+        if (ativo) ent = { nome: String(ativo.motoboyNome || '').trim() || 'Entregador (app)' };
+      }
       if (!ent) throw new ErroPedido('Entregador não encontrado.', 404);
       const t = t0 || {};
       if (t.status === 'aguardando_acerto') throw new ErroPedido(`${ent.nome || 'Este entregador'} já encerrou o turno. Faça o acerto antes de enviar troco.`, 409);

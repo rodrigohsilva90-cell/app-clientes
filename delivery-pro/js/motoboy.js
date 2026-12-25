@@ -10,7 +10,7 @@ import { somLigado, contextoSom, botaoSom } from './som.js';
 import { aplicarCorDaTela } from './tema.js';
 import { pixLoja, abrirPixLoja } from './pix-loja.js';
 import { criarChatEntrega, mascararTelefone, primeiroNome, totalNaoLidas } from './chat-entrega.js';
-import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao, reguaDistancia, carregarDistanciasRuas, buscarTemposParadas, temposEmLinhaReta, previsaoDasParadas, faixaPrevisao } from './geo.js';
+import { validarCercaEntrega, criarMapaRastreamento, criarMarcadorMoto, calcularDistanciaMetros, criarLinhaRota, buscarRotaVarias, textoManobra, carregarGiroMapa, calcularAnguloDirecao, reguaDistancia, carregarDistanciasRuas, distanciaRuasGuardada, buscarTemposParadas, temposEmLinhaReta, previsaoDasParadas, faixaPrevisao } from './geo.js';
 import {
   collection, query, where, onSnapshot, doc, getDoc, runTransaction, updateDoc, serverTimestamp, Timestamp,
   getDocsFromServer, disableNetwork, enableNetwork
@@ -69,6 +69,23 @@ const MSG_RAPIDAS = [
   ['🏢', 'Deixei na portaria', '🏢 Deixei seu pedido na portaria, como combinado.']
 ];
 const FORMA = { dinheiro: 'Dinheiro', cartao_entrega: 'Cartão (maquininha)', cartao: 'Cartão (maquininha)', credito: 'Cartão (maquininha)', debito: 'Cartão (maquininha)', pix: 'Pix' };
+// v301: decisão completa antes de aceitar (simulação do pedido #8)
+const limiteValorAltoCentavos = () => { const n = Number(AppState.lojaDados && (AppState.lojaDados.valorAltoDinheiroCentavos ?? AppState.lojaDados.motoboyValorAltoCentavos)); return Number.isFinite(n) && n > 0 ? n : 30000; };
+const valorAltoDinheiro = (p) => Boolean(p && p.formaPagamento === 'dinheiro' && !pago(p) && Number(p.totalCentavos) > limiteValorAltoCentavos());
+const lojaCoords = () => (AppState.lojaDados && AppState.lojaDados.localizacao) || null;
+const distLojaPino = (p) => { const l = lojaCoords(); return l && p && p.destinoCoords ? calcularDistanciaMetros(l.lat, l.lng, p.destinoCoords.lat, p.destinoCoords.lng) : null; };
+// Pino a menos de 100 m da loja não é endereço de cliente: é pino colado/errado (distância "1 m" engana)
+const pinoColadoNaLoja = (p) => { const d = distLojaPino(p); return d !== null && d < 100; };
+const pinoConfiavel = (p) => Boolean(p && p.destinoCoords) && !pinoColadoNaLoja(p);
+const fmtKm = (m) => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m)} m`;
+const tempoEstimadoMin = (m) => Math.max(1, Math.round(m / 417)); // ~25 km/h de moto na cidade
+function resumoItens(p) {
+  const itens = Array.isArray(p && p.itens) ? p.itens : [];
+  const qtd = itens.reduce((a, i) => a + (Number(i.quantidade) || 1), 0);
+  const pesoG = itens.reduce((a, i) => a + (Number(i.pesoGramas) || Number(i.peso) || 0) * (Number(i.quantidade) || 1), 0);
+  const nomes = itens.slice(0, 3).map(i => `${Number(i.quantidade) || 1}x ${i.nome || 'item'}`).join(', ');
+  return { qtd, pesoG, nomes, resto: Math.max(0, itens.length - 3) };
+}
 
 // Motoboy que passou do limite do plano da loja: tela de aviso (o resto do app nem começa)
 export async function iniciarMotoboy() {
@@ -570,11 +587,18 @@ function atualizarCerca() {
   const p = pedidoEmRotaAtual;
   if (!el || !btn || !p || !p.destinoCoords || !ultimaPosicao) return;
   const v = validarCercaEntrega(ultimaPosicao, p.destinoCoords, raioCerca(p));
-  // Um número só (v298): o cartão mostra a distância PELAS RUAS, igual à barra do mapa;
-  // a linha reta só aparece quando ainda não há rota calculada.
-  const falta = Number.isFinite(navFalta) && navFalta > 0 ? navFalta : v.distanciaMetros;
-  el.textContent = v.permitido ? `📍 Você chegou (${v.distanciaMetros} m do pino).` : `📍 Faltam ${falta >= 1000 ? (falta / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(falta) + ' m'} até o cliente${Number.isFinite(navFalta) && navFalta > 0 ? ' (pelas ruas)' : ''}.`;
-  btn.classList.toggle('mb-na-cerca', v.permitido);
+  // v301: pino colado na loja não declara chegada ao sair; confira pelo endereço escrito
+  if (pinoColadoNaLoja(p)) {
+    el.textContent = '⚠️ Pino colado na loja — confira o endereço escrito e fale pelo chat se não achar.';
+    btn.classList.remove('mb-na-cerca');
+    return;
+  }
+  // Um número só (v298/v301): distância PELAS RUAS + tempo, igual à barra do mapa, também fora do mapa cheio
+  const pelasRuas = Number.isFinite(navFalta) && navFalta > 0;
+  const falta = pelasRuas ? navFalta : v.distanciaMetros;
+  const tempo = pelasRuas ? textoMinutos(p.id) : '';
+  el.textContent = v.permitido && !aindaNaLoja(p) ? `📍 Você chegou (${v.distanciaMetros} m do pino).` : `📍 Faltam ${fmtKm(falta)} até o cliente${pelasRuas ? ' (pelas ruas)' : ''}${tempo}.`;
+  btn.classList.toggle('mb-na-cerca', v.permitido && !aindaNaLoja(p));
 }
 
 function mostrarAbaMotoboy(aba) {
@@ -1718,7 +1742,7 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
   // 1) Já está no cliente (pela distância real até o pino, não pelo caminho de moto)
   const gpsFraco = precisao > 50; // leitura pulada não declara chegada
   const raioChegada = Math.max(45, Math.min(50, precisao));
-  if (!gpsFraco && ateDestino <= raioChegada) {
+  if (!gpsFraco && pinoConfiavel(p) && !aindaNaLoja(p) && ateDestino <= raioChegada) {
     box.classList.remove('mb-nav-esperando', 'mb-nav-perto');
     box.classList.add('mb-nav-chegou');
     box.innerHTML = `
@@ -1732,7 +1756,7 @@ function mostrarNavegacao({ passo, metros, depois, faltaTotal, foraDaRota, ateDe
     ligarBotaoVoz();
     const id = `chegou-${p.id || ''}`;
     if (ultimaFala.id !== id) { ultimaFala = { id, marcos: new Set(['agora']) }; falar('Você chegou ao cliente.'); try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch (_) {} }
-    if (ateDestino <= 35) chegadaAutomatica(p.id);
+    if (ateDestino <= 35 && pinoConfiavel(p)) chegadaAutomatica(p.id);
     return;
   }
   box.classList.remove('mb-nav-chegou');
@@ -1835,7 +1859,7 @@ function renderizarPlanoRota(box, motoboyUid) {
       ${falta ? `<div class="mb-troco-trava" id="mb-troco-trava">
         <strong>💵 Falta pegar ${formatarCentavos(falta)} de troco no caixa</strong>
         <small>Sem troco você chega no cliente e não consegue receber. Peça ao caixa para registrar <b>Enviar troco</b>: a rota libera sozinha.${trocoComigo() ? ` Você já está com ${formatarCentavos(trocoComigo())} da loja.` : ''}</small>
-        <button type="button" class="btn-outline-sm" data-troco-proprio>Já estou com o troco (dinheiro meu)</button>
+        <button type="button" class="btn-outline-sm mb-troco-proprio-btn" data-troco-proprio>Já estou com o troco (dinheiro meu)</button>
       </div>` : troco ? `<p class="mb-troco-ok">✅ Troco garantido${lista.some(p => p.trocoProprio && trocoDoPedido(p)) ? ' (parte com dinheiro seu)' : ''}</p>` : ''}
       ${conferir.length && !falta ? `<div class="mb-conferir" id="mb-conferir">
         <strong>✅ Antes de sair, confira na bag:</strong>
@@ -2315,6 +2339,11 @@ function renderizarFilaDisponivel(pedidos, motoboyUid, bloqueadoPorRotaAtiva) {
   }
   const naRua = minhasEntregas.length > 0;
   const loja = AppState.lojaDados.localizacao;
+  // v301: distância pelas ruas no cartão (uma chamada; quando voltar, redesenha a fila uma vez)
+  if (loja && pedidos.some(x => x.destinoCoords && !pinoColadoNaLoja(x))) {
+    const pontos = [loja, ...pedidos.filter(x => x.destinoCoords).map(x => x.destinoCoords)];
+    if (!reguaDistancia(pontos).ruas) carregarDistanciasRuas(pontos).then(ok => { if (ok && document.body.contains(lista)) renderizarFilaDisponivel(pedidos, motoboyUid, bloqueadoPorRotaAtiva); }).catch(() => {});
+  }
   const kmTxt = (m) => `${(m / 1000).toFixed(1).replace('.', ',')} km`;
   // Quanto cada pedido "custa" para ESTE motoboy: com bag, o desvio na rota dele; sem bag, a ida da loja até lá.
   // Pedido esperando há muito tempo ganha prioridade (comida não pode esfriar).
@@ -2359,11 +2388,28 @@ function renderizarFilaDisponivel(pedidos, motoboyUid, bloqueadoPorRotaAtiva) {
       : `<small class="mb-combina">🧭 Combina com sua rota: ≈ +${kmTxt(desvio)}</small>`);
     if (par) dicas.push(`<small class="mb-combina">🔗 Leve junto com o #${esc(par.y.p.numeroPedido || '')} (ficam a ${par.d < 1000 ? Math.round(par.d) + ' m' : kmTxt(par.d)} um do outro)</small>`);
     if (espera >= 20) dicas.push(`<small class="mb-cobrar">⏰ Esperando há ${Math.round(espera)} min</small>`);
+    // v301: tudo para decidir antes de aceitar
+    const colado = pinoColadoNaLoja(p);
+    const ruasM = !colado && loja && p.destinoCoords ? distanciaRuasGuardada(loja, p.destinoCoords) : null;
+    const retaM = !colado && loja && p.destinoCoords ? calcularDistanciaMetros(loja.lat, loja.lng, p.destinoCoords.lat, p.destinoCoords.lng) : null;
+    const distM = ruasM !== null ? ruasM : retaM;
+    const linhaDist = colado
+      ? '<small class="mb-cobrar" style="display:block;">⚠️ Pino colado na loja — confira o endereço. A distância do mapa não é confiável.</small>'
+      : !p.destinoCoords ? '<small class="mb-cobrar" style="display:block;">⚠️ Sem pino confiável no mapa — confira o endereço escrito.</small>'
+      : distM !== null ? `<small class="mb-combina" style="display:block;">🛵 Da loja até o cliente: ${fmtKm(distM)}${ruasM !== null ? ' pelas ruas' : ' em linha reta'} · ~${tempoEstimadoMin(distM)} min</small>` : '';
+    const trocoP = trocoDoPedido(p);
+    const linhaTroco = trocoP ? `<small class="mb-cobrar" style="display:block; font-size:14px;">💵 Você precisa levar <strong>${formatarCentavos(trocoP)} de troco</strong></small>` : '';
+    const linhaAlto = valorAltoDinheiro(p) ? `<small class="mb-cobrar" style="display:block;">💵 <strong>Valor alto em dinheiro</strong> (${formatarCentavos(p.totalCentavos)}): confirme com a loja antes de sair e prefira Pix ou maquininha quando der.</small>` : '';
+    const ri = resumoItens(p);
+    const linhaItens = ri.qtd ? `<small class="gc-dica" style="display:block;">📦 ${ri.qtd} ${ri.qtd > 1 ? 'itens' : 'item'}${ri.pesoG ? ` · ~${ri.pesoG >= 1000 ? (ri.pesoG / 1000).toFixed(1).replace('.', ',') + ' kg' : Math.round(ri.pesoG) + ' g'}` : ''}: ${esc(ri.nomes)}${ri.resto ? ` e mais ${ri.resto}` : ''}</small>` : '';
+    const seloCliente = p.clienteVip ? ' <span class="badge-vip">⭐ Cliente fiel</span>' : (p.clientePedidosAntes === 0 ? ' <span class="badge-vip">🆕 Cliente novo</span>' : '');
+    const linhaEspera = espera >= 1 ? `<small class="gc-dica" style="display:block;">⏰ Pedido esperando há ${Math.round(espera)} min</small>` : '';
     return `
     <div class="card mb-pedido-fila${p.id === melhorId ? ' destaque' : ''}${pronto ? '' : ' na-cozinha'}">
       <div style="flex:1; min-width:0;">
-        <strong>Pedido #${esc(p.numeroPedido || p.id.slice(0, 4))}</strong>
+        <strong>Pedido #${esc(p.numeroPedido || p.id.slice(0, 4))}${p.clienteNome ? ` · ${esc(String(p.clienteNome).split(/\s+/)[0])}` : ''}</strong>${seloCliente}
         <p style="font-size:13px; color:var(--text-muted);">${esc(p.enderecoPartes && p.enderecoPartes.bairro ? p.enderecoPartes.bairro + ' · ' : '')}${esc(p.enderecoTexto)}</p>
+        ${linhaDist}${linhaTroco}${linhaAlto}${linhaItens}${linhaEspera}
         <span style="font-size:13px; font-weight:600;">${formatarCentavos(p.totalCentavos)} • ${esc((p.formaPagamento || '').toUpperCase())}${pago(p) ? ' · ✅ pago' : ''}</span>
         <small class="mb-ganho">💰 Você ganha ${formatarCentavos(calcularRepasse(AppState.lojaDados.repasse, { ...p, adicionalChuva: p.adicionalChuva }, AppState.lojaDados))}${p.adicionalChuva ? ' (com 🌧 adicional)' : ''}</small>
         ${pronto ? '<small class="mb-pago" style="display:block;">📤 Liberado pelo balcão: pode pegar</small>' : '<small class="gc-dica" style="display:block;">🍳 Ainda na cozinha: o balcão libera quando estiver pronto</small>'}
@@ -2390,6 +2436,9 @@ function renderizarFilaDisponivel(pedidos, motoboyUid, bloqueadoPorRotaAtiva) {
     btn.onclick = async () => {
       const texto = btn.textContent;
       if (btn.dataset.longe && !confirm(`Este pedido fica fora do caminho das suas entregas (+${btn.dataset.longe}). Levar junto mesmo assim?`)) return;
+      const pedAceite = pedidos.find(x => x.id === btn.dataset.assumir);
+      if (pedAceite && valorAltoDinheiro(pedAceite) && !confirm(`💵 Valor alto em dinheiro: ${formatarCentavos(pedAceite.totalCentavos)} para cobrar na entrega.\nConfirme com a loja antes de sair e prefira Pix ou maquininha quando der. Pegar mesmo assim?`)) return;
+      if (pedAceite && pinoColadoNaLoja(pedAceite) && !confirm('⚠️ O pino deste pedido está colado na loja e a distância não é confiável.\nConfira o endereço escrito antes de sair. Pegar mesmo assim?')) return;
       btn.disabled = true; btn.textContent = '⏳ Reservando...';
       const ok = await assumirEntregaAtomica(btn.dataset.assumir, motoboyUid);
       if (ok) { try { navigator.vibrate && navigator.vibrate(40); } catch (_) {} }
@@ -2675,7 +2724,17 @@ async function confirmarTrocoProprio(btn, motoboyUid) {
   const pedidos = minhasEntregas.filter(p => !p.trocoProprio && trocoDoPedido(p));
   const total = pedidos.reduce((a, p) => a + trocoDoPedido(p), 0);
   if (!pedidos.length) return;
-  if (!confirm(`Confirma que está levando ${formatarCentavos(total)} de troco com o SEU dinheiro?\nA loja vai ver isso no pedido.`)) return;
+  // v301: confirmação na própria tela (o confirm() do navegador some para automação e é ruim de luva).
+  // 1º toque arma e mostra o valor; 2º toque confirma. Retorno visual imediato.
+  if (btn.dataset.armado !== '1') {
+    btn.dataset.armado = '1';
+    btn.classList.add('mb-troco-armado');
+    btn.textContent = `Toque de novo para confirmar: ${formatarCentavos(total)} com seu dinheiro`;
+    try { navigator.vibrate && navigator.vibrate(40); } catch (_) {}
+    setTimeout(() => { if (document.body.contains(btn) && btn.dataset.armado === '1') { btn.dataset.armado = ''; btn.classList.remove('mb-troco-armado'); btn.textContent = 'Já estou com o troco (dinheiro meu)'; } }, 6000);
+    return;
+  }
+  btn.dataset.armado = '';
   btn.disabled = true; btn.textContent = '⏳ Salvando...';
   try {
     await Promise.all(pedidos.map(p => updateDoc(doc(db, 'lojas', AppState.lojaId, 'pedidos', p.id), { trocoProprio: true, trocoProprioEm: serverTimestamp() })));
@@ -2684,15 +2743,24 @@ async function confirmarTrocoProprio(btn, motoboyUid) {
     assinaturaTela = ''; renderizarEntregaAtiva(pedidoEmRotaAtual, motoboyUid);
   } catch (err) {
     console.error(err);
-    btn.disabled = false; btn.textContent = 'Já estou com o troco (dinheiro meu)';
+    btn.disabled = false; btn.classList.remove('mb-troco-armado'); btn.textContent = 'Já estou com o troco (dinheiro meu)';
     showToast(navigator.onLine ? 'Não foi possível salvar. Tente de novo.' : '📵 Sem internet para confirmar o troco.', 5000);
   }
 }
 
+let ultimoFundoExtrato = null;
 async function carregarExtrato() {
   if (!auth.currentUser || !navigator.onLine) return;
-  try { extratoAtual = await chamarTurno('extrato'); desenharPlacar(); } catch (_) {}
+  try {
+    extratoAtual = await chamarTurno('extrato'); desenharPlacar();
+    // v301: caixa mandou troco para dono/frota (sem espelho em entregadores): libera a trava ao vivo
+    const fundo = Number(extratoAtual && extratoAtual.fundoTrocoCentavos) || 0;
+    if (ultimoFundoExtrato !== null && fundo !== ultimoFundoExtrato && minhasEntregas.some(aindaNaLoja)) { assinaturaTela = ''; if (auth.currentUser) processarEntregas(auth.currentUser.uid); }
+    ultimoFundoExtrato = fundo;
+  } catch (_) {}
 }
+// Esperando troco ainda na loja: confere o extrato a cada 15 s para a trava liberar sozinha
+setInterval(() => { if (minhasEntregas.some(aindaNaLoja) && faltaTroco(minhasEntregas) > 0) carregarExtrato(); }, 15000);
 
 // ⚙️ Ajustes grandes para luva (v299): valores, voz, mapa padrão e ajuda — lembrados no aparelho
 const mapaPadrao = () => { try { return localStorage.getItem('motoboy_mapa_padrao') === '3d' ? '3d' : '2d'; } catch (_) { return '2d'; } };

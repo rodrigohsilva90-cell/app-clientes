@@ -20,5 +20,5 @@ conf('velocimetro tambem no 3d', mb.includes('mb-velocimetro-3d') && mb.includes
 conf('fallback popup sem frase proibida', mb.includes('function popupMapa3DFalhou()') && !mb.includes('não é defeito do botão'));
 conf('fecha 3d ao sair do mapa cheio e concluir', mb.includes("if (!ligar) { sairTelaEscura(''); fecharMapa3D(); }") && mb.includes('fecharMapa3D(); // concluiu'));
 conf('tela escura nao move camera 3d', mb.includes('if (!telaEscura) mapa3D.easeTo'));
-conf('sw v291', sw.includes("const CACHE_NAME = 'delivery-pro-v300';"));
+conf('sw v291', sw.includes("const CACHE_NAME = 'delivery-pro-v301';"));
 console.log(`mapa-3d-velocimetro: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);
