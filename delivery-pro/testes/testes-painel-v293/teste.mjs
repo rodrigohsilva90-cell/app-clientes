@@ -7,9 +7,9 @@ const worker = ler('worker/index.js'), balcao = ler('js/balcao.js'), pdv = ler('
 let ok = 0, falhas = 0; const conf = (n, c) => { c ? ok++ : (falhas++, console.log('FALHOU:', n)); };
 // 1 números
 conf('fluxo sobra no dia do fechamento', worker.includes('fechsSobra') && worker.includes('diaDe(n(f.fechadoEmMs)) === dia'));
-conf('fluxo caixas abertos qualquer dia + em andamento', worker.includes("turnos.filter(t => t.status === 'aberto').length") && worker.includes('emAndamento'));
-conf('fluxo tela explica dia em andamento', fluxo.includes('Dia em andamento (ainda fora do fluxo acima)') && fluxo.includes('mesmo total do painel'));
-conf('central mesmo critério concluídos', balcao.includes("concluidos = doTurno ? doTurno.filter(p => p.status === 'concluido')") && ind.includes('Pedidos concluídos') && ind.includes('Em andamento (não somado)'));
+conf('fluxo caixas abertos qualquer dia + em andamento', worker.includes("turnos.filter(t => t.status === 'aberto')") && worker.includes('emAndamento'));
+conf('fluxo tela explica dia x turno (v296)', fluxo.includes('Dia da loja (vira às 5h, igual ao painel)') && fluxo.includes('Turno aberto inteiro'));
+conf('central mesmo critério concluídos', balcao.includes("concluidos = doTurno ? doTurno.filter(p => p.status === 'concluido')") && ind.includes('Vendido no turno inteiro') && ind.includes('Em andamento (não somado)'));
 conf('central desde com data', ind.includes('turno aberto'));
 conf('acertos vendido hoje servidor', worker.includes('vendidoHojeCentavos'));
 conf('acertos totais hoje de verdade', repasse.includes('e.vendidoHojeCentavos') && repasse.includes('Vendido nas entregas hoje') && !repasse.includes('e.vendidoCentavos + e.acertadoHoje'));
@@ -46,5 +46,5 @@ conf('confirmar só com pagamento', pdv.includes("querySelector('[data-confirmar
 conf('finalizar sem itens desabilitado', pdv.includes("$('[data-finalizar]').disabled = !venda.itens.length;"));
 conf('busca limpa após venda', pdv.includes('limparBuscaPdv();'));
 conf('sem frase defeito botão', ![balcao, pdv, ind].some(x => x.includes('não é defeito do botão')));
-conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v295';"));
+conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v296';"));
 console.log(`testes-painel-v293: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

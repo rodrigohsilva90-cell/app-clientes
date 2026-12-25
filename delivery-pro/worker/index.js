@@ -5266,6 +5266,19 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
   const esperado = (Number(tu && tu.fundoTrocoCentavos) || 0) + dinheiroBalcao - despesasGaveta - soma('sangria') + soma('suprimento')
     + soma('entrada_motoboy') + soma('troco_motoboy_volta') - (soma('saida_motoboy') + soma('troco_motoboy') - trocoTransito) - trocoTransito
     + soma('transferencia_entrada') - soma('transferencia_saida') - soma('pagamento_equipe');
+  // Conta aberta do saldo (v296): cada parcela visível na Central e em Como está a loja, somando o esperado.
+  // O fundo é o que ficou na gaveta na abertura (inclui a sobra do fechamento anterior que ficou lá).
+  const contaSaldo = {
+    fundoCentavos: Number(tu && tu.fundoTrocoCentavos) || 0,
+    dinheiroVendasCentavos: dinheiroBalcao,
+    entradasCentavos: soma('suprimento') + soma('entrada_motoboy') + soma('troco_motoboy_volta') + soma('transferencia_entrada'),
+    despesasCentavos: despesasGaveta,
+    sangriasCentavos: soma('sangria'),
+    trocoAcertoCentavos: soma('saida_motoboy') + soma('troco_motoboy'),
+    transferenciasSaidaCentavos: soma('transferencia_saida'),
+    equipeCentavos: soma('pagamento_equipe'),
+    saldoCentavos: esperado
+  };
   return { faturamentoCentavos: faturamento, quantidade, canais: c, esperadoCentavos: esperado, estornosCentavos: estornos,
     estornosDinheiroCentavos: estornosDinheiro, estornosDeOutroCaixaCentavos: foraCentavos, estornosDeOutroCaixaDinheiroCentavos: foraDinheiro,
     descontosCentavos: descontos, consumoInternoCentavos: consumo, taxaServicoCentavos: taxa, valeTrocaCentavos: vale,
@@ -5274,7 +5287,7 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
     topProdutos: [...produtos.values()].sort((a, b) => b.qtd - a.qtd).slice(0, 15),
     despesasCentavos: soma('despesa'), despesasContaCentavos: movs.filter(m => m && m.tipo === 'despesa' && m.origem === 'conta_pix').reduce((a, m) => a + valor(m), 0),
     sangriasCentavos: soma('sangria'), suprimentosCentavos: soma('suprimento'), pagamentosEquipeCentavos: soma('pagamento_equipe'),
-    trocoTransitoCentavos: trocoTransito, dinheiroBalcaoCentavos: dinheiroBalcao, dinheiroJaNaGavetaCentavos: jaNaGaveta,
+    trocoTransitoCentavos: trocoTransito, contaSaldo, dinheiroBalcaoCentavos: dinheiroBalcao, dinheiroJaNaGavetaCentavos: jaNaGaveta,
     dinheiroPendenteMotoboyCentavos: pedidos.filter(p => dinheiroComMotoboy(p) && !p.acertoId).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0),
     emAndamento: { pedidos: emAndamento.length, totalCentavos: emAndamento.reduce((a, x) => a + x.valorCentavos, 0), lista: emAndamento.slice(0, 50) },
     // Contagem às cegas de cartão/Pix: concluídos + em andamento já pago no balcão − o que já foi contado no turno anterior
@@ -5905,15 +5918,26 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
   };
   totais.saldo = totais.entradas - totais.saidas + totais.sobras - totais.faltas;
   const abertosLista = turnos.filter(t => t.status === 'aberto');
-  const abertos = turnos.filter(t => t.status === 'aberto').length;
-  // Dia em andamento: só o que ainda NÃO entrou nas linhas acima (concluído em caixa aberto). Venda sem caixa
-  // já é entrada própria e venda de caixa fechado já está nas Entradas: nenhuma das duas aparece de novo aqui.
+  const abertos = abertosLista.length;
+  // Dia x turno separados (v296): o DIA é o mesmo do painel (vira às 5h, concluído pela entrega) e bate com
+  // o painel; o TURNO é o caixa aberto inteiro, mesmo aberto há dias, rotulado como turno com a data.
+  // Antes o bloco "Dia em andamento" somava o turno inteiro chamando de hoje.
+  const fuso = (loja && loja.fusoHorario) || 'America/Sao_Paulo';
+  const iniDiaLoja = instanteNoFuso(fuso, dia, 300), fimDiaLoja = iniDiaLoja + 24 * 3600000;
+  const concluidosDia = pedidos.filter(x => x.status === 'concluido' && msConclusao(x) >= iniDiaLoja && msConclusao(x) < fimDiaLoja);
+  const diaLoja = { pedidos: concluidosDia.length, vendidoCentavos: concluidosDia.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0) };
   const idsAbertos = new Set(abertosLista.map(t => t.id));
-  const concluidos = pedidos.filter(x => x.status === 'concluido' && x.turnoId && idsAbertos.has(x.turnoId));
+  const concluidosTurno = pedidos.filter(x => x.status === 'concluido' && x.turnoId && idsAbertos.has(x.turnoId));
   const emRotaLista = pedidos.filter(x => STATUS_EM_ANDAMENTO.includes(x.status));
-  const emAndamento = { pedidos: concluidos.length, vendidoCentavos: concluidos.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0),
+  const turnoAberto = abertosLista.length ? {
+    caixas: abertosLista.map(t => ({ terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null, abertoEmMs: msDe(t.abertoEm) || null })),
+    pedidos: concluidosTurno.length, vendidoCentavos: concluidosTurno.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0),
+    emRota: emRotaLista.length, emRotaCentavos: emRotaLista.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0)
+  } : null;
+  // Compatibilidade: emAndamento continua sendo o turno (telas antigas), sem chamar de dia.
+  const emAndamento = { pedidos: concluidosTurno.length, vendidoCentavos: turnoAberto ? turnoAberto.vendidoCentavos : 0,
     emRota: emRotaLista.length, emRotaCentavos: emRotaLista.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0) };
-  return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, emAndamento,
+  return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, emAndamento, diaLoja, turnoAberto,
     semTurno: { pedidos: semTurno.pedidos, faturamentoCentavos: semTurno.faturamentoCentavos },
     criterioDia: 'Dia do calendário (00h às 00h). Vendas contam no dia em que o caixa abriu; sobra/falta, no dia em que fechou; despesa, no dia do lançamento; venda sem caixa, no dia em que concluiu. Fechar o dia vira às 5h.',
     soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
@@ -6997,9 +7021,13 @@ async function pdvApi(request, env) {
         fs.consultarEntre(base, 'equipePagamentos', 'em', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
         dono ? fs.consultarIgual(base, 'contas_pagar', 'pagaEm', dia, 300).catch(() => []) : Promise.resolve([]),
         fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(ini - 7 * 86400000), new Date(fim), 1500).catch(() => []),
-        fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(ini), new Date(fim), 1500).catch(() => [])
+        // Dia da loja vira às 5h (igual ao painel): concluídos das 5h deste dia às 5h do próximo
+        fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(instanteNoFuso(fuso, dia, 300)), new Date(instanteNoFuso(fuso, dia, 300) + 24 * 3600000), 1500).catch(() => [])
       ]);
-      const pedidosFluxo = [...new Map([...pedidosDia, ...pedidosConcluidos].map(x => [x.id, x])).values()];
+      // Turno aberto há muitos dias: os pedidos dele entram pelo turnoId, sem depender da data de criação
+      const pedidosTurnosAbertos = (await Promise.all(turnosAbertos.filter(t => !String(t.id).startsWith('bastao_'))
+        .map(t => fs.consultarIgual(base, 'pedidos', 'turnoId', t.id, 2000).catch(() => [])))).flat();
+      const pedidosFluxo = [...new Map([...pedidosDia, ...pedidosConcluidos, ...pedidosTurnosAbertos].map(x => [x.id, x])).values()];
       const turnos = [...new Map([...turnosDia, ...turnosAbertos].map(t => [t.id, t])).values()];
       return jsonResponse({ ...montarFluxoDia({ dia, loja, turnos, fechamentos, pagamentos, contas, pedidos: pedidosFluxo, dono }), hoje: diaDaLoja(loja), dono });
     }
@@ -7130,7 +7158,7 @@ async function pdvApi(request, env) {
       const antes = Math.min(desde, Math.max(agora - 124 * 86400000, Math.round(Number(corpo.antesMs)) || desde));
       const [lista, loja, abertos, pedidosPeriodo] = await Promise.all([fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', antes, 1500), fs.ler(base),
         fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
-        fs.consultarMaiorIgual(base, 'pedidos', 'criadoEm', new Date(desde), 1500).catch(() => [])]);
+        fs.consultarMaiorIgual(base, 'pedidos', 'entregueEm', new Date(desde), 1500).catch(() => [])]);
       const validos = fechamentosValidos(lista); // reaberto sem versão nova continua contando (v295)
       // Dia do caixa = quando ele ABRIU (igual ao relatório 💵 Dinheiro): um caixa aberto ontem e fechado hoje conta ontem.
       // Antes era pelo fechamento, e os dois relatórios davam totais diferentes para o mesmo dia.
@@ -7177,7 +7205,7 @@ async function pdvApi(request, env) {
         const srv = conferirCaixaServidor(peds, deFora, t, null);
         caixasAbertos.push({ turnoId: t.id, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null,
           operadorNome: textoLimpo(t.operadorNome || '', 40) || null, abertoEmMs: msDe(t.abertoEm) || null,
-          saldoGavetaCentavos: srv.esperadoCentavos, vendidoCentavos: srv.faturamentoCentavos, pedidos: srv.quantidade,
+          saldoGavetaCentavos: srv.esperadoCentavos, contaSaldo: srv.contaSaldo, vendidoCentavos: srv.faturamentoCentavos, pedidos: srv.quantidade,
           emAndamentoQtd: srv.emAndamento.pedidos, emAndamentoCentavos: srv.emAndamento.totalCentavos, canais: srv.canais,
           entregas: srv.entregas, retiradas: srv.retiradas, cancelados: srv.cancelados, consumoInternoCentavos: srv.consumoInternoCentavos,
           topProdutos: srv.topProdutos });
@@ -7197,7 +7225,7 @@ async function pdvApi(request, env) {
       }
       if (semTurnoPeriodo.pedidos) somarExtra(semTurnoPeriodo.canais, semTurnoPeriodo.faturamentoCentavos, semTurnoPeriodo.pedidos);
       ra.ticket = ra.pedidos ? Math.round(ra.faturamento / ra.pedidos) : 0;
-      ra.caixasAbertos = abertosNoPeriodo.length;
+      ra.caixasAbertos = caixasAbertos.length; ra.caixasAbertosNoPeriodo = abertosNoPeriodo.length;
       ra.vendasCaixaAbertoCentavos = abertosNoPeriodo.reduce((a, t) => a + n(t.vendidoCentavos), 0);
       ra.semTurnoPedidos = semTurnoPeriodo.pedidos;
       ra.semTurnoCentavos = semTurnoPeriodo.faturamentoCentavos;
@@ -7224,7 +7252,7 @@ async function pdvApi(request, env) {
       const jaAlertados = new Set(alertas.flatMap(x => x.motivos.filter(m => m.tipo === 'longe').flatMap(m => (m.itens || []).map(it => String(it.numero)))));
       const longePedidos = (pedidosPeriodo || []).filter(p => p.status === 'concluido' && p.tipoEntrega !== 'retirada' && p.justificativaBaixa && !jaAlertados.has(String(p.numeroPedido || '')));
       if (longePedidos.length) {
-        const itens = longePedidos.slice(0, 5).map(p => {
+        const itens = longePedidos.slice(0, 30).map(p => {
           const d = p.destinoCoords, b = p.coordsBaixa;
           const ok = (c) => c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng));
           return { numero: textoLimpo(p.numeroPedido || String(p.id || '').slice(0, 6), 12), motoboy: textoLimpo(p.motoboyNome || 'Motoboy', 40),
@@ -7257,8 +7285,15 @@ async function pdvApi(request, env) {
       const [peds, deFora] = await Promise.all([fs.consultarIgual(base, 'pedidos', 'turnoId', tid, 2000).catch(() => []),
         fs.consultarIgual(base, 'pedidos', 'estornoNoTurnoId', tid, 500).catch(() => [])]);
       const srv = conferirCaixaServidor(peds, deFora, tu, null);
+      // Dia da loja (vira às 5h, igual ao painel) separado do turno inteiro (v296)
+      const lojaSG = lojaPlano || {};
+      const iniDiaSG = instanteNoFuso(lojaSG.fusoHorario || 'America/Sao_Paulo', diaTrabalho(lojaSG, Date.now()), 300);
+      const concluidosDiaSG = (await fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(iniDiaSG), new Date(iniDiaSG + 24 * 3600000), 1500).catch(() => []))
+        .filter(x => x.status === 'concluido');
       return jsonResponse({ saldoCentavos: Math.max(0, srv.esperadoCentavos), saldoBrutoCentavos: srv.esperadoCentavos,
+        contaSaldo: srv.contaSaldo,
         vendidoTurnoCentavos: srv.faturamentoCentavos, pedidosConcluidos: srv.quantidade,
+        vendidoDiaCentavos: concluidosDiaSG.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0), pedidosDia: concluidosDiaSG.length,
         emAndamentoQtd: srv.emAndamento.pedidos, emAndamentoCentavos: srv.emAndamento.totalCentavos,
         abertoEmMs: msDe(tu.abertoEm) || null, terminalId: tu.terminalId || null, numeroTurno: tu.numeroTurno || null });
     }

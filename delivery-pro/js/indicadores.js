@@ -199,8 +199,12 @@ export function abrirIndicadores(opcoes = {}) {
         <p class="in-frase">${frase}</p>
       </div>`;
     if ((d.caixasAbertos || []).length) {
+      const somaConta = (k) => (d.caixasAbertos || []).reduce((x, t) => x + n(t.contaSaldo && t.contaSaldo[k]), 0);
+      const contaTxt = (d.caixasAbertos || []).some(t => t.contaSaldo)
+        ? ` Conta: fundo ${reais(somaConta('fundoCentavos'))} + dinheiro das vendas do turno ${reais(somaConta('dinheiroVendasCentavos'))}${somaConta('entradasCentavos') ? ` + entradas ${reais(somaConta('entradasCentavos'))}` : ''} − despesas ${reais(somaConta('despesasCentavos'))} − sangrias ${reais(somaConta('sangriasCentavos'))} − troco/acerto que saiu ${reais(somaConta('trocoAcertoCentavos'))}${somaConta('transferenciasSaidaCentavos') ? ` − foi para outro caixa ${reais(somaConta('transferenciasSaidaCentavos'))}` : ''}${somaConta('equipeCentavos') ? ` − equipe ${reais(somaConta('equipeCentavos'))}` : ''} = ${reais(a.saldoGavetaCentavos)}.`
+        : '';
       cards.push(card('💵', 'verde', 'SALDO EM CAIXA (GAVETA AGORA)', reais(a.saldoGavetaCentavos),
-        '', `Dinheiro esperado na gaveta agora, igual na Central do caixa: ${(d.caixasAbertos || []).map(t => `${esc(t.terminalId || 'Caixa da loja')} ${reais(t.saldoGavetaCentavos)}`).join(' · ')}.`));
+        '', `Dinheiro esperado na gaveta agora, igual na Central do caixa: ${(d.caixasAbertos || []).map(t => `${esc(t.terminalId || 'Caixa da loja')} ${reais(t.saldoGavetaCentavos)}`).join(' · ')}.${contaTxt}`));
     }
     if (dono) {
       const saldo = n(a.saldo);
@@ -354,7 +358,8 @@ export function abrirCentralCaixa(opcoes = {}) {
       ...(opcoes.caixaAberto && opcoes.despesa ? [{ icone: '💸', nome: esc('Despesa, sangria ou suprimento'), dica: 'Lançar uma saída ou entrada de dinheiro', abrir: opcoes.despesa }] : []),
       ...(opcoes.caixaAberto && opcoes.troco ? [{ icone: '💵', nome: esc('Troco ao motoboy'), dica: 'Dinheiro da gaveta que o motoboy leva para o troco', abrir: opcoes.troco }] : []),
       ...(opcoes.acertos ? [{ icone: '🛵', nome: pro('Acerto dos motoboys'), dica: 'Receber o dinheiro e o troco que estão com o motoboy', abrir: opcoes.acertos }] : []),
-      ...(opcoes.equipe ? [{ icone: '💰', nome: pro('Equipe: a pagar'), dica: ehVarejo(AppState.lojaDados) ? 'Ganho dos motoboys e valores da equipe guardados até o dia de pagar' : '10% dos garçons e ganho dos motoboys guardados até o dia de pagar', abrir: opcoes.equipe }] : [])
+      ...(opcoes.equipe ? [{ icone: '💰', nome: pro('Equipe: a pagar'), dica: ehVarejo(AppState.lojaDados) ? 'Ganho dos motoboys e valores da equipe guardados até o dia de pagar' : '10% dos garçons e ganho dos motoboys guardados até o dia de pagar', abrir: opcoes.equipe }] : []),
+      ...(opcoes.aDevolver ? [{ icone: '↩️', nome: esc('A devolver ao cliente'), dica: 'Pix/cartão cancelado, frete e diferenças: saldo até zerar, mesmo vazio fica aqui', abrir: opcoes.aDevolver }] : [])
     ] },
     { titulo: 'Acompanhar', cor: 'azul', itens: [
       { icone: '📺', nome: esc('Caixa ao vivo'), dica: 'Cada caixa aberto agora, com o botão para fechar', abrir: () => opcoes.painelCaixas('aovivo') },
@@ -372,11 +377,22 @@ export function abrirCentralCaixa(opcoes = {}) {
   const linha2 = [desde, t.terminalId ? esc(t.terminalId) : ''].filter(Boolean).join(' · ');
   let oculto = false;
   try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
+  const conta = t.contaSaldo || null;
+  const linhaConta = (rotulo, valor, sinal) => [rotulo, oculto ? 'R$ ••••' : `${sinal} ${formatarCentavos(Math.abs(valor || 0))}`];
   const numeros = opcoes.caixaAberto ? [
     ...(t.saldoGavetaCentavos != null ? [['Saldo em caixa (gaveta agora)', oculto ? 'R$ ••••' : formatarCentavos(t.saldoGavetaCentavos)]] : []),
-    ['Fundo de troco', formatarCentavos(t.fundoTrocoCentavos || 0)],
-    ...(t.vendidoCentavos != null ? [[t.vendidoSoHoje ? 'Vendido hoje neste turno (concluídos)' : `Vendido no turno inteiro (concluídos${desde ? `, ${desde.replace('turno aberto ', 'desde ')}` : ''})`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
-    ...(t.pedidos != null ? [['Pedidos concluídos', String(t.pedidos)]] : []),
+    ...(conta ? [
+      linhaConta('Fundo de troco (com a sobra que ficou)', conta.fundoCentavos, '+'),
+      linhaConta('Dinheiro das vendas do turno', conta.dinheiroVendasCentavos, '+'),
+      ...(conta.entradasCentavos ? [linhaConta('Entradas (suprimento, motoboy, outro caixa)', conta.entradasCentavos, '+')] : []),
+      linhaConta('Despesas da gaveta', conta.despesasCentavos, '−'),
+      linhaConta('Sangrias', conta.sangriasCentavos, '−'),
+      linhaConta('Troco/acerto que saiu', conta.trocoAcertoCentavos, '−'),
+      ...(conta.transferenciasSaidaCentavos ? [linhaConta('Foi para outro caixa', conta.transferenciasSaidaCentavos, '−')] : []),
+      ...(conta.equipeCentavos ? [linhaConta('Pagamento da equipe', conta.equipeCentavos, '−')] : [])
+    ] : [['Fundo de troco', formatarCentavos(t.fundoTrocoCentavos || 0)]]),
+    ...(t.vendidoDiaCentavos != null ? [[`Vendido no dia da loja (vira às 5h, igual ao painel)${t.pedidosDia != null ? ` · ${t.pedidosDia} pedido(s)` : ''}`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoDiaCentavos)]] : []),
+    ...(t.vendidoCentavos != null ? [[t.vendidoSoHoje ? 'Vendido hoje neste turno (concluídos)' : `Vendido no turno inteiro (concluídos${desde ? `, ${desde.replace('turno aberto ', 'desde ')}` : ''})${t.pedidos != null ? ` · ${t.pedidos} pedido(s)` : ''}`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
     ...(t.emAndamento ? [['Em andamento (não somado)', `${t.emAndamento} · ${oculto ? 'R$ ••••' : formatarCentavos(t.emAndamentoCentavos || 0)}`]] : [])
   ] : [];
   const overlay = document.createElement('div');

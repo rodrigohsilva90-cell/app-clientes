@@ -303,6 +303,9 @@ export async function iniciarBalcao(opcoes = {}) {
               : concluidos ? concluidos.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null,
             vendidoSoHoje: !(resumoServidor && resumoServidor.vendidoTurnoCentavos != null),
             saldoGavetaCentavos: resumoServidor && resumoServidor.saldoCentavos != null ? resumoServidor.saldoCentavos : null,
+            contaSaldo: resumoServidor ? resumoServidor.contaSaldo || null : null,
+            vendidoDiaCentavos: resumoServidor && resumoServidor.vendidoDiaCentavos != null ? resumoServidor.vendidoDiaCentavos : null,
+            pedidosDia: resumoServidor && resumoServidor.pedidosDia != null ? resumoServidor.pedidosDia : null,
             pedidos: resumoServidor && resumoServidor.pedidosConcluidos != null ? resumoServidor.pedidosConcluidos : concluidos ? concluidos.length : null,
             emAndamento: resumoServidor && resumoServidor.emAndamentoQtd != null ? resumoServidor.emAndamentoQtd : andamento ? andamento.length : null,
             emAndamentoCentavos: resumoServidor && resumoServidor.emAndamentoCentavos != null ? resumoServidor.emAndamentoCentavos : andamento ? andamento.reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) : null
@@ -314,6 +317,7 @@ export async function iniciarBalcao(opcoes = {}) {
         troco: () => document.getElementById('btn-troco-motoboy').click(),
         acertos: () => exigirPro('O acerto dos motoboys') && abrirAcertos(),
         equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar(),
+        aDevolver: () => abrirMenuRelatorios('excecoes'),
         semPro: !lojaTemPro(),
         // Histórico e auditoria abrem em 📊 Relatórios (na aba certa); o resto continua no painel dos caixas
         painelCaixas: (aba) => (aba === 'geral' ? abrirMenuRelatorios('caixas') : aba === 'auditoria' ? abrirMenuRelatorios('auditoria') : abrirPainelPdv(aba, { gerente: !ehDono, meuNome, ...(ehDono ? {} : { pedirPinGerencial: pedirPinDono }) }))

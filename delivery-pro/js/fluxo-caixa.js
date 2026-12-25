@@ -67,8 +67,10 @@ export function htmlFluxoDia(r, filtro = 'tudo') {
   const linhas = (r.linhas || []).filter(l => filtro === 'tudo' || l.tipo === filtro);
   const meios = Object.entries(t.porMeio || {}).filter(([, v]) => v.entradas || v.saidas);
   const ea = r.emAndamento || {};
+  const dl = r.diaLoja || null, ta = r.turnoAberto || null;
+  const dataHoraCx = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   const avisos = [
-    r.caixasAbertos ? `🔓 ${r.caixasAbertos === 1 ? '1 caixa ainda está aberto' : `${r.caixasAbertos} caixas ainda estão abertos`}: as vendas concluídas dele aparecem abaixo em "Dia em andamento" e entram em Entradas quando o caixa fechar (no dia em que ele abriu). Despesas e sangrias já aparecem. A sobra/falta aparece só no dia em que o caixa fechou.` : '',
+    r.caixasAbertos ? `🔓 ${r.caixasAbertos === 1 ? '1 caixa ainda está aberto' : `${r.caixasAbertos} caixas ainda estão abertos`}: abaixo, o bloco do dia (igual ao painel) e o bloco do turno aberto inteiro, separados. As vendas do turno entram em Entradas quando o caixa fechar (no dia em que ele abriu). Despesas e sangrias já aparecem. A sobra/falta aparece só no dia em que o caixa fechou.` : '',
     r.semTurno && r.semTurno.pedidos ? `⚠️ ${r.semTurno.pedidos} venda(s) sem caixa (${reais(r.semTurno.faturamentoCentavos)}) já estão nas Entradas deste dia, marcadas "Vendas sem caixa".` : '',
     r.criterioDia ? `📅 ${esc(r.criterioDia)}` : '',
     r.soDonoOcultos ? `🔒 ${r.soDonoOcultos === 1 ? '1 lançamento' : `${r.soDonoOcultos} lançamentos`} de pagamento da equipe só o dono vê.` : '',
@@ -82,9 +84,15 @@ export function htmlFluxoDia(r, filtro = 'tudo') {
       <div><small>Falta no caixa</small><b class="${t.faltas ? 'fx-neg' : ''}">${t.faltas ? '−' : ''}${reais(t.faltas)}</b></div>
       <div class="fx-saldo"><small>Saldo do dia</small><b class="${(t.saldo || 0) < 0 ? 'fx-neg' : 'fx-pos'}">${reais(t.saldo)}</b></div>
     </div>
-    ${(ea.pedidos || ea.emRota) ? `<div class="fx-andamento"><strong>🕒 Dia em andamento (ainda fora do fluxo acima)</strong>
-      <span>${ea.pedidos ? `${ea.pedidos} pedido(s) concluído(s) hoje · <b>${reais(ea.vendidoCentavos)}</b> vendidos` : ''}${ea.emRota ? `${ea.pedidos ? ' · ' : ''}${ea.emRota} em rota · <b>${reais(ea.emRotaCentavos)}</b> (só conta quando entregar)` : ''}</span>
-      <small>É o mesmo total do painel. Ele entra nas Entradas quando o caixa fechar — por isso o fluxo pode estar menor (ou zerado) durante o dia, sem nada ter sumido.</small></div>` : ''}
+    ${dl ? `<div class="fx-andamento"><strong>📅 Dia da loja (vira às 5h, igual ao painel)</strong>
+      <span>${dl.pedidos} pedido(s) concluído(s) no dia · <b>${reais(dl.vendidoCentavos)}</b> vendidos</span>
+      <small>É o mesmo total do painel. A parte que está em caixa aberto entra nas Entradas quando o caixa fechar — por isso o fluxo acima pode estar menor (ou zerado) durante o dia, sem nada ter sumido.</small></div>` : ''}
+    ${ta ? `<div class="fx-andamento"><strong>🔓 Turno aberto inteiro${ta.caixas && ta.caixas.length === 1 && ta.caixas[0].abertoEmMs ? ` (desde ${dataHoraCx(ta.caixas[0].abertoEmMs)})` : ''}</strong>
+      <span>${ta.pedidos} pedido(s) concluído(s) no turno · <b>${reais(ta.vendidoCentavos)}</b> vendidos${ta.emRota ? ` · ${ta.emRota} em andamento · <b>${reais(ta.emRotaCentavos)}</b> (só conta quando concluir)` : ''}</span>
+      <small>${ta.caixas && ta.caixas.some(c => c.abertoEmMs && Date.now() - c.abertoEmMs > 86400000) ? 'Este turno está aberto há mais de um dia: o total dele soma vários dias e é maior que o do dia. ' : ''}O turno não é o dia: feche o caixa no fim de cada dia para cada dia ficar certo.</small></div>`
+    : (ea.pedidos || ea.emRota) ? `<div class="fx-andamento"><strong>🔓 Turno aberto inteiro</strong>
+      <span>${ea.pedidos ? `${ea.pedidos} pedido(s) concluído(s) no turno · <b>${reais(ea.vendidoCentavos)}</b> vendidos` : ''}${ea.emRota ? `${ea.pedidos ? ' · ' : ''}${ea.emRota} em andamento · <b>${reais(ea.emRotaCentavos)}</b> (só conta quando concluir)` : ''}</span>
+      <small>O turno não é o dia: ele entra nas Entradas quando o caixa fechar.</small></div>` : ''}
     ${meios.length ? `<div class="fx-meios">${meios.map(([m, v]) => `<span>${MEIOS[m] || esc(m)}: ${v.entradas ? `+${reais(v.entradas)}` : ''}${v.entradas && v.saidas ? ' ' : ''}${v.saidas ? `−${reais(v.saidas)}` : ''}</span>`).join('')}</div>` : ''}
     ${avisos.map(a => `<p class="gc-dica fx-nota">${a}</p>`).join('')}
     <div class="rl-periodos fx-filtros">

@@ -489,10 +489,13 @@ export function excecoes(box) {
     lista.innerHTML = '<p class="gc-dica">Carregando...</p>';
     try {
       const d = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ate.getTime() + 999 });
+      // Fila "a devolver" sempre visível (v296), mesmo vazia: o dono sabe onde fica antes de precisar
+      const filaVazia = (d.aDevolver || []).length ? '' : `<h4 style="margin:14px 0 6px;">↩️ A devolver ao cliente (0)</h4>
+        <p class="gc-dica">✅ <strong>Nada a devolver.</strong> Quando um Pix/cartão pago for cancelado, o frete de uma entrega virar retirada ou um Pix vier com valor diferente, o saldo aparece aqui e fica até zerar (pode devolver em partes). Também fica em <b>🧮 Central do caixa → ↩️ A devolver ao cliente</b>.</p>`;
       const partes = SECOES.filter(([k]) => (d[k] || []).length).map(([k, titulo, fmt]) => `
         <h4 style="margin:14px 0 6px;">${titulo} (${d[k].length})</h4>
         ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'aDevolver' || k === 'vendaDivergente' || k === 'valeSemBaixa' || k === 'infinitePayDuplicado' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'aberturasDivergentes' && x.semMotivo) || (k === 'precoAbaixo' && !x.comPin) || (k === 'sangriasDespesas' && (!x.comAutorizacao && !x.reforcoVenda || x.alta)) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'aDevolver' && x.tipo === 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-aceitar-diferenca="${esc(x.pedidoId)}">Aceitar a diferença</button><button type="button" class="btn-outline-sm" data-devolver-tudo="${esc(x.pedidoId)}" data-valor="${x.pagoCentavos}">Devolver o Pix inteiro</button>` : ''}${k === 'aDevolver' && x.tipo !== 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-devolver-cliente="${esc(x.pedidoId)}" data-tipo="${esc(x.tipo)}" data-valor="${x.saldoCentavos}">${x.tipo === 'cartao_cancelado' ? 'Devolver no cartão' : 'Marcar devolvido'}</button>` : ''}</div>`).join('')}`);
-      lista.innerHTML = (d.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : '') + (partes.join('') || '<p class="gc-dica">Nenhuma exceção neste período. 👍</p>');
+      lista.innerHTML = (d.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : '') + filaVazia + (partes.join('') || '<p class="gc-dica">Nenhuma outra exceção neste período. 👍</p>');
       lista.querySelectorAll('[data-selar]').forEach(b => b.onclick = async () => {
         if (!confirm('Selar este turno com a conta do servidor, sem contagem da gaveta? As vendas dele passam a contar no relatório Dinheiro.')) return;
         b.disabled = true;
