@@ -2160,3 +2160,11 @@ v291 — 25/12/2026 (velocimetro grande + mapa 3D/2D do motoboy; previa aprovada
   sw.js delivery-pro-v291. Testes 18 novos + anteriores verdes (17 arquivos).
   GitHub 2a20e189aa8280568951a318e73f4f6b6a5239e9; publicado na Cloudflare (9 bindings).
   worker.js sha b4920f9a93c55b0fcf9d487de5f1c4db338cf51050d78c9a3c526b5d0e7b7e1c; no ar = repositorio, site 200 v291.
+
+v292 — 25/12/2026 (correcao mapa 3D tela azul; previa aprovada)
+  Rodrigo testou a v291: 3D abria tela azul sem ruas. Agora espera CSS, resize,
+  timeout 12s com estilo reserva Positron, popup+volta 2D se falhar, aviso de
+  carregando ate render, checagem WebGL e sw nao intercepta tiles.openfreemap.org.
+  sw.js delivery-pro-v292. Testes 12 novos + anteriores verdes (18 arquivos).
+  GitHub c52e7e675b726b55481ab56b7be520d9e2cc999a; publicado na Cloudflare (9 bindings).
+  worker.js sha afba8d4aa06e704f5e5c25ecb2caef80cb7e94e31be564ebb0f1683efb80f978; no ar = repositorio, site 200 v292.
