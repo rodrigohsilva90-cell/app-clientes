@@ -5361,6 +5361,128 @@ function conferirVendaBalcao(p, cardapio) {
   return { ok: !graves.length, divergencias, naoConferido: naoConferido.slice(0, 10) };
 }
 
+
+// v304: conta da gaveta linha a linha, cada linha expansível com os lançamentos que somam.
+// Antes a linha "Acerto de motoboy R$ 2.060,60" agrupava acertos de hoje (R$ 1.995,70) + um
+// acerto antigo do turno (R$ 64,90, turno aberto desde 20/12) sem nomear; e a sobra não tinha
+// linha própria. Agora: total de cada linha = soma dos lançamentos listados, sempre; lançamento
+// sem descrição/origem vira "lançamento antigo sem origem registrada" com a data, nunca escondido.
+function montarContaGaveta(pedidos, estornosDeFora, tu, ajuda) {
+  const ms = (v) => {
+    if (!v) return null;
+    if (v instanceof Date) return v.getTime() || null;
+    if (typeof v === 'object' && Number(v._seconds)) return Number(v._seconds) * 1000;
+    const n = typeof v === 'number' ? v : Date.parse(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const txt = (v, max = 90) => { const t = String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max); return t || null; };
+  const movs = Array.isArray(tu && tu.movimentos) ? tu.movimentos : [];
+  const lancMov = (m) => {
+    const descricao = txt(m && m.descricao);
+    const quem = txt((m && (m.motoboyNome || m.porNome || m.pessoaNome || m.operadorNome)), 50);
+    const origem = txt(m && (m.acertoId ? `acerto ${m.acertoId}` : m.pedidoNumero ? `pedido #${m.pedidoNumero}`
+      : m.transferenciaId ? `transferência ${m.transferenciaId}` : m.origemTerminalId ? `veio do ${m.origemTerminalId}`
+      : m.destinoTerminalId ? `foi para o ${m.destinoTerminalId}` : m.autorizadoPor ? `autorizado: ${m.autorizadoPor}` : null), 70);
+    const semOrigem = !descricao && !origem && !quem;
+    return {
+      emMs: ms(m && (m.em || m.criadoEm || m.devolvidoEm)),
+      tipo: txt(m && m.tipo, 40) || 'movimento',
+      descricao: descricao || (semOrigem ? 'Lançamento antigo sem origem registrada' : 'Lançamento da gaveta'),
+      quem, origem, semOrigem,
+      valorCentavos: Math.round(Number(m && m.valorCentavos) || 0)
+    };
+  };
+  const linha = (chave, rotulo, sinal, lancamentos) => ({
+    chave, rotulo, sinal,
+    totalCentavos: lancamentos.reduce((a, l) => a + l.valorCentavos, 0),
+    lancamentos: [...lancamentos].sort((a, b) => (a.emMs || 0) - (b.emMs || 0))
+  });
+  const doTipo = (...tipos) => movs.filter(m => m && tipos.includes(m.tipo)).map(lancMov);
+  const linhas = [];
+  // Fundo e sobra: a sobra que ficou na gaveta na abertura ganha linha própria (antes ia escondida no fundo)
+  const fundoTotal = Math.round(Number(tu && tu.fundoTrocoCentavos) || 0);
+  const dv = tu && tu.divergenciaPassagem && typeof tu.divergenciaPassagem === 'object' ? tu.divergenciaPassagem : null;
+  const esperadoAbertura = dv ? Math.round(Number(dv.esperadoCentavos) || 0) : null;
+  const sobra = esperadoAbertura != null && fundoTotal > esperadoAbertura ? fundoTotal - esperadoAbertura : 0;
+  const fundoBase = fundoTotal - sobra;
+  const aberturaMs = ms(tu && tu.abertoEm);
+  linhas.push(linha('fundo', 'Fundo de troco', 1, [{
+    emMs: aberturaMs, tipo: 'abertura',
+    descricao: sobra ? 'Fundo esperado na abertura do turno' : 'Valor informado na abertura do turno',
+    quem: txt(tu && tu.operadorNome, 50), origem: tu && tu.numeroTurno ? `turno #${tu.numeroTurno}` : 'abertura do turno',
+    semOrigem: false, valorCentavos: fundoBase
+  }]));
+  if (sobra > 0) linhas.push(linha('sobra', 'Sobra que ficou na gaveta', 1, [{
+    emMs: ms(dv && dv.em) || aberturaMs, tipo: 'sobra_abertura',
+    descricao: txt(dv && dv.motivoTexto) || 'Sobrou na gaveta em relação ao esperado na abertura',
+    quem: txt(dv && dv.porNome, 50) || txt(tu && tu.operadorNome, 50), origem: 'diferença da abertura do turno',
+    semOrigem: false, valorCentavos: sobra
+  }]));
+  // Dinheiro das vendas: pedidos que entraram e os descontos nomeados (com motoboy, a receber,
+  // já estava na gaveta, estorno de outro caixa) — a soma dos lançamentos é o dinheiro no balcão
+  const lancVendas = [];
+  const nomeDe = ajuda.nomeDe, emPedido = (p) => ms(p && (p.entregueEm || p.concluidoEm || p.criadoEm));
+  for (const p of ajuda.validos) {
+    const v = ajuda.partesDinheiro(p);
+    if (v) lancVendas.push({ emMs: emPedido(p), tipo: 'venda_dinheiro', descricao: `Pedido #${nomeDe(p)} — dinheiro recebido`,
+      quem: txt(p.clienteNome || p.nomeCliente, 50), origem: p.canal === 'vitrine' ? 'loja online' : 'balcão/PDV', semOrigem: false, valorCentavos: v });
+  }
+  for (const p of pedidos.filter(ajuda.comMotoboy)) {
+    const v = Math.round(Number(p.totalCentavos) || 0);
+    if (v) lancVendas.push({ emMs: emPedido(p), tipo: 'dinheiro_com_motoboy', descricao: `Pedido #${nomeDe(p)} — dinheiro ainda com o motoboy (entra no acerto)`,
+      quem: txt(p.motoboyNome, 50), origem: 'entrega em dinheiro', semOrigem: false, valorCentavos: -v });
+  }
+  for (const p of pedidos.filter(p => ajuda.aReceber(p) && !ajuda.comMotoboy(p))) {
+    const v = Math.round(Number(p.totalCentavos) || 0);
+    if (v) lancVendas.push({ emMs: emPedido(p), tipo: 'a_receber', descricao: `Pedido #${nomeDe(p)} — ainda a receber em dinheiro`,
+      quem: txt(p.clienteNome || p.nomeCliente, 50), origem: 'pedido em andamento', semOrigem: false, valorCentavos: -v });
+  }
+  for (const p of [...ajuda.validos, ...pedidos.filter(p => p.status === 'cancelado' && !p.motoboyId)]) {
+    const v = ajuda.jaContadoDinheiro(p);
+    if (v) lancVendas.push({ emMs: emPedido(p), tipo: 'ja_na_gaveta', descricao: `Pedido #${nomeDe(p)} — já estava na gaveta do turno anterior`,
+      quem: txt(p.clienteNome || p.nomeCliente, 50), origem: 'passagem de turno', semOrigem: false, valorCentavos: -v });
+  }
+  for (const p of estornosDeFora || []) {
+    if (p.status !== 'cancelado' || !p.estornado || p.motoboyId) continue;
+    const v = ajuda.partesDinheiro(p);
+    if (v) lancVendas.push({ emMs: ms(p.canceladoEm) || emPedido(p), tipo: 'estorno_outro_caixa', descricao: `Pedido #${nomeDe(p)} — estorno em dinheiro de outro caixa`,
+      quem: txt(p.clienteNome || p.nomeCliente, 50), origem: 'cancelamento/estorno', semOrigem: false, valorCentavos: -v });
+  }
+  linhas.push(linha('dinheiroVendas', 'Dinheiro das vendas do turno', 1, lancVendas));
+  // Entradas: suprimento e sobra colocada separados; acerto, troco que voltou, outro caixa
+  const suprimentos = doTipo('suprimento');
+  const sobraColocada = suprimentos.filter(l => /sobra/i.test(l.descricao));
+  const suprimentoPuro = suprimentos.filter(l => !/sobra/i.test(l.descricao));
+  if (suprimentoPuro.length) linhas.push(linha('suprimento', 'Suprimento colocado na gaveta', 1, suprimentoPuro));
+  if (sobraColocada.length) linhas.push(linha('sobraColocada', 'Sobra colocada na gaveta', 1, sobraColocada));
+  const acertos = doTipo('entrada_motoboy');
+  if (acertos.length) linhas.push(linha('acertoMotoboy', 'Acerto de motoboy (dinheiro dos clientes)', 1, acertos));
+  const trocoVolta = doTipo('troco_motoboy_volta');
+  if (trocoVolta.length) linhas.push(linha('trocoMotoboyVolta', 'Troco de motoboy que voltou', 1, trocoVolta));
+  const transfEntra = doTipo('transferencia_entrada');
+  if (transfEntra.length) linhas.push(linha('transferenciaEntrada', 'Veio de outro caixa', 1, transfEntra));
+  // Saídas
+  const despesas = movs.filter(m => m && m.tipo === 'despesa' && m.origem !== 'conta_pix').map(lancMov);
+  if (despesas.length) linhas.push(linha('despesas', 'Despesas da gaveta', -1, despesas));
+  const sangrias = doTipo('sangria');
+  if (sangrias.length) linhas.push(linha('sangrias', 'Sangrias', -1, sangrias));
+  const trocoSai = doTipo('saida_motoboy', 'troco_motoboy');
+  if (trocoSai.length) linhas.push(linha('trocoAcerto', 'Troco/acerto que saiu', -1, trocoSai));
+  const transfSai = doTipo('transferencia_saida');
+  if (transfSai.length) linhas.push(linha('transferenciaSaida', 'Foi para outro caixa', -1, transfSai));
+  const equipe = doTipo('pagamento_equipe');
+  if (equipe.length) linhas.push(linha('equipe', 'Pagamento da equipe', -1, equipe));
+  const totalLinha = (chave) => { const l = linhas.find(x => x.chave === chave); return l ? l.totalCentavos : 0; };
+  return {
+    linhas,
+    fundoCentavos: fundoTotal, fundoBaseCentavos: fundoBase, sobraCentavos: sobra,
+    suprimentoCentavos: suprimentoPuro.reduce((a, l) => a + l.valorCentavos, 0),
+    sobraColocadaCentavos: sobraColocada.reduce((a, l) => a + l.valorCentavos, 0),
+    saldoCentavos: linhas.reduce((a, l) => a + l.sinal * l.totalCentavos, 0),
+    totalLinha
+  };
+}
+
 function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
   const pagoOnline = (p) => p.pagamentoStatus === 'aprovado' && (p.formaPagamento === 'pix' || FORMAS_CARTAO_SRV.has(p.formaPagamento));
   const c = { online: { pix: 0, cartao: 0 }, presencial: { dinheiro: 0, cartao: 0, pix: 0, outros: 0 }, apps: {} };
@@ -5475,15 +5597,24 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
   const esperado = (Number(tu && tu.fundoTrocoCentavos) || 0) + dinheiroBalcao - despesasGaveta - soma('sangria') + soma('suprimento')
     + soma('entrada_motoboy') + soma('troco_motoboy_volta') - (soma('saida_motoboy') + soma('troco_motoboy') - trocoTransito) - trocoTransito
     + soma('transferencia_entrada') - soma('transferencia_saida') - soma('pagamento_equipe');
-  // Conta aberta do saldo (v296): cada parcela visível na Central e em Como está a loja, somando o esperado.
-  // O fundo é o que ficou na gaveta na abertura (inclui a sobra do fechamento anterior que ficou lá).
+  // Conta aberta do saldo (v296/v303/v304): cada linha expansível com os lançamentos que somam
+  // (data/hora, tipo, quem, origem). Total da linha = soma dos lançamentos, sempre; sobra com
+  // linha própria; lançamento antigo sem origem rotulado, nunca somado escondido.
+  const contaGaveta = montarContaGaveta(pedidos, estornosDeFora, tu, {
+    validos, nomeDe,
+    partesDinheiro: (p) => partesPagamentoSrv(p).filter(x => x.forma === 'dinheiro').reduce((b, x) => b + x.valorCentavos, 0),
+    jaContadoDinheiro: (p) => jaContadoDe(p).dinheiro,
+    comMotoboy: dinheiroComMotoboy, aReceber
+  });
   const contaSaldo = {
     fundoCentavos: Number(tu && tu.fundoTrocoCentavos) || 0,
+    fundoBaseCentavos: contaGaveta.fundoBaseCentavos,
+    sobraCentavos: contaGaveta.sobraCentavos,
     dinheiroVendasCentavos: dinheiroBalcao,
     entradasCentavos: soma('suprimento') + soma('entrada_motoboy') + soma('troco_motoboy_volta') + soma('transferencia_entrada'),
-    // v303: entradas nomeadas (antes "entradas R$ 2.095,70" agrupava sobra/suprimento + acertos sem dizer)
     entradasDetalhe: {
-      suprimentoCentavos: soma('suprimento'),
+      suprimentoCentavos: contaGaveta.suprimentoCentavos,
+      sobraColocadaCentavos: contaGaveta.sobraColocadaCentavos,
       acertoMotoboyCentavos: soma('entrada_motoboy'),
       trocoMotoboyVoltaCentavos: soma('troco_motoboy_volta'),
       transferenciaEntradaCentavos: soma('transferencia_entrada')
@@ -5493,6 +5624,7 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
     trocoAcertoCentavos: soma('saida_motoboy') + soma('troco_motoboy'),
     transferenciasSaidaCentavos: soma('transferencia_saida'),
     equipeCentavos: soma('pagamento_equipe'),
+    linhas: contaGaveta.linhas,
     saldoCentavos: esperado
   };
   return { faturamentoCentavos: faturamento, quantidade, canais: c, esperadoCentavos: esperado, estornosCentavos: estornos,

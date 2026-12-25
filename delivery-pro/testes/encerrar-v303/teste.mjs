@@ -8,7 +8,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const mot = ler('js/motoboy.js'), worker = ler('worker/index.js'), sw = ler('sw.js'), ind = ler('js/indicadores.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v303', sw.includes("const CACHE_NAME = 'delivery-pro-v303';"));
+conf('sw v303', sw.includes("const CACHE_NAME = 'delivery-pro-v304';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 
@@ -49,7 +49,7 @@ conf('janela usa conta aberta', mot.includes('${contaEntregaCaixaHtml(e)}'));
 const linhasEntradas = new Function(pegar(ind, 'function linhasEntradas') + '\nreturn linhasEntradas;')();
 const linhas = linhasEntradas({ entradasCentavos: 209570, entradasDetalhe: { suprimentoCentavos: 10000, acertoMotoboyCentavos: 199570, trocoMotoboyVoltaCentavos: 0, transferenciaEntradaCentavos: 0 } });
 conf('acerto nomeado separado', linhas.some(([r, v]) => /Acerto de motoboy/.test(r) && v === 199570));
-conf('suprimento/sobra nomeado', linhas.some(([r, v]) => /Suprimento\/sobra/.test(r) && v === 10000));
+conf('suprimento nomeado', linhas.some(([r, v]) => /Suprimento colocado/.test(r) && v === 10000));
 conf('soma fecha 2.095,70', linhas.reduce((a, [, v]) => a + v, 0) === 209570);
 conf('servidor manda entradasDetalhe', worker.includes('entradasDetalhe: {') && worker.includes("acertoMotoboyCentavos: soma('entrada_motoboy')"));
 conf('central usa linhas nomeadas', ind.includes('linhasEntradas(conta).map'));

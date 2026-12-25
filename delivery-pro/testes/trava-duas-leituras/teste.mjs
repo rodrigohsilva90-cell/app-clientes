@@ -7,5 +7,5 @@ conf('geo conta leituras fora', geo.includes('leiturasFora = proj && desvioEfeti
 conf('geo recalcula so com 2', geo.includes('leiturasFora >= 2 || Date.now()'));
 conf('escura conta desvio', mb.includes('desvioLeituras = desvio > 40 ? desvioLeituras + 1 : 0'));
 conf('escura acorda so com 2', mb.includes('if (desvioLeituras >= 2) sairTelaEscura'));
-conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v303';"));
+conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v304';"));
 console.log(`trava-duas-leituras: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

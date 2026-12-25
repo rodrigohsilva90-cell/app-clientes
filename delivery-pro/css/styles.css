@@ -5319,3 +5319,19 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 
 .mb-conta-entrega { margin-top: 10px; }
 .mb-conta-entrega small { color: var(--muted, #666); }
+
+/* v304: conta da gaveta expansível (Central e Como está a loja) */
+.cx2-nums > details.cx2-conta-linha { background: rgba(255,255,255,.16); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.cx2-conta-linha summary { cursor: pointer; list-style: none; }
+.cx2-conta-linha summary::-webkit-details-marker { display: none; }
+.cx2-conta-linha summary span { display: block; font-size: 12px; opacity: .95; }
+.cx2-conta-linha summary small { opacity: .85; text-decoration: underline; }
+.cx2-conta-linha summary b { display: block; font-size: 18px; overflow-wrap: anywhere; }
+.cx2-lancamentos { list-style: none; margin: 8px 0 2px; padding: 8px 0 0; border-top: 1px solid rgba(255,255,255,.35); display: grid; gap: 8px; }
+.cx2-lancamentos li { display: flex; justify-content: space-between; gap: 10px; align-items: start; font-size: 13px; }
+.cx2-lancamentos strong { display: block; font-weight: 600; }
+.cx2-lancamentos small { display: block; opacity: .88; margin-top: 1px; }
+.cx2-lancamentos b { font-size: 14px; white-space: nowrap; }
+.in-conta-gaveta { display: grid; gap: 8px; margin-top: 10px; }
+.in-conta-gaveta > details.cx2-conta-linha { background: rgba(22,163,74,.10); }
+.in-conta-gaveta .cx2-lancamentos { border-top-color: rgba(22,163,74,.35); }

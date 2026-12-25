@@ -32,11 +32,30 @@ export function linhasEntradas(conta) {
   const d = conta && conta.entradasDetalhe;
   if (!d) return Number(conta && conta.entradasCentavos) ? [['Entradas (suprimento, motoboy, outro caixa)', Number(conta.entradasCentavos)]] : [];
   return [
-    ['Suprimento/sobra colocada na gaveta', Number(d.suprimentoCentavos) || 0],
+    ['Suprimento colocado na gaveta', Number(d.suprimentoCentavos) || 0],
+    ['Sobra colocada na gaveta', Number(d.sobraColocadaCentavos) || 0],
     ['Acerto de motoboy (dinheiro dos clientes)', Number(d.acertoMotoboyCentavos) || 0],
     ['Troco de motoboy que voltou', Number(d.trocoMotoboyVoltaCentavos) || 0],
     ['Veio de outro caixa', Number(d.transferenciaEntradaCentavos) || 0]
   ].filter(([, v]) => v);
+}
+
+// v304: cada linha da conta da gaveta expansível com os lançamentos que somam
+// (data/hora, descrição, quem, origem e valor). Total da linha = soma dos lançamentos.
+export function htmlLinhaConta(linha, oculto) {
+  const valor = oculto ? 'R$ ••••' : `${linha.sinal < 0 ? '−' : '+'} ${formatarCentavos(Math.abs(linha.totalCentavos || 0))}`;
+  const lancs = Array.isArray(linha.lancamentos) ? linha.lancamentos : [];
+  if (!lancs.length) return `<div><span>${esc(linha.rotulo)}</span><b>${valor}</b></div>`;
+  const itens = lancs.map(l => {
+    const v = Number(l.valorCentavos) || 0;
+    const meta = [l.emMs ? quando(l.emMs) : 'sem data registrada', l.quem, l.origem].filter(Boolean).join(' · ');
+    return `<li><span><strong>${esc(l.descricao || 'Lançamento da gaveta')}</strong><small>${esc(meta)}</small></span><b>${oculto ? 'R$ ••••' : `${v < 0 ? '−' : '+'} ${formatarCentavos(Math.abs(v))}`}</b></li>`;
+  }).join('');
+  return `<details class="cx2-conta-linha"><summary><span>${esc(linha.rotulo)} <small>ver ${lancs.length} lançamento${lancs.length === 1 ? '' : 's'}</small></span><b>${valor}</b></summary><ul class="cx2-lancamentos">${itens}</ul></details>`;
+}
+export function htmlContaGaveta(conta, oculto) {
+  if (!conta || !Array.isArray(conta.linhas) || !conta.linhas.length) return '';
+  return conta.linhas.map(l => htmlLinhaConta(l, oculto)).join('');
 }
 
 export function abrirIndicadores(opcoes = {}) {
@@ -220,8 +239,10 @@ export function abrirIndicadores(opcoes = {}) {
       const contaTxt = (d.caixasAbertos || []).some(t => t.contaSaldo)
         ? ` Conta: fundo ${reais(somaConta('fundoCentavos'))} + dinheiro das vendas do turno ${reais(somaConta('dinheiroVendasCentavos'))}${entradasTxt} − despesas ${reais(somaConta('despesasCentavos'))} − sangrias ${reais(somaConta('sangriasCentavos'))} − troco/acerto que saiu ${reais(somaConta('trocoAcertoCentavos'))}${somaConta('transferenciasSaidaCentavos') ? ` − foi para outro caixa ${reais(somaConta('transferenciasSaidaCentavos'))}` : ''}${somaConta('equipeCentavos') ? ` − equipe ${reais(somaConta('equipeCentavos'))}` : ''} = ${reais(a.saldoGavetaCentavos)}.`
         : '';
+      const contaAbertaHtml = (d.caixasAbertos || []).filter(t => t.contaSaldo && Array.isArray(t.contaSaldo.linhas) && t.contaSaldo.linhas.length)
+        .map(t => `<div class="in-conta-gaveta"><small>${esc(t.terminalId || 'Caixa da loja')} — toque numa linha para ver os lançamentos</small>${htmlContaGaveta(t.contaSaldo, false)}</div>`).join('');
       cards.push(card('💵', 'verde', 'SALDO EM CAIXA (GAVETA AGORA)', reais(a.saldoGavetaCentavos),
-        '', `Dinheiro esperado na gaveta agora, igual na Central do caixa: ${(d.caixasAbertos || []).map(t => `${esc(t.terminalId || 'Caixa da loja')} ${reais(t.saldoGavetaCentavos)}`).join(' · ')}.${contaTxt}`));
+        '', `Dinheiro esperado na gaveta agora, igual na Central do caixa: ${(d.caixasAbertos || []).map(t => `${esc(t.terminalId || 'Caixa da loja')} ${reais(t.saldoGavetaCentavos)}`).join(' · ')}.${contaTxt}`, contaAbertaHtml));
     }
     if (dono) {
       const saldo = n(a.saldo);
@@ -405,11 +426,14 @@ export function abrirCentralCaixa(opcoes = {}) {
   let oculto = false;
   try { oculto = localStorage.getItem('dp_ocultar_vendido') === '1'; } catch (_) {}
   const conta = t.contaSaldo || null;
-  const linhaConta = (rotulo, valor, sinal) => [rotulo, oculto ? 'R$ ••••' : `${sinal} ${formatarCentavos(Math.abs(valor || 0))}`];
-  const numeros = opcoes.caixaAberto ? [
-    ...(t.saldoGavetaCentavos != null ? [['Saldo em caixa (gaveta agora)', oculto ? 'R$ ••••' : formatarCentavos(t.saldoGavetaCentavos)]] : []),
-    ...(conta ? [
-      linhaConta('Fundo de troco (com a sobra que ficou)', conta.fundoCentavos, '+'),
+  const celula = (rotulo, valor) => `<div><span>${rotulo}</span><b>${valor}</b></div>`;
+  const linhaConta = (rotulo, valor, sinal) => celula(rotulo, oculto ? 'R$ ••••' : `${sinal} ${formatarCentavos(Math.abs(valor || 0))}`);
+  // v304: com linhas do servidor, cada parcela abre os lançamentos que somam; sem elas, conta antiga
+  const contaHtml = conta && Array.isArray(conta.linhas) && conta.linhas.length
+    ? conta.linhas.map(l => htmlLinhaConta(l, oculto))
+    : conta ? [
+      linhaConta('Fundo de troco', conta.fundoCentavos, '+'),
+      ...(conta.sobraCentavos ? [linhaConta('Sobra que ficou na gaveta', conta.sobraCentavos, '+')] : []),
       linhaConta('Dinheiro das vendas do turno', conta.dinheiroVendasCentavos, '+'),
       ...linhasEntradas(conta).map(([r, v]) => linhaConta(r, v, '+')),
       linhaConta('Despesas da gaveta', conta.despesasCentavos, '−'),
@@ -417,10 +441,13 @@ export function abrirCentralCaixa(opcoes = {}) {
       linhaConta('Troco/acerto que saiu', conta.trocoAcertoCentavos, '−'),
       ...(conta.transferenciasSaidaCentavos ? [linhaConta('Foi para outro caixa', conta.transferenciasSaidaCentavos, '−')] : []),
       ...(conta.equipeCentavos ? [linhaConta('Pagamento da equipe', conta.equipeCentavos, '−')] : [])
-    ] : [['Fundo de troco', formatarCentavos(t.fundoTrocoCentavos || 0)]]),
-    ...(t.vendidoDiaCentavos != null ? [[`Vendido no dia da loja (vira às 5h, igual ao painel)${t.pedidosDia != null ? ` · ${t.pedidosDia} pedido(s)` : ''}`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoDiaCentavos)]] : []),
-    ...(t.vendidoCentavos != null ? [[t.vendidoSoHoje ? 'Vendido hoje neste turno (concluídos)' : `Vendido no turno inteiro (concluídos${desde ? `, ${desde.replace('turno aberto ', 'desde ')}` : ''})${t.pedidos != null ? ` · ${t.pedidos} pedido(s)` : ''}`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos)]] : []),
-    ...(t.emAndamento ? [['Em andamento (não somado)', `${t.emAndamento} · ${oculto ? 'R$ ••••' : formatarCentavos(t.emAndamentoCentavos || 0)}`]] : [])
+    ] : [celula('Fundo de troco', formatarCentavos(t.fundoTrocoCentavos || 0))];
+  const numeros = opcoes.caixaAberto ? [
+    ...(t.saldoGavetaCentavos != null ? [celula('Saldo em caixa (gaveta agora)', oculto ? 'R$ ••••' : formatarCentavos(t.saldoGavetaCentavos))] : []),
+    ...contaHtml,
+    ...(t.vendidoDiaCentavos != null ? [celula(`Vendido no dia da loja (vira às 5h, igual ao painel)${t.pedidosDia != null ? ` · ${t.pedidosDia} pedido(s)` : ''}`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoDiaCentavos))] : []),
+    ...(t.vendidoCentavos != null ? [celula(t.vendidoSoHoje ? 'Vendido hoje neste turno (concluídos)' : `Vendido no turno inteiro (concluídos${desde ? `, ${desde.replace('turno aberto ', 'desde ')}` : ''})${t.pedidos != null ? ` · ${t.pedidos} pedido(s)` : ''}`, oculto ? 'R$ ••••' : formatarCentavos(t.vendidoCentavos))] : []),
+    ...(t.emAndamento ? [celula('Em andamento (não somado)', `${t.emAndamento} · ${oculto ? 'R$ ••••' : formatarCentavos(t.emAndamentoCentavos || 0)}`)] : [])
   ] : [];
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
@@ -431,7 +458,7 @@ export function abrirCentralCaixa(opcoes = {}) {
         <div class="cx2-status ${opcoes.caixaAberto ? 'cx2-aberto' : 'cx2-fechado'}">
           <div class="cx2-l1">${opcoes.caixaAberto ? '<span class="cx2-ponto"></span>Caixa aberto' : '⚪ Caixa fechado'}${linha2 ? ` <small>${linha2}</small>` : ''}</div>
           ${opcoes.caixaAberto ? '' : '<div class="cx2-l2">Abra para começar o turno e receber no caixa</div>'}
-          ${numeros.length ? `<div class="cx2-nums cx2-n${numeros.length}">${numeros.map(([r, v]) => `<div><span>${r}</span><b>${v}</b></div>`).join('')}</div>` : ''}
+          ${numeros.length ? `<div class="cx2-nums cx2-n${numeros.length}">${numeros.join('')}</div>` : ''}
           ${opcoes.abrirFecharCaixa ? `<button type="button" class="cx2-bt" data-caixa>${opcoes.caixaAberto ? '🔒 Fechar o caixa agora' : '🔓 Abrir o caixa'}</button>` : ''}
         </div>
         <div class="cfg2-grupos">
