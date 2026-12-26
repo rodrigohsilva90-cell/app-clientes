@@ -42,9 +42,17 @@
 
 ## Estado atual (26/12/2026)
 
-- **v325 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:46, publicada e
+- **v326 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:58, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v325`; 9 bindings mantidos). Tela completa no painel todo:
+  `delivery-pro-v326`; 9 bindings mantidos). Logo oficial do RH Delivery
+  (foto + GIF mandados por Rodrigo) em tudo que é da marca: página
+  inicial, abertura com GIF animado, login/cadastro/assinatura, painel,
+  Master, PDV, motoboy, cozinha, mesas, favicon, ícone/manifest PWA,
+  og:image e selo "Tecnologia RH Delivery"; loja do cliente continua
+  white-label. Arquivos em `marca/` embutidos no Worker (`/marca/*`);
+  as imagens não subiram ao GitHub pelo conector (só aceita texto) —
+  originais guardados localmente, Worker publicado tem tudo embutido.
+  A v325 (08:46) foi a tela completa no painel todo:
   Produtos, Estoque, Equipe, Clientes, Avaliações, Carrinhos, Acertos,
   Equipe a pagar, Frota, Importar, Caixas/Auditoria, Central do caixa,
   Entrega e frete, menu e telas de Configurações ocupam largura e altura

@@ -2949,3 +2949,31 @@ v325 (26/12/2026) — Tela completa no painel todo.
   publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha 17d502bf4d8ac9de22b30f5735c7aabc66934e934f04edbcde08974c23258b5d;
   no ar = repositorio, site 200, sw.js v325.
+
+v326 (26/12/2026) — Logo oficial RH Delivery em tudo da marca.
+  Logo mandado por Rodrigo (foto + GIF): pagina inicial,
+  tela de abertura com o GIF animado, login/cadastro/
+  assinatura, painel da loja, Painel Master, PDV, app do
+  motoboy, cozinha, mesas, barra superior, acesso da
+  equipe, loja nao encontrada, Termos/Privacidade,
+  favicon, icone Apple, manifest/PWA da RH, og:image,
+  selo "Tecnologia RH Delivery" e icone de aviso push.
+  Loja do cliente continua white-label (logo/manifest/og
+  proprios; logo RH removido da vitrine/pedido).
+  Arquivos em marca/ (logo-rh.webp, logo-rh.gif, icones
+  32/64/180/192/512, og-rh.jpg, originais/); build
+  embute as imagens e serve /marca/* com cache 7 dias.
+  Junto: ajuste fino da v325 (cabecalho fixo da Auditoria
+  e busca de Produtos nao escondem a lista; campo de
+  estoque de seguranca e de hora sem esticar).
+  sw.js delivery-pro-v326.
+  Teste novo logo-v326 49 ok; suite 54 arquivos 0 falhas.
+  Aprovada por Rodrigo as 08:58.
+  GitHub b356db69fabdae8ad339862b4dee8702cd009cb8 +
+  76711f167f57fe3abff5408e0fb41413d3eb8e5f (codigo/testes
+  e publish/worker.js; as imagens de marca/ nao subiram
+  pelo conector, que so aceita texto — vao embutidas no
+  worker.js; originais guardados localmente).
+  Publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha dd385e760ab6878f03c35cfa75e7fb302f2bf449082a747cee8ffda946875a31;
+  no ar = repositorio, site 200, sw.js v326.
