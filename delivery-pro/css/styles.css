@@ -5350,3 +5350,61 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .gc-escolha-botoes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .gc-escolha-botoes button { min-height: 52px; width: 100%; font-size: 15px; }
 .gc-popup-campo { width: 100%; min-height: 52px; font-size: 16px; }
+
+/* v310: Produtos fácil — chave Básico/Completo, filtros, estoque e preço na lista */
+.gc-modo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.gc-modo-chave { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 99px; padding: 3px; }
+.gc-modo-chave button { border: none; background: none; color: var(--text-muted); font: inherit; font-weight: 700; font-size: 14px; min-height: 42px; padding: 0 18px; border-radius: 99px; cursor: pointer; }
+.gc-modo-chave button.on { background: #111827; color: #fff; }
+.gc-modo small { flex: 1; min-width: 180px; color: var(--text-muted); font-size: 12.5px; line-height: 1.35; }
+.gc-editor.gc-basico .gc-so-completo { display: none !important; }
+.gc-ocultos { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.45; margin: 0 0 12px; }
+.gc-ocultos .btn-outline-sm { min-height: 40px; margin-left: 6px; }
+.gc-obrigatorio { color: var(--danger); font-weight: 800; }
+.gc-filtros { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 2px; scrollbar-width: none; }
+.gc-filtros::-webkit-scrollbar { display: none; }
+.gc-filtros button { flex-shrink: 0; min-height: 42px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 99px; padding: 0 14px; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.gc-filtros button.on { background: #111827; color: #fff; border-color: #111827; }
+.gc-filtros button small { opacity: .75; font-weight: 800; }
+.gc-alerta-estoque { background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; font-size: 13px; color: #92400e; }
+.gc-alerta-estoque > button { background: none; border: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; padding: 4px 0; min-height: 40px; }
+.gc-alerta-estoque label, .gc-limite-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.gc-alerta-estoque input, .gc-limite-inline input { width: 58px; min-height: 38px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 15px; background: var(--surface); color: var(--text); }
+.gc-estoque-ok { margin-top: 0; }
+.gc-selo-estoque { font-size: 11.5px; font-weight: 800; }
+.gc-selo-estoque.baixo { color: #b45309; }
+.gc-selo-estoque.ok { color: var(--text-muted); font-weight: 600; }
+.gc-preco-btn { background: none; border: none; padding: 4px 2px; min-height: 36px; text-align: left; cursor: pointer; font: inherit; }
+.gc-preco-edita { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0; }
+.gc-preco-edita input { width: 92px; min-height: 44px; padding: 6px 8px; border: 2px solid #16a34a; border-radius: 10px; font: inherit; font-size: 16px; font-weight: 800; background: var(--surface); color: var(--text); }
+.gc-preco-edita button { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 17px; font-weight: 800; cursor: pointer; flex-shrink: 0; }
+.gc-ajuste { max-width: 560px; width: 100%; max-height: 88vh; overflow-y: auto; }
+.gc-ajuste-previa ul { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
+.gc-ajuste-previa li { display: flex; justify-content: space-between; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 13.5px; }
+.gc-ajuste-previa li strong { white-space: nowrap; }
+/* Alvos de toque maiores e nome sem truncar o que diferencia */
+.gc-lista .gc-acoes button { min-width: 42px; min-height: 42px; font-size: 15px; padding: 6px 8px; }
+.gc-lista .gc2-mover button { min-width: 40px; min-height: 44px; font-size: 16px !important; padding: 6px !important; }
+.gc-lista .gc-item-nome { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; overflow-wrap: anywhere; }
+.gc2-sw { width: 54px; height: 34px; }
+.gc2-sw i { width: 26px; height: 26px; left: 4px; top: 4px; }
+.gc2-sw.on i { transform: translateX(20px); }
+.gc-lista .gc-add-prod, .gc-lista .gc-add-sub { min-height: 46px; }
+.gc2-chips button { min-height: 42px; }
+.gc-editor .gc-form input:not([type="checkbox"]), .gc-editor .gc-form textarea, .gc-editor .gc-form select { font-size: 16px; }
+.gc2-barra { position: sticky; bottom: 0; z-index: 3; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 760px) {
+  .gc-modo { padding: 8px 10px; }
+  .gc-modo-chave { flex: 1; }
+  .gc-modo-chave button { flex: 1; }
+  .gc-modo small { flex-basis: 100%; }
+  .gc-lista .gc-item { padding: 10px; gap: 8px; }
+  .gc-lista .gc-item-foto { width: 46px; height: 46px; }
+  .gc2-barra { flex-wrap: wrap; }
+  .gc2-barra #gc-salvar { flex: 1; min-height: 52px; }
+  .gc-editor { padding-bottom: 24px; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .gc-modo-chave button.on, :root:not([data-theme="light"]) .gc-filtros button.on { background: #F8FAFC; color: #0B1220; border-color: #F8FAFC; }
+  :root:not([data-theme="light"]) .gc-ocultos, :root:not([data-theme="light"]) .gc-alerta-estoque { background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.4); color: #fcd34d; }
+}

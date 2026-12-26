@@ -292,4 +292,105 @@ export function preservarEstoqueServidor(produtos, doServidor, estoqueEditado) {
     return x;
   });
 }
+// v310: Produtos e preços fácil — chave Básico/Completo e atalhos da lista.
+// Estoque visível: quantidade que a lista mostra (grade soma as combinações;
+// "repor todo dia" vale a quantidade cheia no primeiro movimento do dia).
+export const LIMITE_ESTOQUE_BAIXO_PADRAO = 5;
+export function quantidadeEstoqueProduto(prod, loja) {
+  if (!prod) return null;
+  if (usaGrade(prod)) return totalGrade(prod);
+  if (prod.controlarEstoque) return estoqueAtual(prod, loja);
+  return null; // sem controle: não inventa quantidade
+}
+export function seloEstoqueProduto(prod, loja, limite = LIMITE_ESTOQUE_BAIXO_PADRAO) {
+  const qtd = quantidadeEstoqueProduto(prod, loja);
+  if (qtd === null) return null;
+  const lim = Math.max(0, Math.round(Number(limite) || 0));
+  if (qtd <= 0) return { tipo: 'esgotado', qtd: 0, texto: '⛔ esgotado' };
+  if (qtd <= lim) return { tipo: 'baixo', qtd, texto: qtd === 1 ? '⚠️ resta 1' : `⚠️ restam ${qtd}` };
+  return { tipo: 'ok', qtd, texto: `📦 ${qtd} em estoque` };
+}
+export const estoqueBaixoProduto = (prod, loja, limite) => {
+  const selo = seloEstoqueProduto(prod, loja, limite);
+  return Boolean(selo && selo.tipo !== 'ok');
+};
+// Filtros rápidos da lista de produtos
+export function passaFiltroProduto(prod, filtro, loja, limite) {
+  if (!filtro || filtro === 'todos') return true;
+  if (filtro === 'pausados') return produtoPausado(prod);
+  if (filtro === 'sem-foto') return !String((prod && prod.imagemUrl) || '').trim();
+  if (filtro === 'estoque') return estoqueBaixoProduto(prod, loja, limite);
+  return true;
+}
+// O que está ativo no Completo e fica escondido no Básico (aviso discreto;
+// nada se perde nem deixa de valer ao trocar a chave)
+export function ocultosAtivosProduto(prod, custoCentavos = 0) {
+  if (!prod) return [];
+  const out = [];
+  const grupos = Array.isArray(prod.grupos) ? prod.grupos : [];
+  if (prod.oferta && Number(prod.oferta.precoCentavos) > 0) out.push('oferta do dia ligada');
+  if (Number(prod.precoAtacadoCentavos) > 0) out.push('preço de atacado');
+  if (Number(custoCentavos) > 0) out.push('custo anotado');
+  if (prod.codigoBarras) out.push('código de barras');
+  if (prod.codigo) out.push('código curto');
+  if (grupos.some(g => g && g.tipo === 'tamanho')) out.push('tamanhos com preço');
+  if (grupos.some(g => g && g.tipo === 'cor')) out.push('cores');
+  const opcoes = grupos.filter(g => g && g.tipo !== 'tamanho' && g.tipo !== 'cor').length;
+  if (opcoes) out.push(opcoes === 1 ? '1 grupo de opções' : `${opcoes} grupos de opções`);
+  if (usaGrade(prod)) out.push('estoque por tamanho/cor');
+  else if (Number(prod.estoqueDiario) > 0) out.push('repor estoque todo dia');
+  if (typeof prod.vaiParaKds === 'boolean') out.push('regra própria de separação/cozinha');
+  if (Array.isArray(prod.fotos) && prod.fotos.length > 1) out.push('fotos extras');
+  return out;
+}
+// Exemplos pelo ramo da loja: pet shop não sugere pizza
+const EXEMPLOS_RAMO = {
+  petshop: { nome: 'Ex: Ração para cães adultos 15kg', descricao: 'Ex: sabor frango, para cães de porte médio', categoria: 'Ex: Rações, Brinquedos, Higiene', tamanhos: 'Ex.: 1kg, 3kg, 10kg', cores: 'Ex.: Vermelho, Azul, Preto', grupo: 'Ex: Tamanho da embalagem', opcao: 'Ex: 1kg' },
+  mercadinho: { nome: 'Ex: Arroz branco 5kg', descricao: 'Ex: pacote de 5kg, tipo 1', categoria: 'Ex: Mercearia, Bebidas, Limpeza', tamanhos: 'Ex.: 1kg, 5kg', cores: 'Ex.: Branco, Azul', grupo: 'Ex: Embalagem', opcao: 'Ex: Pacote' },
+  farmacia: { nome: 'Ex: Dipirona 500mg (20 comprimidos)', descricao: 'Ex: caixa com 20 comprimidos', categoria: 'Ex: Remédios, Higiene, Vitaminas', tamanhos: 'Ex.: 10 un., 20 un.', cores: 'Ex.: Branco', grupo: 'Ex: Apresentação', opcao: 'Ex: Caixa' },
+  roupas: { nome: 'Ex: Camiseta básica algodão', descricao: 'Ex: 100% algodão, gola redonda', categoria: 'Ex: Camisetas, Calças, Vestidos', tamanhos: 'Ex.: P, M, G, GG', cores: 'Ex.: Preto, Branco, Azul', grupo: 'Ex: Modelagem', opcao: 'Ex: Slim' },
+  calcados: { nome: 'Ex: Tênis corrida masculino', descricao: 'Ex: solado macio, para corrida e caminhada', categoria: 'Ex: Tênis, Sandálias, Botas', tamanhos: 'Ex.: 38, 39, 40, 41', cores: 'Ex.: Preto, Branco', grupo: 'Ex: Numeração', opcao: 'Ex: 40' },
+  adega: { nome: 'Ex: Cerveja long neck 330ml', descricao: 'Ex: gelada, pronta para beber (+18)', categoria: 'Ex: Cervejas, Vinhos, Gelo', tamanhos: 'Ex.: Lata, Long neck, Litrão', cores: 'Ex.: Dourada', grupo: 'Ex: Embalagem', opcao: 'Ex: Unidade' },
+  pizzaria: { nome: 'Ex: Pizza Grande', descricao: 'Ex: 8 fatias, molho artesanal', categoria: 'Ex: Pizzas, Bebidas, Sobremesas', tamanhos: 'Ex.: Broto, Grande', cores: 'Ex.: Preto, Branco', grupo: 'Ex: Sabores', opcao: 'Ex: Calabresa' },
+  hamburgueria: { nome: 'Ex: X-Burger', descricao: 'Ex: pão, hambúrguer 150g e queijo', categoria: 'Ex: Lanches, Porções, Bebidas', tamanhos: 'Ex.: Simples, Duplo', cores: 'Ex.: Preto, Branco', grupo: 'Ex: Adicionais', opcao: 'Ex: Bacon' },
+  acai: { nome: 'Ex: Açaí 500ml', descricao: 'Ex: com leite ninho e morango', categoria: 'Ex: Açaí, Cremes, Bebidas', tamanhos: 'Ex.: 300ml, 500ml, 700ml', cores: 'Ex.: Roxo', grupo: 'Ex: Acompanhamentos', opcao: 'Ex: Leite ninho' },
+  marmitaria: { nome: 'Ex: Marmita executiva', descricao: 'Ex: arroz, feijão, frango grelhado e salada', categoria: 'Ex: Marmitas, Bebidas, Sobremesas', tamanhos: 'Ex.: Pequena, Média, Grande', cores: 'Ex.: Branco', grupo: 'Ex: Acompanhamentos', opcao: 'Ex: Farofa' }
+};
+export function exemplosDoRamo(loja) {
+  const ramo = String((loja && loja.ramo) || '').toLowerCase();
+  if (EXEMPLOS_RAMO[ramo]) return EXEMPLOS_RAMO[ramo];
+  return usaSeparacao(loja)
+    ? { nome: 'Ex: Nome do produto', descricao: 'Ex: tamanho, peso ou o que vem na embalagem', categoria: 'Ex: Categoria do produto', tamanhos: 'Ex.: P, M, G', cores: 'Ex.: Preto, Branco, Azul', grupo: 'Ex: Opções do produto', opcao: 'Ex: Opção' }
+    : EXEMPLOS_RAMO.pizzaria;
+}
+// Ajuste de preço em massa (categoria): +% ou +R$ (pode ser negativo).
+// Ajusta o preço base, os tamanhos e a oferta junto (a oferta continua mais
+// barata que o normal). Devolve a prévia [{id, nome, de, para}] sem mexer
+// nos produtos; aplicarAjustePrecos grava de verdade.
+function precoAjustado(centavos, tipo, valor) {
+  const de = Math.round(Number(centavos) || 0);
+  if (de <= 0) return de;
+  const para = tipo === 'percentual' ? Math.round(de * (1 + Number(valor) / 100)) : de + Math.round(Number(valor) || 0);
+  return Math.max(1, para);
+}
+export function previaAjustePrecos(produtos, tipo, valor) {
+  return (produtos || []).map(p => {
+    const tam = (p.grupos || []).find(g => g && g.tipo === 'tamanho');
+    const de = tam ? Math.min(...(tam.opcoes || []).map(o => Number(o.precoCentavos) || 0).filter(v => v > 0), Infinity)
+      : Math.round(Number(p.precoCentavos) || 0);
+    if (!Number.isFinite(de) || de <= 0) return null;
+    return { id: p.id, nome: p.nome || '(sem nome)', de, para: precoAjustado(de, tipo, valor), temOferta: Boolean(p.oferta && Number(p.oferta.precoCentavos) > 0), comTamanhos: Boolean(tam) };
+  }).filter(Boolean);
+}
+export function aplicarAjustePrecos(produtos, tipo, valor) {
+  const previa = previaAjustePrecos(produtos, tipo, valor);
+  const ids = new Set(previa.map(x => x.id));
+  (produtos || []).forEach(p => {
+    if (!ids.has(p.id)) return;
+    if (Number(p.precoCentavos) > 0) p.precoCentavos = precoAjustado(p.precoCentavos, tipo, valor);
+    (p.grupos || []).filter(g => g && g.tipo === 'tamanho').forEach(g => (g.opcoes || []).forEach(o => { o.precoCentavos = precoAjustado(o.precoCentavos, tipo, valor); }));
+    if (p.oferta && Number(p.oferta.precoCentavos) > 0) p.oferta.precoCentavos = precoAjustado(p.oferta.precoCentavos, tipo, valor);
+  });
+  return previa;
+}
 export const esgotadoAgora = (prod, loja) => (usaGrade(prod) ? totalGrade(prod) <= 0 : Boolean(prod.controlarEstoque) && estoqueAtual(prod, loja) <= 0);
