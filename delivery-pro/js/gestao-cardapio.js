@@ -8,7 +8,7 @@ import { AppState } from './router.js';
 import { enviarFoto, enviarFotoDeLink, reenquadrarFoto } from './fotos.js';
 import { abrirLeitorCamera, validarCodigoBarras, mensagemCodigoBarras, produtosComCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
 import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos, orientacaoFoto, margemProduto, margemMediaCategoria, precoAbaixoDoCusto, modelosVariacaoDoRamo, grupoDeModeloVariacao, resumoEstoqueGrade, modeloDescricaoDoRamo, sugestaoDescricao, UNIDADES_VENDA, precoPorPesoCentavos, sufixoUnidade, estadoOfertaProgramada, textoContagemOferta, hashCatalogo, mudancasDesdeAbertura, rotuloDesfazer } from './frete.js';
-import { MODELO_PLANILHA_CSV, lerCsvProdutos, lerXlsxProdutos, lerTextoColadoProdutos, analisarImportacao, aplicarImportacao, linhasDaGradeRapida, previaMassa, aplicarMassa, moverProdutoPara, reordenarPorArrastar, ordenarCategoria, exportarCatalogoCsv } from './importacao.js';
+import { MODELO_PLANILHA_CSV, ROTULOS_CAMPO_IMPORTACAO, linhasDeCelulas, lerCsvProdutos, lerXlsxProdutos, lerTextoColadoProdutos, analisarImportacao, aplicarImportacao, linhasDaGradeRapida, previaMassa, aplicarMassa, moverProdutoPara, reordenarPorArrastar, ordenarCategoria, exportarCatalogoCsv } from './importacao.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const REGRAS = [
@@ -630,9 +630,10 @@ export async function abrirGestaoCardapio() {
   // 📥 Importar: planilha CSV/Excel ou lista colada, sempre com prévia,
   // erros linha a linha e escolha do que fazer com duplicado.
   function abrirImportar() {
-    let linhasLidas = null, avisoLeitura = '';
+    let linhasLidas = null, avisoLeitura = '', leituraLida = null, fonteLida = null;
+    let abasLidas = null, abaEscolhida = '', bufferXlsx = null;
     const { ov, fecharJanela, $, $$ } = janelaGrande('📥 Importar produtos', `
-      <p class="gc-dica">Traga os produtos de uma planilha ou de uma lista colada. <strong>Nada entra sem você conferir a prévia</strong> e confirmar. Depois de importar, ainda precisa tocar em 💾 Salvar — e dá para desfazer a importação inteira.</p>
+      <p class="gc-dica">Traga os produtos de uma planilha ou de uma lista colada. <strong>Pode ser a sua planilha do seu jeito, sem modelo</strong>: eu acho os títulos das colunas (nome, preço, estoque…) mesmo com título da loja antes deles, e mostro o que entendi para você corrigir. <strong>Nada entra sem você conferir a prévia</strong> e confirmar. Depois de importar, ainda precisa tocar em 💾 Salvar — e dá para desfazer a importação inteira.</p>
       <div class="gc-imp-fontes">
         <label class="btn-outline-sm">📄 Planilha CSV ou Excel (.xlsx)<input type="file" data-imp-arquivo accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden /></label>
         <button type="button" class="btn-outline-sm" data-imp-modelo>⬇️ Baixar modelo de planilha</button>
@@ -677,8 +678,26 @@ export async function abrirGestaoCardapio() {
       const r = simulacao.resumo;
       const destinoNome = ops.categoriaDestinoId
         ? (rascunho.categorias.find(c => c.id === ops.categoriaDestinoId) || {}).nome : null;
+      // v319: o que entendi de cada coluna, com troca manual; e a aba do Excel
+      const htmlAbas = abasLidas && abasLidas.length > 1 ? `
+        <div class="gc-imp-aba"><label>Aba da planilha</label>
+          <select data-imp-aba>${abasLidas.map(a => `<option value="${esc(a.nome)}"${a.nome === abaEscolhida ? ' selected' : ''}>${esc(a.nome)} (${a.produtos} produto(s))</option>`).join('')}</select></div>` : '';
+      const htmlColunas = leituraLida && leituraLida.colunas.length ? `
+        <details class="gc-imp-colunas" open>
+          <summary>🧭 O que entendi das colunas (títulos na linha ${leituraLida.cabecalhoLinha}) — toque para corrigir</summary>
+          <div class="gc-imp-colunas-grade">
+          ${leituraLida.colunas.map(c => `
+            <label><span>${esc(c.titulo)}</span>
+              <select data-imp-coluna="${c.coluna}" aria-label="Coluna ${esc(c.titulo)} é o quê?">
+                <option value="">Não usar</option>
+                ${Object.entries(ROTULOS_CAMPO_IMPORTACAO).map(([campo, rotulo]) => `<option value="${campo}"${c.campo === campo ? ' selected' : ''}>${esc(rotulo)}</option>`).join('')}
+              </select></label>`).join('')}
+          </div>
+          <p class="gc-dica">Se eu entendi alguma coluna errado, troque aqui que a prévia refaz na hora. Coluna em "Não usar" fica de fora da importação.</p>
+        </details>` : '';
       caixa.innerHTML = `
         ${avisoLeitura ? `<p class="gc-imp-aviso">⚠️ ${esc(avisoLeitura)}</p>` : ''}
+        ${htmlAbas}${htmlColunas}
         <p class="gc-imp-resumo"><strong>${analisadas.length} linha(s) lidas:</strong>
           ${r.criados} novo(s)${ops.nascemPausados ? ' pausado(s)' : ' à venda'} ·
           ${r.atualizados} atualizado(s) · ${r.pulados} repetido(s) pulado(s) ·
@@ -687,7 +706,7 @@ export async function abrirGestaoCardapio() {
           ${destinoNome ? `· todos em "${esc(destinoNome)}"` : ''}
           ${r.semCodigo ? `· ${r.semCodigo} cópia(s) sem código de barras (código repetido)` : ''}</p>
         <div class="gc-imp-tabela-caixa"><table class="gc-imp-tabela">
-          <tr><th>Linha</th><th>Produto</th><th>Categoria</th><th>Preço</th><th>Código</th><th>Estoque</th><th>Situação</th></tr>
+          <tr><th>Linha</th><th>Produto</th><th>Categoria</th><th>Preço</th><th>Custo</th><th>Código</th><th>Estoque</th><th>Situação</th></tr>
           ${analisadas.slice(0, 200).map(l => {
             const situacao = l.erros.length ? `❌ ${esc(l.erros.join('; '))}`
               : l.codigoInterno && !ops.aceitarInternos ? '⚠️ código interno — marque a caixa acima para aceitar'
@@ -700,31 +719,57 @@ export async function abrirGestaoCardapio() {
             return `<tr class="${l.erros.length ? 'erro' : l.duplicado ? 'duplicado' : ''}">
               <td>${l.numero}</td><td>${esc(l.nome || '(sem nome)')}</td><td>${esc(destinoNome || l.categoria || 'Importados')}</td>
               <td>${l.precoCentavos ? formatarCentavos(l.precoCentavos) : '—'}</td>
-              <td>${esc(l.codigoBarras || '—')}</td><td>${l.estoque === null ? '—' : l.estoque}</td>
+              <td>${l.custoCentavos ? formatarCentavos(l.custoCentavos) : '—'}</td>
+              <td>${esc(l.codigoBarras || l.codigo || '—')}</td><td>${l.estoque === null ? '—' : l.estoque}</td>
               <td>${situacao}${l.avisos.length ? `<br /><small>${esc(l.avisos.join('; '))}</small>` : ''}</td></tr>`;
           }).join('')}
         </table></div>
         ${analisadas.length > 200 ? '<p class="gc-dica">Mostrando as primeiras 200 linhas na prévia; a importação vale para todas.</p>' : ''}`;
       btn.disabled = !(r.criados + r.atualizados > 0);
       btn.textContent = `Importar ${r.criados + r.atualizados} produto(s) para a lista`;
+      // Troca manual de coluna: relê a mesma planilha com o mapa do dono
+      caixa.querySelectorAll('[data-imp-coluna]').forEach(sel => {
+        sel.onchange = () => {
+          const mapaManual = {};
+          caixa.querySelectorAll('[data-imp-coluna]').forEach(s => { mapaManual[s.dataset.impColuna] = s.value; });
+          const resultado = linhasDeCelulas(fonteLida.matriz, { mapaManual, cabecalhoLinha: fonteLida.cabecalhoLinha });
+          if (resultado.erro) { popupExplicacao(resultado.erro); pintarPrevia(); return; }
+          linhasLidas = resultado.linhas;
+          avisoLeitura = resultado.aviso || '';
+          leituraLida = resultado.leitura;
+          fonteLida = resultado.fonte;
+          pintarPrevia();
+        };
+      });
+      const selAba = caixa.querySelector('[data-imp-aba]');
+      if (selAba) selAba.onchange = async () => {
+        try { receber(await lerXlsxProdutos(bufferXlsx, { aba: selAba.value })); }
+        catch (err) { popupExplicacao(err.message || 'Não consegui ler esta aba. Escolha outra aba da planilha.'); pintarPrevia(); }
+      };
       return analisadas;
     };
     const receber = (resultado) => {
-      if (resultado.erro) { popupExplicacao(resultado.erro); return; }
+      if (resultado.erro) { popupExplicacao(resultado.erro); if (linhasLidas) pintarPrevia(); return; }
       linhasLidas = resultado.linhas;
       avisoLeitura = resultado.aviso || '';
+      leituraLida = resultado.leitura || null;
+      fonteLida = resultado.fonte || null;
+      abasLidas = resultado.abas || null;
+      abaEscolhida = resultado.abaEscolhida || '';
       pintarPrevia();
     };
     $('[data-imp-arquivo]').onchange = async (e) => {
       const arquivo = e.target.files && e.target.files[0];
       if (!arquivo) return;
       try {
-        if (/\.xlsx$/i.test(arquivo.name)) receber(await lerXlsxProdutos(await arquivo.arrayBuffer()));
-        else receber(lerCsvProdutos(await arquivo.text()));
+        if (/\.xlsx$/i.test(arquivo.name)) {
+          bufferXlsx = await arquivo.arrayBuffer();
+          receber(await lerXlsxProdutos(bufferXlsx));
+        } else { bufferXlsx = null; receber(lerCsvProdutos(await arquivo.text())); }
       } catch (err) { popupExplicacao(err.message || 'Não consegui ler este arquivo. Salve a planilha como CSV e tente de novo.'); }
       e.target.value = '';
     };
-    $('[data-imp-ler-texto]').onclick = () => receber(lerTextoColadoProdutos($('[data-imp-texto]').value));
+    $('[data-imp-ler-texto]').onclick = () => { bufferXlsx = null; receber(lerTextoColadoProdutos($('[data-imp-texto]').value)); };
     $('[data-imp-modelo]').onclick = () => baixarArquivo('modelo-produtos.csv', MODELO_PLANILHA_CSV);
     $$('[data-imp-categoria], [data-imp-duplicado], [data-imp-pausados], [data-imp-internos]')
       .forEach(el => { el.onchange = pintarPrevia; });

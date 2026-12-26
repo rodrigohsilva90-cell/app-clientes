@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-pro-v318';
+const CACHE_NAME = 'delivery-pro-v319';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

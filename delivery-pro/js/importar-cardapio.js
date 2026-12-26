@@ -3,6 +3,7 @@
 import { db, showToast, esc, formatarCentavos } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg } from './ui.js';
+import { lerCsvProdutos, lerXlsxProdutos } from './importacao.js';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const novoId = (prefixo) => `${prefixo}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -280,26 +281,9 @@ function montarDoModelo(m) {
   return { categorias: cats, produtos };
 }
 
-// ---- Planilha CSV: categoria;produto;descricao;preco;foto ----
+// ---- Planilha CSV/Excel, com ou sem modelo ----
 const MODELO_CSV = 'categoria;produto;descricao;preco;foto\nPizzas;Pizza de Calabresa;Molho, mussarela e calabresa;45,90;\nBebidas;Refrigerante 2L;Coca-Cola ou Guaraná;12,00;\n';
 
-function lerLinhasCsv(texto) {
-  const linhas = String(texto).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
-  if (!linhas.length) return { sep: ';', linhas: [] };
-  const sep = (linhas[0].match(/;/g) || []).length >= (linhas[0].match(/,/g) || []).length ? ';' : ',';
-  const quebrar = (linha) => {
-    const campos = []; let atual = ''; let aspas = false;
-    for (let i = 0; i < linha.length; i++) {
-      const c = linha[i];
-      if (c === '"') { if (aspas && linha[i + 1] === '"') { atual += '"'; i++; } else aspas = !aspas; }
-      else if (c === sep && !aspas) { campos.push(atual); atual = ''; }
-      else atual += c;
-    }
-    campos.push(atual);
-    return campos.map(x => x.trim());
-  };
-  return { sep, linhas: linhas.map(quebrar) };
-}
 const precoDoTexto = (t) => {
   let s = String(t || '').replace(/R\$|\s/g, '');
   if (!s) return null;
@@ -308,29 +292,27 @@ const precoDoTexto = (t) => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null;
 };
 
-function montarDoCsv(texto) {
-  const { linhas } = lerLinhasCsv(texto);
-  if (linhas.length < 2) return { erro: 'A planilha está vazia. Use o modelo (primeira linha com os títulos).' };
-  const cab = linhas[0].map(h => h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
-  const col = (...nomes) => cab.findIndex(h => nomes.includes(h));
-  const iCat = col('categoria'), iNome = col('produto', 'nome', 'item'), iDesc = col('descricao'), iPreco = col('preco', 'valor'), iFoto = col('foto', 'imagem', 'imagemurl');
-  if (iNome < 0 || iPreco < 0) return { erro: 'A planilha precisa das colunas "produto" e "preco". Baixe o modelo para ver o formato.' };
+// v319: mesma leitura inteligente de Produtos e preços (planilha comum,
+// sem modelo: título antes do cabeçalho, sinônimos, total e aba de resumo)
+function montarDaPlanilha(resultado) {
+  if (resultado.erro) return { erro: resultado.erro };
   const cats = []; const produtos = []; const problemas = [];
-  linhas.slice(1, 301).forEach((l, k) => {
-    const nome = (l[iNome] || '').slice(0, 80);
-    const preco = precoDoTexto(l[iPreco]);
-    if (!nome) return;
-    if (preco === null) { problemas.push(`linha ${k + 2} (${nome}): preço inválido`); return; }
-    const nomeCat = ((iCat >= 0 && l[iCat]) || 'Outros').slice(0, 40);
+  for (const l of resultado.linhas.slice(0, 300)) {
+    if (l.erros.length) { problemas.push(`linha ${l.numero} (${l.nome || 'sem nome'}): ${l.erros.join('; ')}`); continue; }
+    const nomeCat = (l.categoria || 'Outros').slice(0, 40);
     let cat = cats.find(c => c.nome.toLowerCase() === nomeCat.toLowerCase());
     if (!cat) { cat = { id: novoId('c'), nome: nomeCat }; cats.push(cat); }
-    const p = { id: novoId('p'), categoriaId: cat.id, nome, descricao: ((iDesc >= 0 && l[iDesc]) || '').slice(0, 300), precoCentavos: preco };
-    const foto = iFoto >= 0 ? (l[iFoto] || '') : '';
-    if (/^https:\/\/\S+$/i.test(foto)) p.imagemUrl = foto;
+    const p = { id: novoId('p'), categoriaId: cat.id, nome: l.nome, descricao: l.descricao || '', precoCentavos: l.precoCentavos };
+    if (l.foto) p.imagemUrl = l.foto;
+    if (l.codigoBarras && !l.codigoInterno) p.codigoBarras = l.codigoBarras;
+    if (l.codigo) p.codigo = l.codigo;
+    if (l.estoque !== null) { p.controlarEstoque = true; p.estoque = l.estoque; }
+    if (l.pesoGramas) p.pesoGramas = l.pesoGramas;
+    if (l.statusPausado === true) p.pausado = true;
     produtos.push(p);
-  });
-  if (!produtos.length) return { erro: 'Nenhum produto válido encontrado.', problemas };
-  return { categorias: cats, produtos, problemas };
+  }
+  if (!produtos.length) return { erro: 'Nenhum produto válido encontrado nesta planilha. Confira se tem nome do produto e preço de venda.', problemas };
+  return { categorias: cats, produtos, problemas, avisos: resultado.aviso ? [resultado.aviso] : [] };
 }
 
 // ---- Texto colado de outra plataforma (MenuDino, iFood, Anota AI, Goomer, WhatsApp...) ----
@@ -479,10 +461,10 @@ export function abrirImportarCardapio() {
         </section>
         <section class="imp2-passo">
           <h4><i>2</i>Ou envie uma planilha</h4>
-          <p class="gc-dica">Monte no Excel ou Google Planilhas e salve como CSV. Colunas: <code>categoria;produto;descricao;preco;foto</code>.</p>
+          <p class="gc-dica">Envie a sua planilha do Excel ou Google Planilhas, do seu jeito, sem modelo: eu acho as colunas de nome, preço, categoria e estoque mesmo com título da loja antes delas.</p>
           <div class="imp2-botoes">
             <button type="button" class="btn-outline-sm" id="imp-baixar">⬇ Planilha modelo</button>
-            <label class="btn-outline-sm">📄 Escolher arquivo<input type="file" id="imp-arquivo" accept=".csv,text/csv" hidden /></label>
+            <label class="btn-outline-sm">📄 Escolher arquivo<input type="file" id="imp-arquivo" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden /></label>
           </div>
         </section>
         <section class="imp2-passo">
@@ -600,8 +582,12 @@ export function abrirImportarCardapio() {
   overlay.querySelector('#imp-arquivo').onchange = async (e) => {
     const arq = e.target.files && e.target.files[0];
     if (!arq) return;
-    if (arq.size > 500 * 1024) { showToast('Planilha grande demais (máximo 500 KB).'); return; }
-    const r = montarDoCsv(await arq.text());
+    if (arq.size > 2 * 1024 * 1024) { showToast('Planilha grande demais (máximo 2 MB).'); return; }
+    let lida;
+    try {
+      lida = /\.xlsx$/i.test(arq.name) ? await lerXlsxProdutos(await arq.arrayBuffer()) : lerCsvProdutos(await arq.text());
+    } catch (err) { showToast(err.message || 'Não consegui ler este arquivo. Salve a planilha como CSV e tente de novo.', 6000); return; }
+    const r = montarDaPlanilha(lida);
     if (r.erro) { showToast(r.erro, 6000); return; }
     overlay.querySelectorAll('[data-modelo]').forEach(x => x.classList.remove('ativo'));
     escolhido = { ...r, layout: null, origem: `Planilha "${arq.name}"` };

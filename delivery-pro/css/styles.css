@@ -5664,3 +5664,10 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .toast { display: flex; align-items: flex-start; gap: 10px; }
 .toast > span { flex: 1; }
 .toast-fechar { flex-shrink: 0; background: none; border: none; color: inherit; font-size: 15px; line-height: 1; padding: 4px; cursor: pointer; opacity: .8; }
+/* v319: prévia do que entendi das colunas da planilha sem modelo */
+.gc-imp-colunas { border: 1px solid var(--border, #ddd); border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+.gc-imp-colunas summary { cursor: pointer; font-weight: 600; font-size: 14px; min-height: 32px; }
+.gc-imp-colunas-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 8px; }
+.gc-imp-colunas-grade label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.gc-imp-colunas-grade select, .gc-imp-aba select { min-height: 44px; width: 100%; box-sizing: border-box; }
+.gc-imp-aba { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 13px; font-weight: 600; }

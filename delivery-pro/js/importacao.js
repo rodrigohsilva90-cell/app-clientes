@@ -2,6 +2,10 @@
 // vários rápido, ações em massa, ordem e exportar — regras puras, sem tela,
 // para poder testar. A tela fica em gestao-cardapio.js e quem grava continua
 // sendo o servidor (salvarCardapio confere nome, preço e código duplicado).
+// v319: planilha comum, sem modelo — acha o cabeçalho em qualquer linha
+// (título antes dele é ignorado), reconhece sinônimos de coluna, ignora
+// linha de total/resumo e aba sem produtos, e devolve o que entendeu de
+// cada coluna para a prévia deixar trocar a correspondência na mão.
 import { validarCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
 
 export const COLUNAS_PLANILHA = ['categoria', 'produto', 'descricao', 'preco', 'codigo_barras', 'codigo_curto', 'estoque', 'custo', 'foto'];
@@ -28,6 +32,32 @@ const inteiroOuNull = (valor) => {
   const n = Number(String(valor).replace(',', '.'));
   return Number.isInteger(n) && n >= 0 && n <= 100000 ? n : undefined; // undefined = inválido
 };
+// Peso da planilha -> gramas. Aceita "10,1" com a unidade no título da
+// coluna (Peso (kg)), "500g"/"1,5 kg" na célula, ou número puro (100 ou
+// mais = gramas; menos = quilos, que é como planilha comum costuma vir).
+export function pesoParaGramas(valor, unidadeDoTitulo = '') {
+  if (valor === '' || valor === null || valor === undefined) return null;
+  const s = String(valor).trim().toLowerCase();
+  const m = s.match(/^([\d.,]+)\s*(kg|quilos?|g|gramas?|mg)?$/);
+  if (!m) return undefined; // inválido
+  let n = m[1];
+  if (n.includes(',')) n = n.replace(/\./g, '').replace(',', '.');
+  n = Number(n);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  const unidade = m[2] || unidadeDoTitulo || (n >= 100 ? 'g' : 'kg');
+  const gramas = unidade.startsWith('k') || unidade.startsWith('quilo') ? n * 1000
+    : unidade === 'mg' ? n / 1000 : n;
+  const arredondado = Math.round(gramas);
+  return arredondado > 0 && arredondado <= 1000000 ? arredondado : undefined;
+}
+// Status da planilha -> true = pausado, false = à venda, null = não disse
+export function statusParaPausado(valor) {
+  const s = semAcento(valor).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  if (/\b(pausado|pausada|inativo|inativa|indisponivel|esgotado|esgotada|desativado|desativada|fora de venda|nao|off)\b/.test(s)) return true;
+  if (/\b(ativo|ativa|a venda|disponivel|em venda|sim|on)\b/.test(s)) return false;
+  return undefined; // não entendi
+}
 
 // Uma linha lida vira produto candidato, com os erros nomeados da linha.
 // linha: { numero, categoria, nome, descricao, precoCentavos, codigoBarras,
@@ -51,6 +81,10 @@ function montarLinha(numero, campos) {
   if (campos.custo && custoCentavos === null) avisos.push('custo inválido foi ignorado');
   const foto = String(campos.foto || '').trim();
   if (foto && !/^https:\/\/\S+$/i.test(foto)) avisos.push('foto ignorada (o link precisa começar com https://)');
+  const pesoGramas = pesoParaGramas(campos.peso, campos.pesoUnidade || '');
+  if (pesoGramas === undefined) avisos.push(`peso "${String(campos.peso).slice(0, 20)}" não entendido foi ignorado`);
+  const statusPausado = statusParaPausado(campos.status);
+  if (statusPausado === undefined) avisos.push(`status "${String(campos.status).slice(0, 20)}" não entendido foi ignorado`);
   return {
     numero,
     categoria: String(campos.categoria || '').trim().slice(0, 40),
@@ -63,59 +97,177 @@ function montarLinha(numero, campos) {
     estoque: estoque === undefined ? null : estoque,
     custoCentavos,
     foto: /^https:\/\/\S+$/i.test(foto) ? foto : '',
+    pesoGramas: pesoGramas === undefined ? null : pesoGramas,
+    statusPausado: statusPausado === undefined ? null : statusPausado,
     erros, avisos
   };
 }
 
-const ALIASES_COLUNA = {
-  categoria: ['categoria', 'grupo', 'secao'],
-  nome: ['produto', 'nome', 'item', 'descricao do produto'],
-  descricao: ['descricao', 'detalhe', 'observacao'],
-  preco: ['preco', 'valor', 'preco de venda', 'preco venda'],
-  codigoBarras: ['codigo_barras', 'codigo de barras', 'codigobarras', 'ean', 'gtin', 'codigo ean'],
-  codigo: ['codigo_curto', 'codigo curto', 'codigo', 'sku', 'referencia', 'ref'],
-  estoque: ['estoque', 'quantidade', 'qtd', 'saldo'],
-  custo: ['custo', 'preco de custo', 'custo unitario'],
-  foto: ['foto', 'imagem', 'imagemurl', 'imagem url', 'url da foto']
+// v319: sinônimos de coluna de planilha comum (fora do modelo). O título é
+// normalizado sem acento e sem "(R$)", "%", "_", "/" etc. antes de comparar.
+export const ROTULOS_CAMPO_IMPORTACAO = {
+  nome: 'Nome do produto', preco: 'Preço de venda', categoria: 'Categoria',
+  descricao: 'Descrição', codigo: 'Código interno (SKU)', codigoBarras: 'Código de barras',
+  estoque: 'Estoque', custo: 'Custo', peso: 'Peso', status: 'Status (ativo/pausado)', foto: 'Foto (link)'
 };
-// Linhas de células (CSV ou Excel) -> linhas de produto. Com cabeçalho usa os
-// nomes das colunas; sem cabeçalho, a ordem do modelo.
-export function linhasDeCelulas(matriz) {
-  const linhas = (matriz || []).filter(l => Array.isArray(l) && l.some(c => String(c ?? '').trim() !== ''));
-  if (!linhas.length) return { linhas: [], erro: 'A planilha está vazia. Baixe o modelo para ver o formato.' };
-  const cab = linhas[0].map(h => semAcento(h).replace(/_/g, ' ').trim());
-  const indice = {};
-  for (const [campo, aliases] of Object.entries(ALIASES_COLUNA)) {
-    indice[campo] = cab.findIndex(h => aliases.includes(h) || aliases.includes(h.replace(/ /g, '_')));
+const ALIASES_COLUNA = {
+  categoria: ['categoria', 'grupo', 'secao', 'departamento', 'familia', 'tipo de produto'],
+  nome: ['produto', 'nome', 'item', 'nome do produto', 'nome produto', 'descricao do produto', 'mercadoria', 'titulo do produto'],
+  descricao: ['descricao', 'detalhe', 'detalhes', 'observacao', 'obs', 'descricao comercial', 'argumento de venda', 'descricao do item'],
+  preco: ['preco', 'valor', 'preco de venda', 'preco venda', 'valor de venda', 'preco final', 'preco unitario', 'valor unitario', 'preco de tabela', 'preco cheio'],
+  codigoBarras: ['codigo barras', 'codigo de barras', 'codigobarras', 'ean', 'gtin', 'codigo ean', 'cod barras'],
+  codigo: ['codigo curto', 'codigo', 'sku', 'referencia', 'ref', 'codigo interno', 'cod', 'codigo do produto', 'cod produto'],
+  estoque: ['estoque', 'quantidade', 'qtd', 'saldo', 'estoque inicial', 'estoque atual', 'estoque disponivel', 'quantidade em estoque', 'qtd estoque'],
+  custo: ['custo', 'preco de custo', 'custo unitario', 'custo unit', 'valor de custo', 'custo de aquisicao', 'custo compra'],
+  peso: ['peso', 'peso kg', 'peso g', 'peso gramas', 'peso liquido', 'peso bruto', 'peso unitario'],
+  status: ['status', 'situacao', 'ativo', 'disponibilidade', 'estado'],
+  foto: ['foto', 'imagem', 'imagemurl', 'imagem url', 'url da foto', 'link da foto']
+};
+const normalizarTituloColuna = (h) => semAcento(h)
+  .replace(/\(.*?\)/g, ' ')
+  .replace(/r\$|%|[_/\\.\-–—:;|()[\]]/g, ' ')
+  .replace(/\s+/g, ' ').trim();
+// Quanto um título de coluna parece um campo: 3 exato, 2 começa/contém o
+// sinônimo inteiro, 1 contém palavra do sinônimo. 0 = nada a ver.
+function notaColuna(titulo, campo) {
+  if (!titulo) return 0;
+  let nota = 0;
+  for (const alias of ALIASES_COLUNA[campo]) {
+    if (titulo === alias) return 3;
+    if (titulo.startsWith(alias + ' ') || titulo.endsWith(' ' + alias) || titulo.includes(' ' + alias + ' ')) nota = Math.max(nota, 2);
   }
-  const temCabecalho = indice.nome >= 0 && indice.preco >= 0;
-  if (!temCabecalho && linhas[0].length < 2) {
-    return { linhas: [], erro: 'Não achei as colunas "produto" e "preco" na planilha. Baixe o modelo para ver o formato.' };
+  return nota;
+}
+// Melhor correspondência coluna->campo de uma linha candidata a cabeçalho.
+// Cada campo e cada coluna entram uma vez só, pela maior nota.
+function mapearColunas(celulas) {
+  const titulos = (celulas || []).map(c => String(c ?? '').trim());
+  const candidatos = [];
+  titulos.forEach((titulo, coluna) => {
+    const norm = normalizarTituloColuna(titulo);
+    for (const campo of Object.keys(ALIASES_COLUNA)) {
+      const nota = notaColuna(norm, campo);
+      if (nota) candidatos.push({ campo, coluna, nota });
+    }
+  });
+  candidatos.sort((a, b) => b.nota - a.nota);
+  const porCampo = {}, porColuna = {};
+  for (const c of candidatos) {
+    if (porCampo[c.campo] !== undefined || porColuna[c.coluna] !== undefined) continue;
+    porCampo[c.campo] = c.coluna;
+    porColuna[c.coluna] = c.campo;
+  }
+  const notaTotal = candidatos
+    .filter(c => porCampo[c.campo] === c.coluna)
+    .reduce((s, c) => s + c.nota, 0);
+  return { titulos, porCampo, porColuna, notaTotal, campos: Object.keys(porCampo).length };
+}
+const ehLinhaDeTotal = (celulas, nome) => {
+  const textos = (celulas || []).map(c => semAcento(c).trim()).filter(Boolean);
+  const comecaTotal = textos.some(t => /^(total|subtotal|soma|media|resumo|total geral|total projetado)\b/.test(t));
+  return comecaTotal && (!nome || /^(total|subtotal|soma|media|resumo)\b/.test(semAcento(nome).trim()));
+};
+// Linhas de células (CSV ou Excel) -> linhas de produto.
+// v319: procura o cabeçalho nas primeiras 30 linhas (título/resumo antes
+// dele é ignorado); sem cabeçalho, a ordem do modelo como antes.
+// opcoes: { mapaManual: { coluna: campo|'' }, cabecalhoLinha: número 1-based }
+// Devolve também `leitura` (o que entendeu de cada coluna, para a prévia
+// deixar trocar) e `fonte` (a matriz, para reler com o mapa trocado).
+export function linhasDeCelulas(matriz, opcoes = {}) {
+  const todas = (matriz || []).map((celulas, i) => ({ celulas: Array.isArray(celulas) ? celulas : [], numero: i + 1 }));
+  const comConteudo = todas.filter(l => l.celulas.some(c => String(c ?? '').trim() !== ''));
+  if (!comConteudo.length) return { linhas: [], erro: 'A planilha está vazia. Envie uma planilha com produtos (nome e preço) ou baixe o modelo para ver um exemplo.' };
+  let cabecalho = null;
+  if (opcoes.cabecalhoLinha) {
+    const linha = todas[opcoes.cabecalhoLinha - 1];
+    if (linha) cabecalho = { ...mapearColunas(linha.celulas), numero: linha.numero };
+  } else {
+    for (const linha of comConteudo.slice(0, 30)) {
+      const mapa = mapearColunas(linha.celulas);
+      if (mapa.porCampo.nome === undefined || mapa.porCampo.preco === undefined) continue;
+      if (!cabecalho || mapa.notaTotal > cabecalho.notaTotal
+        || (mapa.notaTotal === cabecalho.notaTotal && mapa.campos > cabecalho.campos)) {
+        cabecalho = { ...mapa, numero: linha.numero };
+      }
+    }
+  }
+  // Troca manual da prévia: o dono disse o que cada coluna é
+  if (cabecalho && opcoes.mapaManual) {
+    const porColuna = {}, porCampo = {};
+    for (const [coluna, campo] of Object.entries(opcoes.mapaManual)) {
+      if (!campo || !ALIASES_COLUNA[campo]) continue;
+      porColuna[coluna] = campo;
+      porCampo[campo] = Number(coluna);
+    }
+    cabecalho = { ...cabecalho, porColuna, porCampo, campos: Object.keys(porCampo).length };
+  }
+  const fonte = { matriz: matriz || [], cabecalhoLinha: cabecalho ? cabecalho.numero : null };
+  if (cabecalho && (cabecalho.porCampo.nome === undefined || cabecalho.porCampo.preco === undefined)) {
+    return {
+      linhas: [], fonte,
+      erro: 'Para importar, preciso saber qual coluna é o nome do produto e qual é o preço de venda. Confira na prévia das colunas e troque a correspondência, ou ajuste os títulos na planilha (ex.: "Nome do Produto" e "Preço Venda").'
+    };
+  }
+  if (!cabecalho && comConteudo[0].celulas.length < 2) {
+    return {
+      linhas: [], fonte,
+      erro: 'Não achei uma tabela de produtos nesta planilha: preciso de uma linha de títulos com pelo menos o nome do produto e o preço (ex.: "Nome do Produto" e "Preço Venda"). O título pode estar em qualquer linha, depois do nome da loja.'
+    };
   }
   const ordemModelo = ['categoria', 'nome', 'descricao', 'preco', 'codigoBarras', 'codigo', 'estoque', 'custo', 'foto'];
-  const dados = temCabecalho ? linhas.slice(1) : linhas;
-  const primeiraLinha = temCabecalho ? 2 : 1;
-  const saida = dados.slice(0, 1000).map((celulas, k) => {
+  const dados = cabecalho ? comConteudo.filter(l => l.numero > cabecalho.numero) : comConteudo;
+  const tituloPeso = cabecalho && cabecalho.porCampo.peso !== undefined
+    ? semAcento(cabecalho.titulos[cabecalho.porCampo.peso]) : '';
+  const pesoUnidade = /\bkg\b|quilo/.test(tituloPeso) ? 'kg' : /\bg\b|grama/.test(tituloPeso) ? 'g' : '';
+  const saida = [];
+  let ignoradas = 0;
+  for (const { celulas, numero } of dados) {
+    if (saida.length >= 1000) break;
     const campos = {};
-    if (temCabecalho) {
-      for (const campo of Object.keys(ALIASES_COLUNA)) campos[campo] = indice[campo] >= 0 ? celulas[indice[campo]] : '';
+    if (cabecalho) {
+      for (const campo of Object.keys(ALIASES_COLUNA)) {
+        campos[campo] = cabecalho.porCampo[campo] !== undefined ? celulas[cabecalho.porCampo[campo]] ?? '' : '';
+      }
+      campos.pesoUnidade = pesoUnidade;
+      // Linha repetida do cabeçalho (planilha colada em duas partes) e linha
+      // de total/resumo no fim não são produto
+      const ehCabecalhoRepetido = normalizarTituloColuna(campos.nome) === normalizarTituloColuna(cabecalho.titulos[cabecalho.porCampo.nome])
+        && normalizarTituloColuna(campos.preco) === normalizarTituloColuna(cabecalho.titulos[cabecalho.porCampo.preco]);
+      if (ehCabecalhoRepetido || ehLinhaDeTotal(celulas, campos.nome)) { ignoradas++; continue; }
+      if (!String(campos.nome ?? '').trim() && !String(campos.preco ?? '').trim()) { ignoradas++; continue; }
     } else if (celulas.length === 2) {
       campos.nome = celulas[0]; campos.preco = celulas[1];
     } else {
       ordemModelo.forEach((campo, i) => { campos[campo] = celulas[i] ?? ''; });
     }
-    return montarLinha(primeiraLinha + k, campos);
-  });
-  const cortadas = dados.length > 1000 ? dados.length - 1000 : 0;
-  return { linhas: saida, ...(cortadas ? { aviso: `A planilha tem ${dados.length} linhas: importei as primeiras 1000 e ${cortadas} ficaram de fora. Importe o resto depois.` } : {}) };
+    saida.push(montarLinha(numero, campos));
+  }
+  const cortadas = dados.length - ignoradas > 1000 ? dados.length - ignoradas - 1000 : 0;
+  const leitura = cabecalho ? {
+    cabecalhoLinha: cabecalho.numero,
+    linhasAntesIgnoradas: comConteudo.filter(l => l.numero < cabecalho.numero).length,
+    linhasIgnoradas: ignoradas,
+    colunas: cabecalho.titulos
+      .map((titulo, coluna) => ({ coluna, titulo, campo: cabecalho.porColuna[coluna] || '' }))
+      .filter(c => c.titulo !== ''),
+    ignoradas: cabecalho.titulos.filter((titulo, coluna) => titulo && !cabecalho.porColuna[coluna])
+  } : null;
+  const avisos = [];
+  if (leitura && leitura.linhasAntesIgnoradas) avisos.push(`Achei os títulos das colunas na linha ${leitura.cabecalhoLinha} e ignorei ${leitura.linhasAntesIgnoradas} linha(s) de título antes dela.`);
+  if (leitura && leitura.ignoradas.length) avisos.push(`Colunas que não usei: ${leitura.ignoradas.join(', ')}. Se alguma era importante, troque a correspondência na prévia das colunas.`);
+  if (ignoradas) avisos.push(`${ignoradas} linha(s) de total/resumo ou vazia(s) ficaram de fora.`);
+  if (cortadas) avisos.push(`A planilha tem ${dados.length - ignoradas} linhas de produto: importei as primeiras 1000 e ${cortadas} ficaram de fora. Importe o resto depois.`);
+  return { linhas: saida, leitura, fonte, ...(avisos.length ? { aviso: avisos.join(' ') } : {}) };
 }
 
 // CSV com ; , ou tabulação, aspas e BOM (Excel brasileiro salva com ;)
 export function lerCsvProdutos(texto) {
   const bruto = String(texto || '').replace(/^﻿/, '');
-  if (!bruto.trim()) return { linhas: [], erro: 'O arquivo está vazio. Baixe o modelo para ver o formato.' };
-  const primeira = bruto.split(/\r?\n/).find(l => l.trim()) || '';
-  const conta = (c) => (primeira.match(new RegExp(c === '\t' ? '\\t' : `\\${c}`, 'g')) || []).length;
+  if (!bruto.trim()) return { linhas: [], erro: 'O arquivo está vazio. Envie uma planilha com produtos (nome e preço) ou baixe o modelo para ver um exemplo.' };
+  // v319: o separador é escolhido pela tabela inteira, não pela 1ª linha
+  // (planilha comum começa com título, que pode ter vírgula e enganar)
+  const amostra = bruto.split(/\r?\n/).filter(l => l.trim()).slice(0, 30);
+  const conta = (c) => amostra.reduce((s, l) => s + (l.split(c).length - 1), 0);
   const sep = [';', '\t', ','].sort((a, b) => conta(b) - conta(a))[0];
   const matriz = [];
   let linha = [], atual = '', aspas = false;
@@ -129,7 +281,7 @@ export function lerCsvProdutos(texto) {
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && bruto[i + 1] === '\n') i++;
       linha.push(atual.trim()); atual = '';
-      if (linha.some(x => x !== '')) matriz.push(linha);
+      matriz.push(linha); // linha vazia fica: o número da linha bate com a planilha
       linha = [];
     } else atual += c;
   }
@@ -138,7 +290,7 @@ export function lerCsvProdutos(texto) {
   return linhasDeCelulas(matriz);
 }
 
-// ---- Excel .xlsx sem internet: o arquivo é um zip de XML; lê a 1ª aba ----
+// ---- Excel .xlsx sem internet: o arquivo é um zip de XML; lê as abas ----
 async function inflar(bytes) {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Este aparelho não consegue abrir Excel (.xlsx) aqui. Salve a planilha como CSV no Excel (Arquivo → Salvar como → CSV) e envie o CSV, ou cole a lista em texto.');
@@ -179,8 +331,10 @@ async function lerZip(buffer) {
 const desescaparXml = (s) => String(s || '')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-  .replace(/&amp;/g, '&');
-export async function lerXlsxProdutos(buffer) {
+  .replace(/&amp;/g, '&');// v319: lê TODAS as abas e escolhe a que tem produtos de verdade (aba de
+// resumo/simulação fica de fora, mas dá para escolher outra na prévia).
+// opcoes: { aba: nome da aba escolhida na mão }
+export async function lerXlsxProdutos(buffer, opcoes = {}) {
   const arquivos = await lerZip(buffer);
   const dec = new TextDecoder();
   const textoDe = (nome) => arquivos.has(nome) ? dec.decode(arquivos.get(nome)) : '';
@@ -191,39 +345,73 @@ export async function lerXlsxProdutos(buffer) {
       compartilhados.push([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => desescaparXml(x[1])).join(''));
     }
   }
-  // Primeira aba: workbook.xml aponta o r:id; os rels dizem o arquivo
-  let caminhoAba = 'xl/worksheets/sheet1.xml';
+  // Abas na ordem do arquivo: workbook.xml dá nome e r:id; os rels, o caminho
   const workbook = textoDe('xl/workbook.xml');
   const rels = textoDe('xl/_rels/workbook.xml.rels');
-  const primeiraAba = workbook.match(/<sheet[^>]*r:id="([^"]+)"/);
-  if (primeiraAba && rels) {
-    const rel = [...rels.matchAll(/<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g)]
-      .find(m => m[1] === primeiraAba[1]);
-    if (rel) caminhoAba = rel[2].startsWith('/') ? rel[2].slice(1) : `xl/${rel[2].replace(/^\.\//, '')}`;
+  const relPorId = new Map([...rels.matchAll(/<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g)]
+    .map(m => [m[1], m[2].startsWith('/') ? m[2].slice(1) : `xl/${m[2].replace(/^\.\//, '')}`]));
+  let abas = [...workbook.matchAll(/<sheet[^>]*name="([^"]*)"[^>]*r:id="([^"]+)"/g)]
+    .map(m => ({ nome: desescaparXml(m[1]), caminho: relPorId.get(m[2]) || '' }))
+    .filter(a => a.caminho && arquivos.has(a.caminho));
+  if (!abas.length) {
+    abas = [...arquivos.keys()]
+      .filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort()
+      .map((caminho, i) => ({ nome: `Planilha ${i + 1}`, caminho }));
   }
-  const xmlAba = textoDe(caminhoAba) || textoDe('xl/worksheets/sheet1.xml');
-  if (!xmlAba) throw new Error('Não achei nenhuma aba de planilha neste Excel. Salve como CSV e tente de novo.');
-  const matriz = [];
-  for (const mLinha of xmlAba.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
-    const celulas = [];
-    for (const m of mLinha[1].matchAll(/<c\s+([^>]*)>([\s\S]*?)<\/c>|<c\s+([^>]*)\/>/g)) {
-      const attrs = m[1] || m[3] || '';
-      const ref = (attrs.match(/r="([A-Z]+)\d+"/) || [])[1] || '';
-      const tipo = (attrs.match(/t="([^"]+)"/) || [])[1] || '';
-      const dentro = m[2] || '';
-      let valor = '';
-      if (tipo === 'inlineStr') valor = [...dentro.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => desescaparXml(x[1])).join('');
-      else {
-        const v = (dentro.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
-        if (v !== undefined) valor = tipo === 's' ? (compartilhados[Number(v)] ?? '') : desescaparXml(v);
+  if (!abas.length) throw new Error('Não achei nenhuma aba de planilha neste Excel. Salve como CSV e tente de novo.');
+  const matrizDaAba = (caminho) => {
+    const xmlAba = textoDe(caminho);
+    const matriz = [];
+    for (const mLinha of xmlAba.matchAll(/<row([^>]*)>([\s\S]*?)<\/row>|<row([^>]*)\/>/g)) {
+      const attrsLinha = mLinha[1] || mLinha[3] || '';
+      const numeroLinha = Number((attrsLinha.match(/r="(\d+)"/) || [])[1]) || matriz.length + 1;
+      const celulas = [];
+      for (const m of (mLinha[2] || '').matchAll(/<c\s+([^>]*)>([\s\S]*?)<\/c>|<c\s+([^>]*)\/>/g)) {
+        const attrs = m[1] || m[3] || '';
+        const ref = (attrs.match(/r="([A-Z]+)\d+"/) || [])[1] || '';
+        const tipo = (attrs.match(/t="([^"]+)"/) || [])[1] || '';
+        const dentro = m[2] || '';
+        let valor = '';
+        if (tipo === 'inlineStr') valor = [...dentro.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => desescaparXml(x[1])).join('');
+        else {
+          const v = (dentro.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+          if (v !== undefined) valor = tipo === 's' ? (compartilhados[Number(v)] ?? '') : desescaparXml(v);
+        }
+        let coluna = 0;
+        for (const ch of ref) coluna = coluna * 26 + (ch.charCodeAt(0) - 64);
+        celulas[Math.max(0, coluna - 1)] = valor;
       }
-      let coluna = 0;
-      for (const ch of ref) coluna = coluna * 26 + (ch.charCodeAt(0) - 64);
-      celulas[Math.max(0, coluna - 1)] = valor;
+      // Na posição certa: linha vazia no meio não muda o número das outras
+      matriz[numeroLinha - 1] = celulas.map(c => c ?? '');
     }
-    matriz.push(celulas.map(c => c ?? ''));
+    return matriz.map(l => l || []);
+  };
+  const avaliadas = abas.map(aba => {
+    const resultado = linhasDeCelulas(matrizDaAba(aba.caminho));
+    const validas = resultado.linhas.filter(l => !l.erros.length).length;
+    return { ...aba, resultado, validas };
+  });
+  const escolhida = (opcoes.aba && avaliadas.find(a => a.nome === opcoes.aba))
+    || [...avaliadas].sort((a, b) => b.validas - a.validas
+      || b.resultado.linhas.length - a.resultado.linhas.length)[0];
+  const listaAbas = avaliadas.map(a => ({ nome: a.nome, produtos: a.validas, escolhida: a === escolhida }));
+  const resultado = escolhida.resultado;
+  if (resultado.erro) {
+    return {
+      ...resultado, abas: listaAbas, abaEscolhida: escolhida.nome,
+      erro: avaliadas.length > 1
+        ? `Na aba "${escolhida.nome}" não achei uma tabela de produtos com nome e preço. Escolha outra aba na prévia, ou confira os títulos das colunas (ex.: "Nome do Produto" e "Preço Venda").`
+        : resultado.erro
+    };
   }
-  return linhasDeCelulas(matriz);
+  const outras = listaAbas.filter(a => !a.escolhida);
+  const avisoAba = outras.length
+    ? `Usei a aba "${escolhida.nome}" (${escolhida.validas} produto(s)). Outra(s) aba(s) do arquivo: ${outras.map(a => `"${a.nome}" (${a.produtos} produto(s))`).join(', ')} — dá para trocar na prévia.`
+    : '';
+  return {
+    ...resultado, abas: listaAbas, abaEscolhida: escolhida.nome,
+    ...(avisoAba ? { aviso: [avisoAba, resultado.aviso].filter(Boolean).join(' ') } : {})
+  };
 }
 
 // ---- Lista colada em texto: nome e preço por linha, vários formatos ----
@@ -357,6 +545,10 @@ export function aplicarImportacao(rascunho, linhasAnalisadas, opcoes = {}) {
         idsEstoqueEditado.push(p.id);
       }
       if (linha.custoCentavos) custos[p.id] = linha.custoCentavos;
+      if (linha.pesoGramas) p.pesoGramas = linha.pesoGramas;
+      // Status da planilha manda no atualizar (ativo volta à venda)
+      if (linha.statusPausado === true) p.pausado = true;
+      else if (linha.statusPausado === false) delete p.pausado;
       resumo.atualizados++;
       continue;
     }
@@ -381,7 +573,10 @@ export function aplicarImportacao(rascunho, linhasAnalisadas, opcoes = {}) {
       if (hoje) p.estoqueRepostoEm = hoje;
       idsEstoqueEditado.push(p.id);
     }
-    if (nascemPausados) p.pausado = true;
+    if (linha.pesoGramas) p.pesoGramas = linha.pesoGramas;
+    // Pausado se o dono marcou "importar pausados" OU o status da planilha
+    // diz pausado/inativo; status ativo sozinho não fura a escolha do dono
+    if (nascemPausados || linha.statusPausado === true) p.pausado = true;
     produtos.push(p);
     idsCriados.push(p.id);
     if (linha.custoCentavos) custos[p.id] = linha.custoCentavos;

@@ -59,7 +59,7 @@ conferir('divergências pelo entregueEm desde as 5h (igual ao painel)', worker.i
 conferir('fila a devolver visível mesmo vazia + item na Central',
   admin.includes('Nada a devolver') && ind.includes('A devolver ao cliente') && balcao.includes("aDevolver: () => abrirMenuRelatorios('excecoes')"));
 conferir('dinheiro na rua com quebra sempre visível', repasse.includes('Dinheiro na rua, por parte') && repasse.includes('Por motoboy:'));
-conferir('sw.js na v296', sw.includes("delivery-pro-v318"));
+conferir('sw.js na v296', sw.includes("delivery-pro-v319"));
 
 console.log(`\n${ok} ok, ${falhas} falhas`);
 process.exit(falhas ? 1 : 0);
