@@ -35,7 +35,7 @@ conf('quebra valores pedido', balcao.includes('Subtotal dos itens') && balcao.in
 conf('entregador e horários', balcao.includes('Entregador:') && balcao.includes('saiu às'));
 conf('entregas hoje mesmo critério', admin.includes('e.entregasHoje'));
 // 6 textos/contraste
-conf('equipe varejo sem mesas', equipe.includes('na separação e no app do motoboy'));
+conf('equipe generica por modulo', equipe.includes('conforme os módulos da sua loja')); // v321: genérico, sem presumir ramo
 conf('badge contraste', css.includes('.badge { background: #111827; color: #fff;'));
 conf('abas quebram linha', css.includes('.rl-periodos { flex-wrap: wrap;'));
 conf('chip ativo contraste', css.includes('.rl-chip.ativo { background: #111827;'));
@@ -46,5 +46,5 @@ conf('confirmar só com pagamento', pdv.includes("querySelector('[data-confirmar
 conf('finalizar sem itens desabilitado', pdv.includes("$('[data-finalizar]').disabled = !venda.itens.length;"));
 conf('busca limpa após venda', pdv.includes('limparBuscaPdv();'));
 conf('sem frase defeito botão', ![balcao, pdv, ind].some(x => x.includes('não é defeito do botão')));
-conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v320';"));
+conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v321';"));
 console.log(`testes-painel-v293: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

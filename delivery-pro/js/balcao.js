@@ -9,6 +9,8 @@ import { ligarAvisosEntrega } from './entrega-motoboy.js';
 import { iniciarKds } from './kds.js';
 import { abrirPdv } from './pdv.js';
 import { abrirEquipe } from './equipe.js';
+import { ligarPresencaEquipe } from './presenca-equipe.js';
+import { permissoesDaPessoa } from './frete.js';
 import { situacaoLoja } from './horario.js';
 import { limitesLoja } from './plano.js';
 import { abrirConfigHorarios } from './config-horarios.js';
@@ -60,6 +62,8 @@ export async function iniciarBalcao(opcoes = {}) {
   let meuNome = '';
   let souGerente = false;
   let foraDoLimite = false;
+  let desativado = false;
+  let minhasPermissoes = null;
   let erroLeitura = false;
   // Só quem entrou com uma conta da equipe vê o painel (quem digita /painel no endereço cai no login)
   if (!auth.currentUser) return telaSoEquipe(root, 'login', opcoes.cozinha);
@@ -86,6 +90,9 @@ export async function iniciarBalcao(opcoes = {}) {
       meuNome = snap.exists() ? (snap.data().nome || '') : '';
       souGerente = snap.exists() && (snap.data().papel || 'balcao') === 'balcao' && snap.data().gerente === true;
       foraDoLimite = snap.exists() && snap.data().foraDoLimite === true && papel !== 'dono';
+      desativado = snap.exists() && snap.data().desativado === true && papel !== 'dono';
+      minhasPermissoes = snap.exists() ? permissoesDaPessoa({ ...snap.data(), papel }) : null;
+      AppState.permissoesLoja = minhasPermissoes;
       AppState.gerenteLoja = souGerente;
       // 🔒 Saída do Modo Caixa liberada pelo gerente/dono (o servidor grava; vale 4 horas)
       AppState.saidaCaixaAteMs = snap.exists() ? Number(snap.data().saidaCaixaLiberadaAteMs) || 0 : 0;
@@ -95,7 +102,9 @@ export async function iniciarBalcao(opcoes = {}) {
   const assinatura = statusAssinatura(AppState.lojaDados);
   if (!assinatura.ativa) return telaBloqueio(assinatura, papel === 'dono');
   // Conta que passou do limite de funcionários do plano
+  if (desativado) return telaSoEquipe(root, 'desativado', opcoes.cozinha);
   if (foraDoLimite) return telaSoEquipe(root, 'plano', opcoes.cozinha);
+  ligarPresencaEquipe(opcoes.cozinha ? 'separacao' : opcoes.garcom ? 'mesas' : 'painel', meuNome);
   // Tela da cozinha: conta da cozinha sempre; dono e balcão quando abrem /cozinha (ou o botão 📦 Modo separador)
   // Garçom: só a tela das mesas. Dono e balcão também abrem em /garcom (ou no botão 🍽 Mesas)
   // 🎛 Recurso desligado pelo suporte (Master): cozinha e mesas mostram o aviso em vez da tela
@@ -111,7 +120,12 @@ export async function iniciarBalcao(opcoes = {}) {
   }
   if (papel === 'cozinha' || opcoes.cozinha) return iniciarKds(meuNome, { voltar: papel !== 'cozinha' });
   const ehDono = papel === 'dono';
-  const veIndicadores = ehDono || souGerente;
+  const perm = minhasPermissoes || {};
+  const podeProdutos = ehDono || perm.produtos === true;
+  const podeEstoque = ehDono || perm.estoque === true;
+  const podeFinanceiro = ehDono || souGerente || perm.financeiro === true;
+  const podeRelatorios = ehDono || souGerente || perm.relatorios === true;
+  const veIndicadores = podeFinanceiro || podeRelatorios;
   // Selo PRO nos botões do Pro quando a loja está no Essencial (o toque abre a janela do plano)
   const seloPro = lojaTemPro() ? '' : ' <em class="cfg2-pro">PRO</em>';
 
@@ -153,13 +167,13 @@ export async function iniciarBalcao(opcoes = {}) {
       <div class="pt-grupo">${veIndicadores ? '💰 Financeiro e fluxo' : '💰 Caixa'}</div>
       <div class="painel-botoes pt-grade">
         ${veIndicadores ? '' : '<button id="btn-caixa" class="pt-tile" type="button" disabled><i>🔓</i><span>Caixa</span></button>'}
-        ${veIndicadores ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa' + seloPro + '</span><small class="pt-tile-sub">o que entrou e saiu, e como</small></button>' : ''}
-        ${veIndicadores ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
+        ${podeFinanceiro ? '<button id="btn-fluxo" class="pt-tile" type="button"><i>📈</i><span>Fluxo de caixa' + seloPro + '</span><small class="pt-tile-sub">o que entrou e saiu, e como</small></button>' : ''}
+        ${podeFinanceiro ? '<button id="btn-central-caixa" class="pt-tile" type="button"><i>🧮</i><span>Central do caixa</span><small class="pt-tile-sub">despesa, sangria, acertos</small></button>' : ''}
         ${veIndicadores ? '' : '<button id="btn-despesa" class="pt-tile" type="button" hidden><i>💸</i><span>Despesa / Sangria</span></button>'}
         ${veIndicadores ? '' : '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>'}
         ${ehDono ? '<button id="btn-contas" class="pt-tile" type="button"><i>🧾</i><span>Contas a pagar' + seloPro + '</span><small class="pt-tile-sub">lançar boleto, aluguel, fornecedor</small></button>' : ''}
-        ${veIndicadores ? '<button id="btn-acertos" class="pt-tile" type="button"><i>🤝</i><span>Acertos dos motoboys' + seloPro + '</span><small class="pt-tile-sub">repasse e dinheiro das entregas</small></button>' : ''}
-        ${veIndicadores ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
+        ${podeFinanceiro ? '<button id="btn-acertos" class="pt-tile" type="button"><i>🤝</i><span>Acertos dos motoboys' + seloPro + '</span><small class="pt-tile-sub">repasse e dinheiro das entregas</small></button>' : ''}
+        ${podeRelatorios ? '<button id="btn-relatorios" class="pt-tile" type="button"><i>📊</i><span>Relatórios</span></button>' : ''}
       </div>
       <div class="pt-grupo">🏪 Operação da loja</div>
       <div class="painel-botoes pt-grade">
@@ -168,8 +182,8 @@ export async function iniciarBalcao(opcoes = {}) {
         ${recursoLoja('kds') ? `<a id="btn-cozinha" class="pt-tile" href="/${encodeURIComponent(AppState.slug)}/cozinha"><i>🧺</i><span>Modo separador</span></a>` : ''}
         <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
         ${veIndicadores ? '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>' : ''}
-        <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
-        ${ehDono ? '<button id="btn-produtos" class="pt-tile" type="button"><i>🏷️</i><span>Produtos e preços</span><small class="pt-tile-sub">cadastrar, preço, foto e pausa</small></button>' : ''}
+        ${podeEstoque ? '<button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>' : ''}
+        ${podeProdutos ? '<button id="btn-produtos" class="pt-tile" type="button"><i>🏷️</i><span>Produtos e preços</span><small class="pt-tile-sub">cadastrar, preço, foto e pausa</small></button>' : ''}
         ${ehDono ? '<button id="btn-equipe" class="pt-tile" type="button"><i>👥</i><span>Equipe</span><small class="pt-tile-sub">acessos, gerente, motoboys</small></button>' : ''}
         ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
         ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
@@ -349,20 +363,20 @@ export async function iniciarBalcao(opcoes = {}) {
     abrirIndicadoresDoAviso = () => { if (!exigirPro('Indicadores da loja')) return; telaCheiaNaProxima(); abrirTelaIndicadores(); };
     escutarDivergencias();
     document.querySelector('#bc-nav [data-nav="indicadores"]').onclick = () => abrirMenuRelatorios();
-    document.getElementById('btn-relatorios').onclick = () => abrirMenuRelatorios();
-    document.getElementById('btn-central-caixa').onclick = abrirCentral;
+    const _br = document.getElementById('btn-relatorios'); if (_br) _br.onclick = () => abrirMenuRelatorios();
+    const _bcc = document.getElementById('btn-central-caixa'); if (_bcc) _bcc.onclick = abrirCentral;
     // 🧾 Contas a pagar (só o dono): abre direto na tela de lançar; no dia do vencimento a conta aparece no 📌 Mural
     const btnContas = document.getElementById('btn-contas');
     if (btnContas) btnContas.onclick = () => exigirPro('As contas a pagar') && abrirMenuRelatorios('contas');
     // 📈 Fluxo de caixa do dia (dono e gerente; o servidor confere): cada entrada e saída, sem editar nem apagar.
     // O dono também abre o fluxo do mês (Relatórios › Contas e fluxo), com as contas a vencer.
-    document.getElementById('btn-fluxo').onclick = () => {
+    const _bf = document.getElementById('btn-fluxo'); if (_bf) _bf.onclick = () => {
       if (!exigirPro('O fluxo de caixa')) return;
       import('./fluxo-caixa.js').then(m => m.abrirFluxoCaixa({ dono: ehDono, abrirMes: ehDono ? () => abrirMenuRelatorios('contas', { subContas: 'fluxo' }) : null }))
         .catch(err => { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); });
     };
     // 🤝 Acertos dos motoboys (dono e gerente): o mesmo da Central do caixa, sem passar por ela
-    document.getElementById('btn-acertos').onclick = () => exigirPro('O acerto dos motoboys') && abrirAcertos();
+    const _ba = document.getElementById('btn-acertos'); if (_ba) _ba.onclick = () => exigirPro('O acerto dos motoboys') && abrirAcertos();
   }
   // ⏸ Caixa parado há mais de 1 hora (pedido do dono, 20/12/2026): abrir e fechar é do operador do caixa, mas um caixa sem
   // venda nem lançamento há mais de 1 hora ganha o botão "Fechar caixa X" para o dono e o gerente (o servidor confere o tempo)
@@ -425,8 +439,8 @@ export async function iniciarBalcao(opcoes = {}) {
   const direto = opcoes.pdv || travadoCaixa || (papel === 'balcao' && !souGerente && !foraDoLimite && AppState.lojaDados && AppState.lojaDados.balcaoAbreNoCaixa !== false && !lerPainel());
   // Operador do caixa liberado pelo gerente: recarrega para o painel abrir já sem a trava
   if (direto) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => { try { sessionStorage.setItem(chavePainel, '1'); } catch (_) {} if (travadoCaixa) { location.replace(`/${AppState.slug}/painel`); return; } history.replaceState(null, '', `/${AppState.slug}/painel`); } });
-  document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
-  if (ehDono) document.getElementById('btn-produtos').onclick = () => abrirGestaoCardapio();
+  const _be = document.getElementById('btn-estoque'); if (_be) _be.onclick = abrirEstoqueRapido;
+  const _bp = document.getElementById('btn-produtos'); if (_bp) _bp.onclick = () => abrirGestaoCardapio();
   document.getElementById('btn-frota').onclick = async () => {
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }
     catch (err) { console.error(err); showToast('Não foi possível abrir o mapa agora.'); }
@@ -2924,6 +2938,8 @@ function telaSoEquipe(root, motivo, cozinha) {
     ? `${motivo === 'recurso-kds' ? 'O Modo separador' : 'As mesas e o app do garçom'} não ${motivo === 'recurso-kds' ? 'está liberado' : 'estão liberados'} para a <strong>${esc(AppState.lojaDados.nome)}</strong>. Fale com o suporte para liberar.`
     : motivo === 'login'
     ? `Esta é a área da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Entre com o e-mail e a senha que o dono cadastrou para você.`
+    : motivo === 'desativado'
+      ? `Seu acesso à <strong>${esc(AppState.lojaDados.nome)}</strong> está desativado no momento. Fale com o dono da loja para reativar.`
     : motivo === 'plano'
       ? `A <strong>${esc(AppState.lojaDados.nome)}</strong> chegou ao limite de funcionários do plano, e esta conta ficou fora. Peça ao dono para mudar para o plano Pro ou remover outra pessoa da equipe.`
     : motivo === 'erro'
@@ -2997,7 +3013,7 @@ async function avisoPagarEquipe() {
   const { proximoVencimento, diasParaVencer, FORMAS } = await import('./pagamento-combinado.js');
   const devidas = pessoas.filter(p => (p.aPagarCentavos - (p.valeCentavos || 0)) > 0 && p.freq && (p.ultimoPagamentoEm || p.cicloDesdeEm) && proximoVencimento(p))
     .map(p => ({ p, dias: diasParaVencer(p) })).filter(x => x.dias !== null && x.dias <= 0).sort((a, b) => a.dias - b.dias);
-  const semCombinado = pessoas.filter(p => p.tipo === 'motoboy' && !p.freq).length;
+  const semCombinado = pessoas.filter(p => p.tipo === 'motoboy' && !p.freq && !p.ehDono && !p.desativado).length;
   const pushOk = await avisoCelularLigado();
   if (!devidas.length && !semCombinado) { box.classList.add('hidden'); box.innerHTML = ''; return; }
   const total = devidas.reduce((a, x) => a + Math.max(0, x.p.aPagarCentavos - (x.p.valeCentavos || 0)), 0);

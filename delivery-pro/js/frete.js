@@ -918,3 +918,67 @@ export function proximaAcaoMaster({ ass = {}, saude = null, vencendo = false } =
 export const rotuloVendaBalcao = (loja) => (usaSeparacao(loja) ? 'Venda no caixa' : 'Balcão (Venda Rápida)');
 export const rotuloDesfazer = (rotulo, por = '') =>
   `↩ Desfazer ${String(rotulo || 'última alteração').trim()}${por ? ` (salvo por ${String(por).split(/\s+/)[0]})` : ''}`;
+
+// ===== Equipe v321: papéis e permissões genéricos por função/módulo =====
+// Nada aqui presume ramo: o que aparece depende dos módulos ativos da loja
+// (mesas, separação/preparo, entrega, caixa), não do tipo de negócio.
+export const PERMISSOES_EQUIPE = [
+  ['produtos', '🏷️', 'Produtos e preços', 'Cadastrar produto, mudar preço, foto e pausa'],
+  ['caixa', '💰', 'Caixa', 'Abrir/fechar o caixa, vender e lançar no turno'],
+  ['financeiro', '📈', 'Financeiro', 'Fluxo, central do caixa, acertos e contas'],
+  ['estoque', '📦', 'Estoque', 'Entrada, baixa, contagem e insumos'],
+  ['relatorios', '📊', 'Relatórios', 'Indicadores e relatórios de vendas e caixas']
+];
+export function permissoesPadraoEquipe(papel, gerente = false) {
+  if (papel === 'dono') return { produtos: true, caixa: true, financeiro: true, estoque: true, relatorios: true };
+  if (papel === 'balcao') return { produtos: false, caixa: true, financeiro: Boolean(gerente), estoque: true, relatorios: Boolean(gerente) };
+  return { produtos: false, caixa: false, financeiro: false, estoque: false, relatorios: false };
+}
+export function permissoesDaPessoa(p) {
+  const base = permissoesPadraoEquipe(p && p.papel, p && p.gerente);
+  const gravadas = p && p.permissoes && typeof p.permissoes === 'object' ? p.permissoes : {};
+  const out = {};
+  for (const [k] of PERMISSOES_EQUIPE) out[k] = typeof gravadas[k] === 'boolean' ? gravadas[k] : base[k];
+  if (p && p.papel === 'dono') for (const [k] of PERMISSOES_EQUIPE) out[k] = true;
+  return out;
+}
+export const sanitizarPermissoes = (v, papel, gerente = false) => {
+  const base = permissoesPadraoEquipe(papel, gerente);
+  const out = {};
+  for (const [k] of PERMISSOES_EQUIPE) out[k] = v && typeof v[k] === 'boolean' ? v[k] : base[k];
+  return out;
+};
+// Papéis oferecidos conforme os módulos ativos: mesas → atendimento de mesas;
+// separação/preparo → tela de preparo; entrega → entregador; caixa/painel sempre.
+export function papeisDisponiveisEquipe(modulos = {}) {
+  const lista = ['balcao'];
+  if (modulos.separacao !== false) lista.push('cozinha');
+  if (modulos.mesas) lista.push('garcom');
+  if (modulos.entrega !== false) lista.push('entregador');
+  return lista;
+}
+export const pessoaDesativada = (p) => Boolean(p && p.desativado === true);
+// Dono que também entrega: é a mesma pessoa, não conta como entregador do plano
+// nem exige pagamento combinado.
+export const ehDonoEntregando = (p, donoUid) => Boolean(p && donoUid && p.uid === donoUid && p.tipo === 'entregadores');
+export function contagemEquipe(pessoas, donoUid = null) {
+  const lista = Array.isArray(pessoas) ? pessoas : [];
+  return {
+    funcionarios: lista.filter(p => p.tipo === 'equipe' && p.papel !== 'dono' && !pessoaDesativada(p) && !p.suporte).length,
+    entregadores: lista.filter(p => p.tipo === 'entregadores' && !pessoaDesativada(p) && !ehDonoEntregando(p, donoUid)).length,
+    desativados: lista.filter(p => pessoaDesativada(p)).length
+  };
+}
+// Presença: online = sinal nos últimos 3 minutos
+export const PRESENCA_ONLINE_MS = 3 * 60000;
+export function estadoPresenca(emMs, agoraMs = Date.now()) {
+  const em = Number(emMs) || 0;
+  if (!em) return { online: false, texto: 'sem acesso registrado' };
+  const dif = Math.max(0, agoraMs - em);
+  if (dif <= PRESENCA_ONLINE_MS) return { online: true, texto: 'online agora' };
+  const min = Math.floor(dif / 60000);
+  const hora = new Date(em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (min < 60) return { online: false, texto: `visto há ${min} min (${hora})` };
+  const dia = new Date(em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  return { online: false, texto: `último acesso ${dia} às ${hora}` };
+}

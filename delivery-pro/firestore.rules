@@ -10,8 +10,10 @@ service cloud.firestore {
 
     function logado() { return request.auth != null; }
     function ehEquipe(lojaId) {
+      // v321: pessoa desativada temporariamente não entra (dono nunca é desativado)
       return logado() && exists(/databases/$(database)/documents/lojas/$(lojaId)/equipe/$(request.auth.uid))
-        && suporteNoPrazo(lojaId);
+        && suporteNoPrazo(lojaId)
+        && membro(lojaId).get('desativado', false) != true;
     }
     // 🆘 Suporte remoto: acesso temporário (equipe/{uid}.suporteAte). Passou da hora = não é mais da equipe.
     function membro(lojaId) {
@@ -48,7 +50,8 @@ service cloud.firestore {
       return ehEquipe(lojaId) && papelNaLoja(lojaId) == 'cozinha';
     }
     function ehEntregador(lojaId) {
-      return logado() && exists(/databases/$(database)/documents/lojas/$(lojaId)/entregadores/$(request.auth.uid));
+      return logado() && exists(/databases/$(database)/documents/lojas/$(lojaId)/entregadores/$(request.auth.uid))
+        && get(/databases/$(database)/documents/lojas/$(lojaId)/entregadores/$(request.auth.uid)).data.get('desativado', false) != true;
     }
     function textoAte(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
     // Gerente = balcão com "gerente: true" na equipe (vê indicadores e a central do caixa)
@@ -263,6 +266,17 @@ service cloud.firestore {
       match /entregadores/{uid} {
         allow read: if ehEquipe(lojaId) || (logado() && request.auth.uid == uid);
         allow write: if false;
+      }
+
+      // v321: presença da equipe (online/último acesso) — cada pessoa só grava o próprio sinal
+      match /presencaEquipe/{uid} {
+        allow read: if ehEquipe(lojaId);
+        allow create, update: if (ehEquipe(lojaId) || ehEntregador(lojaId)) && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['nome', 'tela', 'em'])
+          && textoAte(request.resource.data.nome, 60)
+          && textoAte(request.resource.data.tela, 30)
+          && request.resource.data.em is int;
+        allow delete: if false;
       }
 
       // 🍽 Mesas do salão: só o servidor grava (/api/mesa confere o preço no cardápio e quem lançou). A equipe vê.

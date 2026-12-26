@@ -4,17 +4,43 @@ import { db, auth, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { limitesLoja, temPro, recursoLiberado } from './plano.js';
-import { textoLoja, ehVarejo } from './frete.js';
+import { PERMISSOES_EQUIPE, permissoesPadraoEquipe, permissoesDaPessoa, papeisDisponiveisEquipe, contagemEquipe, estadoPresenca, pessoaDesativada } from './frete.js';
 import { camposCombinado, ligarCampos, textoCombinado, salvarCombinado, apiEquipe, proximoVencimento, dataComDia } from './pagamento-combinado.js';
-import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { collection, getDocs, query, where } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const FUNCOES = {
-  balcao: { nome: 'Balcão', icone: '🧾', dica: 'Pedidos, caixa e pedido de balcão' },
-  cozinha: { nome: 'Cozinha', icone: '🍳', dica: 'Só a tela da cozinha/separação, sem valores' },
-  garcom: { nome: 'Garçom', icone: '🍽', dica: 'Só as mesas: lança rodadas e pede a conta' },
-  entregador: { nome: 'Entregador', icone: '🛵', dica: 'App do motoboy com GPS' },
+  balcao: { nome: 'Atendimento e caixa', icone: '🧾', dica: 'Pedidos, atendimento e caixa' },
+  cozinha: { nome: 'Preparo / separação', icone: '🧺', dica: 'Só a tela de preparo/separação, sem valores' },
+  garcom: { nome: 'Atendimento de mesas', icone: '🍽', dica: 'Só as mesas: lança itens e pede a conta' },
+  entregador: { nome: 'Entrega', icone: '🛵', dica: 'App de entregas com GPS' },
   dono: { nome: 'Dono', icone: '👑', dica: 'Acesso completo' }
 };
+
+// Popup na própria tela (botões grandes, foco no botão seguro). Nada de
+// confirm()/prompt() nativo: a janelinha do navegador some para automação
+// e luva — foi assim que "Remover" parecia botão mudo (v321).
+function popupEquipe(msg, botoes) {
+  return new Promise((resolve) => {
+    document.querySelectorAll('.eq-popup').forEach(x => x.remove());
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay eq-popup';
+    ov.innerHTML = `<div class="card gc-form tm-janela" role="dialog" aria-modal="true">
+      <p class="tm-explica">${esc(msg)}</p>
+      <div class="gc-escolha-botoes">${botoes.map(b => `<button type="button" class="${b.classe || 'btn-outline-sm'}" data-eq-escolha="${esc(b.id)}">${esc(b.texto)}</button>`).join('')}</div>
+    </div>`;
+    document.body.appendChild(ov);
+    const fim = (id) => { ov.remove(); resolve(id); };
+    ov.querySelectorAll('[data-eq-escolha]').forEach(b => { b.onclick = () => fim(b.dataset.eqEscolha); });
+    ov.addEventListener('click', (e) => { if (e.target === ov) fim(botoes[botoes.length - 1].id); });
+    const seguro = ov.querySelector('[data-eq-escolha="cancelar"]') || ov.querySelector('[data-eq-escolha]');
+    if (seguro) seguro.focus();
+  });
+}
+const confirmarEquipe = async (msg, texto) =>
+  (await popupEquipe(msg, [{ id: 'confirmar', texto, classe: 'btn-primary' }, { id: 'cancelar', texto: 'Não, voltar' }])) === 'confirmar';
+const explicarEquipe = (msg) => popupEquipe(msg, [{ id: 'cancelar', texto: 'Entendi', classe: 'btn-primary' }]);
+const htmlPermissoes = (prefixo, atuais) => PERMISSOES_EQUIPE.map(([k, ic, nome, dica]) =>
+  chaveCfg('', atuais[k], `${ic} ${nome}`, dica, `data-${prefixo}="${k}"`)).join('');
 
 const salaoLigado = () => Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLiberado(AppState.lojaDados, 'mesas'));
 const kdsLiberado = () => recursoLiberado(AppState.lojaDados, 'kds');
@@ -35,8 +61,8 @@ export function abrirEquipe() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
   overlay.innerHTML = `
-    <div class="card cfg-janela">
-      ${cabecalhoCfg('👥', 'Equipe da loja', ehVarejo(AppState.lojaDados) ? 'Quem entra no painel, na separação e no app do motoboy.' : 'Quem entra no painel, na cozinha, nas mesas e no app do motoboy.')}
+    <div class="card cfg-janela eq-janela">
+      ${cabecalhoCfg('👥', 'Equipe da loja', 'Quem entra no painel, no preparo/separação, nas mesas e nas entregas — conforme os módulos da sua loja.')}
       <div class="cfg-rolagem">
         <div id="eq-lista"><p class="cfg-ajuda">Carregando...</p></div>
         <button type="button" class="btn-primary eq-abrir-add" data-abrir-add>➕ Adicionar pessoa</button>
@@ -44,9 +70,9 @@ export function abrirEquipe() {
           <p class="cfg-secao">➕ Nova pessoa</p>
           <span class="cfg-rot">O que ela vai fazer?</span>
           <div class="cfg-opcoes coluna" role="radiogroup" aria-label="Função">
-            ${['balcao', 'cozinha', 'garcom', 'entregador'].map((f, i) => `
-              <label class="cfg-opcao"><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} ${f === 'cozinha' && !kdsLiberado() ? 'disabled' : ''} />
-                <span>${ehVarejo(AppState.lojaDados) && f === 'cozinha' ? '🧺 Separador' : `${FUNCOES[f].icone} ${FUNCOES[f].nome}`}<small>${textoLoja(FUNCOES[f].dica, AppState.lojaDados)}${f === 'garcom' && !salaoLigado() ? ' · precisa ligar o Salão e mesas' : ''}${f === 'cozinha' && !kdsLiberado() ? ' · 🔒 não liberada para a sua loja' : ''}</small></span>
+            ${papeisDisponiveisEquipe({ mesas: salaoLigado(), separacao: kdsLiberado(), entrega: true }).map((f, i) => `
+              <label class="cfg-opcao"><input type="radio" name="papel" value="${f}" ${i === 0 ? 'checked' : ''} />
+                <span>${FUNCOES[f].icone} ${FUNCOES[f].nome}<small>${FUNCOES[f].dica}</small></span>
               </label>`).join('')}
           </div>
           <div class="eq-aviso-salao" data-aviso-salao hidden>
@@ -56,6 +82,12 @@ export function abrirEquipe() {
           <label>Nome<input name="nome" maxlength="60" placeholder="Ex: Maria" /></label>
           <label>E-mail da pessoa<input name="email" type="email" placeholder="maria@email.com" autocomplete="off" /></label>
           <label>Senha inicial (mínimo 6)<input name="senha" type="text" placeholder="A pessoa pode trocar depois" autocomplete="off" /></label>
+          <div data-eq-permissoes>
+            <p class="cfg-secao">🔑 Permissões desta pessoa</p>
+            <p class="cfg-ajuda">Além da função, escolha o que ela pode abrir. Dá para mudar depois no cartão dela.</p>
+            <div data-eq-perm-lista>${htmlPermissoes('perm-nova', permissoesPadraoEquipe('balcao'))}</div>
+            <div data-eq-gerente>${chaveCfg('', false, '📈 Gerente', 'Vê os Indicadores da operação, sem saldo e lucro.', 'data-gerente-nova="1"')}</div>
+          </div>
           <div class="eq-pagamento" data-eq-pagamento hidden>
             <p class="cfg-secao">💰 Pagamento combinado</p>
             <p class="cfg-ajuda">Escolha agora como e quando você vai pagar este motoboy. No dia, você recebe um aviso e a forma já vem marcada.</p>
@@ -89,7 +121,15 @@ export function abrirEquipe() {
     if (!avisoSalao.hidden) avisoSalao.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   const lerCombinado = ligarCampos($('[data-eq-pagamento]'), 'eqpc');
-  const conferirMotoboy = () => { $('[data-eq-pagamento]').hidden = $('#eq-form').papel.value !== 'entregador'; };
+  const conferirMotoboy = () => {
+    const papelNovo = $('#eq-form').papel.value;
+    $('[data-eq-pagamento]').hidden = papelNovo !== 'entregador';
+    $('[data-eq-permissoes]').hidden = papelNovo === 'entregador';
+    $('[data-eq-gerente]').hidden = papelNovo !== 'balcao';
+    const padrao = permissoesPadraoEquipe(papelNovo, $('[data-gerente-nova]')?.checked);
+    overlay.querySelectorAll('[data-perm-nova]').forEach(chk => { chk.checked = Boolean(padrao[chk.dataset.permNova]); });
+  };
+  $('[data-gerente-nova]')?.addEventListener('change', conferirMotoboy);
   overlay.querySelectorAll('input[name="papel"]').forEach(r => r.addEventListener('change', () => { conferirGarcom(); conferirMotoboy(); }));
   $('[data-ligar-salao]').onclick = async () => {
     const { exigirPro } = await import('./assinatura.js');
@@ -101,102 +141,170 @@ export function abrirEquipe() {
   async function carregarLista() {
     const lista = $('#eq-lista');
     try {
-      const [eq, ent, contas] = await Promise.all([
+      const [eq, ent, contas, pres, turnos] = await Promise.all([
         getDocs(collection(db, 'lojas', AppState.lojaId, 'equipe')),
         getDocs(collection(db, 'lojas', AppState.lojaId, 'entregadores')),
-        apiEquipe({ acao: 'equipeLista' }).then(r => r.pessoas || []).catch(() => null)
+        apiEquipe({ acao: 'equipeLista' }).then(r => r.pessoas || []).catch(() => null),
+        getDocs(collection(db, 'lojas', AppState.lojaId, 'presencaEquipe')).catch(() => ({ docs: [] })),
+        getDocs(query(collection(db, 'lojas', AppState.lojaId, 'turnos'), where('status', '==', 'aberto'))).catch(() => ({ docs: [] }))
       ]);
       const contaDe = (uid) => (contas || []).find(c => c.id === uid) || { id: uid, tipo: 'motoboy' };
-      // 🆘 Suporte remoto (acesso temporário): aparece à parte, não conta no limite e some quando o tempo acaba
+      const presencaDe = new Map(pres.docs.map(d => [d.id, d.data()]));
+      const turnoDe = new Map();
+      turnos.docs.forEach(d => { const t = d.data(); const uid = t.operadorId || t.abertoPor; if (uid) turnoDe.set(uid, t); });
       const suporteAtivo = eq.docs.map(d => d.data()).find(x => x.suporte === true && Number(x.suporteAteMs) > Date.now());
-      const pessoas = [
+      const todas = [
         ...eq.docs.filter(d => d.data().suporte !== true).map(d => ({ uid: d.id, tipo: 'equipe', papel: d.data().papel || 'balcao', ...d.data() })),
         ...ent.docs.map(d => ({ uid: d.id, tipo: 'entregadores', papel: 'entregador', ...d.data() }))
       ];
-      // Uso do plano: funcionários (sem o dono) e motoboys
+      const dono = todas.find(p => p.tipo === 'equipe' && p.papel === 'dono');
+      const donoUid = dono ? dono.uid : null;
+      const donoEntrega = Boolean(donoUid && todas.some(p => p.tipo === 'entregadores' && p.uid === donoUid));
+      // Dono que também entrega é a mesma pessoa: um cartão só, sem duplicar
+      const pessoas = todas.filter(p => !(p.tipo === 'entregadores' && p.uid === donoUid));
       const lim = limitesLoja(AppState.lojaDados);
-      const nEq = pessoas.filter(p => p.tipo === 'equipe' && p.papel !== 'dono').length;
-      const nMoto = pessoas.filter(p => p.tipo === 'entregadores').length;
+      const cont = contagemEquipe(todas, donoUid);
       const cheio = (n, max) => (n >= max ? ' <b class="eq-cheio">(limite)</b>' : '');
       const resumo = `<div class="eq-plano">
-          <span>👥 Funcionários: <strong>${nEq} de ${lim.equipe}</strong>${cheio(nEq, lim.equipe)}</span>
-          <span>🛵 Motoboys: <strong>${nMoto} de ${lim.motoboys}</strong>${cheio(nMoto, lim.motoboys)}</span>
-          <small>Plano ${temPro(AppState.lojaDados) ? 'Pro' : 'Essencial'}. O dono não conta no limite.${!temPro(AppState.lojaDados) ? ' Para cadastrar mais pessoas, mude para o plano Pro.' : ''}</small>
+          <span>👥 Funcionários: <strong>${cont.funcionarios} de ${lim.equipe}</strong>${cheio(cont.funcionarios, lim.equipe)}</span>
+          <span>🛵 Entregadores: <strong>${cont.entregadores} de ${lim.motoboys}</strong>${cheio(cont.entregadores, lim.motoboys)}</span>
+          ${cont.desativados ? `<span>⏸ Desativados: <strong>${cont.desativados}</strong> (não contam no limite)</span>` : ''}
+          <small>Plano ${temPro(AppState.lojaDados) ? 'Pro' : 'Essencial'}. O dono não conta no limite, mesmo entregando.${!temPro(AppState.lojaDados) ? ' Para cadastrar mais pessoas, mude para o plano Pro.' : ''}</small>
         </div>`;
       const linhaSuporte = suporteAtivo ? `<div class="eq-pessoa"><div><strong>🆘 Suporte RH Delivery</strong> <small>(temporário)</small><div class="gc-dica" style="margin:2px 0 0;">Acesso de suporte até ${new Date(Number(suporteAtivo.suporteAteMs)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Para encerrar: ⚙ Configurações → 🆘 Suporte remoto.</div></div></div>` : '';
+      const horaDe = (v) => { const d = v && v.toDate ? v.toDate() : v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''; };
       lista.innerHTML = resumo + linhaSuporte + (pessoas.length ? pessoas.map(p => {
         const f = FUNCOES[p.papel] || FUNCOES.balcao;
         const souEu = p.uid === auth.currentUser?.uid;
+        const desativada = pessoaDesativada(p);
+        const presenca = estadoPresenca(presencaDe.get(p.uid)?.em);
+        const turno = turnoDe.get(p.uid);
+        const permissoes = permissoesDaPessoa(p);
         return `
-          <div class="eq-cartao">
+          <div class="eq-cartao${desativada ? ' eq-desativada' : ''}">
             <div class="eq-topo">
               <span class="eq-avatar" aria-hidden="true">${f.icone}</span>
               <div class="eq-quem">
                 ${souEu || p.papel === 'dono' ? `<strong>${esc(p.nome || 'Sem nome')}</strong>` : `<button type="button" class="eq-nome-btn" data-cred="${esc(p.uid)}" title="Ver e trocar a senha"><strong>${esc(p.nome || 'Sem nome')}</strong> <span aria-hidden="true">🔐</span></button>`}${souEu ? ' <small>(você)</small>' : ''}
-                <small>${esc(f.nome)}${p.papel === 'balcao' && p.gerente ? ' · 📈 Gerente' : ''}${p.email ? ` · ${esc(p.email)}` : ''}</small>
-                ${p.foraDoLimite ? '<small class="eq-fora">🔒 fora do limite do plano (não consegue entrar)</small>' : ''}
+                <small>${esc(f.nome)}${p.papel === 'dono' && donoEntrega ? ' · 🛵 também entrega' : ''}${p.papel === 'balcao' && p.gerente ? ' · 📈 Gerente' : ''}${p.email ? ` · ${esc(p.email)}` : ''}</small>
+                <small class="${presenca.online ? 'eq-online' : ''}">${presenca.online ? '🟢' : '⚪'} ${esc(presenca.texto)}${presencaDe.get(p.uid)?.tela ? ` · ${esc(presencaDe.get(p.uid).tela)}` : ''}${turno ? ` · 💰 caixa aberto${turno.terminalId ? ` (${esc(turno.terminalId)})` : ''} desde ${horaDe(turno.abertoEm)}` : ''}</small>
+                ${desativada ? '<small class="eq-fora">⏸ Desativada temporariamente — não entra e não conta no limite. O histórico fica guardado.</small>' : ''}
+                ${p.foraDoLimite && !desativada ? '<small class="eq-fora">🔒 fora do limite do plano (não consegue entrar)</small>' : ''}
               </div>
-              ${souEu || p.papel === 'dono' ? '' : `<button class="btn-outline-sm gc-perigo" data-remover="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">Remover</button>`}
+              ${souEu || p.papel === 'dono' ? '' : `<div class="eq-acoes">
+                ${desativada
+                  ? `<button class="btn-outline-sm" data-reativar="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">▶ Reativar</button>`
+                  : `<button class="btn-outline-sm" data-desativar="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">⏸ Desativar</button>`}
+                <button class="btn-outline-sm gc-perigo" data-remover="${esc(p.uid)}" data-tipo="${p.tipo}" data-nome="${esc(p.nome || '')}">Remover</button>
+              </div>`}
             </div>
-            ${p.tipo === 'entregadores' && contas ? (() => { const c = contaDe(p.uid); const v = proximoVencimento(c); return `<div class="eq-pag-linha${c.freq ? '' : ' eq-pag-falta'}">
+            ${p.tipo === 'entregadores' && contas && !desativada ? (() => { const c = contaDe(p.uid); const v = proximoVencimento(c); return `<div class="eq-pag-linha${c.freq ? '' : ' eq-pag-falta'}">
               <span>💰 ${c.freq ? `Paga ${esc(textoCombinado(c))}${v ? `<small>Próximo: ${esc(dataComDia(v))}</small>` : ''}` : '<strong>Sem pagamento combinado</strong><small>Combine para receber o aviso no dia.</small>'}</span>
               <button type="button" class="btn-outline-sm" data-combinar="${esc(p.uid)}" data-nome="${esc(p.nome || '')}">${c.freq ? '💰 Mudar' : '💰 Combinar'}</button></div>`; })() : ''}
-            ${p.tipo === 'equipe' && p.papel === 'balcao' ? chaveCfg('', p.gerente, '📈 Gerente', 'Vê os Indicadores da operação, sem saldo e lucro.', `data-gerente="${esc(p.uid)}"`) : ''}
-            ${p.tipo === 'equipe' && p.papel === 'balcao' && p.gerente ? chaveCfg('', p.aprovaDiferencaGrande === true, '💵 Aprova diferença de caixa acima de R$ 50', 'Desligado: acima de R$ 50 só o seu PIN fecha ou abre o caixa que não bateu.', `data-dif-grande="${esc(p.uid)}"`) : ''}
+            ${p.tipo === 'equipe' && p.papel !== 'dono' && !desativada ? `<details class="eq-permissoes"><summary>🔑 Permissões</summary>
+              ${htmlPermissoes(`perm-${p.uid}`, permissoes)}
+              <div data-desfazer-box="${esc(p.uid)}"></div>
+            </details>` : ''}
+            ${p.tipo === 'equipe' && p.papel === 'balcao' && !desativada ? chaveCfg('', p.gerente, '📈 Gerente', 'Vê os Indicadores da operação, sem saldo e lucro.', `data-gerente="${esc(p.uid)}" data-nome="${esc(p.nome || '')}"`) : ''}
+            ${p.tipo === 'equipe' && p.papel === 'balcao' && p.gerente && !desativada ? chaveCfg('', p.aprovaDiferencaGrande === true, '💵 Aprova diferença de caixa acima de R$ 50', 'Desligado: acima de R$ 50 só o seu PIN fecha ou abre o caixa que não bateu.', `data-dif-grande="${esc(p.uid)}"`) : ''}
           </div>`;
       }).join('') : '<p class="cfg-dica-box">Ninguém cadastrado ainda. Toque em ➕ Adicionar pessoa.</p>');
 
-      // 🔐 Toque no nome: senha e PIN da pessoa (só o dono abre esta tela)
       lista.querySelectorAll('[data-cred]').forEach(btn => { btn.onclick = () => abrirCredenciais(btn.dataset.cred, carregarLista); });
       lista.querySelectorAll('[data-combinar]').forEach(btn => {
         btn.onclick = () => editarCombinado({ ...contaDe(btn.dataset.combinar), nome: btn.dataset.nome, tipo: 'motoboy', chavePix: (ent.docs.find(d => d.id === btn.dataset.combinar)?.data() || {}).chavePix || '' }, carregarLista);
       });
-      lista.querySelectorAll('[data-gerente]').forEach(chk => {
+      // Interruptor com confirmação antes e desfazer visível depois
+      const ligarInterruptor = (chk, rotulo, aplicar) => {
         chk.onchange = async () => {
+          const novo = chk.checked;
+          if (!await confirmarEquipe(`${novo ? 'Ligar' : 'Desligar'} "${rotulo}"? Vale na próxima vez que a pessoa entrar.`, novo ? 'Ligar' : 'Desligar')) { chk.checked = !novo; return; }
           chk.disabled = true;
           try {
-            await chamarApi({ acao: 'gerente', uid: chk.dataset.gerente, ativo: chk.checked });
-            showToast(chk.checked ? 'Agora é gerente. Ela vê a aba Indicadores (sem saldo e lucro) ao entrar de novo.' : 'Deixou de ser gerente.');
+            await aplicar(novo);
+            showToast(novo ? `✅ "${rotulo}" ligado.` : `"${rotulo}" desligado.`);
             carregarLista();
-          } catch (err) { showToast(err.message); chk.checked = !chk.checked; chk.disabled = false; }
+          } catch (err) { await explicarEquipe(err.message); chk.checked = !novo; chk.disabled = false; }
         };
+      };
+      lista.querySelectorAll('[data-gerente]').forEach(chk => {
+        ligarInterruptor(chk, `Gerente de ${chk.dataset.nome || 'pessoa'}`, (ativo) => chamarApi({ acao: 'gerente', uid: chk.dataset.gerente, ativo }));
       });
       lista.querySelectorAll('[data-dif-grande]').forEach(chk => {
-        chk.onchange = async () => {
-          chk.disabled = true;
-          try {
-            await chamarApi({ acao: 'gerenteDiferencaGrande', uid: chk.dataset.difGrande, ativo: chk.checked });
-            showToast(chk.checked ? 'Liberado: o PIN deste gerente vale também para diferença acima de R$ 50.' : 'Acima de R$ 50 de diferença, agora só o seu PIN vale.');
-            carregarLista();
-          } catch (err) { showToast(err.message); chk.checked = !chk.checked; chk.disabled = false; }
-        };
+        ligarInterruptor(chk, 'Aprova diferença acima de R$ 50', (ativo) => chamarApi({ acao: 'gerenteDiferencaGrande', uid: chk.dataset.difGrande, ativo }));
       });
-      lista.querySelectorAll('[data-remover]').forEach(btn => {
+      // Permissões por pessoa: confirma, grava e deixa desfazer na tela
+      pessoas.filter(p => p.tipo === 'equipe' && p.papel !== 'dono').forEach(p => {
+        lista.querySelectorAll(`[data-perm-${CSS.escape(p.uid)}]`).forEach(chk => {
+          chk.onchange = async () => {
+            const chave = chk.dataset[`perm${p.uid}`] || chk.getAttribute(`data-perm-${p.uid}`);
+            const antes = permissoesDaPessoa(p);
+            const depois = { ...antes, [chave]: chk.checked };
+            const nomePerm = (PERMISSOES_EQUIPE.find(([k]) => k === chave) || [])[2] || chave;
+            if (!await confirmarEquipe(`${chk.checked ? 'Liberar' : 'Tirar'} "${nomePerm}" de ${p.nome || 'esta pessoa'}? Vale na próxima vez que ela entrar.`, chk.checked ? 'Liberar' : 'Tirar')) { chk.checked = !chk.checked; return; }
+            chk.disabled = true;
+            try {
+              await chamarApi({ acao: 'permissoes', uid: p.uid, permissoes: depois });
+              p.permissoes = depois;
+              showToast(`✅ Permissão "${nomePerm}" ${chk.checked ? 'liberada' : 'tirada'}.`);
+              const box = lista.querySelector(`[data-desfazer-box="${CSS.escape(p.uid)}"]`);
+              if (box) {
+                box.innerHTML = `<button type="button" class="btn-outline-sm" data-desfazer-perm>↩ Desfazer esta mudança</button>`;
+                box.querySelector('[data-desfazer-perm]').onclick = async () => {
+                  try { await chamarApi({ acao: 'permissoes', uid: p.uid, permissoes: antes }); showToast('↩ Mudança desfeita.'); carregarLista(); }
+                  catch (err) { await explicarEquipe(err.message); }
+                };
+              }
+              chk.disabled = false;
+            } catch (err) { await explicarEquipe(err.message); chk.checked = !chk.checked; chk.disabled = false; }
+          };
+        });
+      });
+      const acaoPessoa = (seletor, montar) => lista.querySelectorAll(seletor).forEach(btn => {
         btn.onclick = async () => {
-          if (!confirm(`Remover ${btn.dataset.nome || 'esta pessoa'} da equipe? Ela perde o acesso ao painel desta loja.`)) return;
+          const nome = btn.dataset.nome || 'esta pessoa';
+          const { msg, texto, corpo, feito } = montar(nome, btn);
+          if (!await confirmarEquipe(msg, texto)) return;
           btn.disabled = true;
-          try {
-            await chamarApi({ acao: 'remover', uid: btn.dataset.remover, tipo: btn.dataset.tipo });
-            showToast('Removido da equipe.');
-            carregarLista();
-          } catch (err) {
-            showToast(err.message);
-            btn.disabled = false;
-          }
+          try { await chamarApi(corpo); showToast(feito); carregarLista(); }
+          catch (err) { await explicarEquipe(err.message); btn.disabled = false; }
         };
       });
+      acaoPessoa('[data-remover]', (nome, btn) => ({
+        msg: `Remover ${nome} da equipe? Ela perde o acesso a esta loja. O histórico de vendas, entregas e pagamentos dela continua guardado. Para só pausar o acesso, use Desativar.`,
+        texto: 'Remover da equipe',
+        corpo: { acao: 'remover', uid: btn.dataset.remover, tipo: btn.dataset.tipo },
+        feito: `${nome} removido(a) da equipe.`
+      }));
+      acaoPessoa('[data-desativar]', (nome, btn) => ({
+        msg: `Desativar ${nome} temporariamente? Ela não consegue entrar, não conta no limite do plano e o histórico fica guardado. Dá para reativar quando quiser.`,
+        texto: '⏸ Desativar',
+        corpo: { acao: 'desativar', uid: btn.dataset.desativar, tipo: btn.dataset.tipo },
+        feito: `${nome} desativado(a).`
+      }));
+      acaoPessoa('[data-reativar]', (nome, btn) => ({
+        msg: `Reativar ${nome}? Ela volta a entrar com a mesma senha e volta a contar no limite do plano.`,
+        texto: '▶ Reativar',
+        corpo: { acao: 'reativar', uid: btn.dataset.reativar, tipo: btn.dataset.tipo },
+        feito: `${nome} reativado(a).`
+      }));
     } catch (err) {
       console.error(err);
       lista.innerHTML = '<p class="gc-dica">Não foi possível carregar a equipe.</p>';
     }
   }
 
+
   $('#eq-form').onsubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
+    const permissoesNovas = {};
+    overlay.querySelectorAll('[data-perm-nova]').forEach(chk => { permissoesNovas[chk.dataset.permNova] = chk.checked; });
     const dados = {
       acao: 'adicionar',
       papel: form.papel.value,
+      gerente: form.papel.value === 'balcao' && Boolean($('[data-gerente-nova]')?.checked),
+      permissoes: permissoesNovas,
       nome: form.nome.value.trim(),
       email: form.email.value.trim().toLowerCase(),
       senha: form.senha.value
@@ -315,7 +423,7 @@ export async function abrirCredenciais(uid, aoMudar = null) {
     ? `<p class="cfg-secao">🔑 PIN do caixa</p>
       <p class="cfg-ajuda">${c.pinCaixa.temPin ? `${primeiro} já criou o PIN de 4 números. Ele também fica protegido por criptografia e não aparece aqui.` : `${primeiro} ainda não tem PIN: cria na próxima vez que entrar no Modo Caixa.`}</p>
       ${c.pinCaixa.temPin ? `<button class="btn-outline-sm" type="button" data-zerar-pin>🔄 Zerar o PIN</button>
-      <p class="gc-dica">Zerado, ${primeiro} cria um PIN novo na próxima vez que entrar no Modo Caixa. Você não fica sabendo o PIN dela: assim a auditoria continua mostrando quem fez cada coisa.</p>` : ''}`
+      <p class="gc-dica">Zerado, ${primeiro} cria um PIN novo na próxima vez que entrar no Modo Caixa. O PIN é único por pessoa: se ela escolher o PIN de outra pessoa, o sistema pede outro. Você não fica sabendo o PIN dela: assim a auditoria continua mostrando quem fez cada coisa.</p>` : ''}`
     : '';
   corpo.innerHTML = `<p class="cfg-secao">🔐 Senha de entrar</p>${blocoSenha}${blocoPin}`;
   const f = corpo.querySelector('[data-form-senha]');
@@ -324,7 +432,7 @@ export async function abrirCredenciais(uid, aoMudar = null) {
     const senha = f.senha.value;
     const erro = corpo.querySelector('[data-erro-senha]');
     if (senha.length < 6) { erro.textContent = 'Use pelo menos 6 caracteres.'; return; }
-    if (!confirm(`Trocar a senha de ${c.nome}? A senha antiga deixa de valer.`)) return;
+    if (!await confirmarEquipe(`Trocar a senha de ${c.nome}? A senha antiga deixa de valer.`, 'Trocar a senha')) return;
     const b = f.querySelector('button'); b.disabled = true;
     try {
       await chamarApi({ acao: 'trocarSenha', uid, senha });
@@ -335,7 +443,7 @@ export async function abrirCredenciais(uid, aoMudar = null) {
   };
   const z = corpo.querySelector('[data-zerar-pin]');
   if (z) z.onclick = async () => {
-    if (!confirm(`Zerar o PIN do caixa de ${c.nome}? Na próxima vez que entrar no Modo Caixa, ${c.nome} cria um PIN novo.`)) return;
+    if (!await confirmarEquipe(`Zerar o PIN do caixa de ${c.nome}? Na próxima vez que entrar no Modo Caixa, ${c.nome} cria um PIN novo, diferente do PIN das outras pessoas.`, '🔄 Zerar o PIN')) return;
     z.disabled = true;
     try { await chamarApi({ acao: 'zerarPin', uid }); z.outerHTML = '<p class="cfg-dica-box">✅ PIN zerado. Na próxima vez no Modo Caixa, a pessoa cria um novo.</p>'; showToast('PIN zerado.'); }
     catch (err) { showToast(err.message); z.disabled = false; }

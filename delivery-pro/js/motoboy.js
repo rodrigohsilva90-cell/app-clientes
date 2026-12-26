@@ -4,6 +4,7 @@ import { AppState } from './router.js';
 import { avisarCliente, carimbarPedido } from './notificar.js';
 import { calcularRepasse, coordsValidas } from './frete.js';
 import { recursoLiberado } from './plano.js';
+import { ligarPresencaEquipe } from './presenca-equipe.js';
 import { desenharHoje, htmlHistoricoPago, ajudaHtml } from './motoboy-financeiro.js';
 import { skeleton } from './ui.js';
 import { somLigado, contextoSom, botaoSom } from './som.js';
@@ -103,6 +104,10 @@ export async function iniciarMotoboy() {
   if (user) {
     try {
       const s = await lerRapido(doc(db, 'lojas', AppState.lojaId, 'entregadores', user.uid));
+      if (s.exists() && s.data().desativado === true) {
+        document.getElementById('app-root').innerHTML = `<div class="card so-equipe"><h2>🔒 App do entregador</h2><p>Seu acesso à <strong>${esc(AppState.lojaDados.nome)}</strong> está desativado no momento. Fale com o dono da loja para reativar.</p></div>`;
+        return;
+      }
       if (s.exists() && s.data().foraDoLimite === true) {
         document.getElementById('app-root').innerHTML = `<div class="card so-equipe"><h2>🔒 App do entregador</h2><p>A <strong>${esc(AppState.lojaDados.nome)}</strong> chegou ao limite de motoboys do plano, e esta conta ficou fora. Peça ao dono da loja para mudar para o plano Pro ou remover outro motoboy.</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a></div></div>`;
@@ -110,6 +115,7 @@ export async function iniciarMotoboy() {
       }
     } catch (_) { /* sem internet: segue (o servidor confere de novo) */ }
   }
+  ligarPresencaEquipe('entrega', user && user.displayName);
   iniciarTelaMotoboy();
 }
 

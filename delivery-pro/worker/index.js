@@ -2978,6 +2978,28 @@ async function turnstileValido(env, token, ip) {
   }
 }
 
+// v321: permissões por pessoa (genéricas por função). Mesma regra do app (js/frete.js).
+const PERMISSOES_EQUIPE_SRV = ['produtos', 'caixa', 'financeiro', 'estoque', 'relatorios'];
+function permissoesPadraoSrv(papel, gerente = false) {
+  if (papel === 'dono') return { produtos: true, caixa: true, financeiro: true, estoque: true, relatorios: true };
+  if (papel === 'balcao') return { produtos: false, caixa: true, financeiro: Boolean(gerente), estoque: true, relatorios: Boolean(gerente) };
+  return { produtos: false, caixa: false, financeiro: false, estoque: false, relatorios: false };
+}
+function permissoesDaPessoaSrv(p) {
+  const base = permissoesPadraoSrv(p && (p.papel || 'balcao'), p && p.gerente);
+  const g = p && p.permissoes && typeof p.permissoes === 'object' ? p.permissoes : {};
+  const out = {};
+  for (const k of PERMISSOES_EQUIPE_SRV) out[k] = typeof g[k] === 'boolean' ? g[k] : base[k];
+  if (p && p.papel === 'dono') for (const k of PERMISSOES_EQUIPE_SRV) out[k] = true;
+  return out;
+}
+const sanitizarPermissoesSrv = (v, papel, gerente = false) => {
+  const base = permissoesPadraoSrv(papel, gerente); const out = {};
+  for (const k of PERMISSOES_EQUIPE_SRV) out[k] = v && typeof v[k] === 'boolean' ? v[k] : base[k];
+  return out;
+};
+const MSG_DESATIVADO = '🔒 Seu acesso a esta loja está desativado no momento. Fale com o dono da loja para reativar.';
+
 // Login da equipe (token Firebase) + papel na loja
 async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const conta = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
@@ -2990,8 +3012,9 @@ async function usuarioDaEquipe(request, env, lojaId, papeis) {
   const eu = await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
   const papel = eu ? (eu.papel || 'balcao') : null; // conta sem papel = balcão (igual às regras do Firestore)
   if (!eu || (papeis && !papeis.includes(papel))) throw new ErroPedido('Sem permissão nesta loja.', 403);
+  if (eu.desativado === true && papel !== 'dono') throw new ErroPedido(MSG_DESATIVADO, 403);
   if (eu.foraDoLimite === true && papel !== 'dono') throw new ErroPedido(MSG_LIMITE, 403);
-  return { fs, uid: usuario.sub, papel, gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0, suporte: eu.suporte === true,
+  return { fs, uid: usuario.sub, papel, permissoes: permissoesDaPessoaSrv(eu), gerente: papel === 'balcao' && eu.gerente === true, nome: String(eu.nome || '').slice(0, 60), authTime: Number(usuario.auth_time) || 0, suporte: eu.suporte === true,
     saidaCaixaAteMs: Number(eu.saidaCaixaLiberadaAteMs) || 0 };
 }
 // 🔒 Operador do caixa (pedido do dono, 21/12/2026): balcão que não é gerente, com "Balcão entra direto no Modo Caixa" ligado
@@ -3075,6 +3098,7 @@ async function carimbarPedido(request, env) {
     if (!lido) throw new ErroPedido('Pedido não encontrado.', 404);
     const p = lido.dados;
     if (!eu && !(entregador && p.motoboyId === usuario.sub)) throw new ErroPedido('Sem permissão nesta loja.', 403);
+    if (!eu && entregador.desativado === true) throw new ErroPedido(MSG_DESATIVADO, 403);
     if (!eu && entregador.foraDoLimite === true) throw new ErroPedido(MSG_LIMITE, 403);
     if (p.status !== 'concluido') return jsonResponse({ ok: true, contado: false });
     if (p.contabilizadoEm) return jsonResponse({ ok: true, contado: false, jaContado: true });
@@ -3584,6 +3608,7 @@ async function reservaMotoboy(request, env) {
     const fs = await firestore(env);
     const entregador = await fs.ler(`lojas/${lojaId}/entregadores/${usuario.sub}`);
     if (!entregador) throw new ErroPedido('Sua conta não é de entregador desta loja.', 403);
+    if (entregador.desativado === true && entregador.papel !== 'dono') throw new ErroPedido(MSG_DESATIVADO, 403);
     if (entregador.foraDoLimite === true) throw new ErroPedido(MSG_LIMITE, 403);
     const caminho = `lojas/${lojaId}/pedidos/${pedidoId}`;
     for (let tentativa = 0; tentativa < 3; tentativa++) {
@@ -3632,6 +3657,7 @@ async function turnoMotoboy(request, env) {
     const entregador = ent0 || await fs.ler(`lojas/${lojaId}/equipe/${usuario.sub}`);
     const colPessoa = ent0 ? 'entregadores' : 'equipe';
     if (!entregador) throw new ErroPedido('Sua conta não é de entregador desta loja.', 403);
+    if (entregador.desativado === true && entregador.papel !== 'dono') throw new ErroPedido(MSG_DESATIVADO, 403);
     if (entregador.foraDoLimite === true) throw new ErroPedido(MSG_LIMITE, 403);
     // 🏧 Caixas abertos (só os que têm gaveta): o motoboy escolhe em qual vai entregar o dinheiro
     if (corpo.acao === 'caixas') {
@@ -4180,7 +4206,8 @@ async function acertosMotoboy(request, env) {
       const pessoas = new Map();
       const pessoa = (id, nome, tipo) => { if (!pessoas.has(id)) pessoas.set(id, { id, nome, tipo, aPagarCentavos: 0, freq: null, ultimoPagamentoEm: null, cicloDesdeEm: null, lancamentos: 0 }); return pessoas.get(id); };
       garcons.forEach(g => pessoa(g.id, g.nome, 'garcom'));
-      entregadores.forEach(e => pessoa(e.id, e.nome || 'Entregador', 'motoboy'));
+      const donoUidLista = (equipe.find(m => m.papel === 'dono' && m.suporte !== true) || {}).id || loja.donoUid || null;
+      entregadores.forEach(e => { const p = pessoa(e.id, e.nome || 'Entregador', 'motoboy'); p.ehDono = e.id === donoUidLista; p.desativado = e.desativado === true; });
       equipe.filter(m => PAPEIS_VALE_EQUIPE.includes(m.papel) && idPessoa(m.id)).forEach(m => pessoa(idPessoa(m.id), m.nome || (m.papel === 'cozinha' ? 'Separador' : 'Balcão'), m.papel));
       contas.forEach(c => Object.assign(pessoa(c.id, c.nome || 'Equipe', c.tipo || 'garcom'), {
         nome: c.nome || 'Equipe', tipo: c.tipo || 'garcom', aPagarCentavos: Number(c.aPagarCentavos) || 0, valeCentavos: Math.max(0, Number(c.valeCentavos) || 0), freq: FREQ_PAGAMENTO.includes(c.freq) ? c.freq : null,
@@ -5152,6 +5179,8 @@ async function ajustarEstoque(request, env) {
     const loja = await fs.ler(`lojas/${lojaId}`);
     // 🔒 Operador do caixa: só a baixa da venda e a devolução do cancelado (o resto é o "Estoque de hoje" do painel)
     if (corpo.acao !== 'venda' && corpo.acao !== 'devolver') exigirForaDoCaixa(ctxEq, loja);
+    if (corpo.acao !== 'venda' && corpo.acao !== 'devolver' && ctxEq.papel !== 'dono' && !(ctxEq.permissoes && ctxEq.permissoes.estoque))
+      throw new ErroPedido('Você não tem permissão de Estoque. Peça ao dono para liberar em Equipe.', 403);
     if (corpo.acao === 'venda') {
       const limparSel = (sel) => Object.fromEntries(Object.entries(sel && typeof sel === 'object' ? sel : {}).slice(0, 20).map(([k, v]) => [k, (Array.isArray(v) ? v : []).slice(0, 20).map(n => Math.round(Number(n))).filter(n => Number.isInteger(n) && n >= 0)]));
       const brutos = Array.isArray(corpo.itens) ? corpo.itens : [];
@@ -8506,6 +8535,11 @@ async function pdvApi(request, env) {
       if (corpo.modo === 'definir') {
         if (!/^\d{4}$/.test(pin)) throw new ErroPedido('O PIN precisa ter 4 números.');
         if (await fs.ler(caminho)) throw new ErroPedido('Você já tem um PIN. Peça ao dono para trocar em Equipe.', 409);
+        // v321: PIN único por pessoa — o mesmo PIN de outra pessoa confunde a auditoria
+        const outros = (await fs.listar(`${base}/segredos`).catch(() => [])).filter(x => String(x.id).startsWith('pinOp_') && x.id !== `pinOp_${uid}` && x.sal && x.hash);
+        for (const o of outros.slice(0, 60)) {
+          if ((await hashPin(o.sal, pin)) === o.hash) throw new ErroPedido('Esse PIN já é de outra pessoa da equipe. Escolha um PIN só seu, diferente dos outros.', 409);
+        }
         const sal = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
         await fs.gravarJuntos([{ caminho, dados: { sal, hash: await hashPin(sal, pin), criadoEm: new Date() } }]);
         return jsonResponse({ ok: true });
@@ -8664,7 +8698,7 @@ async function pdvApi(request, env) {
     // v314: conflito de edição (foto da abertura), preço abaixo do custo só
     // com confirmação explícita, custos junto e histórico de quem mudou o quê.
     if (acao === 'salvarCardapio') {
-      if (papel !== 'dono') throw new ErroPedido('Só o dono altera o catálogo.', 403);
+      if (papel !== 'dono' && !(ctxEq.permissoes && ctxEq.permissoes.produtos)) throw new ErroPedido('Você não tem permissão de Produtos e preços. Peça ao dono para liberar em Equipe.', 403);
       const categorias = Array.isArray(corpo.categorias) ? corpo.categorias : null;
       const produtos = Array.isArray(corpo.produtos) ? corpo.produtos : null;
       const erro = erroCardapioParaSalvar(categorias, produtos);
@@ -10919,6 +10953,35 @@ async function gerenciarEquipe(request, env) {
       return jsonResponse({ ok: true });
     }
 
+    // v321: desativar temporariamente / reativar (não entra, não conta no limite, histórico fica)
+    if (corpo.acao === 'desativar' || corpo.acao === 'reativar') {
+      const uid = String(corpo.uid || '');
+      const tipo = corpo.tipo === 'entregadores' ? 'entregadores' : 'equipe';
+      if (!/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Pessoa inválida.');
+      if (uid === usuario.sub) throw new ErroPedido('Você não pode desativar a si mesmo.');
+      const alvo = await fs.ler(`lojas/${lojaId}/${tipo}/${uid}`);
+      if (!alvo) throw new ErroPedido('Essa pessoa já não está na equipe.', 404);
+      if (alvo.papel === 'dono') throw new ErroPedido('O dono não pode ser desativado.');
+      const desativar = corpo.acao === 'desativar';
+      await fs.atualizar(`lojas/${lojaId}/${tipo}/${uid}`, desativar
+        ? { desativado: true, desativadoEm: new Date(), desativadoPor: usuario.sub, foraDoLimite: false }
+        : { desativado: false, reativadoEm: new Date() });
+      try { await aplicarLimites(fs, lojaId, loja); } catch (err) { console.error('limites', err && err.message); }
+      await gravarLogPdv(fs, lojaId, { operadorId: usuario.sub, operadorNome: eu.nome || 'Dono', papel: 'dono', acao: desativar ? 'EQUIPE_DESATIVADA' : 'EQUIPE_REATIVADA', autorizadoPor: 'dono', detalhes: { pessoaId: uid, nome: alvo.nome || null, tipo } }).catch(() => {});
+      return jsonResponse({ ok: true, desativado: desativar });
+    }
+    // v321: permissões por pessoa além do papel
+    if (corpo.acao === 'permissoes') {
+      const uid = String(corpo.uid || '');
+      if (!/^[A-Za-z0-9]{6,128}$/.test(uid)) throw new ErroPedido('Pessoa inválida.');
+      const alvo = await fs.ler(`lojas/${lojaId}/equipe/${uid}`);
+      if (!alvo) throw new ErroPedido('Essa pessoa não está na equipe.', 404);
+      if (alvo.papel === 'dono') throw new ErroPedido('O dono já tem todas as permissões.');
+      const permissoes = sanitizarPermissoesSrv(corpo.permissoes, alvo.papel || 'balcao', alvo.gerente === true);
+      await fs.atualizar(`lojas/${lojaId}/equipe/${uid}`, { permissoes });
+      return jsonResponse({ ok: true, permissoes });
+    }
+
     if (corpo.acao !== 'adicionar') throw new ErroPedido('Ação inválida.');
     const papel = ['balcao', 'cozinha', 'garcom', 'entregador'].includes(corpo.papel) ? corpo.papel : null;
     const nome = String(corpo.nome || '').trim().slice(0, 60);
@@ -10932,7 +10995,10 @@ async function gerenciarEquipe(request, env) {
     {
       const lim = limitesLoja(loja);
       const ehMoto = papel === 'entregador';
-      const atuais = ehMoto ? await fs.listar(`lojas/${lojaId}/entregadores`) : (await fs.listar(`lojas/${lojaId}/equipe`)).filter(p => p.papel !== 'dono');
+      const eqAtual = await fs.listar(`lojas/${lojaId}/equipe`);
+      const donoUidAdd = (eqAtual.find(x => x.papel === 'dono' && x.suporte !== true) || {}).id || null;
+      const atuais = ehMoto ? (await fs.listar(`lojas/${lojaId}/entregadores`)).filter(p => p.desativado !== true && p.id !== donoUidAdd)
+        : eqAtual.filter(p => p.papel !== 'dono' && p.desativado !== true);
       const max = ehMoto ? lim.motoboys : lim.equipe;
       if (!atuais.some(p => String(p.email || '').toLowerCase() === email) && atuais.length >= max) {
         throw new ErroPedido(`O plano da loja permite ${max} ${ehMoto ? (max === 1 ? 'motoboy' : 'motoboys') : (max === 1 ? 'funcionário' : 'funcionários')} e já ${atuais.length === 1 ? 'tem 1 cadastrado' : `tem ${atuais.length} cadastrados`}. Remova alguém ou mude para o plano Pro.`, 403);
@@ -10947,11 +11013,13 @@ async function gerenciarEquipe(request, env) {
 
     const itens = [];
     if (papel === 'entregador') {
-      itens.push({ caminho: `lojas/${lojaId}/entregadores/${uid}`, dados: { nome, email, criadoEm: new Date(), foraDoLimite: false } });
+      itens.push({ caminho: `lojas/${lojaId}/entregadores/${uid}`, dados: { nome, email, criadoEm: new Date(), foraDoLimite: false, desativado: false } });
     } else {
       const atual = await fs.ler(`lojas/${lojaId}/equipe/${uid}`);
       if (atual && atual.papel === 'dono') throw new ErroPedido('Essa pessoa já é dona desta loja.');
-      itens.push({ caminho: `lojas/${lojaId}/equipe/${uid}`, dados: { papel, nome, email, ...(atual ? {} : { criadoEm: new Date() }), foraDoLimite: false } });
+      const gerenteNovo = papel === 'balcao' && corpo.gerente === true;
+      itens.push({ caminho: `lojas/${lojaId}/equipe/${uid}`, dados: { papel, nome, email, ...(atual ? {} : { criadoEm: new Date() }), foraDoLimite: false, desativado: false,
+        gerente: gerenteNovo, permissoes: sanitizarPermissoesSrv(corpo.permissoes, papel, gerenteNovo) } });
     }
     // Perfil para o login levar direto à tela certa (não sobrescreve quem já é dono de outra loja)
     const perfil = await fs.ler(`usuarios/${uid}`);
@@ -12327,8 +12395,13 @@ async function aplicarLimites(fs, lojaId, loja) {
     }
     return ord.length;
   };
-  const equipe = await marcar(eq.filter(p => p.papel !== 'dono' && p.suporte !== true), lim.equipe, 'equipe');
-  const motoboys = await marcar(ent, lim.motoboys, 'entregadores');
+  const donoUid = (eq.find(p => p.papel === 'dono' && p.suporte !== true) || {}).id || loja.donoUid || null;
+  const equipe = await marcar(eq.filter(p => p.papel !== 'dono' && p.suporte !== true && p.desativado !== true), lim.equipe, 'equipe');
+  const motoboys = await marcar(ent.filter(p => p.desativado !== true && p.id !== donoUid), lim.motoboys, 'entregadores');
+  // Desativado e dono-entregando nunca ficam marcados fora do limite
+  for (const p of [...eq.filter(x => x.desativado === true), ...ent.filter(x => x.desativado === true || x.id === donoUid)]) {
+    if (p.foraDoLimite === true) await fs.atualizar(`lojas/${lojaId}/${ent.includes(p) ? 'entregadores' : 'equipe'}/${p.id}`, { foraDoLimite: false }).catch(() => {});
+  }
   return { limites: lim, uso: { equipe, motoboys } };
 }
 function statusAssinatura(loja, agora = Date.now()) {

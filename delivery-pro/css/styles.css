@@ -5726,3 +5726,16 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .es2-ativar-linha label { display: inline-flex; align-items: center; gap: 6px; }
 :root[data-theme="dark"] .es2-alerta-seguranca, :root[data-theme="dark"] .es2-seguranca-aca { background: rgba(245,158,11,.16); color: #fde68a; }
 :root[data-theme="dark"] .es2-seguranca-esg { background: rgba(239,68,68,.16); color: #fecaca; }
+
+/* Equipe v321: janela larga, presença, desativado e permissões */
+.cfg-janela.eq-janela { max-width: 860px; width: min(860px, 100%); }
+.eq-acoes { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.eq-acoes button { min-height: 40px; }
+.eq-desativada { opacity: .75; }
+.eq-online { color: #15803d; font-weight: 600; }
+.eq-permissoes { margin-top: 8px; }
+.eq-permissoes summary { cursor: pointer; font-weight: 700; padding: 8px 2px; min-height: 40px; }
+.eq-permissoes .cfg-chave { margin-top: 6px; padding: 8px 10px; }
+@media (min-width: 700px) {
+  .eq-permissoes .cfg-chave { display: flex; }
+}
