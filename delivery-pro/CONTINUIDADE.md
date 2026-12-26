@@ -42,17 +42,16 @@
 
 ## Estado atual (26/12/2026)
 
-- **v318 no ar**, aprovada por Rodrigo em 26/12/2026 às 07:10, publicada e
+- **v319 no ar**, aprovada por Rodrigo em 26/12/2026 às 07:20, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v318`; 9 bindings mantidos). Melhora a tela principal de
-  produtos a partir da simulação como dono: lista em grade usando a
-  largura, "+ Novo produto" em destaque no topo, Básico enxuto de verdade
-  na lista, interruptor com rótulo, preço com "mudar" visível, rodapé de
-  salvar sem cortar, descartar mantendo busca/posição, toasts com fechar,
-  sincronizado com dia/fuso da loja, selecionar vários sem confirmação
-  dupla onde há desfazer e busca de função sem duplicar entrada. A v317
-  (06:57) corrigiu o travamento do painel da v316; a conferência ao vivo
-  da v317 destravou e a simulação de produtos rodou sem salvar nada.
+  `delivery-pro-v319`; 9 bindings mantidos). Importar planilha sem o
+  modelo do site: cabeçalho em qualquer linha, sinônimos de coluna
+  (nome do produto, preço venda, custo, estoque inicial, SKU, peso,
+  status), título/resumo/total e aba sem produtos ignorados com aviso,
+  prévia mostrando o que entendeu de cada coluna com troca manual.
+  Testado com o Excel real de Rodrigo: 10 produtos, 0 erros. A v318
+  (07:10) melhorou a tela principal de produtos e a v317 (06:57)
+  corrigiu o travamento do painel da v316.
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -204,6 +203,9 @@
     rodapé sem cortar, descartar mantém o lugar,
     sincronizado com dia/fuso, massa sem confirmação
     dupla e busca de função sem duplicar.
+  - v319: importar planilha sem modelo — cabeçalho em
+    qualquer linha, sinônimos de coluna, abas, prévia
+    do que entendeu com troca manual.
 
 ## Fluxo de trabalho obrigatório
 
@@ -290,4 +292,4 @@
 
 ---
 
-*Última atualização: 26/12/2026, com a v318 no ar.*
+*Última atualização: 26/12/2026, com a v319 no ar.*

@@ -2733,3 +2733,32 @@ v318 (26/12/2026) - tela principal de produtos melhorada
   publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha 942dd511f780a80514a6f514765de13d6e2d12d2940082f07be6605e0aa222e3;
   no ar = repositorio, site 200, sw.js v318.
+
+v319 (26/12/2026) - importar planilha sem modelo
+  Rodrigo testou importar um Excel comum (titulo nas
+  primeiras linhas, cabecalho na linha 4, 16 colunas,
+  segunda aba de resumo) e o site so aceitou depois
+  que ele refez conforme o modelo: o leitor so olhava
+  a primeira linha como cabecalho e so conhecia os
+  nomes exatos do modelo.
+  Correcoes: cabecalho achado em qualquer posicao
+  (primeiras 30 linhas), titulo/resumo/total ignorados
+  com aviso; sinonimos de coluna (nome do produto,
+  preco venda, custo unit., estoque inicial, categoria,
+  descricao comercial, SKU/codigo interno, peso kg/g,
+  status ativo/pausado); colunas extras ignoradas com
+  aviso nomeando cada uma; Excel com varias abas
+  escolhe a que tem produtos, com seletor de aba na
+  previa; previa "o que entendi das colunas" com troca
+  manual da correspondencia; CSV idem; ativacao da
+  loja reaproveita o leitor e aceita Excel.
+  Teste com o arquivo real dele: 10 produtos, 0 erros.
+  sw.js delivery-pro-v319.
+  Teste novo importar-sem-modelo-v319 30 ok; suite 47
+  arquivos 0 falhas.
+  Aprovada por Rodrigo as 07:20.
+  GitHub f6684d4d336da98b83fceba9447ba00460458409 +
+  a384243cf62d66a3dc513e2dff1e6cffdf5532cc (dois envios);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 7244c5e3685d6d8a21d234bf3e852e3df82e87a84d5468ebb2e769e2c05ddf03;
+  no ar = repositorio, site 200, sw.js v319.
