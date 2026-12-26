@@ -8,7 +8,7 @@ import { db, auth, formatarCentavos, showToast, esc, FIREBASE_CONFIG } from './c
 import { signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { AppState } from './router.js';
 import { montarItem, opcaoPausada } from './cardapio.js';
-import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora } from './frete.js';
+import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora, produtoPausado } from './frete.js';
 import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem, conferirAbertura, registrarDivergenciaAbertura, pinsAbertura } from './turno.js';
 import { carimbarPedido, avisarCliente } from './notificar.js';
@@ -746,7 +746,8 @@ function renderGrade() {
   grade.innerHTML = lista.map((p, i) => {
     const qtd = disponivel(p);
     const livre = qtd === Infinity ? Infinity : qtd - noRecibo(p.id);
-    const zerado = qtd !== Infinity && livre <= 0;
+    const pausado = produtoPausado(p);
+    const zerado = pausado || (qtd !== Infinity && livre <= 0);
     const selo = qtd === Infinity ? '' : `<span class="pdv-selo ${zerado ? 'zero' : livre <= ESTOQUE_BAIXO ? 'baixo' : 'ok'}">${Math.max(0, livre)} un</span>`;
     const preco = p.precoCentavos ? reais(p.precoCentavos) : (p.grupos || []).length ? 'opções' : reais(0);
     const naVenda = noRecibo(p.id);
@@ -754,7 +755,7 @@ function renderGrade() {
       ${naVenda ? `<span class="pdv2-q" title="Já na venda">${naVenda}</span>` : ''}
       <span class="pdv-prod-foto">${p.imagemUrl ? `<img src="${esc(p.imagemUrl)}" alt="" loading="lazy" />` : '🛍️'}</span>
       <span class="pdv-prod-nome">${esc(p.nome)}${p.subcategoriaNome ? ` <small>${esc(p.subcategoriaNome)}</small>` : ''}</span>
-      <span class="pdv-prod-rodape"><strong>${esc(preco)}</strong>${selo}</span>
+      <span class="pdv-prod-rodape"><strong>${esc(preco)}</strong>${pausado ? '<span class="pdv-selo zero">⏸ Pausado</span>' : selo}</span>
       ${temAtacado(p) ? `<span class="pdv-tag-atacado">Atacado ${esc(reais(p.precoAtacadoCentavos))} a partir de ${esc(p.qtdMinimaAtacado)} un</span>` : ''}
       ${p.cadastroIncompleto ? '<span class="pdv-tag-revisar">revisar cadastro</span>' : ''}
     </button>`;
@@ -779,6 +780,7 @@ function colunasGrade() {
 
 // ===================== Recibo (itens) =====================
 function adicionarProduto(prod, qtd = 1) {
+  if (produtoPausado(prod)) return showToast(`"${prod.nome}" está pausado: a loja tirou este produto de venda.`);
   if ((prod.grupos || []).length) return abrirOpcoes(prod, qtd);
   const r = montarItem(prod, {}, AppState.lojaDados);
   if (r.erro) return showToast(r.erro);

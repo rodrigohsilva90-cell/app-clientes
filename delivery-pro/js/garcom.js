@@ -7,7 +7,7 @@
 import { db, auth, showToast, esc, formatarCentavos } from './config.js';
 import { AppState } from './router.js';
 import { montarItem, opcaoPausada } from './cardapio.js';
-import { esgotadoAgora } from './frete.js';
+import { esgotadoAgora, produtoPausado } from './frete.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
 import { somLigado, contextoSom, botaoSom } from './som.js';
 import { collection, query, where, onSnapshot, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -394,13 +394,14 @@ function htmlLancar() {
   if (semCat.length) porCat.push({ c: { nome: 'Outros' }, itens: semCat });
   const linha = (p) => {
     const q2 = qtdNoCarrinho(p.id);
-    const esg = esgotadoAgora(p, AppState.lojaDados);
+    const pausado = produtoPausado(p);
+    const esg = !pausado && esgotadoAgora(p, AppState.lojaDados);
     return `<div class="gm-prod ${q2 ? 'gm-prod-sel' : ''}">
       <div class="gm-prod-info"><strong>${esc(p.nome)}</strong>${p.subcategoriaNome ? ` <small>${esc(p.subcategoriaNome)}</small>` : ''}
-        <span class="gm-prod-preco">${formatarCentavos(precoBase(p))}${(p.grupos || []).length ? ' +' : ''}${esg ? ' · <b class="gm-esg">esgotado</b>' : ''}${p.vaiParaKds === false ? ' · 🥤 sem cozinha' : ''}</span></div>
+        <span class="gm-prod-preco">${formatarCentavos(precoBase(p))}${(p.grupos || []).length ? ' +' : ''}${pausado ? ' · <b class="gm-esg">⏸ pausado</b>' : esg ? ' · <b class="gm-esg">esgotado</b>' : ''}${p.vaiParaKds === false ? ' · 🥤 sem cozinha' : ''}</span></div>
       <div class="gm-qtd">
         ${q2 ? `<button type="button" class="gm-menos" data-menos="${esc(p.id)}" aria-label="Tirar um">−</button><b>${q2}</b>` : ''}
-        <button type="button" class="gm-mais" data-mais="${esc(p.id)}" aria-label="Mais um">+</button>
+        <button type="button" class="gm-mais" data-mais="${esc(p.id)}" aria-label="Mais um" ${pausado || esg ? 'disabled' : ''}>+</button>
       </div>
     </div>`;
   };

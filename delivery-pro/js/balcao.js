@@ -163,6 +163,7 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-frota" class="pt-tile" type="button"><i>🗺️</i><span>Motoboys</span></button>
         ${veIndicadores ? '<button id="btn-troco-motoboy" class="pt-tile" type="button"><i>💵</i><span>Troco ao motoboy</span></button>' : ''}
         <button id="btn-estoque" class="pt-tile" type="button"><i>📦</i><span>Estoque</span></button>
+        ${ehDono ? '<button id="btn-produtos" class="pt-tile" type="button"><i>🏷️</i><span>Produtos e preços</span><small class="pt-tile-sub">cadastrar, preço, foto e pausa</small></button>' : ''}
         ${ehDono ? '<button id="btn-equipe" class="pt-tile" type="button"><i>👥</i><span>Equipe</span><small class="pt-tile-sub">acessos, gerente, motoboys</small></button>' : ''}
         ${ehDono ? '<button id="btn-config" class="pt-tile" type="button"><i>⚙</i><span>Configurações</span></button>' : '<button id="btn-carrinhos" class="pt-tile" type="button"><i>🛒</i><span>Carrinhos abandonados</span></button>'}
         ${ehDono ? '' : '<button id="btn-ajuda" class="pt-tile" type="button"><i>📘</i><span>Como usar</span></button>'}
@@ -404,6 +405,7 @@ export async function iniciarBalcao(opcoes = {}) {
   // Operador do caixa liberado pelo gerente: recarrega para o painel abrir já sem a trava
   if (direto) abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque, aoSair: () => { try { sessionStorage.setItem(chavePainel, '1'); } catch (_) {} if (travadoCaixa) { location.replace(`/${AppState.slug}/painel`); return; } history.replaceState(null, '', `/${AppState.slug}/painel`); } });
   document.getElementById('btn-estoque').onclick = abrirEstoqueRapido;
+  if (ehDono) document.getElementById('btn-produtos').onclick = () => abrirGestaoCardapio();
   document.getElementById('btn-frota').onclick = async () => {
     try { (await import('./frota.js')).abrirMapaFrota({ concluidosHoje: () => concluidosHoje }); }
     catch (err) { console.error(err); showToast('Não foi possível abrir o mapa agora.'); }

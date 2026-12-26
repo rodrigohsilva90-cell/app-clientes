@@ -465,6 +465,7 @@ async function criarPedidoSeguro(request, env) {
     const itens = itensPedidos.map(pedido => {
       const prod = produtos.find(p => p.id === pedido.produtoId);
       if (!prod) throw new ErroPedido('Um item da sua sacola não está mais à venda. Remova-o e adicione de novo.');
+      if (prod.pausado) throw new ErroPedido(`"${prod.nome}" está pausado: a loja tirou este produto de venda. Remova-o da sacola.`, 409);
       let variacao = null;
       if (usaGrade(prod)) {
         variacao = chaveGrade(prod, pedido.selecoes);
@@ -6339,8 +6340,34 @@ async function atividadeDoTurno(fs, base, tu, turnoId) {
 }
 const operadorDoTurno = (tu) => tu.operadorId || tu.abertoPor || null;
 // Ações do /api/pdv que não são do fluxo do caixa (o operador do caixa recebe 403 nelas)
+// v308: preço válido de produto (mesma regra da tela): preço próprio, preço em
+// todos os tamanhos, ou preço nas opções de um grupo obrigatório (pizza por sabor).
+function precoValidoProdutoServidor(prod) {
+  if (!prod || typeof prod !== 'object') return false;
+  if (Number.isInteger(Number(prod.precoCentavos)) && Number(prod.precoCentavos) > 0) return true;
+  const grupos = Array.isArray(prod.grupos) ? prod.grupos : [];
+  const tam = grupos.find(g => g && g.tipo === 'tamanho');
+  if (tam && (tam.opcoes || []).length && tam.opcoes.every(o => Number(o && o.precoCentavos) > 0)) return true;
+  return grupos.some(g => g && Number(g.minimo) > 0 && (g.opcoes || []).some(o => Number(o && o.precoCentavos) > 0));
+}
+// Devolve a explicação do primeiro problema, ou null se o catálogo pode gravar.
+// Só cobra nome/preço de item À VENDA (não pausado e não excluído).
+function erroCardapioParaSalvar(categorias, produtos) {
+  if (!Array.isArray(categorias) || !Array.isArray(produtos)) return 'Catálogo inválido: categorias e produtos precisam ser listas.';
+  if (categorias.length > 200 || produtos.length > 3000) return 'Catálogo grande demais para salvar de uma vez.';
+  for (const p of produtos) {
+    if (!p || typeof p !== 'object' || p.excluido || p.pausado) continue;
+    const nome = String(p.nome || '').trim();
+    if (!nome) {
+      const cat = categorias.find(c => c && c.id === p.categoriaId);
+      return `Produto sem nome${cat ? ` na categoria "${String(cat.nome || '').slice(0, 40)}"` : ''}: escreva o nome dele antes de salvar.`;
+    }
+    if (!precoValidoProdutoServidor(p)) return `"${nome.slice(0, 60)}" está sem preço: informe o preço dele antes de salvar.`;
+  }
+  return null;
+}
 const PDV_FORA_DO_CAIXA = new Set(['indicadores', 'fechamento', 'configTerminal', 'fecharDia', 'statusDia', 'reabrirTurno', 'excecoes', 'selarSemContagem',
-  'devolucaoPix', 'devolucaoCartao', 'devolucaoCliente', 'resolverPixDivergente', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos']);
+  'devolucaoPix', 'devolucaoCartao', 'devolucaoCliente', 'resolverPixDivergente', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos', 'salvarCardapio']);
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -7965,6 +7992,38 @@ async function pdvApi(request, env) {
       try { await fs.criarSeNaoExiste(`${base}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`, { produtoId, ...(variacao ? { variacao } : {}), acao: 'delta', delta: qtd, motivo: 'reposicao', por: uid, em: new Date(), resultado: res }); } catch (_) {}
       await gravarLogPdv(fs, lojaId, { ...quem, acao: 'ENTRADA_ESTOQUE', autorizadoPor: autorizado, detalhes: { produtoId, variacao: variacao || null, quantidade: qtd, ficou: res } });
       return jsonResponse({ ok: true, estoque: res });
+    }
+
+    // ---------- Catálogo: o servidor confere e grava (v308) ----------
+    // Item à venda sem nome ou sem preço nunca entra: produto vazio não vai à vitrine.
+    // Pausado/rascunho pode estar incompleto, porque não está à venda.
+    if (acao === 'salvarCardapio') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono altera o catálogo.', 403);
+      const categorias = Array.isArray(corpo.categorias) ? corpo.categorias : null;
+      const produtos = Array.isArray(corpo.produtos) ? corpo.produtos : null;
+      const erro = erroCardapioParaSalvar(categorias, produtos);
+      if (erro) throw new ErroPedido(erro, 400);
+      const caminho = `${base}/publico/cardapio_completo`;
+      const atual = await fs.ler(caminho).catch(() => null);
+      // Produto criado no caixa enquanto a tela estava aberta entra junto, não some
+      const idsNaAbertura = new Set(Array.isArray(corpo.idsNaAbertura) ? corpo.idsNaAbertura.map(String) : []);
+      const daqui = new Set(produtos.map(p => p && p.id));
+      const novos = ((atual && atual.produtos) || []).filter(x => x && !idsNaAbertura.has(x.id) && !daqui.has(x.id) && !x.excluido);
+      const erroNovos = erroCardapioParaSalvar(categorias, novos);
+      const novosOk = erroNovos ? [] : novos;
+      const categoriasFinais = [...categorias];
+      const categoriasNovas = [];
+      novosOk.forEach(x => {
+        if (!categoriasFinais.some(c => c && c.id === x.categoriaId)) {
+          const cat = ((atual && atual.categorias) || []).find(c => c && c.id === x.categoriaId);
+          if (cat) { categoriasFinais.push(cat); categoriasNovas.push(cat); }
+        }
+      });
+      const escritas = [];
+      if (atual) escritas.push({ caminho: `${base}/publico/cardapio_backup`, dados: { categorias: atual.categorias || [], produtos: atual.produtos || [], salvoEm: new Date() } });
+      escritas.push({ caminho, dados: { categorias: categoriasFinais, produtos: [...produtos, ...novosOk], atualizadoEm: new Date() } });
+      await fs.gravarJuntos(escritas);
+      return jsonResponse({ ok: true, novos: novosOk, categoriasNovas });
     }
 
     // ---------- Custo dos produtos (fora do cardápio público): o dono grava e lê ----------
@@ -10285,6 +10344,7 @@ async function montarItensMesa(fs, base, loja, brutos, autor, agora) {
   const novos = brutos.map(b => {
     const prod = produtos.find(p => p.id === String(b && b.produtoId || ''));
     if (!prod) throw new ErroPedido('Um item não está mais no cardápio. Atualize a tela.');
+    if (prod.pausado) throw new ErroPedido(`"${prod.nome}" está pausado: a loja tirou este produto de venda.`, 409);
     const q = Number(b.quantidade);
     if (!Number.isInteger(q) || q < 1 || q > 99) throw new ErroPedido('Quantidade inválida.');
     const selecoes = limparSelMesa(resolverEscolhas(prod, b.selecoes, b.escolhas));

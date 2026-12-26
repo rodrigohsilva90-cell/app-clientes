@@ -3,7 +3,7 @@ import { AppState } from './router.js';
 import { montarItem, ofertaDoDia, opcaoPausada, semOpcaoParaPedir } from './cardapio.js';
 import { avisoCompraSegura } from './ui.js';
 import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanhar.js';
-import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja } from './frete.js';
+import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja, produtoPausado, reservaFotoProduto } from './frete.js';
 import { situacaoLoja } from './horario.js';
 import { calcularDistanciaMetros } from './geo.js';
 import { statusAssinatura } from './plano.js';
@@ -408,9 +408,6 @@ function destacarItemDaUrl() {
 }
 
 function renderizarProdutos(dados, modoLayout) {
-  // Letras do produto no lugar da foto (varejo sem foto): "Brigadeiro gourmet" → "BG"
-  const iniciaisProduto = (nome) => String(nome || '?').trim().split(/\s+/).filter(w => /^[\p{L}\p{N}]/u.test(w) && w.length > 2).slice(0, 2).map(w => w[0]).join('').toUpperCase()
-    || String(nome || '?').trim().charAt(0).toUpperCase();
   const container = document.getElementById('lista-categorias');
   const abas = document.getElementById('vt-abas');
   const { categorias = [], produtos = [] } = dados;
@@ -423,7 +420,7 @@ function renderizarProdutos(dados, modoLayout) {
   }
 
   const idsCategorias = new Set(categorias.map(c => c.id));
-  const emOferta = ativos.filter(p => ofertaDoDia(p, AppState.lojaDados) && !esgotadoAgora(p, AppState.lojaDados) && !semOpcaoParaPedir(p));
+  const emOferta = ativos.filter(p => ofertaDoDia(p, AppState.lojaDados) && !produtoPausado(p) && !esgotadoAgora(p, AppState.lojaDados) && !semOpcaoParaPedir(p));
   const secoes = [
     ...(emOferta.length ? [{ id: '_ofertas', nome: '🔥 Ofertas de hoje', itens: emOferta }] : []),
     ...categorias.map(c => ({ id: c.id, nome: c.nome, itens: ativos.filter(p => p.categoriaId === c.id) })),
@@ -436,26 +433,27 @@ function renderizarProdutos(dados, modoLayout) {
 
   // Cartão de um produto (comSub = mostra a etiqueta da subcategoria, ex. na seção de ofertas)
   const cartaoProduto = (prod, comSub) => {
-          const esgotado = esgotadoAgora(prod, AppState.lojaDados) || semOpcaoParaPedir(prod);
+          const pausado = produtoPausado(prod);
+          const esgotado = !pausado && (esgotadoAgora(prod, AppState.lojaDados) || semOpcaoParaPedir(prod));
+          const indisponivel = pausado || esgotado;
+          const reserva = reservaFotoProduto(prod, categorias.find(c => c.id === prod.categoriaId));
           const temOpcoes = prod.grupos && prod.grupos.length;
           const foto = urlSegura(prod.imagemUrl);
           const oferta = ofertaDoDia(prod, AppState.lojaDados);
           const preco = temOpcoes ? precoMinimo(prod) : (oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0);
           return `
-            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${!foto && modoLayout !== 'varejo' ? ' vt2-sem-foto' : ''}${esgotado ? ' esgotado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${esgotado ? 'disabled' : ''}>
-              ${!foto && modoLayout !== 'varejo'
-                // Sem foto (cardápio de comida): cartão só com texto e o "+" ao lado do preço, sem o quadrado vazio
-                ? (esgotado ? '' : '<span class="vt-mais vt2-mais-solto" aria-hidden="true">+</span>')
-                : `<div class="vt-foto${foto ? '' : ' sem-foto'}">${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : `<span class="vt2-iniciais" aria-hidden="true">${esc(iniciaisProduto(prod.nome))}</span>`}${esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>`}
+            <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${indisponivel ? ' esgotado' : ''}${pausado ? ' vt-pausado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${indisponivel ? 'disabled' : ''}>
+              <div class="vt-foto${foto ? '' : ' sem-foto'}"${foto ? '' : ` style="background:${reserva.cor}"`}>${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : `<span class="vt2-iniciais" aria-hidden="true">${esc(reserva.texto)}</span>`}${pausado ? '<span class="vt2-esg vt2-pausado">⏸ Pausado</span>' : esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
               <div class="vt-produto-info">
-                ${oferta && !esgotado ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
+                ${oferta && !indisponivel ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
+                ${pausado ? '<small class="vt-estado-explica">⏸ Pausado — a loja tirou este produto de venda por enquanto.</small>' : esgotado ? '<small class="vt-estado-explica">⛔ Esgotado — acabou o estoque.</small>' : ''}
                 <strong>${esc(prod.nome)}</strong>${comSub && prod.subcategoriaNome ? `<small class="vt-sub-tag">${esc(prod.subcategoriaNome)}</small>` : ''}
                 ${prod.descricao ? `<p>${esc(prod.descricao)}</p>` : ''}
                 <small class="vt-achou hidden"></small>
                 ${(() => { const t = (prod.grupos || []).find(g => g.tipo === 'tamanho'); return t ? `<span class="vt-tamanhos">${t.opcoes.map(o => `${esc(o.nome)} <b>${formatarCentavos(o.precoCentavos)}</b>`).join(' · ')}</span>` : ''; })()}
-                <span class="vt-preco${oferta && !esgotado ? ' vt2-of' : ''}">${esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>a partir de</small> ' : ''}${formatarCentavos(preco)}${oferta ? ` <s>${formatarCentavos(oferta.deCentavos)}</s>` : ''}`}</span>
+                <span class="vt-preco${oferta && !indisponivel ? ' vt2-of' : ''}">${pausado ? `Pausado · ${formatarCentavos(preco)}` : esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>a partir de</small> ' : ''}${formatarCentavos(preco)}${oferta ? ` <s>${formatarCentavos(oferta.deCentavos)}</s>` : ''}`}</span>
               </div>
-              ${esgotado || modoLayout !== 'varejo' ? '' : `<span class="vt-add">${temOpcoes ? 'Escolher' : '+ Adicionar'}</span>`}
+              ${indisponivel || modoLayout !== 'varejo' ? '' : `<span class="vt-add">${temOpcoes ? 'Escolher' : '+ Adicionar'}</span>`}
             </button>
           `;
   };

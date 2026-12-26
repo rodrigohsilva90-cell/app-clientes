@@ -6,7 +6,7 @@ import { recursoLoja } from './assinatura.js';
 const temCozinha = () => { try { return recursoLoja('kds') || Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo); } catch (_) { return true; } };
 import { AppState } from './router.js';
 import { enviarFoto } from './fotos.js';
-import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja } from './frete.js';
+import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto } from './frete.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const REGRAS = [
@@ -90,6 +90,7 @@ export async function abrirGestaoCardapio() {
       <div class="cfg-barra gc2-barra">
         <button class="btn-outline-sm" id="gc-desfazer" type="button" title="Voltar o cardápio para como estava antes do último salvamento">↩ Desfazer</button>
         <small id="gc-status" class="gc-status"></small>
+        <button class="btn-outline-sm" id="gc-fechar2" type="button">Fechar</button>
         <button class="btn-primary cfg-salvar-quieto" id="gc-salvar" type="button">💾 Salvar</button>
       </div>
     </div>
@@ -103,6 +104,21 @@ export async function abrirGestaoCardapio() {
     window.location.href = `/${encodeURIComponent(AppState.slug)}/cozinha`;
   };
 
+  // Popup só com a explicação do que fazer (sem frase de defeito)
+  function popupExplicacao(msg) {
+    document.querySelectorAll('.gc-popup-explica').forEach(x => x.remove());
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay gc-popup-explica';
+    ov.innerHTML = `<div class="card gc-form tm-janela" role="dialog" aria-modal="true">
+      <p class="tm-explica">${esc(msg)}</p>
+      <button class="btn-primary tm-enviar" type="button" data-fechar>Entendi</button>
+    </div>`;
+    document.body.appendChild(ov);
+    const fecharPopup = () => ov.remove();
+    ov.querySelector('[data-fechar]').onclick = fecharPopup;
+    ov.addEventListener('click', (e) => { if (e.target === ov) fecharPopup(); });
+    ov.querySelector('[data-fechar]').focus();
+  }
   const marcarAlterado = () => {
     alterado = true;
     $('#gc-status').textContent = '● Alterações não salvas';
@@ -126,6 +142,7 @@ export async function abrirGestaoCardapio() {
     document.body.style.overflow = '';
   };
   $('#gc-fechar').onclick = fechar;
+  $('#gc-fechar2').onclick = fechar;
   $('#gc-lista').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.id === 'gc-nova-cat-nome') { e.preventDefault(); $('#gc-lista [data-acao="nova-categoria"]').click(); }
   });
@@ -177,7 +194,7 @@ export async function abrirGestaoCardapio() {
                 <button title="Subir" data-acao="cat-subir" data-i="${b.ci}">↑</button>
                 <button title="Descer" data-acao="cat-descer" data-i="${b.ci}">↓</button>
                 <button title="Renomear" data-acao="cat-renomear" data-i="${b.ci}">✏️</button>
-                ${temCozinha() ? `<button title="${b.cat.vaiParaKds === false ? 'Esta categoria NÃO vai para a cozinha (toque para mandar)' : 'Esta categoria vai para a cozinha (toque para não mandar)'}" data-acao="cat-cozinha" data-i="${b.ci}" class="gc-cat-coz${b.cat.vaiParaKds === false ? ' gc-cat-coz-nao' : ''}">${b.cat.vaiParaKds === false ? '🥤 sem cozinha' : '🍳 cozinha'}</button>` : ''}
+                ${temCozinha() ? (() => { const r = rotuloPreparo(AppState.lojaDados); return `<button title="${b.cat.vaiParaKds === false ? `Esta categoria NÃO vai para a ${r.nome} (toque para mandar)` : `Esta categoria vai para a ${r.nome} (toque para não mandar)`}" data-acao="cat-cozinha" data-i="${b.ci}" class="gc-cat-coz${b.cat.vaiParaKds === false ? ' gc-cat-coz-nao' : ''}">${b.cat.vaiParaKds === false ? r.sem : `${r.icone} ${r.nome}`}</button>`; })() : ''}
                 <button title="Excluir" data-acao="cat-excluir" data-i="${b.ci}">🗑️</button>
               </span>` : ''}
           </div>
@@ -193,21 +210,28 @@ export async function abrirGestaoCardapio() {
 
   // Um produto na lista da esquerda
   const itemDaLista = (p) => {
-    const esg = Boolean(esgotadoAgora(p, AppState.lojaDados));
+    const pausado = produtoPausado(p);
+    const esg = !pausado && Boolean(esgotadoAgora(p, AppState.lojaDados));
+    const falta = faltaNoProduto(p);
+    const cat = rascunho.categorias.find(c => c.id === p.categoriaId);
+    const reserva = reservaFotoProduto(p, cat);
+    const estado = pausado ? 'pausado' : esg ? 'esgotado' : 'venda';
     return `
-            <div class="gc-item${p.id === selecionadoId ? ' ativo' : ''}${esg ? ' gc2-esgotado' : ''}" data-acao="abrir" data-id="${esc(p.id)}">
-              <span class="gc-item-foto">${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" />` : '🍽️'}</span>
+            <div class="gc-item${p.id === selecionadoId ? ' ativo' : ''}${estado !== 'venda' ? ' gc2-esgotado' : ''}" data-acao="abrir" data-id="${esc(p.id)}">
+              <span class="gc-item-foto"${urlSegura(p.imagemUrl) ? '' : ` style="background:${reserva.cor}" aria-hidden="true"`}>${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" />` : `<span class="gc-reserva">${esc(reserva.texto)}</span>`}</span>
               <span class="gc-item-info">
                 <span class="gc-item-nome">${esc(p.nome || '(sem nome)')}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
                 <small class="gc-item-preco">${precoNaLista(p)}</small>
-                ${esg ? '<small class="gc2-esg">⛔ Esgotado</small>' : ''}
+                ${pausado && falta ? `<small class="gc2-pausado">📝 Rascunho — falta ${falta === 'nome' ? 'o nome' : 'o preço'}; ainda não está à venda</small>`
+                  : pausado ? '<small class="gc2-pausado">⏸ Pausado — a loja tirou de venda</small>'
+                  : esg ? '<small class="gc2-esg">⛔ Esgotado — acabou o estoque</small>' : ''}
                 ${(() => { const ps = (p.grupos || []).flatMap(g => (g.opcoes || []).filter(o => o.pausada).map(o => o.nome)); return ps.length ? `<small class="gc2-pausadas">⏸ Acabou: ${esc(ps.slice(0, 3).join(', '))}${ps.length > 3 ? ` +${ps.length - 3}` : ''}</small>` : ''; })()}
               </span>
               <span class="gc-acoes gc2-mover">
                 <button type="button" title="Subir" aria-label="Subir" data-acao="prod-subir" data-id="${esc(p.id)}">↑</button>
                 <button type="button" title="Descer" aria-label="Descer" data-acao="prod-descer" data-id="${esc(p.id)}">↓</button>
               </span>
-              <button type="button" role="switch" aria-checked="${esg ? 'false' : 'true'}" title="${esg ? 'Esgotado: toque para voltar a vender' : 'À venda: toque para marcar esgotado'}" aria-label="${esg ? 'Esgotado' : 'À venda'}" class="gc2-sw${esg ? '' : ' on'}" data-acao="prod-venda" data-id="${esc(p.id)}"><i></i></button>
+              <button type="button" role="switch" aria-checked="${estado === 'venda' ? 'true' : 'false'}" title="${estado === 'pausado' ? 'Pausado: toque para voltar a vender' : estado === 'esgotado' ? 'Esgotado: acabou o estoque — reponha o estoque para voltar' : 'À venda: toque para pausar'}" aria-label="${estado === 'pausado' ? 'Pausado' : estado === 'esgotado' ? 'Esgotado' : 'À venda'}" class="gc2-sw${estado === 'venda' ? ' on' : estado === 'pausado' ? ' pausado' : ''}" data-acao="prod-venda" data-id="${esc(p.id)}"><i></i></button>
             </div>
           `;
   };
@@ -299,7 +323,7 @@ export async function abrirGestaoCardapio() {
       // 🍳 Padrão da categoria: os produtos seguem, menos os que têm exceção própria
       if (cats[i].vaiParaKds === false) delete cats[i].vaiParaKds; else cats[i].vaiParaKds = false;
       const excecoes = rascunho.produtos.filter(p => p.categoriaId === cats[i].id && typeof p.vaiParaKds === 'boolean').length;
-      showToast(`${cats[i].nome}: ${cats[i].vaiParaKds === false ? 'não vai para a cozinha' : 'vai para a cozinha'}.${excecoes ? ` ${excecoes} produto(s) com exceção própria não mudam.` : ''}`, 5000);
+      showToast(`${cats[i].nome}: ${cats[i].vaiParaKds === false ? `não vai para a ${rotuloPreparo(AppState.lojaDados).nome}` : `vai para a ${rotuloPreparo(AppState.lojaDados).nome}`}.${excecoes ? ` ${excecoes} produto(s) com exceção própria não mudam.` : ''}`, 5000);
       marcarAlterado();
     } else if (acao === 'cat-excluir') {
       const qtd = rascunho.produtos.filter(p => p.categoriaId === cats[i].id).length;
@@ -308,7 +332,7 @@ export async function abrirGestaoCardapio() {
       cats.splice(i, 1);
       marcarAlterado();
     } else if (acao === 'novo-produto') {
-      const p = { id: novoId('p'), categoriaId: alvo.dataset.cat, nome: '', descricao: '', precoCentavos: 0, grupos: [], ...(alvo.dataset.sub ? { subcategoriaId: alvo.dataset.sub } : {}) };
+      const p = { id: novoId('p'), categoriaId: alvo.dataset.cat, nome: '', descricao: '', precoCentavos: 0, grupos: [], pausado: true, ...(alvo.dataset.sub ? { subcategoriaId: alvo.dataset.sub } : {}) };
       rascunho.produtos.push(p);
       selecionadoId = p.id;
       marcarAlterado();
@@ -319,14 +343,28 @@ export async function abrirGestaoCardapio() {
       e.stopPropagation();
       const p = rascunho.produtos.find(x => x.id === alvo.dataset.id);
       if (!p) return;
-      if (usaGrade(p)) { selecionadoId = p.id; secoesAbertas.set(`${p.id}:estoque`, true); showToast('Este produto usa estoque por tamanho/cor: ajuste as quantidades na tabela.'); renderLista(); renderEditor(); return; }
-      estoqueEditado.add(p.id);
-      if (esgotadoAgora(p, AppState.lojaDados)) {
-        if (Number(p.estoqueDiario) > 0) { p.estoque = Number(p.estoqueDiario); p.estoqueRepostoEm = diaDaLoja(AppState.lojaDados); }
-        else { delete p.controlarEstoque; delete p.estoque; }
-      } else { p.controlarEstoque = true; p.estoque = 0; p.estoqueRepostoEm = diaDaLoja(AppState.lojaDados); }
+      if (produtoPausado(p)) {
+        // Só volta à venda com nome e preço válidos (rascunho não vai para a vitrine)
+        const falta = faltaNoProduto(p);
+        if (falta) {
+          selecionadoId = p.id;
+          popupExplicacao(`"${p.nome || 'Produto novo'}" ainda é um rascunho: falta ${falta === 'nome' ? 'escrever o nome' : 'informar o preço'} para ele ir à venda.`);
+          renderLista(); renderEditor(); return;
+        }
+        delete p.pausado;
+        showToast(esgotadoAgora(p, AppState.lojaDados)
+          ? `"${p.nome}" saiu da pausa, mas está esgotado: reponha o estoque para voltar a vender. Toque em 💾 Salvar.`
+          : `"${p.nome}" voltou à venda. Toque em 💾 Salvar para os clientes verem.`, 5000);
+      } else if (esgotadoAgora(p, AppState.lojaDados)) {
+        // Esgotado não é pausa: o interruptor não mexe no estoque
+        selecionadoId = p.id; secoesAbertas.set(`${p.id}:estoque`, true);
+        popupExplicacao(`"${p.nome}" está esgotado porque o estoque acabou. Para voltar a vender, reponha a quantidade em Estoque e toque em 💾 Salvar.`);
+        renderLista(); renderEditor(); return;
+      } else {
+        p.pausado = true;
+        showToast(`"${p.nome}" pausado: a loja tirou de venda (o estoque fica como está). Toque em 💾 Salvar.`, 5000);
+      }
       marcarAlterado();
-      showToast('Toque em 💾 Salvar para os clientes verem a mudança.');
     } else if (acao === 'prod-subir' || acao === 'prod-descer') {
       e.stopPropagation();
       moverProduto(alvo.dataset.id, acao === 'prod-subir' ? -1 : 1);
@@ -456,7 +494,7 @@ export async function abrirGestaoCardapio() {
         <section class="gc-secao" data-secao-ir="foto">
         <h4 class="gc-secao-titulo"><i>📷</i>Foto</h4>
         <div class="gc-foto-linha">
-          <div class="gc-foto">${foto ? `<img src="${esc(foto)}" alt="" />` : '🍽️'}</div>
+          <div class="gc-foto"${foto ? '' : ` style="background:${reservaFotoProduto(p, rascunho.categorias.find(c => c.id === p.categoriaId)).cor}"`}>${foto ? `<img src="${esc(foto)}" alt="" />` : `<span class="gc-reserva" aria-hidden="true">${esc(reservaFotoProduto(p, rascunho.categorias.find(c => c.id === p.categoriaId)).texto)}</span>`}</div>
           <div style="flex:1; display:flex; flex-direction:column; gap:6px;">
             <button class="btn-outline-sm" data-acao="enviar-foto">📷 ${foto ? 'Trocar foto' : 'Enviar foto'}</button>
             <input data-campo="imagemUrl" value="${esc(p.imagemUrl || '')}" placeholder="ou cole um link https://..." />
@@ -475,7 +513,9 @@ export async function abrirGestaoCardapio() {
 
         </section>
         <details class="gc-secao" data-secao="estoque" ${aberta('estoque', esgotado || p.controlarEstoque)}>
-        <summary>📦 Disponibilidade e estoque <small>${esgotado ? '⛔ esgotado' : grade ? `${totalGrade(p)} em estoque` : p.controlarEstoque ? `${esc(estoqueAtual(p, AppState.lojaDados))} em estoque` : 'à venda'}</small></summary>
+        <summary>📦 Disponibilidade e estoque <small>${produtoPausado(p) ? (faltaNoProduto(p) ? '📝 rascunho' : '⏸ pausado') : esgotado ? '⛔ esgotado' : grade ? `${totalGrade(p)} em estoque` : p.controlarEstoque ? `${esc(estoqueAtual(p, AppState.lojaDados))} em estoque` : 'à venda'}</small></summary>
+        <label class="gc-check"><input type="checkbox" data-campo="pausado" ${produtoPausado(p) ? 'checked' : ''} /> ⏸ Pausado (a loja tirou de venda)</label>
+        <p class="gc-dica" style="margin-top:-4px;">Pausado é a loja que tirou de venda e volta quando você desmarcar. Esgotado é o estoque que acabou: volta repondo a quantidade. São coisas diferentes.</p>
         ${varejo && (tamanhos || cores) ? `
           <label class="gc-check"><input type="checkbox" data-campo="controlarGrade" ${grade ? 'checked' : ''} /> Controlar estoque por ${tamanhos && cores ? 'tamanho e cor' : tamanhos ? 'tamanho' : 'cor'}</label>
           ${grade ? (() => {
@@ -486,7 +526,7 @@ export async function abrirGestaoCardapio() {
             </table></div>
             <p class="gc-dica">Quantas peças tem de cada uma. Cada venda tira 1 da combinação escolhida; com 0, o cliente não consegue escolher aquela opção.</p>`;
           })() : ''}` : ''}
-        ${grade ? '' : `<label class="gc-check"><input type="checkbox" data-campo="esgotado" ${esgotado ? 'checked' : ''} /> Esgotado (pausar venda deste produto)</label>
+        ${grade ? '' : `${esgotado && !produtoPausado(p) ? '<p class="gc-dica">⛔ <strong>Esgotado:</strong> o estoque acabou. Reponha a quantidade abaixo para voltar a vender.</p>' : ''}
         <div class="gc-linha">
           <div><label>📦 Quantidade em estoque <small>(vazio = sem controle)</small></label>
             <input data-campo="estoqueQtd" type="number" min="0" inputmode="numeric" placeholder="ex: 24" value="${p.controlarEstoque ? esc(estoqueAtual(p, AppState.lojaDados)) : ''}" /></div>
@@ -498,11 +538,12 @@ export async function abrirGestaoCardapio() {
           const cat = rascunho.categorias.find(c => c.id === p.categoriaId);
           const daCat = !(cat && cat.vaiParaKds === false);
           const v = p.vaiParaKds === true ? 'sim' : p.vaiParaKds === false ? 'nao' : '';
-          return `<label>🍳 Vai para a tela da cozinha?</label>
+          const rot = rotuloPreparo(AppState.lojaDados);
+          return `<label>${rot.icone} Vai para a tela da ${rot.nome}?</label>
         <select data-campo="vaiParaKds">
           <option value="" ${v === '' ? 'selected' : ''}>Igual à categoria${cat ? ` (${esc(cat.nome)}: ${daCat ? 'vai' : 'não vai'})` : ''}</option>
           <option value="sim" ${v === 'sim' ? 'selected' : ''}>Sim, sempre vai</option>
-          <option value="nao" ${v === 'nao' ? 'selected' : ''}>Não vai (o balcão ou o garçom entrega)</option>
+          <option value="nao" ${v === 'nao' ? 'selected' : ''}>Não vai (o balcão entrega direto)</option>
         </select>
         <p class="gc-dica" style="margin-top:4px;">Vale para o balcão, as mesas e os pedidos do site. Ex.: em Bebidas sem cozinha, marque "Sim" só no suco natural.</p>`;
         })() : ''}
@@ -662,6 +703,18 @@ export async function abrirGestaoCardapio() {
     else if (el.dataset.campo === 'vaiParaKds') {
       if (el.value === 'sim') p.vaiParaKds = true; else if (el.value === 'nao') p.vaiParaKds = false; else delete p.vaiParaKds;
     }
+    else if (el.dataset.campo === 'pausado') {
+      if (el.checked) p.pausado = true;
+      else {
+        const falta = faltaNoProduto(p);
+        if (falta) {
+          el.checked = true;
+          popupExplicacao(`"${p.nome || 'Produto novo'}" ainda é um rascunho: falta ${falta === 'nome' ? 'escrever o nome' : 'informar o preço'} para ele ir à venda.`);
+          return;
+        }
+        delete p.pausado;
+      }
+    }
     else if (el.dataset.campo === 'esgotado') {
       estoqueEditado.add(p.id);
       if (el.checked) { p.controlarEstoque = true; p.estoque = 0; p.estoqueRepostoEm = diaDaLoja(AppState.lojaDados); }
@@ -801,10 +854,10 @@ export async function abrirGestaoCardapio() {
       const gs = p.grupos || [];
       const campoOp = (g, oi, c = 'nome') => `[data-g="${gs.indexOf(g)}"][data-o="${Math.max(0, oi)}"][data-ocampo="${c}"]`;
       const botaoAdd = (g) => `[data-acao="add-opcao"][data-g="${gs.indexOf(g)}"]`;
-      if (!nome) { abrir('[data-campo="nome"]'); return 'Há um produto sem nome.'; }
+      if (!nome) { abrir('[data-campo="nome"]'); const cat = rascunho.categorias.find(c => c.id === p.categoriaId); return `Produto sem nome${cat ? ` na categoria "${cat.nome}"` : ''}: escreva o nome dele antes de salvar.`; }
       if (!rascunho.categorias.some(c => c.id === p.categoriaId)) { abrir('[data-campo="categoriaId"]'); return `"${nome}" está sem categoria.`; }
       if (p.precoCentavos === null) { abrir('[data-campo="preco"]'); return `Preço inválido em "${nome}". Use o formato 25,90.`; }
-      if (!gs.length && !(p.precoCentavos > 0)) { abrir('[data-campo="preco"]'); return `"${nome}" está com preço zero. Informe o preço ou adicione opções.`; }
+      if (!gs.length && !(p.precoCentavos > 0)) { abrir('[data-campo="preco"]'); return `"${nome}" está sem preço: informe o preço dele antes de salvar.`; }
       if (p.oferta && (p.oferta.precoCentavos || (p.oferta.dias || []).length)) {
         const por = p.oferta.precoCentavos;
         if (por === null) { abrir('[data-campo="ofertaPreco"]'); return `Preço da oferta inválido em "${nome}". Use o formato 19,90.`; }
@@ -896,6 +949,7 @@ export async function abrirGestaoCardapio() {
     if (atacado > 0 && minimo >= 2 && atacado < (Number(p.precoCentavos) || 0) && !(p.grupos || []).some(g => g.tipo === 'tamanho')) { out.precoAtacadoCentavos = atacado; out.qtdMinimaAtacado = minimo; }
     if (p.cadastroIncompleto) { out.cadastroIncompleto = true; if (p.cadastradoPor) out.cadastradoPor = String(p.cadastradoPor).slice(0, 60); if (p.cadastradoEm) out.cadastradoEm = String(p.cadastradoEm).slice(0, 40); }
     if (p.codigo) out.codigo = String(p.codigo).slice(0, 10);
+    if (p.pausado) out.pausado = true; // pausado/rascunho: fora de venda, sem mexer no estoque
     if (typeof p.vaiParaKds === 'boolean') out.vaiParaKds = p.vaiParaKds; // exceção do produto à regra da categoria (cozinha)
     const foto = urlSegura(p.imagemUrl);
     if (foto) out.imagemUrl = foto;
@@ -949,7 +1003,7 @@ export async function abrirGestaoCardapio() {
 
   $('#gc-salvar').onclick = async () => {
     const erro = validar();
-    if (erro) { showToast(erro, 5000); marcarErro(erro); return; }
+    if (erro) { popupExplicacao(erro); marcarErro(erro); return; }
     const btn = $('#gc-salvar');
     btn.disabled = true;
     btn.textContent = 'Salvando...';
@@ -957,8 +1011,6 @@ export async function abrirGestaoCardapio() {
       const ref = doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo');
       const atual = await getDoc(ref);
       const doServidor = atual.exists() ? atual.data() : null;
-      // Backup da versão anterior (para "↩ Desfazer última alteração")
-      if (doServidor) await setDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_backup'), { categorias: doServidor.categorias || [], produtos: doServidor.produtos || [], salvoEm: serverTimestamp() });
       // Estoque que mudou com vendas enquanto você editava: mantém o número do servidor
       const estoqueServidor = new Map((doServidor && doServidor.produtos || []).map(x => [x.id, x]));
       const produtosFinais = rascunho.produtos.map(limpar).map(x => {
@@ -979,10 +1031,21 @@ export async function abrirGestaoCardapio() {
         rascunho.produtos.push(copia(x));
         idsNaAbertura.add(x.id);
       });
-      await setDoc(ref, {
+      // v308: quem grava é o servidor, que confere de novo e recusa catálogo
+      // com item à venda sem nome ou sem preço (produto vazio nunca vai à vitrine)
+      const gravado = await apiCustos({
+        acao: 'salvarCardapio',
         categorias: rascunho.categorias.map(c => ({ id: c.id, nome: c.nome, ...(c.vaiParaKds === false ? { vaiParaKds: false } : {}), ...((c.subcategorias || []).length ? { subcategorias: c.subcategorias.map(sb => ({ id: sb.id, nome: sb.nome.trim().slice(0, 30) })) } : {}) })),
         produtos: produtosFinais,
-        atualizadoEm: serverTimestamp()
+        idsNaAbertura: [...idsNaAbertura]
+      });
+      // Produto do caixa que entrou enquanto salvava: o servidor juntou e devolveu
+      (gravado.novos || []).forEach(x => {
+        if (!rascunho.produtos.some(y => y.id === x.id)) rascunho.produtos.push(copia(x));
+        idsNaAbertura.add(x.id);
+      });
+      (gravado.categoriasNovas || []).forEach(c => {
+        if (!rascunho.categorias.some(y => y.id === c.id)) rascunho.categorias.push(copia(c));
       });
       estoqueEditado.clear();
       let custoFalhou = false;
@@ -992,18 +1055,19 @@ export async function abrirGestaoCardapio() {
           .then(() => { custosMudou = false; })
           .catch(err => { custoFalhou = true; showToast('⚠️ Cardápio salvo, mas o custo não: ' + err.message, 6000); });
       }
-      if (novosDoCaixa.length) renderLista();
       alterado = false;
       $('#gc-status').textContent = '✓ Salvo';
       $('#gc-salvar').classList.add('cfg-salvar-quieto');
-      if (custoFalhou) return; // deixa a tela aberta para tentar salvar o custo de novo
+      renderLista();
+      renderEditor();
+      if (custoFalhou) return;
+      // v308: salvar NÃO fecha — continua em Produtos para seguir editando;
+      // sair é pelo botão Fechar (ou ✕)
       showToast(textoLoja('✅ Cardápio salvo! Os clientes já veem a versão nova.', AppState.lojaDados));
-      // Deu tudo certo: fecha a tela e volta para o menu do painel (sem precisar tocar em ✕)
-      fechar();
       return;
     } catch (err) {
       console.error(err);
-      showToast(err.code === 'permission-denied' ? 'Sem permissão para alterar o cardápio.' : 'Erro ao salvar. Tente de novo.');
+      popupExplicacao(err.code === 'permission-denied' ? 'Sem permissão para alterar o cardápio.' : (err.message || 'Erro ao salvar. Tente de novo.'));
     } finally {
       btn.disabled = false;
       btn.textContent = '💾 Salvar';

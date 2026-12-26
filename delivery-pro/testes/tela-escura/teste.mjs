@@ -13,5 +13,5 @@ conf('sai toque com pausa 2min', mb.includes('manual ? 120000 : 30000'));
 conf('voz ao entrar', mb.includes('Tela escurecida para economizar bateria'));
 conf('parada longa atencao', mb.includes('Atenção à frente'));
 conf('geo manda desvio', geo.includes('desvio: Math.max(0, proj.distancia'));
-conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v307';"));
+conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v308';"));
 console.log(`tela-escura: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

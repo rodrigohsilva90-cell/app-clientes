@@ -222,13 +222,54 @@ export function estoqueAtual(prod, loja) {
 }
 // Palavras de restaurante viram palavras de loja quando o tipo da loja é Varejo (roupa, sapato, mercadinho...)
 export const ehVarejo = (loja) => Boolean(loja && loja.layoutVitrine === 'varejo');
+// v308: o vocabulário segue o RAMO da loja, não só o layout da vitrine —
+// pet shop/mercadinho/farmácia/roupas/calçados/adega separam, não cozinham,
+// mesmo se a vitrine estiver no layout de gastronomia.
+const RAMOS_SEPARACAO = new Set(['petshop', 'mercadinho', 'farmacia', 'roupas', 'calcados', 'adega']);
+export const usaSeparacao = (loja) => ehVarejo(loja) || Boolean(loja && RAMOS_SEPARACAO.has(String(loja.ramo || '').toLowerCase()));
+export const rotuloPreparo = (loja) => (usaSeparacao(loja)
+  ? { nome: 'separação', titulo: 'Separação', icone: '🧺', sem: '🥤 sem separação' }
+  : { nome: 'cozinha', titulo: 'Cozinha', icone: '🍳', sem: '🥤 sem cozinha' });
 export function textoLoja(texto, loja) {
-  if (!ehVarejo(loja)) return texto;
-  return String(texto)
-    .replace(/Cardápio/g, 'Catálogo').replace(/cardápio/g, 'catálogo')
-    .replace(/Cozinha/g, 'Separação').replace(/cozinha/g, 'separação')
-    .replace(/Comanda/g, 'Pedido').replace(/comanda/g, 'pedido')
-    .replace(/🍕/g, '🏷️');
+  if (ehVarejo(loja)) {
+    return String(texto)
+      .replace(/Cardápio/g, 'Catálogo').replace(/cardápio/g, 'catálogo')
+      .replace(/Cozinha/g, 'Separação').replace(/cozinha/g, 'separação')
+      .replace(/Comanda/g, 'Pedido').replace(/comanda/g, 'pedido')
+      .replace(/🍕/g, '🏷️');
+  }
+  if (usaSeparacao(loja)) return String(texto).replace(/Cozinha/g, 'Separação').replace(/cozinha/g, 'separação');
+  return texto;
+}
+// v308: pausado (a loja tirou de venda) é diferente de esgotado (acabou o estoque).
+// Produto novo nasce pausado (rascunho) e só vai à venda com nome e preço válidos.
+export const produtoPausado = (prod) => Boolean(prod && prod.pausado);
+export function precoValidoProduto(prod) {
+  if (!prod) return false;
+  if (Number.isInteger(Number(prod.precoCentavos)) && Number(prod.precoCentavos) > 0) return true;
+  const grupos = Array.isArray(prod.grupos) ? prod.grupos : [];
+  const tam = grupos.find(g => g && g.tipo === 'tamanho');
+  if (tam && (tam.opcoes || []).length && tam.opcoes.every(o => Number(o && o.precoCentavos) > 0)) return true;
+  // Pizza por sabor e afins: preço nas opções de um grupo obrigatório
+  return grupos.some(g => g && Number(g.minimo) > 0 && (g.opcoes || []).some(o => Number(o && o.precoCentavos) > 0));
+}
+export function faltaNoProduto(prod) {
+  if (!prod || !String(prod.nome || '').trim()) return 'nome';
+  if (!precoValidoProduto(prod)) return 'preco';
+  return null;
+}
+// v308: reserva quando o produto não tem foto — emoji da categoria ou as
+// iniciais do produto, sempre sobre um fundo colorido (nunca espaço vazio).
+const CORES_RESERVA = ['#dbeafe', '#dcfce7', '#fef3c7', '#fce7f3', '#e0e7ff', '#ffedd5', '#ccfbf1', '#f3e8ff'];
+export function reservaFotoProduto(prod, categoria) {
+  const nomeCat = String((categoria && categoria.nome) || '');
+  const emoji = (nomeCat.match(/\p{Extended_Pictographic}\uFE0F?/u) || [])[0] || '';
+  const nome = String((prod && prod.nome) || '').trim();
+  const iniciais = nome.split(/\s+/).filter(w => /^[\p{L}\p{N}]/u.test(w) && w.length > 2).slice(0, 2).map(w => w[0]).join('').toUpperCase()
+    || nome.charAt(0).toUpperCase() || '?';
+  let h = 0;
+  for (const ch of `${nomeCat}|${nome}`) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return { texto: emoji || iniciais, cor: CORES_RESERVA[h % CORES_RESERVA.length], emoji: Boolean(emoji) };
 }
 // Estoque por tamanho/cor (varejo): estoqueGrade = { "Tamanho|Cor": qtd } ("-" quando o produto não tem o grupo)
 export const usaGrade = (p) => Boolean(p && p.controlarGrade && p.estoqueGrade && typeof p.estoqueGrade === 'object');
