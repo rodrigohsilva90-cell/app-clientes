@@ -2869,3 +2869,30 @@ v322 (26/12/2026) — Fluxo de caixa arrumado.
   no ar = repositorio, site 200, sw.js v322.
   Regras do Firestore da v321 publicadas no
   Firebase em 26/12/2026 as 07:56 (538 linhas).
+
+v323 (26/12/2026) — Fechar caixa sem botao mudo.
+  Ao vivo: botao "Fechar CX1 turno #02" (Caixas ->
+  Caixa ao vivo) nao abria nada e o aviso do topo
+  "caixa aberto ha 5 dias, toque para fechar" tambem
+  nao. Causas: confirm() nativo do navegador que nao
+  aparece (clique morre ali) e aviso sem clique ligado.
+  Correcoes: popup de confirmacao na propria tela
+  (explicacao direta, foco no botao seguro, Esc/toque
+  fora cancela) no fechar do Caixa ao vivo; aviso do
+  topo abre o fechamento guiado de verdade; mesma
+  varredura nos iguais: dinheiro com motoboy pendente
+  dentro do fechamento, reabrir fechamento (campo na
+  tela com validacao), selar turno sem contagem nas
+  Excecoes e caixa parado no painel (erro em popup,
+  botao mostra "Abrindo o fechamento...").
+  sw.js delivery-pro-v323.
+  Teste novo fechar-caixa-v323 15 ok; suite 51
+  arquivos 0 falhas.
+  Aprovada por Rodrigo as 08:21.
+  GitHub 4e14f4ff712581f8beb3e6cd29c2fdcecd7cbadf +
+  68d362e2a087212d620acdd5f047715166aac01e (dois
+  envios: codigo/testes e publish/worker.js);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha bd2f6a35289ec0f818f347e3a1beb939f16b2fae71e4cd87d8734c12790327e3;
+  no ar = repositorio, site 200, sw.js v323.
+  Limite: abrir caixa ainda usa prompt() nativo.

@@ -42,9 +42,15 @@
 
 ## Estado atual (26/12/2026)
 
-- **v322 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:11, publicada e
+- **v323 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:21, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v322`; 9 bindings mantidos). Fluxo de caixa arrumado:
+  `delivery-pro-v323`; 9 bindings mantidos). Fechar caixa sem botão mudo:
+  o "Fechar CX1" e o aviso do topo não abriam nada (confirm() nativo que
+  não aparece; aviso sem clique); agora popup de confirmação na própria
+  tela e aviso abrindo o fechamento guiado, com a mesma varredura nos
+  iguais (motoboy pendente no fechamento, reabrir fechamento, selar sem
+  contagem, caixa parado). Abrir caixa ainda usa prompt() nativo. A v322
+  (08:11) arrumou o Fluxo de caixa:
   número principal "Quanto tenho agora" (gaveta + online de hoje +
   dinheiro na rua/a receber), sangria/suprimento/sobra com o mesmo
   rótulo no dia e no mês, critério único de dia da loja (vira às 5h)
