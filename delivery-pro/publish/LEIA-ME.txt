@@ -2404,3 +2404,27 @@ v306 — 25/12/2026 (indicadores do Master loja a loja; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 78a0ced60d053b2cd6ef5dbe703546d77bb872dd807ded1b326351f9f2124b65;
   no ar = repositorio, site 200 v306.
+
+v307 — 25/12/2026 (indicadores 7 dias do Master; previa aprovada)
+  Pedidos/vendas (7 dias) nao carregavam em nenhuma loja:
+  a consulta era agregacao runAggregationQuery count+sum com
+  desigualdade em criadoEm, exigindo indice composto
+  criadoEm+totalCentavos inexistente no banco; ultimo pedido/
+  caixa (campo unico) abriam. Correcao: consulta de campo
+  unico entregueEm >= (indice automatico, mesmo criterio do
+  painel: pedido concluido, janela de 7 dias da loja virando
+  as 5h), somando no servidor; entregueEm em carimbo e em
+  texto ISO buscados dos dois jeitos sem contar duas vezes;
+  cancelado/ocorrencia/em andamento fora (antes contava
+  cancelado). Erro nomeado de verdade no cartao (parte +
+  motivo simples). Indice registrado em firestore.indexes.json
+  sem depender dele. Leitura limitada a 5.000 por busca,
+  parcial marcada com +.
+  sw.js delivery-pro-v307.
+  Teste novo master-7dias-v307 21 ok; suite 35 arquivos
+  0 falhas.
+  GitHub a09ad7f3bff2b5b54825999a14e45c301d6315a8 +
+  a34607f73513709cb00e239f8c3932d6a6b01a52 (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 80525ec844e77e143b934f8ccbfc0e55ee6d6fc5e0b502736a38800094e38242;
+  no ar = repositorio, site 200 v307.

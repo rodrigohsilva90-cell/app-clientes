@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v306 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v306`).
+- **v307 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v307`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -122,6 +122,11 @@
     nomeadas), cliente busca progressivo com timeout, erro
     vira "—" com aviso e tentar de novo só daquela loja, loja
     sem dados mostra zero explicado; nada de "..." eterno.
+  - v307: pedidos/vendas (7 dias) do Master carregando — a
+    consulta antiga exigia índice composto inexistente no
+    banco; agora campo único `entregueEm`, mesmo critério do
+    painel (concluído, 7 dias da loja virando às 5h),
+    cancelado fora, erro nomeado no cartão.
 
 ## Fluxo de trabalho obrigatório
 
@@ -208,4 +213,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v306 no ar.*
+*Última atualização: 25/12/2026, com a v307 no ar.*
