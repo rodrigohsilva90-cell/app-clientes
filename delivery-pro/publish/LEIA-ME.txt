@@ -3042,3 +3042,24 @@ v329 (26/12/2026) — Excecoes: hoje nao some, sem duplicar.
   publish/worker.js d87b3026c07179fb0bb44f595c3a69107e0f1472.
   Cloudflare 9 bindings mantidos; baixado de novo identico ao repositorio,
   site 200, sw.js v329.
+
+v330 (26/12/2026) — Excecoes: PIN errado de hoje entra de vez.
+  Aprovada por Rodrigo as 09:51, depois da conferencia ao vivo da v329
+  (PIN errado de 26/12 08:04, Master, sem caixa, "Gerente Teste",
+  aparecia na Auditoria e continuava fora das Excecoes em Hoje e no
+  periodo 20-26). Causa: a busca da auditoria nas Excecoes nao buscava
+  PIN direto e a busca por data/ID crescente com limite podia cortar
+  justamente os registros mais novos. Correcao: busca PIN direto pela
+  acao (acao=PIN e tipo=pin), registros mais novos primeiro, mesclado
+  sem duplicar; data do registro aceita em qualquer formato gravado
+  (timestamp, texto, numero, objeto, registradoEm, ID). PIN errado das
+  Excecoes = exatamente o que a Auditoria marca, sem exigir caixa.
+  sw.js delivery-pro-v330. Teste novo excecoes-v330 9 ok (caso exato
+  08:04 + variantes de formato); suite 58 arquivos 0 falhas.
+  SHA-256 publish/worker.js
+  53c9642148c2aa2543946e6270fa6b6f82c6f4cfd566314a6fea37cf30f3b6a1.
+  GitHub codigo/testes b2a821fcc3893706ad6dbaa8888f4f9e30931023,
+  publish/worker.js a8645e6d2163dc76620cc34bf5cbb15da45617dc
+  (imagens de marca/ seguem embutidas no Worker).
+  Cloudflare 9 bindings mantidos; baixado de novo identico ao
+  repositorio, site 200, sw.js v330.

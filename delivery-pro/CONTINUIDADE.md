@@ -42,13 +42,13 @@
 
 ## Estado atual (26/12/2026)
 
-- **v329 no ar**, aprovada por Rodrigo em 26/12/2026 às 09:44, publicada e
+- **v330 no ar**, aprovada por Rodrigo em 26/12/2026 às 09:51, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v329`; 9 bindings mantidos). Exceções corrigidas depois da
-  conferência da v328: PIN de hoje não some (auditoria por criadoEm e ID
-  mesclados), sem duplicar no mesmo minuto, cancelamento pelo dia que
-  cancelou, fechamento reaberto marcado na lista, sangria de turno antigo
-  entra, regras escritas na tela. A v328 (09:39) foram as Exceções fáceis de conferir:
+  `delivery-pro-v330`; 9 bindings mantidos). Exceções: PIN errado de hoje
+  (26/12 08:04, Master, sem caixa) entra de vez — busca PIN direto pela
+  ação e registros mais novos primeiro, data em qualquer formato gravado.
+  A v329 (09:44) corrigiu duplicados/contagens das Exceções e a v328
+  (09:39) refez a tela. A v328 (09:39) foram as Exceções fáceis de conferir:
   período incluindo hoje de verdade (PIN errado não some), filtro na hora
   com atalhos/tipo/quem/busca, item tocável com detalhe e caminhos,
   "já conferi" com ação nomeada e histórico (não some, reabre), códigos
@@ -356,4 +356,4 @@
 
 ---
 
-*Última atualização: 26/12/2026, com a v329 no ar.*
+*Última atualização: 26/12/2026, com a v330 no ar.*
