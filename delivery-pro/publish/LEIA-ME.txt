@@ -2924,3 +2924,28 @@ v324 (26/12/2026) — Auditoria facil de usar.
   Limites: Quem/Caixa/busca filtram os ate 1.000
   registros do periodo carregados; imprimir abre
   janela nova (bloqueio de pop-up avisado na tela).
+
+v325 (26/12/2026) — Tela completa no painel todo.
+  Produtos, Estoque, Equipe, Clientes, Avaliacoes,
+  Carrinhos, Acertos, Equipe a pagar, Frota, Importar,
+  Caixas/Auditoria, Central do caixa, Entrega e frete,
+  menu de Configuracoes e as telas de configuracao
+  ocupam largura e altura toda, com conteudo em coluna
+  de leitura (formularios em 880px, sem esticar campo).
+  Botao Voltar visivel, cabecalho preso no topo, Esc
+  volta so da tela de cima (sair sem salvar continua
+  valendo; popup curto cuida do proprio Esc). Largura
+  aproveitada em colunas (Equipe/Carrinhos 2,
+  Estoque/Clientes/Configuracoes 3). Popup curto de
+  confirmacao/PIN continua popup; fechar caixa e PDV
+  intactos; campainha de pedido novo segue por cima.
+  sw.js delivery-pro-v325.
+  Teste novo tela-cheia-v325 54 ok; suite 53 arquivos
+  0 falhas.
+  Aprovada por Rodrigo as 08:46.
+  GitHub b0ffc2947d25cfe212096424a21cd6cc744c2231 +
+  069d97d2587ba409051acbf88ed44f5f716b2e80 (dois
+  envios: codigo/testes e publish/worker.js);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 17d502bf4d8ac9de22b30f5735c7aabc66934e934f04edbcde08974c23258b5d;
+  no ar = repositorio, site 200, sw.js v325.

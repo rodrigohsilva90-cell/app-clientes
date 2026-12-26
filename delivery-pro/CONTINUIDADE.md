@@ -42,9 +42,17 @@
 
 ## Estado atual (26/12/2026)
 
-- **v324 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:33, publicada e
+- **v325 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:46, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v324`; 9 bindings mantidos). Auditoria fácil de usar:
+  `delivery-pro-v325`; 9 bindings mantidos). Tela completa no painel todo:
+  Produtos, Estoque, Equipe, Clientes, Avaliações, Carrinhos, Acertos,
+  Equipe a pagar, Frota, Importar, Caixas/Auditoria, Central do caixa,
+  Entrega e frete, menu e telas de Configurações ocupam largura e altura
+  toda (conteúdo em coluna de leitura; formulários em 880px), com
+  ← Voltar visível, cabeçalho preso e Esc voltando só da tela de cima
+  (sair sem salvar continua valendo). Popup curto continua popup; fechar
+  caixa, PDV e campainha de pedido novo intactos. A v324 (08:33) foi a
+  Auditoria fácil de usar:
   filtro na hora com aviso e atalhos Hoje/7 dias/Mês, filtro Quem/Caixa e
   busca por texto, códigos crus traduzidos e no filtro, selo Dono
   consistente, registro tocável com detalhe (fechamento com selo/malote/
