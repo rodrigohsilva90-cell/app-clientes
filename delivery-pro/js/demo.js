@@ -200,7 +200,7 @@ export async function iniciarDemo(root) {
       <strong>Como foi o seu pedido?</strong>
       <p class="gc-dica">Toque nas estrelas — leva 1 segundo.</p>
       <div class="av-estrelas grande">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}">☆</button>`).join('')}</div>
-      <p class="selo-organico">Tecnologia <strong>RH Delivery</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>`;
+      <p class="selo-organico">Tecnologia <img class="logo-rh-mini" src="/marca/icone-rh-64.png" alt="" width="16" height="16" /> <strong>RH Delivery</strong> · Tem um comércio? <a href="/?ref=selo">Crie seu cardápio grátis</a></p>`;
     final.querySelectorAll('[data-n]').forEach(b => {
       b.onclick = () => final.querySelectorAll('[data-n]').forEach(x => { x.textContent = Number(x.dataset.n) <= Number(b.dataset.n) ? '★' : '☆'; });
     });

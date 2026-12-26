@@ -268,7 +268,7 @@ export async function iniciarVitrine() {
     </div>
 
     <div id="lista-categorias"></div>
-    <p class="vt-rodape"><a href="/privacidade?loja=${esc(AppState.slug)}">Privacidade</a> · <a href="/termos?loja=${esc(AppState.slug)}">Termos</a> · Cardápio digital RH Delivery${mesaQr ? '' : `<br><a class="vt-equipe" href="/${esc(AppState.slug)}/painel" rel="nofollow">🔒 Sou da equipe (entrar com e-mail e senha)</a>`}</p>
+    <p class="vt-rodape"><a href="/privacidade?loja=${esc(AppState.slug)}">Privacidade</a> · <a href="/termos?loja=${esc(AppState.slug)}">Termos</a> · Cardápio digital <img class="logo-rh-mini" src="/marca/icone-rh-64.png" alt="" width="16" height="16" /> RH Delivery${mesaQr ? '' : `<br><a class="vt-equipe" href="/${esc(AppState.slug)}/painel" rel="nofollow">🔒 Sou da equipe (entrar com e-mail e senha)</a>`}</p>
 
     <!-- Barra Flutuante do Carrinho -->
     <div id="barra-carrinho" class="vt-carrinho hidden">

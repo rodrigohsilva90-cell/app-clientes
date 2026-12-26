@@ -146,7 +146,7 @@ export function abrirPdv(opcoes) {
   raiz.innerHTML = `
     <header class="pdv-topo">
       <div class="pdv-turno">
-        <span class="pdv2-ic" aria-hidden="true">🧾</span>
+        <span class="pdv2-ic" aria-hidden="true"><img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="RH Delivery" width="32" height="32" /></span>
         <span class="pdv2-tit"><strong class="pdv-terminal" data-terminal>Caixa …</strong>
         <span class="pdv-op">Operador: ${esc(ctx.nome ? String(ctx.nome).split(/\s+/)[0] : 'Operador')}</span></span>
         <strong class="pdv-caixa" data-caixa>…</strong>

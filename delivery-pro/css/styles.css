@@ -5834,3 +5834,32 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 /* Auditoria: resumo sem chip cortado */
 .au-resumo .rl-chip { line-height: 1.5; padding-top: 4px; padding-bottom: 4px; white-space: normal; text-align: left; }
 .app-container:has(.ms-cab-card) { max-width: var(--larg-max, 1100px); }
+
+/* ===== v326: logo oficial do RH Delivery + ajuste fino da tela completa =====
+   Logo da marca (não das lojas): símbolo redondo nos cabeçalhos, logo
+   completo nas telas de entrada e GIF animado na abertura. Nunca estica:
+   largura/altura proporcionais e object-fit: contain. */
+.logo-rh-ic { width: 32px; height: 32px; object-fit: contain; border-radius: 8px; background: #fff; flex: 0 0 auto; }
+.logo-rh-mini { width: 16px; height: 16px; object-fit: contain; border-radius: 4px; background: #fff; vertical-align: -3px; }
+.logo-rh-completo { object-fit: contain; background: #fff; border-radius: 12px; }
+.topbar-logo-rh { width: 28px; height: 28px; object-fit: contain; border-radius: 7px; background: #fff; }
+.loader-logo-rh { width: 150px; height: 200px; object-fit: contain; border-radius: 16px; background: #fff; }
+.lc-ic-logo { display: inline-flex; align-items: center; justify-content: center; background: #fff !important; }
+.st-marca { display: inline-flex; align-items: center; gap: 8px; }
+.st-rodape-marca { display: inline-flex; }
+.st-final-logo { display: block; margin: 0 auto 10px; }
+.gd-marca-logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; }
+.pt-loja { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pt-logo-rh { width: 30px; height: 30px; }
+.mb2-loja .logo-rh-mini { vertical-align: -3px; }
+.so-equipe .logo-rh-completo { display: block; margin-bottom: 8px; }
+/* Ajuste fino v325: cabeçalho fixo não esconde a lista ao rolar */
+.gc-overlay.dp-tela-cheia .au-topo { position: static; }
+.gc-overlay.dp-tela-cheia .au-dia { top: 64px; z-index: 4; }
+.gc-overlay.dp-tela-cheia .gc-lista .gc-novo-linha,
+.gc-overlay.dp-tela-cheia .gc-lista .gc2-busca,
+.gc-overlay.dp-tela-cheia .gc-massa-barra { position: static; }
+/* Campo curto não estica na largura toda (Estoque/Horários) */
+.es2-seguranca input[data-seguranca-campo],
+input[data-ativar-seguranca] { width: 92px !important; flex: 0 0 92px; text-align: center; }
+.cfg-rolagem .hr2-faixa input[type="time"] { flex: 0 1 150px; max-width: 150px; }

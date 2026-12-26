@@ -27,6 +27,7 @@ function blocoContato(cfg) {
 function termosHtml(cfg) {
   const nome = esc(cfg.responsavelNome || 'o responsável pela plataforma RH Delivery');
   return `
+    <img class="logo-rh-completo" src="/marca/logo-rh.webp" alt="RH Delivery" width="65" height="100" />
     <h1>Termos de Uso — RH Delivery</h1>
     <p class="doc-versao">Versão ${VERSAO_TERMOS} · atualizado em ${DATA_TEXTO}</p>
 
@@ -93,6 +94,7 @@ function termosHtml(cfg) {
 function privacidadeHtml(cfg) {
   const nome = esc(cfg.responsavelNome || 'o responsável pela plataforma RH Delivery');
   return `
+    <img class="logo-rh-completo" src="/marca/logo-rh.webp" alt="RH Delivery" width="65" height="100" />
     <h1>Política de Privacidade — RH Delivery</h1>
     <p class="doc-versao">Versão ${VERSAO_TERMOS} · atualizado em ${DATA_TEXTO}</p>
     <p>Esta Política explica, em linguagem simples, quais dados pessoais são usados no RH Delivery, para quê e quais são os seus direitos, conforme a Lei Geral de Proteção de Dados (Lei 13.709/2018 — LGPD).</p>

@@ -192,7 +192,7 @@ async function resolverRota() {
     } else {
       const slugSnap = await getDoc(doc(db, 'slugs', slug));
       if (!slugSnap.exists() || !slugSnap.data().ativo) {
-        root.innerHTML = `<div class="card"><h2>Loja não encontrada ou temporariamente indisponível.</h2></div>`;
+        root.innerHTML = `<div class="card"><img class="logo-rh-completo" src="/marca/logo-rh.webp" alt="RH Delivery" width="65" height="100" /><h2>Loja não encontrada ou temporariamente indisponível.</h2></div>`;
         return;
       }
       AppState.lojaId = slugSnap.data().lojaId;
@@ -214,7 +214,7 @@ async function resolverRota() {
         }, 0))
       : await getDoc(doc(db, 'lojas', AppState.lojaId));
     if (!lojaSnap.exists()) {
-      root.innerHTML = `<div class="card"><h2>Loja não encontrada ou temporariamente indisponível.</h2></div>`;
+      root.innerHTML = `<div class="card"><img class="logo-rh-completo" src="/marca/logo-rh.webp" alt="RH Delivery" width="65" height="100" /><h2>Loja não encontrada ou temporariamente indisponível.</h2></div>`;
       return;
     }
     AppState.lojaDados = { id: AppState.lojaId, ...lojaSnap.data() };
@@ -503,7 +503,7 @@ function abrirModalLogin() {
   modal.innerHTML = `
     <form class="lc-janela" novalidate role="dialog" aria-modal="true" aria-labelledby="lc-tit-login">
       <div class="lc-cab">
-        <span class="lc-ic" aria-hidden="true">🛵</span>
+        <span class="lc-ic lc-ic-logo" aria-hidden="true"><img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="" width="32" height="32" /></span>
         <div><h3 id="lc-tit-login">Entrar</h3><small>Painel da loja, caixa, cozinha e motoboy</small></div>
         <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
       </div>

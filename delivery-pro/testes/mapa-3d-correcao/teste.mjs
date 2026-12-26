@@ -14,5 +14,5 @@ conf('carregando ate o load', mb.includes("mapa3D.on('load'") && mb.indexOf('map
 conf('texto demorando >4s com 2D clicavel', mb.includes('Carregando as ruas... se demorar, volte ao 2D') && mb.includes('}, 4000);') && mb.includes("addEventListener('click', fecharMapa3D)"));
 conf('webgl checado antes de abrir', mb.includes('function temWebGL()') && mb.includes("c.getContext('webgl2')") && mb.includes('if (!temWebGL()) { popupMapa3DFalhou(); return; }'));
 conf('sw nao intercepta openfreemap', sw.includes("url.hostname.includes('tiles.openfreemap.org')"));
-conf('sw v292', sw.includes("const CACHE_NAME = 'delivery-pro-v325';"));
+conf('sw v292', sw.includes("const CACHE_NAME = 'delivery-pro-v326';"));
 console.log(`mapa-3d-correcao: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

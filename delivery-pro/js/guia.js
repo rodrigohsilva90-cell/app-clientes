@@ -170,7 +170,7 @@ export async function renderizarGuia(root) {
     <div class="gd">
       <header class="gd-topo">
         <div class="gd-topo-in">
-          <div class="gd-marca"><span>🛵 RH Delivery</span><a href="/" class="gd-lojista">Sou lojista</a></div>
+          <div class="gd-marca"><span class="gd-marca-logo"><img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="" width="32" height="32" />RH Delivery</span><a href="/" class="gd-lojista">Sou lojista</a></div>
           <div class="gd-topo-linha">
             <button class="gd-end" type="button" data-end aria-haspopup="dialog">Entregar em<br><b data-end-txt>📍 Escolher endereço ▾</b></button>
             <label class="gd-busca"><span aria-hidden="true">🔎</span><input type="search" placeholder="Buscar loja ou produto" aria-label="Buscar loja ou produto" data-busca autocomplete="off" /></label>

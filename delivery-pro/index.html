@@ -3,17 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#ea1d2c" id="meta-theme-color" />
+  <meta name="theme-color" content="#f26522" id="meta-theme-color" />
   <title id="page-title">RH Delivery — Sistema White-Label</title>
 
   <!-- Open Graph dinâmico (sobrescrito pelo Cloudflare Worker por loja) -->
   <meta property="og:title" content="RH Delivery — Peça Online" />
   <meta property="og:description" content="Faça seu pedido rápido e acompanhe a entrega ao vivo no mapa." />
   <meta property="og:type" content="website" />
+  <meta property="og:image" content="/marca/og-rh.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
 
   <!-- Manifest dinâmico (ajustado pelo router/Worker por slug) -->
   <link rel="manifest" href="/manifest.webmanifest" id="pwa-manifest" />
-  <link rel="icon" href="/icone.svg" type="image/svg+xml" id="pwa-icone" />
+  <link rel="icon" href="/marca/icone-rh-64.png" type="image/png" sizes="64x64" id="pwa-icone" />
+  <link rel="apple-touch-icon" href="/marca/icone-rh-180.png" id="pwa-apple-icone" />
 
   <!-- Abre as conexões cedo (cardápio carrega mais rápido no 4G) -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
@@ -66,6 +69,7 @@
   <!-- Barra Superior Global (Alternador de Perfil quando logado com múltiplos papéis) -->
   <header id="global-topbar" class="topbar hidden">
     <div class="topbar-brand">
+      <img class="topbar-logo-rh" src="/marca/icone-rh-64.png" alt="RH Delivery" width="28" height="28" />
       <span id="topbar-store-name">RH Delivery</span>
       <span id="topbar-badge" class="badge">Modo Cliente</span>
     </div>
@@ -84,6 +88,7 @@
   <!-- Área Principal Dinâmica -->
   <main id="app-root" class="app-container">
     <div class="loader-screen">
+      <img class="loader-logo-rh" src="/marca/logo-rh.gif" alt="RH Delivery" width="150" height="200" />
       <div class="spinner"></div>
       <p id="texto-abertura">Carregando sistema...</p>
       <script>
@@ -92,6 +97,10 @@
           if (/^\/[^/]+\/motoboy/.test(location.pathname)) {
             document.getElementById('texto-abertura').textContent = 'Abrindo o app do entregador...';
           }
+          // Vitrine/pedido do cliente é white-label: sem o logo do RH Delivery na abertura
+          var partesAbertura = location.pathname.split('/').filter(Boolean);
+          var telaCliente = partesAbertura.length && !['master','demo','termos','privacidade','lojas'].includes(partesAbertura[0]) && !['painel','pdv','cozinha','kds','garcom','motoboy'].includes(partesAbertura[1] || '');
+          if (telaCliente) { var lg = document.querySelector('.loader-logo-rh'); if (lg) lg.remove(); }
         } catch (e) {}
       </script>
     </div>

@@ -48,7 +48,8 @@ export default {
 
     // 2. Ícone e manifest (instalação do app) por loja
     if (url.pathname === '/icone.svg') {
-      return new Response(iconeSvg('RH Delivery', '#ea1d2c'), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
+      // Logo oficial do RH Delivery (v326); o endereço antigo continua valendo
+      return new Response(null, { status: 302, headers: { Location: '/marca/icone-rh-192.png', 'Cache-Control': 'public, max-age=86400' } });
     }
     if (pathParts.length === 2 && (pathParts[1] === 'manifest.webmanifest' || pathParts[1] === 'icone.svg')) {
       const slug = pathParts[0].toLowerCase();
@@ -11933,7 +11934,10 @@ function personalizarCasca(html, pub, slug, url, base = url.origin) {
     .replace(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${escAttr(titulo)}" />`)
     .replace(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${escAttr(desc)}" />\n  <meta name="description" content="${escAttr(desc)}" />`)
     .replace(/<link rel="manifest"[^>]*>/, `<link rel="manifest" href="/${slug}/manifest.webmanifest${/^\/[^/]+\/pedido\/[A-Za-z0-9_]{8,100}$/.test(url.pathname) ? `?pedido=${url.pathname.split('/')[3]}` : ''}" id="pwa-manifest" />`)
-    .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" href="/${slug}/icone.svg" type="image/svg+xml" id="pwa-icone" />${pub.logoUrl ? `\n  <link rel="apple-touch-icon" href="${escAttr(pub.logoUrl)}" />` : ''}`)
+    .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" href="/${slug}/icone.svg" type="image/svg+xml" id="pwa-icone" />`)
+    .replace(/\s*<link rel="apple-touch-icon"[^>]*>/, pub.logoUrl ? `\n  <link rel="apple-touch-icon" href="${escAttr(pub.logoUrl)}" />` : '')
+    .replace(/\s*<meta property="og:image"[^>]*>/, '')
+    .replace(/\s*<meta name="twitter:card"[^>]*>/, '')
     .replace('</head>', `${pub.lojaId ? `  <meta name="loja-id" content="${escAttr(pub.lojaId)}" data-slug="${escAttr(slug)}" />\n` : ''}  <meta property="og:url" content="${escAttr(base + '/' + slug)}" />
   <link rel="canonical" href="${escAttr(base + '/' + slug)}" />
   <meta property="og:site_name" content="${escAttr(pub.nome)}" />

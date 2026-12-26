@@ -51,7 +51,7 @@ export async function abrirPagamentoAssinatura(plano) {
   overlay.className = 'gc-overlay lc-overlay pl-pagar';
   overlay.innerHTML = `<div class="lc-janela" role="dialog" aria-modal="true" aria-labelledby="pl-tit">
     <div class="lc-cab">
-      <span class="lc-ic" aria-hidden="true" data-ic>💳</span>
+      <span class="lc-ic lc-ic-logo" aria-hidden="true" data-ic><img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="" width="32" height="32" /></span>
       <div><h3 id="pl-tit" data-tit>Assinar o RH Delivery</h3><small data-sub>Pagamento por Pix · libera 30 dias</small></div>
       <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
     </div>
@@ -63,7 +63,7 @@ export async function abrirPagamentoAssinatura(plano) {
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
   const box = overlay.querySelector('#ass-pix');
   const cabecalho = (ic, tit, sub) => {
-    overlay.querySelector('[data-ic]').textContent = ic;
+    overlay.querySelector('[data-ic]').innerHTML = '<img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="" width="32" height="32" />';
     overlay.querySelector('[data-tit]').textContent = tit;
     overlay.querySelector('[data-sub]').textContent = sub;
   };

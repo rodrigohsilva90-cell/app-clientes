@@ -65,7 +65,7 @@ export function abrirCadastroLoja() {
   overlay.innerHTML = `
     <form class="lc-janela" novalidate role="dialog" aria-modal="true" aria-labelledby="lc-tit">
       <div class="lc-cab">
-        <span class="lc-ic" aria-hidden="true" data-ic>🚀</span>
+        <span class="lc-ic lc-ic-logo" aria-hidden="true" data-ic><img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="" width="32" height="32" /></span>
         <div><h3 id="lc-tit" data-tit>Criar minha loja</h3><small data-sub>${DIAS_TESTE} dias grátis · sem cartão de crédito</small></div>
         <button class="lc-x" type="button" data-fechar aria-label="Fechar">✕</button>
       </div>
@@ -122,7 +122,7 @@ export function abrirCadastroLoja() {
     $('[data-passo="1"]').hidden = n !== 1;
     $('[data-passo="2"]').hidden = n !== 2;
     $('[data-p2]').classList.toggle('on', n === 2);
-    $('[data-ic]').textContent = n === 1 ? '🚀' : '🔑';
+    $('[data-ic]').innerHTML = '<img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="" width="32" height="32" />';
     $('[data-tit]').textContent = n === 1 ? 'Criar minha loja' : 'Seu acesso';
     $('[data-sub]').textContent = n === 1 ? `${DIAS_TESTE} dias grátis · sem cartão de crédito` : `${form.nomeLoja.value.trim()} · ${sugerirSlug(form.slug.value)}`;
     form.scrollTop = 0;

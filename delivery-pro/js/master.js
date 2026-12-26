@@ -242,7 +242,7 @@ function render() {
   root.innerHTML = `
     <div class="card ms-cab-card">
       <div class="cfg-cab ms-cab">
-        <span class="cfg-ic" aria-hidden="true">👑</span>
+        <span class="cfg-ic lc-ic-logo" aria-hidden="true"><img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="RH Delivery" width="32" height="32" /></span>
         <div class="cfg-tit"><h3>Painel Master</h3><small>${resumo}</small></div>
         <a class="cfg-x ms-cab-btn" href="/demo" target="_blank" rel="noopener" title="Simulador de rota" aria-label="Simulador de rota">🛵</a>
         <button class="cfg-x ms-cab-btn" type="button" id="ms-config" title="Configurações do SaaS" aria-label="Configurações do SaaS">⚙</button>

@@ -141,7 +141,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <div class="card painel-topo pt2">
       <div class="pt-cabeca">
         <div class="pt-ident">
-          <div class="pt-loja">${ehDono && auth.currentUser && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(auth.currentUser.photoURL || '')) ? `<img class="pt-foto-dono" src="${esc(auth.currentUser.photoURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${esc(AppState.lojaDados.nome)}</div>
+          <div class="pt-loja"><img class="logo-rh-ic pt-logo-rh" src="/marca/icone-rh-64.png" alt="RH Delivery" width="30" height="30" title="RH Delivery" />${ehDono && auth.currentUser && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(auth.currentUser.photoURL || '')) ? `<img class="pt-foto-dono" src="${esc(auth.currentUser.photoURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${esc(AppState.lojaDados.nome)}</div>
           ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
         </div>
         <div class="pt-chips">
@@ -2952,6 +2952,7 @@ function telaSoEquipe(root, motivo, cozinha) {
       : `A conta <strong>${esc((auth.currentUser && auth.currentUser.email) || '')}</strong> não faz parte da equipe da <strong>${esc(AppState.lojaDados.nome)}</strong>. Peça ao dono para te cadastrar em ⚙ Configurações → Equipe, ou entre com outra conta.`;
   root.innerHTML = `
     <div class="card so-equipe">
+      <img class="logo-rh-completo" src="/marca/logo-rh.webp" alt="RH Delivery" width="78" height="120" />
       <h2>🔒 ${esc(area)}</h2>
       <p>${msg}</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">

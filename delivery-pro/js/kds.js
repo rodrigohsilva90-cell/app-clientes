@@ -82,6 +82,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
   root.innerHTML = `
     <div class="kds-tela">
       <header class="kds-barra">
+        <img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="RH Delivery" width="32" height="32" />
         <span class="kds-ic" aria-hidden="true">${P.icone}</span>
         <span class="kds-tit"><strong class="kds-loja">${esc(AppState.lojaDados.nome)}</strong><small class="kds-selo">${P.area}</small></span>
         <span class="kds-espaco"></span>

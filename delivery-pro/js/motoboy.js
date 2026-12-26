@@ -134,7 +134,7 @@ function iniciarTelaMotoboy() {
   setInterval(aplicarContrasteRua, 10 * 60000);
 
   if (!user) {
-    root.innerHTML = `<div class="card so-equipe"><h2>🔒 App do entregador</h2><p>Entre com o e-mail e a senha que a <strong>${esc(AppState.lojaDados.nome)}</strong> cadastrou para você.</p>
+    root.innerHTML = `<div class="card so-equipe"><img class="logo-rh-completo" src="/marca/logo-rh.webp" alt="RH Delivery" width="78" height="120" /><h2>🔒 App do entregador</h2><p>Entre com o e-mail e a senha que a <strong>${esc(AppState.lojaDados.nome)}</strong> cadastrou para você.</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><button class="btn-primary" type="button" data-entrar style="width:auto;">Entrar</button>
       <a class="btn-outline-sm" style="text-decoration:none;" href="/${encodeURIComponent(AppState.slug)}">Ver o cardápio</a></div></div>`;
     root.querySelector('[data-entrar]').onclick = () => document.getElementById('btn-auth-action')?.click();
@@ -148,7 +148,7 @@ function iniciarTelaMotoboy() {
         ${avatarMotoboy(user)}
         <div class="mb2-tit">
           <div id="mb-saudacao">${saudacao(user.displayName || '', 'motoboy')}</div>
-          <small class="mb2-loja">🛵 Entregas · ${esc(AppState.lojaDados.nome)}</small>
+          <small class="mb2-loja"><img class="logo-rh-mini" src="/marca/icone-rh-64.png" alt="" width="16" height="16" /> Entregas · ${esc(AppState.lojaDados.nome)}</small>
         </div>
       </div>
       <!-- 💵 Dinheiro: o que importa para o motoboy, em destaque -->

@@ -68,7 +68,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
     <div class="st st2">
       <div class="st-hero-fundo">
       <header class="st-topo">
-        <span class="st-marca"><i aria-hidden="true">🛵</i>RH Delivery</span>
+        <span class="st-marca"><img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="" width="32" height="32" />RH Delivery</span>
         <nav class="st-nav">
           <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a class="st-nav-sim" href="/demo" data-simular>🎬 Simular</a><a href="#duvidas">Dúvidas</a>
           <button class="st-btn-link" type="button" data-entrar>Entrar</button>
@@ -237,6 +237,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       </section>
 
       <section class="st-final">
+        <img class="logo-rh-completo st-final-logo" src="/marca/logo-rh.webp" alt="RH Delivery" width="91" height="140" />
         <h2>Seu delivery, suas regras, seu lucro.</h2>
         <p>Crie sua loja agora e receba o primeiro pedido ainda hoje.</p>
         <button class="st-btn" type="button" data-cadastro>🚀 Testar grátis por ${DIAS_TESTE} dias</button>
@@ -244,7 +245,7 @@ export async function renderizarSite(root, { abrirCadastro, abrirLogin }) {
       </section>
 
       <footer class="st-rodape">
-        <span>🛵 RH Delivery</span>
+        <span class="st-rodape-marca"><img class="logo-rh-completo" src="/marca/logo-rh.webp" alt="RH Delivery" width="65" height="100" /></span>
         <a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade</a>
       </footer>
     </div>`;

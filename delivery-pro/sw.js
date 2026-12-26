@@ -1,10 +1,13 @@
-const CACHE_NAME = 'delivery-pro-v325';
+const CACHE_NAME = 'delivery-pro-v326';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/css/design-tokens.css',
   '/css/styles.css',
   '/icons.svg',
+  '/marca/logo-rh.webp',
+  '/marca/logo-rh.gif',
+  '/marca/icone-rh-64.png',
   '/js/ui.js',
   '/js/onboarding.js',
   '/js/config.js',
@@ -182,8 +185,8 @@ self.addEventListener('push', (event) => {
   try { d = event.data ? event.data.json() : {}; } catch (_) { d = { title: 'Seu pedido', body: event.data ? event.data.text() : '' }; }
   event.waitUntil(self.registration.showNotification(d.title || 'Seu pedido', {
     body: d.body || '',
-    icon: d.icon || '/icone.svg',
-    badge: d.icon || '/icone.svg',
+    icon: d.icon || '/marca/icone-rh-192.png',
+    badge: d.icon || '/marca/icone-rh-64.png',
     tag: d.tag || 'pedido',
     renotify: true,
     data: { url: d.url || '/' }

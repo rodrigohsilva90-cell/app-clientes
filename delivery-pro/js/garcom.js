@@ -126,6 +126,7 @@ export async function iniciarGarcom(nome = '', { voltar = false, papel = 'garcom
   root.innerHTML = `
     <div class="gm-tela">
       <header class="gm-barra">
+        <img class="logo-rh-ic" src="/marca/icone-rh-64.png" alt="RH Delivery" width="32" height="32" />
         <span class="gm-ic" aria-hidden="true">🍽️</span>
         <span class="gm-tit"><strong class="gm-loja">${esc(AppState.lojaDados.nome)}</strong><small class="gm-selo">Mesas${meuNome ? ` · ${esc(meuNome)}` : ''}</small></span>
         <span class="gm-espaco"></span>
