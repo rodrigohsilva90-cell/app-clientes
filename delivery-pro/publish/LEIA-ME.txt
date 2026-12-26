@@ -2606,3 +2606,35 @@ v313 — 25/12/2026 (importar produtos e acoes em massa; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 7b6a745cd80411d8af35595b6d44a28d273ff3f44bd255add8d2f449fba1dc96;
   no ar = repositorio, site 200 v313.
+
+v314 — 25/12/2026 (restante da auditoria de produtos; previa aprovada)
+  Rodrigo pediu os outros itens; aprovou as 22:27.
+  Margem: custo vira margem R$ e % no editor e na lista
+  (Completo), media da categoria, filtros sem custo e
+  abaixo do custo; abaixo do custo so salva com confirmacao
+  explicita, servidor confere de novo.
+  Historico: servidor guarda quem alterou o que e quando
+  por produto (preco, estoque, pausa, nome, foto, oferta,
+  custo, criado/excluido), de -> para, ultimos 500, area
+  privada do dono; voltar preco anterior com um toque;
+  desfazer nomeando a acao. Comeca nesta versao.
+  Oferta programada: comeco/fim por data e hora, limite de
+  quantidade com vendidos contados pelo servidor, contagem
+  na vitrine; dia da semana continua.
+  Variacoes com modelo pronto por ramo, copiar opcoes de
+  outro produto, estoque por variacao na lista.
+  Descricao com ajuda: modelo pelo ramo, sugestao so com
+  fato do cadastro, copiar de parecido, contador /300.
+  Conflito de edicao: aviso nomeando o que mudou, recarregar
+  ou manter por cima, servidor 409; venda no estoque nao e
+  conflito; rascunho automatico local e ultima sincronizacao.
+  Atalhos anunciados, destaque com secao na vitrine, selo
+  de novo, unidade un/kg/g/L/ml com preco por quilo.
+  sw.js delivery-pro-v314.
+  Teste novo produtos-v314 46 ok; suite 42 arquivos
+  0 falhas.
+  GitHub 30c3ba36a14adceff44d672b21fae2f11fc775cf +
+  a2e12f9db745093dddd72e3439c06c3d8b9cd951 (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha eb808b20e7736245901d865fb76cb44579a2a90d53b3f9edba2d97e591d7ad00;
+  no ar = repositorio, site 200 v314.

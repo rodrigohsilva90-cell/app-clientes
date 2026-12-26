@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v313 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v313`).
+- **v314 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v314`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -168,6 +168,14 @@
     ações em massa com prévia de → para e desfazer; ordem
     arrastando/topo/fim/ordenar; exportar catálogo em CSV;
     servidor confere id/preço/estoque/oferta.
+  - v314: margem R$/% com alerta abaixo do custo (confirmação
+    explícita, servidor confere); histórico por produto de
+    quem alterou o quê (começa nesta versão) com voltar preço;
+    oferta programada por data/hora com limite e contagem;
+    variações com modelo por ramo e copiar opções; descrição
+    com ajuda; conflito de edição avisado sem sobrescrever,
+    rascunho automático e última sincronização; atalhos,
+    destaque, selo de novo e preço por quilo.
 
 ## Fluxo de trabalho obrigatório
 
@@ -254,4 +262,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v313 no ar.*
+*Última atualização: 25/12/2026, com a v314 no ar.*
