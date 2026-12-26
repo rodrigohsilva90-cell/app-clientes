@@ -42,9 +42,17 @@
 
 ## Estado atual (26/12/2026)
 
-- **v323 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:21, publicada e
+- **v324 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:33, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v323`; 9 bindings mantidos). Fechar caixa sem botão mudo:
+  `delivery-pro-v324`; 9 bindings mantidos). Auditoria fácil de usar:
+  filtro na hora com aviso e atalhos Hoje/7 dias/Mês, filtro Quem/Caixa e
+  busca por texto, códigos crus traduzidos e no filtro, selo Dono
+  consistente, registro tocável com detalhe (fechamento com selo/malote/
+  contagem/diferença), PIN errado em vermelho, exportar CSV dos filtrados
+  com retorno + Imprimir/PDF, filtros fixos, agrupado por dia e resumo
+  tocável. Limites: Quem/Caixa/busca filtram os até 1.000 registros do
+  período; imprimir abre janela nova. A v323 (08:21) corrigiu o fechar
+  caixa sem botão mudo:
   o "Fechar CX1" e o aviso do topo não abriam nada (confirm() nativo que
   não aparece; aviso sem clique); agora popup de confirmação na própria
   tela e aviso abrindo o fechamento guiado, com a mesma varredura nos

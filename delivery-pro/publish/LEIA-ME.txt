@@ -2896,3 +2896,31 @@ v323 (26/12/2026) — Fechar caixa sem botao mudo.
   worker.js sha bd2f6a35289ec0f818f347e3a1beb939f16b2fae71e4cd87d8734c12790327e3;
   no ar = repositorio, site 200, sw.js v323.
   Limite: abrir caixa ainda usa prompt() nativo.
+
+v324 (26/12/2026) — Auditoria facil de usar.
+  Filtro/data atualizam a lista na hora (sem Buscar
+  escondido), com aviso do que esta filtrado e atalhos
+  Hoje/7 dias/Mes; filtro Quem e Caixa + busca por
+  texto; codigos crus traduzidos e no filtro (codigo
+  futuro humanizado, nunca cru; no servidor codigos
+  novos na lista oficial, sem virar PIN); selo Dono
+  consistente; registro tocavel com detalhe (fechamento
+  com selo, malote, contagem, esperado, diferenca e
+  botao Ver o fechamento do dia); PIN ERRADO em
+  vermelho; exportar CSV so dos filtrados com retorno
+  na tela + Imprimir/PDF; cabecalho de filtros fixo,
+  lista agrupada por dia, resumo por tipo/pessoa
+  tocavel, janela usando a largura.
+  sw.js delivery-pro-v324.
+  Teste novo auditoria-v324 38 ok; suite 52 arquivos
+  0 falhas.
+  Aprovada por Rodrigo as 08:33.
+  GitHub 34e7512c58a297722a1d70e9abe7b4e5f683ab4f +
+  f7f41460ea783c3c35ed977289235cb015ff9ada (dois
+  envios: codigo/testes e publish/worker.js);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha cf0c7e2bb86a11f2937d5bb5319b98af20bf9c26bede6bffd677a35ba1f19edc;
+  no ar = repositorio, site 200, sw.js v324.
+  Limites: Quem/Caixa/busca filtram os ate 1.000
+  registros do periodo carregados; imprimir abre
+  janela nova (bloqueio de pop-up avisado na tela).
