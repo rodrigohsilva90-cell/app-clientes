@@ -6072,7 +6072,9 @@ function conferirCaixaServidor(pedidos, estornosDeFora, tu, cardapio) {
     - pedidos.filter(p => aReceber(p) && !dinheiroComMotoboy(p)).reduce((a, p) => a + (Number(p.totalCentavos) || 0), 0) - foraDinheiro - jaNaGaveta;
   const despesasGaveta = movs.filter(m => m && m.tipo === 'despesa' && m.origem !== 'conta_pix').reduce((a, m) => a + valor(m), 0);
   const trocoTransito = movs.filter(m => m && m.tipo === 'troco_motoboy' && m.status === 'em_transito').reduce((a, m) => a + valor(m), 0);
+  const manualDin = (tipo) => movs.filter(m => m && m.tipo === tipo && (!m.meio || m.meio === 'dinheiro')).reduce((a, m) => a + valor(m), 0);
   const esperado = (Number(tu && tu.fundoTrocoCentavos) || 0) + dinheiroBalcao - despesasGaveta - soma('sangria') + soma('suprimento')
+    + manualDin('entrada_manual') - manualDin('saida_manual')
     + soma('entrada_motoboy') + soma('troco_motoboy_volta') - (soma('saida_motoboy') + soma('troco_motoboy') - trocoTransito) - trocoTransito
     + soma('transferencia_entrada') - soma('transferencia_saida') - soma('pagamento_equipe');
   // Conta aberta do saldo (v296/v303/v304): cada linha expansível com os lançamentos que somam
@@ -6642,8 +6644,9 @@ async function muralApi(request, env) {
         if (f.status === 'reaberto') continue;
         const dif = Number(f.diferencaCentavos) || 0;
         if (!dif) continue;
+        const atualAberto = abertos.find(t => t.terminalId && f.terminalId && t.terminalId === f.terminalId);
         add({ tipo: 'quebraOntem', nivel: 'atencao', icone: '🧾', emMs: Number(f.fechadoEmMs) || null, abrir: 'excecoes',
-          texto: `Ontem o ${textoLimpo(nomeTerminal(f.terminalId), 40)} fechou com ${dif < 0 ? 'falta' : 'sobra'} de ${brlDia(Math.abs(dif))}` });
+          texto: `Ontem o turno anterior do ${textoLimpo(nomeTerminal(f.terminalId), 40)} fechou com ${dif < 0 ? 'falta' : 'sobra'} de ${brlDia(Math.abs(dif))}${atualAberto ? ` · o caixa atual segue aberto${ms(atualAberto.abertoEm) ? ` desde ${new Date(ms(atualAberto.abertoEm)).toLocaleString('pt-BR', { timeZone: fuso, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}` : ''}` });
       }
     }
 
@@ -6686,11 +6689,11 @@ async function muralApi(request, env) {
 // (garçom, balcão, cozinha) e contas pagas só o dono. O gerente recebe só quantos lançamentos ficaram de fora.
 function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos = [], contas = [], pedidos = [], dono = false }) {
   const n = (v) => Math.round(Number(v) || 0);
-  const diaDe = (ms) => diaDaLoja(loja, new Date(ms));
+  const diaDe = (ms) => diaTrabalho(loja, ms); // v322: mesmo dia da loja em todas as telas (vira às 5h)
   const nomeCx = (t) => (t && t.terminalId ? `Caixa ${String(t.terminalId).replace(/^CX0*/, '')}` : 'Caixa da loja');
   const linhas = [];
   let soDono = 0;
-  const add = (l) => { if (n(l.valorCentavos) > 0) linhas.push({ ...l, valorCentavos: n(l.valorCentavos) }); };
+  const add = (l) => { if (n(l.valorCentavos) > 0) linhas.push({ ...l, dia, valorCentavos: n(l.valorCentavos) }); };
   const meioMov = (m) => (m.pagoComo === 'pix' || m.origem === 'conta_pix' ? 'pix' : 'dinheiro');
   // Vendas no dia em que o caixa ABRIU; sobra/falta SÓ no dia em que ele FECHOU (v295: antes a sobra de um
   // turno aberto num dia e fechado em outro aparecia nos dois dias). Reaberto sem versão nova continua contando.
@@ -6724,7 +6727,10 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
     saida_motoboy: () => ({ tipo: 'saida', categoria: 'Pagamento do motoboy', meio: 'dinheiro' }),
     transferencia_entrada: () => ({ tipo: 'interno', categoria: 'Veio de outro caixa', meio: 'dinheiro' }),
     transferencia_saida: () => ({ tipo: 'interno', categoria: 'Foi para outro caixa', meio: 'dinheiro' }),
-    pagamento_equipe: (m) => ({ tipo: 'saida', categoria: m.tipoPessoa === 'motoboy' ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: 'dinheiro', soDono: m.tipoPessoa !== 'motoboy' })
+    pagamento_equipe: (m) => ({ tipo: 'saida', categoria: m.tipoPessoa === 'motoboy' ? 'Pagamento do motoboy' : 'Pagamento da equipe', meio: 'dinheiro', soDono: m.tipoPessoa !== 'motoboy' }),
+    // v322: lançamento manual a partir do Fluxo, com categoria escolhida
+    entrada_manual: (m) => ({ tipo: 'entrada', categoria: textoLimpo(m.categoria, 40) || 'Entrada manual', meio: ['pix','cartao','dinheiro','banco','outro'].includes(m.meio) ? m.meio : 'dinheiro' }),
+    saida_manual: (m) => ({ tipo: 'saida', categoria: textoLimpo(m.categoria, 40) || 'Saída manual', meio: ['pix','cartao','dinheiro','banco','outro'].includes(m.meio) ? m.meio : 'dinheiro' })
   };
   for (const t of turnos) {
     const cx = `${nomeCx(t)}${t.numeroTurno ? ` (turno ${t.numeroTurno})` : ''}`;
@@ -6813,7 +6819,7 @@ function montarFluxoDia({ dia, loja, turnos = [], fechamentos = [], pagamentos =
     emRota: emRotaLista.length, emRotaCentavos: emRotaLista.reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0) };
   return { dia, linhas, totais, caixasFechados: fechs.length, caixasAbertos: abertos, emAndamento, diaLoja, turnoAberto,
     semTurno: { pedidos: semTurno.pedidos, faturamentoCentavos: semTurno.faturamentoCentavos },
-    criterioDia: 'Dia do calendário (00h às 00h). Vendas contam no dia em que o caixa abriu; sobra/falta, no dia em que fechou; despesa, no dia do lançamento; venda sem caixa, no dia em que concluiu. Fechar o dia vira às 5h.',
+    criterioDia: 'Dia da loja, vira às 5h — o mesmo critério do painel, do mês e do mural. Vendas contam no dia da loja em que o caixa abriu; sobra/falta, no dia da loja em que fechou; lançamento, no dia da loja em que foi feito; venda sem caixa, no dia da loja em que concluiu. Conta paga conta na data do pagamento escolhida. Sangria e suprimento só mudam o dinheiro de lugar: não são despesa nem entrada, em nenhum período.',
     soDonoOcultos: dono ? 0 : soDono, possiveisDobros: linhas.filter(l => l.possivelDobro).length };
 }
 
@@ -7713,7 +7719,7 @@ async function pdvApi(request, env) {
       const turnoId = String(corpo.turnoId || '');
       if (!/^[A-Za-z0-9]{6,40}$/.test(turnoId)) throw new ErroPedido('Caixa inválido. Abra o caixa e tente de novo.');
       const tipo = String(corpo.tipo || '');
-      if (!['sangria', 'despesa', 'suprimento'].includes(tipo)) throw new ErroPedido('Tipo de lançamento inválido.');
+      if (!['sangria', 'despesa', 'suprimento', 'entrada_manual', 'saida_manual'].includes(tipo)) throw new ErroPedido('Tipo de lançamento inválido.');
       const valor = Math.round(Number(corpo.valorCentavos) || 0);
       if (!(valor > 0) || valor > 10000000) throw new ErroPedido('Valor inválido (até R$ 100.000,00).');
       const descricao = textoLimpo(corpo.descricao, 80);
@@ -7740,7 +7746,11 @@ async function pdvApi(request, env) {
           autorizadoPor = 'pin'; autorizacaoId = String(corpo.autorizacaoId);
         } else throw new ErroPedido('PIN do supervisor necessário para este lançamento. Peça ao supervisor digitar o PIN.', 403);
       }
+      const manual = tipo === 'entrada_manual' || tipo === 'saida_manual';
+      if (manual && papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente lançam entrada ou saída manual no Fluxo.', 403);
       const movimento = { tipo, valorCentavos: valor, descricao, em: new Date(), por: uid, porNome: textoLimpo(nome, 60) || null,
+        ...(manual ? { categoria: textoLimpo(corpo.categoria, 40) || (tipo === 'entrada_manual' ? 'Entrada manual' : 'Saída manual'),
+          meio: ['pix', 'cartao', 'dinheiro', 'banco', 'outro'].includes(corpo.meio) ? corpo.meio : 'dinheiro' } : {}),
         ...(origem ? { origem } : {}), ...(autorizadoPor ? { autorizadoPor } : {}), ...(autorizacaoId ? { autorizacaoId } : {}),
         ...(reforcoVenda && papel !== 'dono' ? { reforcoVenda: true } : {}) };
       await fs.adicionarNaLista(`${base}/turnos/${turnoId}`, 'movimentos', [{ ...movimento, id: crypto.randomUUID() }]);
@@ -8102,28 +8112,107 @@ async function pdvApi(request, env) {
       if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente veem o fluxo de caixa.', 403);
       const loja = lojaPlano || {};
       const fuso = loja.fusoHorario || 'America/Sao_Paulo';
-      const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(corpo.dia || '')) ? String(corpo.dia) : diaDaLoja(loja);
-      const ini = instanteNoFuso(fuso, dia, 0), fim = ini + 24 * 3600000;
-      if (!Number.isFinite(ini) || ini > Date.now() + 86400000) throw new ErroPedido('Dia inválido.');
       const dono = papel === 'dono';
-      // Sem teto de dias (v295): turno aberto há 5 dias e fechado hoje tem as vendas no dia da abertura e a
-      // sobra hoje; despesa lançada hoje num turno aberto ontem (já fechado) também aparece hoje.
+      const hojeLoja = diaTrabalho(loja, Date.now());
+      const DIA_RE = /^\d{4}-\d{2}-\d{2}$/;
+      const somaDiasIso = (iso, k) => { const [a, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d + k)).toISOString().slice(0, 10); };
+      const diasEntre = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000) + 1;
+      // v322: Dia / Semana / Mês / Intervalo, sempre no dia da loja (vira às 5h)
+      const periodo = ['dia', 'semana', 'mes', 'intervalo'].includes(corpo.periodo) ? corpo.periodo : 'dia';
+      let inicio, fimDia;
+      if (periodo === 'intervalo') {
+        inicio = DIA_RE.test(String(corpo.inicio || '')) ? String(corpo.inicio) : hojeLoja;
+        fimDia = DIA_RE.test(String(corpo.fim || '')) ? String(corpo.fim) : inicio;
+        if (fimDia < inicio) [inicio, fimDia] = [fimDia, inicio];
+      } else if (periodo === 'semana') {
+        const baseDia = DIA_RE.test(String(corpo.dia || '')) ? String(corpo.dia) : hojeLoja;
+        const dow = new Date(baseDia + 'T12:00:00Z').getUTCDay(); // semana começa na segunda
+        inicio = somaDiasIso(baseDia, -((dow + 6) % 7)); fimDia = somaDiasIso(inicio, 6);
+      } else if (periodo === 'mes') {
+        const baseDia = DIA_RE.test(String(corpo.dia || '')) ? String(corpo.dia) : hojeLoja;
+        inicio = baseDia.slice(0, 8) + '01';
+        const [a, m] = baseDia.split('-').map(Number);
+        fimDia = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+      } else {
+        inicio = fimDia = DIA_RE.test(String(corpo.dia || '')) ? String(corpo.dia) : hojeLoja;
+      }
+      const qtdDias = diasEntre(inicio, fimDia);
+      if (!Number.isFinite(qtdDias) || qtdDias < 1 || qtdDias > 62) throw new ErroPedido('Escolha um período de até 62 dias.');
+      if (inicio > somaDiasIso(hojeLoja, 1)) throw new ErroPedido('Dia inválido.');
+      const ini = instanteNoFuso(fuso, inicio, 300), fim = instanteNoFuso(fuso, fimDia, 300) + 24 * 3600000;
+      const iniAnt = ini - qtdDias * 86400000; // período anterior do mesmo tamanho, para comparar
       const [turnosDia, turnosAbertos, fechamentos, pagamentos, contas, pedidosDia, pedidosConcluidos] = await Promise.all([
-        fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(ini - 30 * 86400000), new Date(fim + 3600000), 500).catch(() => []),
+        fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(iniAnt - 30 * 86400000), new Date(fim + 3600000), 800).catch(() => []),
         fs.consultarIgual(base, 'turnos', 'status', 'aberto', 30).catch(() => []),
-        fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', ini - 30 * 86400000, 1500).catch(() => []),
-        fs.consultarEntre(base, 'equipePagamentos', 'em', new Date(ini - 3600000), new Date(fim + 3600000), 300).catch(() => []),
-        dono ? fs.consultarIgual(base, 'contas_pagar', 'pagaEm', dia, 300).catch(() => []) : Promise.resolve([]),
-        fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(ini - 7 * 86400000), new Date(fim), 1500).catch(() => []),
-        // Dia da loja vira às 5h (igual ao painel): concluídos das 5h deste dia às 5h do próximo
-        fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(instanteNoFuso(fuso, dia, 300)), new Date(instanteNoFuso(fuso, dia, 300) + 24 * 3600000), 1500).catch(() => [])
+        fs.consultarMaiorIgual(base, 'fechamentos_caixa', 'fechadoEmMs', iniAnt - 30 * 86400000, 3000).catch(() => []),
+        fs.consultarEntre(base, 'equipePagamentos', 'em', new Date(iniAnt - 3600000), new Date(fim + 3600000), 600).catch(() => []),
+        dono ? fs.listar(`${base}/contas_pagar`).catch(() => []) : Promise.resolve([]),
+        fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(iniAnt - 7 * 86400000), new Date(fim), 4000).catch(() => []),
+        fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(iniAnt), new Date(fim), 4000).catch(() => [])
       ]);
-      // Turno aberto há muitos dias: os pedidos dele entram pelo turnoId, sem depender da data de criação
       const pedidosTurnosAbertos = (await Promise.all(turnosAbertos.filter(t => !String(t.id).startsWith('bastao_'))
         .map(t => fs.consultarIgual(base, 'pedidos', 'turnoId', t.id, 2000).catch(() => [])))).flat();
       const pedidosFluxo = [...new Map([...pedidosDia, ...pedidosConcluidos, ...pedidosTurnosAbertos].map(x => [x.id, x])).values()];
       const turnos = [...new Map([...turnosDia, ...turnosAbertos].map(t => [t.id, t])).values()];
-      return jsonResponse({ ...montarFluxoDia({ dia, loja, turnos, fechamentos, pagamentos, contas, pedidos: pedidosFluxo, dono }), hoje: diaDaLoja(loja), dono });
+      const montarPeriodo = (iniIso, qtd) => {
+        const porDia = [], linhas = [];
+        let entradas = 0, saidas = 0, sobras = 0, faltas = 0, ocultos = 0, dobros = 0;
+        const porMeio = {};
+        let ultimo = null;
+        for (let k = 0; k < qtd; k++) {
+          const d = somaDiasIso(iniIso, k);
+          const r = montarFluxoDia({ dia: d, loja, turnos, fechamentos, pagamentos, contas, pedidos: pedidosFluxo, dono });
+          ultimo = r;
+          porDia.push({ dia: d, entradas: r.totais.entradas, saidas: r.totais.saidas, sobras: r.totais.sobras, faltas: r.totais.faltas, saldo: r.totais.saldo });
+          linhas.push(...r.linhas);
+          entradas += r.totais.entradas; saidas += r.totais.saidas; sobras += r.totais.sobras; faltas += r.totais.faltas;
+          ocultos += r.soDonoOcultos || 0; dobros += r.possiveisDobros || 0;
+          for (const [m, v] of Object.entries(r.totais.porMeio || {})) {
+            porMeio[m] = porMeio[m] || { entradas: 0, saidas: 0 };
+            porMeio[m].entradas += v.entradas; porMeio[m].saidas += v.saidas;
+          }
+        }
+        linhas.sort((a, b) => (a.emMs || 0) - (b.emMs || 0));
+        return { porDia, linhas, ultimo, soDonoOcultos: ocultos, possiveisDobros: dobros,
+          totais: { entradas, saidas, sobras, faltas, saldo: entradas - saidas + sobras - faltas, porMeio } };
+      };
+      const atual = montarPeriodo(inicio, qtdDias);
+      const anterior = montarPeriodo(somaDiasIso(inicio, -qtdDias), qtdDias);
+      // Categorias do período (tocáveis na tela: abrem os lançamentos que compõem o valor)
+      const catMapa = new Map();
+      for (const l of atual.linhas) {
+        const k = `${l.tipo}|${l.categoria}`;
+        const c = catMapa.get(k) || { tipo: l.tipo, categoria: l.categoria, totalCentavos: 0, qtd: 0 };
+        c.totalCentavos += l.valorCentavos; c.qtd++; catMapa.set(k, c);
+      }
+      const categorias = [...catMapa.values()].sort((a, b) => b.totalCentavos - a.totalCentavos);
+      // 💰 Quanto tenho agora: gaveta dos caixas abertos + online de hoje a cair no banco
+      // + dinheiro na rua/a receber. O saldo acumulado do banco o sistema não conhece.
+      let gavetaCentavos = 0; const caixasAgora = [];
+      for (const t of turnosAbertos.filter(t => !String(t.id).startsWith('bastao_'))) {
+        const [peds, deFora] = await Promise.all([fs.consultarIgual(base, 'pedidos', 'turnoId', t.id, 2000).catch(() => []),
+          fs.consultarIgual(base, 'pedidos', 'estornoNoTurnoId', t.id, 500).catch(() => [])]);
+        const srv = conferirCaixaServidor(peds, deFora, t, null);
+        gavetaCentavos += Math.max(0, srv.esperadoCentavos);
+        caixasAgora.push({ turnoId: t.id, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno || null,
+          abertoEmMs: msDe(t.abertoEm) || null, gavetaCentavos: Math.max(0, srv.esperadoCentavos) });
+      }
+      const iniHoje = instanteNoFuso(fuso, hojeLoja, 300);
+      const onlineHojeCentavos = pedidosFluxo.filter(x => x.status === 'concluido' && msConclusao(x) >= iniHoje
+        && (x.pagamentoOnline === 'pix' || x.pagamentoOnline === 'cartao') && x.pagamentoStatus === 'aprovado')
+        .reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0);
+      const naRuaCentavos = pedidosFluxo.filter(x => x.motoboyId && x.formaPagamento === 'dinheiro'
+        && x.pagamentoStatus !== 'aprovado' && !x.acertoId && !['cancelado', 'ocorrencia', 'aguardando_pagamento'].includes(x.status))
+        .reduce((a, x) => a + (Number(x.totalCentavos) || 0), 0);
+      const quantoTenho = { gavetaCentavos, onlineHojeCentavos, naRuaCentavos,
+        totalCentavos: gavetaCentavos + onlineHojeCentavos + naRuaCentavos, caixas: caixasAgora,
+        nota: 'Gaveta é o dinheiro esperado nos caixas abertos agora. Online de hoje é o que foi pago por Pix/cartão online hoje e cai no banco. Na rua é dinheiro de cliente com quem entrega, ainda sem acerto. O saldo acumulado da conta do banco o sistema não conhece.' };
+      const baseResp = atual.ultimo || {};
+      return jsonResponse({ ...baseResp, dia: fimDia, periodo, inicio, fim: fimDia, qtdDias,
+        linhas: atual.linhas, totais: atual.totais, porDia: atual.porDia, categorias,
+        anterior: { inicio: somaDiasIso(inicio, -qtdDias), fim: somaDiasIso(inicio, -1), totais: anterior.totais },
+        quantoTenho, soDonoOcultos: atual.soDonoOcultos, possiveisDobros: atual.possiveisDobros,
+        hoje: hojeLoja, dono });
     }
 
     if (acao === 'dinheiro') {
@@ -8133,7 +8222,7 @@ async function pdvApi(request, env) {
       if (!(ano >= 2024 && ano <= 2100) || (mes !== null && !(mes >= 1 && mes <= 12))) throw new ErroPedido('Período inválido.');
       const loja = lojaPlano || {};
       // Dia do caixa = dia em que ele abriu (um caixa que fecha depois da meia-noite conta no dia em que trabalhou)
-      const diaDe = (s) => diaDaLoja(loja, new Date(Number(s.abertoEmMs) || Number(s.fechadoEmMs) || 0));
+      const diaDe = (s) => diaTrabalho(loja, Number(s.abertoEmMs) || Number(s.fechadoEmMs) || 0); // v322: dia da loja (vira às 5h), igual ao Fluxo
       const ini = mes === null ? Date.UTC(ano, 0, 1) : Date.UTC(ano, mes - 1, 1);
       const fimPer = mes === null ? Date.UTC(ano + 1, 0, 1) : Date.UTC(ano, mes, 1);
       // Mês: também o mês anterior (para comparar no mesmo período)
@@ -8186,7 +8275,7 @@ async function pdvApi(request, env) {
         const concluidos = await fs.consultarEntre(base, 'pedidos', 'entregueEm', new Date(iniBusca), new Date(fimPer + 2 * 86400000), 3000).catch(() => []);
         const porDiaST = new Map();
         for (const x of concluidos.filter(x => x.status === 'concluido' && !x.turnoId && msConclusao(x))) {
-          const d = diaDaLoja(loja, new Date(msConclusao(x)));
+          const d = diaTrabalho(loja, msConclusao(x));
           if (!porDiaST.has(d)) porDiaST.set(d, []);
           porDiaST.get(d).push(x);
         }
@@ -8225,14 +8314,14 @@ async function pdvApi(request, env) {
           divergente: Boolean(s.divergente), totalServidor: s.conferenciaServidor && s.conferenciaServidor.faturamentoCentavos != null ? n(s.conferenciaServidor.faturamentoCentavos) : null,
           avisosPreco: n(s.conferenciaServidor && s.conferenciaServidor.avisosPreco), retirada: n(s.retiradaCentavos),
           reaberto: s.status === 'reaberto',
-          diaFechou: s.fechadoEmMs ? diaDaLoja(loja, new Date(n(s.fechadoEmMs))) : null }))
+          diaFechou: s.fechadoEmMs ? diaTrabalho(loja, n(s.fechadoEmMs)) : null }))
           .concat(extras.filter(x => diaExtra(x) === corpo.dia).map(x => ({ id: x.id, terminalId: x.terminalId || null, numeroTurno: x.numeroTurno || null,
             abertoEmMs: x.abertoEmMs || null, fechadoEmMs: null, total: n(x.faturamentoCentavos), diferenca: 0, pedidos: n(x.quantidade),
             abertoAgora: Boolean(x.abertoAgora), semTurno: Boolean(x.semTurno), saldoGavetaCentavos: x.saldoGavetaCentavos != null ? n(x.saldoGavetaCentavos) : null,
             emAndamentoQtd: n(x.emAndamentoQtd), emAndamentoCentavos: n(x.emAndamentoCentavos), diaFechou: null })));
       }
       return jsonResponse({ grupos, total, anterior, caixasDoDia, maisAntigoMs: maisAntigo === Infinity ? null : maisAntigo, hoje: diaDaLoja(loja),
-        criterio: 'Vendas contam no dia em que o caixa abriu (caixa aberto já entra, marcado; ao fechar, o fechamento substitui sem dobrar). Venda sem caixa conta no dia em que concluiu.' });
+        criterio: 'Dia da loja, vira às 5h — igual ao Fluxo e ao painel. Vendas contam no dia da loja em que o caixa abriu (caixa aberto já entra, marcado; ao fechar, o fechamento substitui sem dobrar). Venda sem caixa conta no dia da loja em que concluiu. Sangria não é despesa: só muda o dinheiro de lugar.' });
     }
 
     // ---------- Indicadores do dono/gerente: lidos dos fechamentos selados (poucas leituras). Gerente não recebe o financeiro líquido. ----------

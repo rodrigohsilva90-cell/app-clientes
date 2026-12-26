@@ -130,15 +130,15 @@ conferir('cancelado depois: faturamento zero e gaveta desconta os R$ 30 devolvid
 
 // 3) Venda sem turno (caixa fechado) aparece em fluxo e Dinheiro, sem duplicar
 set('lojas/L1/pedidos/PSEM', { turnoId: null, status: 'concluido', totalCentavos: 4200, formaPagamento: 'pix', pagamentoStatus: 'aprovado', criadoEm: sp(17, 2), entregueEm: sp(17, 2, 20) });
-r = await pdv({ acao: 'fluxoDia', dia: '2026-12-17' }, 'dono1');
-conferir('venda sem turno aparece no fluxo do dia em que concluiu (madrugada, dia de calendário)',
+r = await pdv({ acao: 'fluxoDia', dia: '2026-12-16' }, 'dono1');
+conferir('v322: venda sem turno da madrugada aparece no dia da loja em que concluiu (vira às 5h)',
   r.semTurno && r.semTurno.pedidos === 1 && r.semTurno.faturamentoCentavos === 4200 && (r.linhas || []).some(l => /sem caixa/i.test(l.categoria || l.oque || '')), JSON.stringify({ s: r.semTurno, l: r.linhas }));
 conferir('fluxo explica o critério de dia', typeof r.criterioDia === 'string' && /5h/.test(r.criterioDia), r.criterioDia);
-r = await pdv({ acao: 'dinheiro', ano: 2026, mes: 12, dia: '2026-12-17' }, 'dono1');
-conferir('venda sem turno aparece em Dinheiro', r.grupos && r.grupos['2026-12-17'] && r.grupos['2026-12-17'].semTurno === 1 && r.grupos['2026-12-17'].total >= 4200, JSON.stringify(r.grupos && r.grupos['2026-12-17']));
+r = await pdv({ acao: 'dinheiro', ano: 2026, mes: 12, dia: '2026-12-16' }, 'dono1');
+conferir('v322: venda sem turno aparece em Dinheiro no mesmo dia da loja', r.grupos && r.grupos['2026-12-16'] && r.grupos['2026-12-16'].semTurno === 1 && r.grupos['2026-12-16'].total >= 4200, JSON.stringify(r.grupos && r.grupos['2026-12-16']));
 // depois de adotada e selada, não duplica: passa a contar pelo fechamento
 get('lojas/L1/pedidos/PSEM').turnoId = 'TSELAR';
-r = await pdv({ acao: 'fluxoDia', dia: '2026-12-17' }, 'dono1');
+r = await pdv({ acao: 'fluxoDia', dia: '2026-12-16' }, 'dono1');
 conferir('adotada depois: some do "sem caixa" (não duplica)', r.semTurno && r.semTurno.pedidos === 0, JSON.stringify(r.semTurno));
 get('lojas/L1/pedidos/PSEM').turnoId = null;
 
@@ -150,9 +150,8 @@ set('lojas/L1/pedidos/PMADRUGA', { turnoId: null, status: 'concluido', totalCent
   criadoEm: new Date(iniDiaLoja + 21 * 3600000), entregueEm: new Date(iniDiaLoja + 21.5 * 3600000) }); // 2h30 da madrugada seguinte, ainda neste dia da loja
 r = await pdv({ acao: 'statusDia' }, 'dono1');
 conferir('fechar o dia alerta venda sem caixa da madrugada (antes das 5h)', (r.pendencias || []).some(p => p.tipo === 'semTurno') && r.totais.semTurnoCentavos >= 6600, JSON.stringify(r.pendencias));
-const diaCalendarioMadruga = new Date(iniDiaLoja + 21.5 * 3600000 - 3 * 3600000).toISOString().slice(0, 10);
-r = await pdv({ acao: 'fluxoDia', dia: diaCalendarioMadruga }, 'dono1');
-conferir('a mesma venda cai no fluxo pelo dia de calendário da conclusão, rotulado', r.semTurno && r.semTurno.faturamentoCentavos >= 6600, JSON.stringify(r.semTurno));
+r = await pdv({ acao: 'fluxoDia', dia: r.dia }, 'dono1');
+conferir('v322: a mesma venda cai no fluxo pelo mesmo dia da loja (vira às 5h)', r.semTurno && r.semTurno.faturamentoCentavos >= 6600, JSON.stringify(r.semTurno));
 
 // 5) Reaberto sem versão nova continua nos relatórios; saldoGaveta desconta estorno de caixa antigo
 set('lojas/L1/fechamentos_caixa/FREABERTO', { status: 'reaberto', turnoId: 'TREABERTO', terminalId: 'CX02', abertoEmMs: +sp(18, 11), fechadoEmMs: +sp(18, 23),

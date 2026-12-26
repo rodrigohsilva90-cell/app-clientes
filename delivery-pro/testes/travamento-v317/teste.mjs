@@ -9,7 +9,7 @@ import { buscarFuncoesPainel } from '../../js/frete.js';
 const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.url)), 'utf8');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v317', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v321';"));
+conf('sw v317', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v322';"));
 
 const balcao = ler('js/balcao.js');
 const pos = (t) => balcao.indexOf(t);

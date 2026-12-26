@@ -5739,3 +5739,32 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 @media (min-width: 700px) {
   .eq-permissoes .cfg-chave { display: flex; }
 }
+
+/* v322 Fluxo de caixa: quanto tenho, gráfico, categorias, períodos */
+.fx-periodos { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }
+.fx-acoes { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+.fx-intervalo { display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin:6px 0; }
+.fx-criterio { margin:2px 0 8px; }
+.fx-quanto { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin-bottom:10px; }
+.fx-quanto > div { background:var(--surface-2,#f8fafc); border:1px solid var(--border,#e2e8f0); border-radius:10px; padding:8px 10px; }
+.fx-quanto small { display:block; color:var(--text-muted); font-size:.78rem; }
+.fx-quanto b { font-size:1.05rem; }
+.fx-quanto-total { border-width:2px !important; }
+.fx-quanto-total b { font-size:1.35rem; }
+.fx-quanto-nota { grid-column:1/-1; margin:0; }
+.fx-compara { margin:6px 0; }
+.fx-grafico { display:flex; align-items:flex-end; gap:4px; overflow-x:auto; padding:10px 4px 2px; border:1px solid var(--border,#e2e8f0); border-radius:12px; margin:8px 0; flex-wrap:wrap; }
+.fx-g-dia { display:flex; flex-direction:column; align-items:center; gap:2px; min-width:34px; flex:1; }
+.fx-g-barras { display:flex; align-items:flex-end; gap:2px; height:90px; }
+.fx-g-barras span { width:10px; border-radius:3px 3px 0 0; display:block; }
+.fx-g-entra { background:#16A34A; } .fx-g-sai { background:#DC2626; }
+.fx-g-dia small { color:var(--text-muted); font-size:.68rem; white-space:nowrap; }
+.fx-g-legenda { flex-basis:100%; margin:4px 0 6px; }
+.fx-g-cor { display:inline-block; width:10px; height:10px; border-radius:3px; vertical-align:-1px; }
+.fx-g-cor.entra { background:#16A34A; } .fx-g-cor.sai { background:#DC2626; }
+.fx-categorias { margin:10px 0; }
+.fx-cat-lista { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+.fx-cat { display:flex; gap:10px; align-items:center; border:1px solid var(--border,#e2e8f0); background:var(--surface,#fff); color:inherit; border-radius:999px; padding:7px 12px; font:inherit; cursor:pointer; max-width:100%; }
+.fx-cat span { overflow-wrap:anywhere; text-align:left; }
+.fx-cat.ativo { outline:2px solid #16A34A; }
+.rl-tabela { display:block; overflow-x:auto; max-width:100%; }

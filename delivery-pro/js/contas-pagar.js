@@ -78,9 +78,10 @@ export function montarFluxo(ano, mes, grupos, pagas, abertas, hoje) {
       .reduce((x, p) => x + n(p.valorCentavos), 0), 0);
     // Depois de hoje: o que está para vencer entra como previsão (só o saldo que falta)
     const previstas = dia > hoje ? abertas.filter(c => c.vencimento === dia).reduce((a, c) => a + saldoDaContaCentavos(c), 0) : 0;
+    const sangrias = n(g.sangrias); // interno: só muda o dinheiro de lugar, não é despesa (igual ao Fluxo)
     const saldo = entradas - saidasCaixa - contas - previstas;
     acumulado += saldo;
-    if (entradas || saidasCaixa || contas || previstas) linhas.push({ dia, entradas, saidasCaixa, contas, previstas, saldo, acumulado });
+    if (entradas || saidasCaixa || contas || previstas) linhas.push({ dia, entradas, saidasCaixa, contas, previstas, sangrias, saldo, acumulado });
   }
   const tot = linhas.reduce((a, l) => ({ entradas: a.entradas + l.entradas, saidasCaixa: a.saidasCaixa + l.saidasCaixa, contas: a.contas + l.contas, previstas: a.previstas + l.previstas }), { entradas: 0, saidasCaixa: 0, contas: 0, previstas: 0 });
   // Vencidas: abertas com vencimento antes de hoje (qualquer mês)
@@ -359,10 +360,10 @@ export function montarContasEFluxo(box, { inicio = 'contas' } = {}) {
           </div>
           ${f.vencidas ? `<p class="gc-dica">⚠️ ${f.vencidas} conta(s) vencida(s) sem pagar: ${reais(f.vencidasCentavos)} (fora da conta acima).</p>` : ''}
           <div style="overflow-x:auto;"><table class="rl-tabela" style="width:100%; font-size:13px;">
-            <thead><tr><th>Dia</th><th>Entradas</th><th>Despesas do caixa</th><th>Contas pagas</th><th>A vencer</th><th>Saldo</th><th>Acumulado</th></tr></thead>
-            <tbody>${f.linhas.map(l => `<tr${l.dia === hoje ? ' style="font-weight:600;"' : ''}><td>${dataBr(l.dia)}</td><td>${reais(l.entradas)}</td><td>${l.saidasCaixa ? reais(l.saidasCaixa) : ''}</td><td>${l.contas ? reais(l.contas) : ''}</td><td>${l.previstas ? reais(l.previstas) : ''}</td><td>${reais(l.saldo)}</td><td>${reais(l.acumulado)}</td></tr>`).join('') || '<tr><td colspan="7">Nada neste mês.</td></tr>'}</tbody>
+            <thead><tr><th>Dia</th><th>Entradas</th><th>Despesas do caixa</th><th>Contas pagas</th><th>Sangria (interno)</th><th>A vencer</th><th>Saldo</th><th>Acumulado</th></tr></thead>
+            <tbody>${f.linhas.map(l => `<tr${l.dia === hoje ? ' style="font-weight:600;"' : ''}><td>${dataBr(l.dia)}</td><td>${reais(l.entradas)}</td><td>${l.saidasCaixa ? reais(l.saidasCaixa) : ''}</td><td>${l.contas ? reais(l.contas) : ''}</td><td>${l.sangrias ? reais(l.sangrias) : ''}</td><td>${l.previstas ? reais(l.previstas) : ''}</td><td>${reais(l.saldo)}</td><td>${reais(l.acumulado)}</td></tr>`).join('') || '<tr><td colspan="8">Nada neste mês.</td></tr>'}</tbody>
           </table></div>
-          <p class="gc-dica">Conta paga com dinheiro da gaveta aparece em <b>Despesas do caixa</b> (quando o caixa fecha), não em Contas pagas, para não contar duas vezes. Entradas são as vendas dos caixas fechados, pelo dia em que o caixa abriu; cartão e apps caem no banco depois (o app não sabe quando). Sangria não é saída: o dinheiro só muda de lugar.</p>`;
+          <p class="gc-dica">Conta paga com dinheiro da gaveta aparece em <b>Despesas do caixa</b> (quando o caixa fecha), não em Contas pagas, para não contar duas vezes. Entradas são as vendas dos caixas fechados, pelo dia em que o caixa abriu; cartão e apps caem no banco depois (o app não sabe quando). Sangria não é saída nem despesa, em nenhum período: o dinheiro só muda de lugar (coluna Sangria (interno), fora do saldo). Dia da loja, vira às 5h — o mesmo critério do Fluxo e do painel.</p>`;
       } catch (err) { console.error(err); alvo.innerHTML = '<p class="gc-dica">Não foi possível montar o fluxo agora.</p>'; }
     };
     inp.onchange = desenhar;

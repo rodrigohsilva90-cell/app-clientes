@@ -42,6 +42,6 @@ conferir('filtro Sobra e falta mostra só os ajustes', (h.match(/class="fx-linha
 h = m.htmlFluxoDia(r, 'saida');
 conferir('filtro Saídas não mostra sangria nem troco (só mudam o dinheiro de lugar)', (h.match(/class="fx-linha/g) || []).length === 1 && !/Sangria/.test(h.split('fx-lista')[1]));
 h = m.htmlFluxoDia({ dia: '2026-12-19', hoje: '2026-12-20', linhas: [], totais: { entradas: 0, saidas: 0, sobras: 0, faltas: 0, saldo: 0, porMeio: {} } });
-conferir('dia sem movimento', /Nenhum movimento neste dia/.test(h) && !/caixa ainda está aberto/.test(h));
+conferir('dia sem movimento', /Nenhum movimento neste período/.test(h) && !/caixa ainda está aberto/.test(h));
 console.log(`\n${ok} de ${ok + falhas} ok`);
 if (falhas) process.exit(1);
