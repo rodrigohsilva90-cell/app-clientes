@@ -2638,3 +2638,23 @@ v314 — 25/12/2026 (restante da auditoria de produtos; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha eb808b20e7736245901d865fb76cb44579a2a90d53b3f9edba2d97e591d7ad00;
   no ar = repositorio, site 200 v314.
+
+v315 (25/12/2026, noite) - nome legivel no selecionar varios
+  Rodrigo achou o nome distorcido no modo Selecionar varios
+  e aprovou as 22:35. Causa: a caixinha entrava num cartao
+  cheio (alca, duplicar, ordem, interruptor, selos) numa
+  lista estreita e sobravam ~10px para o nome, que quebrava
+  letra por letra na vertical.
+  Modo selecao com cartao enxuto: caixinha, foto, nome
+  legivel, preco e selo essencial; tocar no cartao
+  seleciona. Fora do modo, nome com largura minima e quebra
+  por palavra (nunca letra a letra); botoes cedem.
+  Mesmo conserto em PDV, pedido/checkout, garcom e cozinha.
+  sw.js delivery-pro-v315.
+  Teste novo selecionar-v315 23 ok; suite 43 arquivos
+  0 falhas.
+  GitHub cfc4826baaa6558ea83d9774fd66c653e3db792f +
+  19ce9a389562795d7121ea0639a3c1bf2a9c977c (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 1a8e0e5a48dcfefdb7f486e381a34ab4c18a2edd2114e6ad52a0d7354ea3eeb5;
+  no ar = repositorio, site 200, sw.js v315.
