@@ -44,5 +44,5 @@ conf('dinheiro na rua inclui frota', repasse.includes('frotaRua'));
 // Botao do motoboy faz acerto de verdade; distancia unica pelas ruas
 conf('acertado encerra turno de verdade', moto.includes("chamarTurno('encerrar'") && moto.includes('Encerrar turno e acertar no caixa'));
 conf('distancia pelas ruas igual ao mapa', moto.includes('navFalta') && moto.includes('pelas ruas'));
-conf('sw v298', sw.includes("const CACHE_NAME = 'delivery-pro-v305';"));
+conf('sw v298', sw.includes("const CACHE_NAME = 'delivery-pro-v306';"));
 console.log(`acerto-frota-v298: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

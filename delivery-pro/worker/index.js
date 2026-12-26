@@ -11732,12 +11732,25 @@ async function painelMaster(request, env) {
       const desde = new Date(Date.now() - 7 * DIA_MS).toISOString();
       const estatisticas = {};
       await Promise.all(ids.map(async (id) => {
-        try {
-          const [r, ultimo, turno] = await Promise.all([fs.resumoPedidos(id, desde), fs.ultimoPedido(id), fs.ultimoTurno(id).catch(() => undefined)]);
-          estatisticas[id] = { pedidos7d: r.pedidos, total7dCentavos: r.totalCentavos, ultimoPedido: ultimo,
-            // caixa: null = nunca abriu caixa (só delivery); undefined = não deu para ler agora
-            ...(turno === undefined ? {} : { caixa: turno }) };
-        } catch (err) { console.error('estatisticas', id, err && err.message); }
+        // Cada parte falha sozinha e a loja SEMPRE volta na resposta (v306):
+        // antes, um erro em qualquer consulta omitia a loja inteira e o cartão
+        // ficava em "…" para sempre, sem aviso. Agora a tela mostra o que veio,
+        // "—" no que falhou e botão de tentar de novo.
+        const [r, ultimo, turno] = await Promise.allSettled([fs.resumoPedidos(id, desde), fs.ultimoPedido(id), fs.ultimoTurno(id)]);
+        const falhas = [];
+        if (r.status === 'rejected') { falhas.push('pedidos'); console.error('estatisticas pedidos', id, r.reason && r.reason.message); }
+        if (ultimo.status === 'rejected') { falhas.push('ultimoPedido'); console.error('estatisticas ultimo', id, ultimo.reason && ultimo.reason.message); }
+        if (turno.status === 'rejected') { falhas.push('caixa'); console.error('estatisticas caixa', id, turno.reason && turno.reason.message); }
+        estatisticas[id] = {
+          pedidos7d: r.status === 'fulfilled' ? r.value.pedidos : null,
+          total7dCentavos: r.status === 'fulfilled' ? r.value.totalCentavos : null,
+          // ultimoPedido: null = nunca teve pedido; ausente = não deu para ler agora
+          ...(ultimo.status === 'fulfilled' ? { ultimoPedido: ultimo.value } : {}),
+          // caixa: null = nunca abriu caixa (só delivery); ausente = não deu para ler agora
+          ...(turno.status === 'fulfilled' ? { caixa: turno.value } : {}),
+          ...(falhas.length ? { falhas } : {}),
+          ...(falhas.length === 3 ? { erro: true } : {})
+        };
       }));
       return jsonResponse({ estatisticas });
     }

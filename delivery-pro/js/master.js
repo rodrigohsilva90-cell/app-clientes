@@ -9,19 +9,26 @@ import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
 const DIA_MS = 24 * 60 * 60 * 1000;
 let lojas = [];
 let stats = {};
+let statsEstado = {}; // lojaId -> 'carregando' | 'ok' | 'erro' (indicadores do cartão)
 let filtro = 'todas';
 let busca = '';
 let suportes = {}; // lojaId -> até quando o dono liberou o 🆘 Suporte remoto (ms)
 let saudeCfg = { atencao: 3, risco: 7 }; // Monitor de saúde: dias sem pedido/caixa (⚙ do Master)
 let modosSuporte = {}; // lojaId -> 'mexer' (abre o painel da loja) | 'ver' (visor só leitura)
 
-async function api(corpo) {
+async function api(corpo, timeoutMs = 0) {
   const token = await auth.currentUser.getIdToken();
-  const r = await fetch('/api/master', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(corpo)
-  });
+  const ctl = timeoutMs > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  let r;
+  try {
+    r = await fetch('/api/master', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(corpo),
+      ...(ctl ? { signal: ctl.signal } : {})
+    });
+  } finally { if (timer) clearTimeout(timer); }
   const dados = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(dados.erro || 'Erro no servidor.'); e.status = r.status; throw e; }
   return dados;
@@ -121,7 +128,7 @@ async function carregarSaudeCfg() {
 // 🩺 Saúde da loja: dias sem pedido e dias sem abrir o caixa (loja que nunca usou caixa não conta o caixa).
 // Só para lojas ativas que não são de demonstração. Devolve null enquanto os números não chegaram.
 function saudeDe(l, ass, st) {
-  if (!st || l.demo || !ass.ativa) return null;
+  if (!st || st.erro || (Array.isArray(st.falhas) && st.falhas.includes('ultimoPedido')) || l.demo || !ass.ativa) return null;
   const diasPed = diasDesde(st.ultimoPedido || l.criadoEm) ?? 0;
   const usaCaixa = Boolean(st.caixa && st.caixa.em);
   const diasCx = !usaCaixa ? null : st.caixa.aberto ? 0 : diasDesde(st.caixa.em);
@@ -142,15 +149,45 @@ async function carregarSuportes() {
   } catch (err) { console.error('suportes', err); }
 }
 
-async function carregarEstatisticas() {
-  const ids = lojas.map(l => l.id);
-  for (let i = 0; i < ids.length; i += 10) {
-    try {
-      const r = await api({ acao: 'estatisticas', lojaIds: ids.slice(i, i + 10) });
-      Object.assign(stats, r.estatisticas || {});
+// Indicadores do cartão da loja (v306): "…" só enquanto carrega de verdade.
+// Erro ou dado que não veio vira "—" com aviso e tentar de novo, nunca "…" eterno
+// (antes o erro era engolido no console e o cartão ficava em "…" para sempre).
+export function valoresIndicadores(st, estado) {
+  if (estado === 'erro' || (st && st.erro)) return { pedidos: '—', vendas: '—', ultimo: '—', caixa: '—', erro: true };
+  if (!st) return { pedidos: '…', vendas: '…', ultimo: '…', caixa: '…', erro: false };
+  const diasU = st.ultimoPedido ? diasDesde(st.ultimoPedido) : null;
+  return {
+    pedidos: st.pedidos7d == null ? '—' : String(st.pedidos7d),
+    vendas: st.total7dCentavos == null ? '—' : formatarCentavos(st.total7dCentavos),
+    ultimo: st.ultimoPedido === undefined ? '—' : !st.ultimoPedido ? 'nunca' : diasU === 0 ? 'hoje' : `há ${diasU} dia(s)`,
+    caixa: st.caixa === undefined ? '—' : !st.caixa || !st.caixa.em ? 'não usa' : st.caixa.aberto ? 'aberto agora' : diasDesde(st.caixa.em) === 0 ? 'abriu hoje' : `há ${diasDesde(st.caixa.em)} dia(s)`,
+    erro: Array.isArray(st.falhas) && st.falhas.length > 0
+  };
+}
+
+// Loja a loja (3 por vez), desenhando conforme cada uma volta: a lista já aparece
+// e uma loja lenta/com erro não segura as outras. Timeout de 15 s por loja.
+async function carregarEstatisticas(idsAlvo) {
+  const fila = (idsAlvo && idsAlvo.length ? idsAlvo : lojas.map(l => l.id)).slice();
+  fila.forEach(id => { statsEstado[id] = 'carregando'; });
+  render();
+  const trabalhador = async () => {
+    while (fila.length) {
+      const id = fila.shift();
+      try {
+        const r = await api({ acao: 'estatisticas', lojaIds: [id] }, 15000);
+        const st = r.estatisticas && r.estatisticas[id];
+        if (!st || st.erro) { delete stats[id]; statsEstado[id] = 'erro'; }
+        else { stats[id] = st; statsEstado[id] = 'ok'; }
+      } catch (err) {
+        console.error('estatisticas', id, err);
+        delete stats[id];
+        statsEstado[id] = 'erro';
+      }
       render();
-    } catch (err) { console.error(err); }
-  }
+    }
+  };
+  await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
 }
 
 function classificar(l) {
@@ -233,6 +270,7 @@ function render() {
   campoBusca.oninput = () => { busca = campoBusca.value.trim().toLowerCase(); const pos = campoBusca.selectionStart; render(); const novo = document.getElementById('ms-busca'); novo.focus(); novo.setSelectionRange(pos, pos); };
   root.querySelector('#ms-config').onclick = abrirConfig;
   root.querySelector('#ms-criar-loja').onclick = abrirCriarLoja;
+  root.querySelectorAll('[data-stats-retry]').forEach(b => b.onclick = () => carregarEstatisticas([b.dataset.statsRetry]));
   root.querySelectorAll('[data-plano-loja]').forEach(b => b.onclick = () => abrirPlano(lojas.find(l => l.id === b.dataset.planoLoja)));
   root.querySelectorAll('[data-mais]').forEach(b => b.onclick = () => abrirMais(lojas.find(l => l.id === b.dataset.mais)));
   root.querySelectorAll('[data-suporte]').forEach(b => b.onclick = () => abrirSessaoSuporte(lojas.find(l => l.id === b.dataset.suporte)));
@@ -266,10 +304,9 @@ const textoLimites = (l) => { const lm = limitesLoja({ plano: l.plano, limites: 
 function cartao({ l, ass, st, vencendo, saude }) {
   const [situacao, tom] = situacaoDe(ass);
   const zap = String(l.whatsapp || '').replace(/\D/g, '');
-  const ultimo = st ? (st.ultimoPedido ? (diasDesde(st.ultimoPedido) === 0 ? 'hoje' : `há ${diasDesde(st.ultimoPedido)} dia(s)`) : 'nunca') : '…';
+  const ind = valoresIndicadores(st, statsEstado[l.id]);
   const ramo = l.ramo && RAMOS[l.ramo] ? RAMOS[l.ramo].nome : '';
   const icone = l.demo ? '🎬' : (/^\p{Extended_Pictographic}/u.test(ramo) ? ramo.match(/^\p{Extended_Pictographic}\uFE0F?/u)[0] : '🏪');
-  const caixa = !st ? '…' : st.caixa === undefined ? '—' : !st.caixa || !st.caixa.em ? 'não usa' : st.caixa.aberto ? 'aberto agora' : diasDesde(st.caixa.em) === 0 ? 'abriu hoje' : `há ${diasDesde(st.caixa.em)} dia(s)`;
   const fimTxt = ass.fim ? ` · até ${new Date(ass.fim).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : '';
   const SAUDE = { ok: ['🟢', 'Saudável'], atencao: ['🟡', 'Atenção'], risco: ['🔴', 'Em risco'] };
   const celula = (ic, rot, val) => `<div class="ms-cel"><small>${ic} ${rot}</small><strong>${val}</strong></div>`;
@@ -284,11 +321,12 @@ function cartao({ l, ass, st, vencendo, saude }) {
         </div>
       </div>
       <div class="ms-grade">
-        ${celula('📦', 'Pedidos (7 dias)', st ? esc(String(st.pedidos7d ?? 0)) : '…')}
-        ${celula('💰', 'Vendas (7 dias)', st ? formatarCentavos(st.total7dCentavos) : '…')}
-        ${celula('🕒', 'Último pedido', ultimo)}
-        ${celula('🧾', 'Caixa', caixa)}
+        ${celula('📦', 'Pedidos (7 dias)', esc(ind.pedidos))}
+        ${celula('💰', 'Vendas (7 dias)', esc(ind.vendas))}
+        ${celula('🕒', 'Último pedido', esc(ind.ultimo))}
+        ${celula('🧾', 'Caixa', esc(ind.caixa))}
       </div>
+      ${ind.erro ? `<p class="ms-ind-erro">⚠️ Não consegui carregar os indicadores desta loja agora. <button class="btn-outline-sm" type="button" data-stats-retry="${esc(l.id)}">Tentar de novo</button></p>` : ''}
       ${saude ? `<div class="ms-saude ms-saude-${saude.nivel}"><strong>${SAUDE[saude.nivel][0]} ${SAUDE[saude.nivel][1]}</strong>${saude.motivos.length ? ` · ${esc(saude.motivos.join(' e '))}` : ''}${saude.nivel === 'risco' ? '<small>Ligue para o dono antes que ele desista.</small>' : ''}</div>` : ''}
       <p class="ms-limites" title="Limites: funcionários, motoboys e caixas">${textoLimites(l)}${textoRecursos(l) ? ` · 🎛 ${textoRecursos(l)}` : ''}</p>
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
