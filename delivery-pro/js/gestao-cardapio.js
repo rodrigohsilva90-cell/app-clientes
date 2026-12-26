@@ -6,6 +6,7 @@ import { recursoLoja } from './assinatura.js';
 const temCozinha = () => { try { return recursoLoja('kds') || Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo); } catch (_) { return true; } };
 import { AppState } from './router.js';
 import { enviarFoto } from './fotos.js';
+import { abrirLeitorCamera, validarCodigoBarras, mensagemCodigoBarras, produtosComCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
 import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos } from './frete.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -106,9 +107,11 @@ export async function abrirGestaoCardapio() {
       <div class="gc-corpo">
         <aside class="gc-lista" id="gc-lista">
           <div class="gc2-busca">
-            <input id="gc-busca" type="search" maxlength="40" placeholder="🔎 Buscar por nome ou código…" aria-label="Buscar produto por nome, código de barras ou código curto" autocomplete="off" />
+            <input id="gc-busca" type="search" maxlength="40" placeholder="🔎 Buscar ou bipar o código…" aria-label="Buscar produto por nome, código de barras ou código curto. Bipe com a leitora e aperte Enter para abrir o produto." autocomplete="off" enterkeyhint="go" />
+            <button class="gc-camera-btn" type="button" id="gc-busca-camera" title="Ler o código com a câmera e abrir o produto" aria-label="Ler código com a câmera e abrir o produto">📷</button>
             <button class="gc2-nova-cat-btn" type="button" id="gc-mostrar-nova-cat">+ Categoria</button>
           </div>
+          <p class="gc-dica gc-busca-dica">🔫 Bipe com a leitora nesta busca e aperte <strong>Enter</strong> para abrir o produto — ou toque em 📷 para ler com a câmera.</p>
           <div id="gc-lista-itens"></div>
         </aside>
         <section class="gc-editor" id="gc-editor"></section>
@@ -289,6 +292,41 @@ export async function abrirGestaoCardapio() {
   let mostrarNovaCat = false;
   const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   $('#gc-busca').addEventListener('input', (e) => { busca = semAcento(e.target.value.trim()); renderLista(); });
+  // 🔫 Bipar para achar: Enter abre o produto do código (ou o único achado);
+  // código repetido antigo mostra a escolha, nunca abre o errado em silêncio
+  $('#gc-busca').addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const termo = e.target.value.trim();
+    if (!termo) return;
+    const exatos = produtosPorCodigoExato(termo);
+    if (exatos.length === 1) { abrirProdutoDaBusca(exatos[0]); return; }
+    if (exatos.length > 1) { await escolherProdutoDuplicado(termo, exatos); return; }
+    const achados = rascunho.produtos.filter(x => semAcento(`${x.nome} ${x.codigo || ''} ${x.codigoBarras || ''}`).includes(semAcento(termo)));
+    if (achados.length === 1) { abrirProdutoDaBusca(achados[0]); return; }
+    showToast(achados.length ? `${achados.length} produtos achados: toque no produto para abrir.` : `Nenhum produto com "${termo}". Confira o código ou cadastre o produto.`, 5000);
+    e.target.select();
+  });
+  $('#gc-busca-camera').onclick = () => {
+    abrirLeitorCamera({
+      titulo: '📷 Achar produto pelo código',
+      instrucao: 'Aponte para o código de barras do produto que você quer abrir.',
+      aoLer: async (codigo, controles) => {
+        const achados = produtosPorCodigoExato(codigo);
+        if (achados.length === 1) { abrirProdutoDaBusca(achados[0]); return true; }
+        if (achados.length > 1) {
+          const id = await controles.escolher(`⚠️ O código ${normalizarCodigoBarras(codigo)} está em ${achados.length} produtos. Qual você quer abrir? Corrija o código de um deles para o bipar não confundir.`,
+            achados.map(x => ({ id: x.id, texto: x.nome || '(sem nome)' })));
+          const escolhido = achados.find(x => x.id === id);
+          if (escolhido) { abrirProdutoDaBusca(escolhido); return true; }
+          return false;
+        }
+        controles.status(`Código ${normalizarCodigoBarras(codigo)} não está em nenhum produto. Feche e cadastre o produto, bipando o código no cadastro dele.`);
+        return false;
+      },
+      aoFechar: () => { const b = $('#gc-busca'); if (b) b.focus({ preventScroll: true }); }
+    });
+  };
   $('#gc-mostrar-nova-cat').onclick = () => {
     mostrarNovaCat = !mostrarNovaCat || !$('#gc-nova-cat-nome');
     renderLista();
@@ -359,6 +397,84 @@ export async function abrirGestaoCardapio() {
     if (!base && !extra) return (p.grupos || []).length ? 'preço nas opções' : '<em>sem preço</em>';
     return `${obrig.length ? 'a partir de ' : ''}${formatarCentavos(base + extra)}`;
   };
+
+  // ---------- Código de barras (v311) ----------
+  const produtosPorCodigoExato = (termo) => {
+    const alvo = normalizarCodigoBarras(termo);
+    if (!alvo) return [];
+    const porBarras = produtosComCodigoBarras(rascunho.produtos, alvo);
+    if (porBarras.length) return porBarras;
+    const semZeros = alvo.replace(/^0+/, '');
+    return rascunho.produtos.filter(x => !x.excluido && x.codigo
+      && (normalizarCodigoBarras(x.codigo) === alvo
+        || (semZeros && normalizarCodigoBarras(x.codigo).replace(/^0+/, '') === semZeros)));
+  };
+  function abrirProdutoDaBusca(prod) {
+    selecionadoId = prod.id;
+    busca = '';
+    const campo = $('#gc-busca');
+    if (campo) campo.value = '';
+    renderLista();
+    renderEditor();
+    setTimeout(() => { $('#gc-editor').scrollTop = 0; }, 0);
+    showToast(`✔ "${prod.nome || 'Produto'}" aberto.`);
+  }
+  async function escolherProdutoDuplicado(codigo, achados) {
+    const escolha = await popupEscolha(
+      `⚠️ O código ${normalizarCodigoBarras(codigo)} está em ${achados.length} produtos (${achados.map(x => `"${x.nome || '(sem nome)'}"`).join(', ')}). Qual você quer abrir? Corrija o código de um deles para o bipar não confundir.`,
+      [...achados.map(x => ({ id: x.id, texto: `Abrir "${x.nome || '(sem nome)'}"` })), { id: 'voltar', texto: 'Não, voltar' }]);
+    const escolhido = achados.find(x => x.id === escolha);
+    if (escolhido) abrirProdutoDaBusca(escolhido);
+  }
+  // Linha de estado embaixo do campo: válido, duplicado nomeado ou fora do
+  // padrão esperando a confirmação de código interno
+  function estadoCodigoBarras(p) {
+    const v = validarCodigoBarras(p.codigoBarras);
+    if (v.estado === 'vazio') return '';
+    const duplicados = produtosComCodigoBarras(rascunho.produtos, v.codigo, p.id);
+    if (duplicados.length) {
+      return `<p class="gc-codigo-estado erro" role="alert">⚠️ Este código já está em "${esc(duplicados[0].nome || '(sem nome)')}". Dois produtos com o mesmo código quebram o bipar no caixa: apague ou corrija o código de um deles.</p>`;
+    }
+    if (v.estado === 'valido') return `<p class="gc-codigo-estado ok">✔ ${esc(v.tipo)} válido — o caixa lê este código.</p>`;
+    if (p.codigoBarrasInterno) return '<p class="gc-codigo-estado ok">✔ Código interno da loja (confirmado por você) — o caixa lê este código.</p>';
+    return `<p class="gc-codigo-estado erro" role="alert">⚠️ ${esc(mensagemCodigoBarras(v))}</p>
+      <button type="button" class="btn-outline-sm gc-codigo-confirmar" data-acao="confirmar-codigo-interno">Usar como código interno</button>`;
+  }
+  // Confere o código que acabou de ser digitado/bipado/lido: duplicado avisa
+  // nomeando o outro produto; fora do padrão só entra com confirmação.
+  // Devolve true quando o código pode ficar no produto.
+  let conferindoCodigo = false;
+  async function conferirCodigoProduto(p, codigo, { daCamera = false } = {}) {
+    const v = validarCodigoBarras(codigo);
+    if (v.estado === 'vazio') { delete p.codigoBarrasInterno; return true; }
+    const duplicados = produtosComCodigoBarras(rascunho.produtos, v.codigo, p.id);
+    if (duplicados.length) {
+      const outro = duplicados[0];
+      const escolha = await popupEscolha(
+        `⚠️ O código ${v.codigo} já está no produto "${outro.nome || '(sem nome)'}". Dois produtos com o mesmo código quebram o bipar no caixa. Apague ou corrija o código de um deles.`,
+        [{ id: 'abrir', texto: `Abrir "${outro.nome || '(sem nome)'}"` }, { id: 'corrigir', texto: 'Corrigir o código aqui', classe: 'btn-primary' }]);
+      if (escolha === 'abrir') { abrirProdutoDaBusca(outro); return false; }
+      if (!daCamera) focarCampoCodigo();
+      return false;
+    }
+    if (v.estado === 'valido') { delete p.codigoBarrasInterno; return true; }
+    if (p.codigoBarrasInterno && normalizarCodigoBarras(p.codigoBarras) === v.codigo) return true;
+    const escolha = await popupEscolha(mensagemCodigoBarras(v), [
+      { id: 'interno', texto: 'Usar como código interno', classe: 'btn-primary' },
+      { id: 'corrigir', texto: daCamera ? 'Ler de novo' : 'Corrigir o código' }
+    ]);
+    if (escolha === 'interno') { p.codigoBarrasInterno = true; marcarAlterado(); return true; }
+    if (!daCamera) focarCampoCodigo();
+    return false;
+  }
+  function focarCampoCodigo() {
+    const campo = $('#gc-editor [data-campo="codigoBarras"]');
+    if (!campo) return;
+    campo.classList.add('gc-erro-campo');
+    campo.focus({ preventScroll: false });
+    campo.select();
+    campo.addEventListener('input', () => campo.classList.remove('gc-erro-campo'), { once: true });
+  }
 
   // ---------- Lista da esquerda: categorias e produtos ----------
   function renderLista() {
@@ -488,6 +604,10 @@ export async function abrirGestaoCardapio() {
     c.nome = `${p.nome || 'Produto'} (cópia)`;
     c.pausado = true;
     delete c.cadastroIncompleto;
+    // v311: a cópia não leva o código de barras (dois produtos com o mesmo
+    // código quebram o bipar no caixa) — bipe/digite o código da cópia
+    delete c.codigoBarras;
+    delete c.codigoBarrasInterno;
     if (c.controlarEstoque) c.estoque = 0;
     if (c.estoqueGrade) c.estoqueGrade = Object.fromEntries(Object.keys(c.estoqueGrade).map(k => [k, 0]));
     rascunho.produtos.splice(rascunho.produtos.indexOf(p) + 1, 0, c);
@@ -550,7 +670,7 @@ export async function abrirGestaoCardapio() {
       const c = duplicarProduto(p);
       selecionadoId = c.id;
       marcarAlterado();
-      showToast(`"${c.nome}" criado pausado, logo abaixo do original. Ajuste o que precisar e toque em 💾 Salvar.`, 6000);
+      showToast(`"${c.nome}" criado pausado, logo abaixo do original, sem código de barras. Bipe o código da cópia e toque em 💾 Salvar.`, 6000);
     } else if (acao === 'cat-precos') {
       const itens = rascunho.produtos.filter(x => x.categoriaId === cats[i].id);
       if (await popupAjustePrecos(cats[i], itens)) {
@@ -700,10 +820,15 @@ export async function abrirGestaoCardapio() {
         <label>Descrição curta <small>(opcional)</small></label>
         <textarea data-campo="descricao" rows="2" maxlength="300" placeholder="${esc(exemplos.descricao)}">${esc(p.descricao || '')}</textarea>
 
-        <div class="gc-linha gc-so-completo">
-          <div><label>Código de barras <small>(opcional)</small></label><p class="gc-dica">O código impresso na embalagem: o caixa lê com o leitor ou a câmera.</p>
-            <input data-campo="codigoBarras" inputmode="numeric" maxlength="20" value="${esc(p.codigoBarras || '')}" placeholder="Ex: 7891000100103" /></div>
-          <div><label>Código curto <small>(opcional)</small></label><p class="gc-dica">Um número curto seu para achar rápido no caixa. Ex.: 015.</p>
+        <div class="gc-linha">
+          <div><label>Código de barras <small>(opcional)</small></label><p class="gc-dica">O código impresso na embalagem: bipe com a leitora, leia com a câmera ou digite. No caixa, bipar lança o produto na hora.</p>
+            <div class="gc-codigo-linha">
+              <input data-campo="codigoBarras" inputmode="numeric" maxlength="20" autocomplete="off" value="${esc(p.codigoBarras || '')}" placeholder="Ex: 7891000100103" aria-label="Código de barras" />
+              <button type="button" class="gc-camera-btn" data-acao="ler-codigo" title="Ler o código com a câmera" aria-label="Ler código de barras com a câmera">📷</button>
+            </div>
+            ${estadoCodigoBarras(p)}
+          </div>
+          <div class="gc-so-completo"><label>Código curto <small>(opcional)</small></label><p class="gc-dica">Um número curto seu para achar rápido no caixa. Ex.: 015.</p>
             <input data-campo="codigo" maxlength="10" value="${esc(p.codigo || '')}" placeholder="Ex: 015" /></div>
         </div>
 
@@ -914,7 +1039,8 @@ export async function abrirGestaoCardapio() {
     const el = e.target;
     const campo = el.dataset.campo;
     if (campo === 'nome' || campo === 'descricao') p[campo] = el.value;
-    else if (campo === 'codigoBarras' || campo === 'codigo') p[campo] = el.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, campo === 'codigo' ? 10 : 20);
+    else if (campo === 'codigoBarras') { p.codigoBarras = el.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, 20); delete p.codigoBarrasInterno; }
+    else if (campo === 'codigo') p.codigo = el.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, 10);
     else if (campo === 'imagemUrl') p.imagemUrl = el.value.trim();
     else if (el.dataset.grade !== undefined) {
       estoqueEditado.add(p.id);
@@ -1020,6 +1146,15 @@ export async function abrirGestaoCardapio() {
       p.grupos[Number(el.dataset.g)].regraDePreco = el.value;
       marcarAlterado();
       return;
+    } else if (el.dataset.campo === 'codigoBarras') {
+      // Ao sair do campo: duplicado e dígito verificador conferidos na hora
+      if (conferindoCodigo) return;
+      conferindoCodigo = true;
+      conferirCodigoProduto(p, p.codigoBarras)
+        .then(() => { renderEditor(); })
+        .finally(() => { conferindoCodigo = false; });
+      marcarAlterado();
+      return;
     } else if (el.dataset.campo !== 'imagemUrl') return;
     marcarAlterado();
     renderLista();
@@ -1046,6 +1181,36 @@ export async function abrirGestaoCardapio() {
     const gi = Number(alvo.dataset.g);
     const acao = alvo.dataset.acao;
 
+    if (acao === 'ler-codigo') {
+      abrirLeitorCamera({
+        titulo: '📷 Ler código de barras',
+        instrucao: `Aponte para o código da embalagem de "${p.nome || 'produto novo'}".`,
+        aoLer: async (codigo) => {
+          if (String(codigo).trim().length > 20) {
+            popupExplicacao('Isso que a câmera leu é um QR ou texto longo, não um código de barras de produto. Aponte para o código de barras da embalagem.');
+            return false;
+          }
+          const v = validarCodigoBarras(codigo);
+          const aceito = await conferirCodigoProduto(p, v.codigo, { daCamera: true });
+          if (!aceito) { renderEditor(); return selecionadoId !== p.id; } // abriu o outro produto: fecha a câmera junto
+          p.codigoBarras = v.codigo;
+          marcarAlterado();
+          renderLista();
+          renderEditor();
+          showToast(`✔ Código ${v.codigo} lido. Toque em 💾 Salvar para valer.`, 5000);
+          return true;
+        },
+        aoFechar: () => focarCampoCodigo()
+      });
+      return;
+    }
+    if (acao === 'confirmar-codigo-interno') {
+      p.codigoBarrasInterno = true;
+      marcarAlterado();
+      renderEditor();
+      showToast('✔ Código interno confirmado. Toque em 💾 Salvar para valer.');
+      return;
+    }
     if (acao === 'ver-completo') {
       modo = 'completo';
       guardarLocal(`gc-modo-${AppState.lojaId}`, modo);
@@ -1133,7 +1298,7 @@ export async function abrirGestaoCardapio() {
     } else if (acao === 'duplicar') {
       const c = duplicarProduto(p);
       selecionadoId = c.id;
-      showToast(`"${c.nome}" criado pausado. Ajuste o que precisar e toque em 💾 Salvar.`, 6000);
+      showToast(`"${c.nome}" criado pausado, sem código de barras. Bipe o código da cópia e toque em 💾 Salvar.`, 6000);
     } else if (acao === 'excluir') {
       const ehRascunho = !idsNaAbertura.has(p.id);
       const nomeProd = (p.nome || '').trim() || 'este rascunho sem nome';
@@ -1166,6 +1331,12 @@ export async function abrirGestaoCardapio() {
       const gs = p.grupos || [];
       const campoOp = (g, oi, c = 'nome') => `[data-g="${gs.indexOf(g)}"][data-o="${Math.max(0, oi)}"][data-ocampo="${c}"]`;
       const botaoAdd = (g) => `[data-acao="add-opcao"][data-g="${gs.indexOf(g)}"]`;
+      const vCodigo = validarCodigoBarras(p.codigoBarras);
+      if (vCodigo.estado !== 'vazio') {
+        const duplicados = produtosComCodigoBarras(rascunho.produtos, vCodigo.codigo, p.id);
+        if (duplicados.length) { abrir('[data-campo="codigoBarras"]'); return `O código ${vCodigo.codigo} está em "${nome || '(sem nome)'}" e em "${duplicados[0].nome || '(sem nome)'}". Dois produtos com o mesmo código quebram o bipar no caixa: apague ou corrija o código de um deles antes de salvar.`; }
+        if (vCodigo.estado !== 'valido' && !p.codigoBarrasInterno) { abrir('[data-campo="codigoBarras"]'); return `${mensagemCodigoBarras(vCodigo)} Toque em "Usar como código interno" no produto "${nome || '(sem nome)'}" para confirmar, ou corrija o código.`; }
+      }
       if (!nome) { abrir('[data-campo="nome"]'); const cat = rascunho.categorias.find(c => c.id === p.categoriaId); return `Produto sem nome${cat ? ` na categoria "${cat.nome}"` : ''}: escreva o nome dele antes de salvar.`; }
       if (!rascunho.categorias.some(c => c.id === p.categoriaId)) { abrir('[data-campo="categoriaId"]'); return `"${nome}" está sem categoria.`; }
       if (p.precoCentavos === null) { abrir('[data-campo="preco"]'); return `Preço inválido em "${nome}". Use o formato 25,90.`; }
@@ -1256,7 +1427,10 @@ export async function abrirGestaoCardapio() {
       descricao: (p.descricao || '').trim(),
       precoCentavos: p.precoCentavos || 0
     };
-    if (p.codigoBarras) out.codigoBarras = String(p.codigoBarras).slice(0, 20);
+    if (p.codigoBarras) {
+      out.codigoBarras = normalizarCodigoBarras(p.codigoBarras);
+      if (p.codigoBarrasInterno && validarCodigoBarras(out.codigoBarras).estado !== 'valido') out.codigoBarrasInterno = true;
+    }
     const atacado = Math.round(Number(p.precoAtacadoCentavos) || 0), minimo = Math.round(Number(p.qtdMinimaAtacado) || 0);
     if (atacado > 0 && minimo >= 2 && atacado < (Number(p.precoCentavos) || 0) && !(p.grupos || []).some(g => g.tipo === 'tamanho')) { out.precoAtacadoCentavos = atacado; out.qtdMinimaAtacado = minimo; }
     if (p.cadastroIncompleto) { out.cadastroIncompleto = true; if (p.cadastradoPor) out.cadastradoPor = String(p.cadastradoPor).slice(0, 60); if (p.cadastradoEm) out.cadastradoEm = String(p.cadastradoEm).slice(0, 40); }
@@ -1397,6 +1571,10 @@ export async function abrirGestaoCardapio() {
 
   renderLista();
   renderEditor();
+  // 🔫 Foco garantido na busca para bipar direto (no celular, sem abrir o teclado sozinho)
+  try {
+    if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) $('#gc-busca').focus({ preventScroll: true });
+  } catch (_) {}
 }
 
 // Custos dos produtos (servidor, área privada do dono)

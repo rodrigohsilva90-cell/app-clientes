@@ -6369,9 +6369,58 @@ function preservarEstoqueCardapio(produtos, atuais, idsEstoqueEditado) {
     return x;
   });
 }
+// v311: código de barras no servidor (mesma regra da tela, js/codigo-barras.js):
+// EAN-13/EAN-8/UPC-A com dígito verificador certo; fora do padrão só com
+// codigoBarrasInterno confirmado; duplicado nunca grava.
+const normalizarCodigoBarrasServidor = (c) => String(c ?? '').trim().replace(/[\s-]/g, '').toUpperCase().slice(0, 20);
+function digitoVerificadorOkServidor(digitos) {
+  let soma = 0;
+  for (let i = digitos.length - 2, peso = 3; i >= 0; i--, peso = peso === 3 ? 1 : 3) soma += Number(digitos[i]) * peso;
+  return (10 - (soma % 10)) % 10 === Number(digitos[digitos.length - 1]);
+}
+function upcEOkServidor(d) {
+  const [ns, a, b, c, e, f, g, dv] = d.split('');
+  let fabricante, produto;
+  if ('012'.includes(g)) { fabricante = `${a}${b}${g}00`; produto = `00${c}${e}${f}`; }
+  else if (g === '3') { fabricante = `${a}${b}${c}00`; produto = `000${e}${f}`; }
+  else if (g === '4') { fabricante = `${a}${b}${c}${e}0`; produto = `0000${f}`; }
+  else { fabricante = `${a}${b}${c}${e}${f}`; produto = `0000${g}`; }
+  return digitoVerificadorOkServidor(`${ns}${fabricante}${produto}${dv}`);
+}
+function validarCodigoBarrasServidor(codigo) {
+  const limpo = normalizarCodigoBarrasServidor(codigo);
+  if (!limpo) return { estado: 'vazio', tipo: null, codigo: '' };
+  if (/^\d+$/.test(limpo)) {
+    if (limpo.length === 13) return { estado: digitoVerificadorOkServidor(limpo) ? 'valido' : 'invalido', tipo: 'EAN-13', codigo: limpo };
+    if (limpo.length === 12) return { estado: digitoVerificadorOkServidor(limpo) ? 'valido' : 'invalido', tipo: 'UPC-A', codigo: limpo };
+    if (limpo.length === 8) return { estado: (digitoVerificadorOkServidor(limpo) || upcEOkServidor(limpo)) ? 'valido' : 'invalido', tipo: 'EAN-8', codigo: limpo };
+    return { estado: 'interno', tipo: 'interno', codigo: limpo };
+  }
+  return { estado: 'interno', tipo: 'interno', codigo: limpo };
+}
+function erroCodigoBarrasProdutos(produtos) {
+  const vistos = new Map();
+  for (const p of produtos || []) {
+    if (!p || typeof p !== 'object' || p.excluido) continue;
+    const v = validarCodigoBarrasServidor(p.codigoBarras);
+    if (v.estado === 'vazio') continue;
+    const nome = String(p.nome || '').trim().slice(0, 60) || '(sem nome)';
+    const outro = vistos.get(v.codigo);
+    if (outro) return `O código ${v.codigo} está em "${outro}" e em "${nome}". Dois produtos com o mesmo código quebram o bipar no caixa: apague ou corrija o código de um deles antes de salvar.`;
+    vistos.set(v.codigo, nome);
+    if (v.estado !== 'valido' && !p.codigoBarrasInterno) {
+      return v.estado === 'invalido'
+        ? `O código ${v.codigo} de "${nome}" parece um ${v.tipo}, mas o último dígito (o verificador) não confere. Confira o código da embalagem ou confirme o uso como código interno antes de salvar.`
+        : `O código ${v.codigo} de "${nome}" não é um código de barras padrão (EAN/UPC). Confirme o uso como código interno da loja ou corrija o código antes de salvar.`;
+    }
+  }
+  return null;
+}
 function erroCardapioParaSalvar(categorias, produtos) {
   if (!Array.isArray(categorias) || !Array.isArray(produtos)) return 'Catálogo inválido: categorias e produtos precisam ser listas.';
   if (categorias.length > 200 || produtos.length > 3000) return 'Catálogo grande demais para salvar de uma vez.';
+  const erroCodigo = erroCodigoBarrasProdutos(produtos);
+  if (erroCodigo) return erroCodigo;
   for (const p of produtos) {
     if (!p || typeof p !== 'object' || p.excluido || p.pausado) continue;
     const nome = String(p.nome || '').trim();
@@ -7965,7 +8014,7 @@ async function pdvApi(request, env) {
       const autorizado = await exigirSupervisor(fs, lojaId, uid, papel, corpo.pin, 'cadastro relâmpago', quem);
       const nomeProd = textoLimpo(corpo.nome, 80);
       const preco = Math.round(Number(corpo.precoCentavos));
-      const codigoBarras = String(corpo.codigoBarras || '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 20);
+      const codigoBarras = normalizarCodigoBarrasServidor(String(corpo.codigoBarras || '').replace(/[^0-9A-Za-z-]/g, ''));
       const estoque = corpo.estoque === '' || corpo.estoque === null || corpo.estoque === undefined ? null : Number(corpo.estoque);
       if (nomeProd.length < 2) throw new ErroPedido('Digite o nome do produto.');
       if (!Number.isInteger(preco) || preco < 1 || preco > 10000000) throw new ErroPedido('Preço inválido.');
@@ -7976,11 +8025,18 @@ async function pdvApi(request, env) {
         const cat = lido ? lido.dados : {};
         const produtos = Array.isArray(cat.produtos) ? cat.produtos : [];
         const categorias = Array.isArray(cat.categorias) ? cat.categorias : [];
-        if (codigoBarras && produtos.some(p => !p.excluido && String(p.codigoBarras || '') === codigoBarras)) throw new ErroPedido('Já existe um produto com este código de barras.', 409);
+        const duplicado = codigoBarras ? produtos.find(p => !p.excluido && normalizarCodigoBarrasServidor(p.codigoBarras) === codigoBarras) : null;
+        if (duplicado) throw new ErroPedido(`O código ${codigoBarras} já está no produto "${String(duplicado.nome || '').slice(0, 60)}". Bipe esse produto ou corrija o código.`, 409);
+        const vCodigo = validarCodigoBarrasServidor(codigoBarras);
+        if (vCodigo.estado !== 'vazio' && vCodigo.estado !== 'valido' && corpo.codigoInternoConfirmado !== true) {
+          throw new ErroPedido(vCodigo.estado === 'invalido'
+            ? `O código ${codigoBarras} parece um ${vCodigo.tipo}, mas o último dígito (o verificador) não confere. Confira a embalagem ou confirme o uso como código interno.`
+            : `O código ${codigoBarras} não é um código de barras padrão (EAN/UPC). Confirme o uso como código interno da loja ou corrija o código.`, 400);
+        }
         let categoria = categorias.find(c => c.id === 'cadastro_rapido');
         const novasCats = categoria ? categorias : [...categorias, (categoria = { id: 'cadastro_rapido', nome: 'Cadastro rápido (revisar)' })];
         const produto = { id: 'p' + crypto.randomUUID().replace(/-/g, '').slice(0, 12), categoriaId: categoria.id, nome: nomeProd, descricao: '', precoCentavos: preco,
-          ...(codigoBarras ? { codigoBarras } : {}), ...(estoque !== null ? { controlarEstoque: true, estoque } : {}), cadastroIncompleto: true, cadastradoPor: uid, cadastradoEm: new Date().toISOString() };
+          ...(codigoBarras ? { codigoBarras, ...(validarCodigoBarrasServidor(codigoBarras).estado !== 'valido' ? { codigoBarrasInterno: true } : {}) } : {}), ...(estoque !== null ? { controlarEstoque: true, estoque } : {}), cadastroIncompleto: true, cadastradoPor: uid, cadastradoEm: new Date().toISOString() };
         const dados = { categorias: novasCats, produtos: [...produtos, produto], atualizadoEm: new Date() };
         const gravou = lido ? await fs.atualizarSeVersao(caminho, dados, lido.versao) : await fs.criarSeNaoExiste(caminho, dados);
         if (gravou) {
@@ -8036,6 +8092,8 @@ async function pdvApi(request, env) {
           if (cat) { categoriasFinais.push(cat); categoriasNovas.push(cat); }
         }
       });
+      const erroCodigoJunto = erroCodigoBarrasProdutos([...produtos, ...novosOk]);
+      if (erroCodigoJunto) throw new ErroPedido(erroCodigoJunto, 400);
       const produtosPreservados = preservarEstoqueCardapio(produtos, (atual && atual.produtos) || [], corpo.idsEstoqueEditado);
       const escritas = [];
       if (atual) escritas.push({ caminho: `${base}/publico/cardapio_backup`, dados: { categorias: atual.categorias || [], produtos: atual.produtos || [], salvoEm: new Date() } });

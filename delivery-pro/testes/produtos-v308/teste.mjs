@@ -9,7 +9,7 @@ const frete = ler('js/frete.js'), gestao = ler('js/gestao-cardapio.js'), vitrine
 const balcao = ler('js/balcao.js'), worker = ler('worker/index.js'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v308', sw.includes("const CACHE_NAME = 'delivery-pro-v310';"));
+conf('sw v308', sw.includes("const CACHE_NAME = 'delivery-pro-v311';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 const linha = (src, trecho) => src.split('\n').find(l => l.includes(trecho)) || '';
@@ -43,6 +43,8 @@ conf('textoLoja restaurante intacto', tela.textoLoja('Vai para a cozinha', { ram
 // Servidor: recusa item à venda sem nome/preço, aceita rascunho pausado
 const srv = new Function([
   pegar(worker, 'function precoValidoProdutoServidor'),
+  // v311: erroCardapioParaSalvar também confere o código de barras
+  worker.slice(worker.indexOf('const normalizarCodigoBarrasServidor'), worker.indexOf('function erroCardapioParaSalvar')),
   pegar(worker, 'function erroCardapioParaSalvar'),
   'return { erroCardapioParaSalvar };'
 ].join('\n'))();

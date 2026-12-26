@@ -331,7 +331,7 @@ export function ocultosAtivosProduto(prod, custoCentavos = 0) {
   if (prod.oferta && Number(prod.oferta.precoCentavos) > 0) out.push('oferta do dia ligada');
   if (Number(prod.precoAtacadoCentavos) > 0) out.push('preço de atacado');
   if (Number(custoCentavos) > 0) out.push('custo anotado');
-  if (prod.codigoBarras) out.push('código de barras');
+  // v311: código de barras aparece também no Básico (com câmera), então não é oculto
   if (prod.codigo) out.push('código curto');
   if (grupos.some(g => g && g.tipo === 'tamanho')) out.push('tamanhos com preço');
   if (grupos.some(g => g && g.tipo === 'cor')) out.push('cores');

@@ -7,7 +7,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const frete = ler('js/frete.js'), gestao = ler('js/gestao-cardapio.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v310', sw.includes("const CACHE_NAME = 'delivery-pro-v310';"));
+conf('sw v310', sw.includes("const CACHE_NAME = 'delivery-pro-v311';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 // Extrai o bloco de helpers v310 inteiro (depende de usaGrade/totalGrade etc.)
@@ -44,8 +44,8 @@ conf('filtro estoque', api.passaFiltroProduto({ controlarEstoque: true, estoque:
 
 // --- Ocultos ativos no Básico ---
 const ocultos = api.ocultosAtivosProduto({ oferta: { precoCentavos: 900 }, precoAtacadoCentavos: 800, codigoBarras: '789', grupos: [{ tipo: 'tamanho', opcoes: [] }, { titulo: 'Sabores', opcoes: [] }] }, 500);
-conf('ocultos lista oferta/atacado/custo/codigo/tamanhos/opcoes',
-  ['oferta do dia ligada', 'preço de atacado', 'custo anotado', 'código de barras', 'tamanhos com preço', '1 grupo de opções'].every(x => ocultos.includes(x)));
+conf('ocultos lista oferta/atacado/custo/tamanhos/opcoes (codigo aparece no basico desde a v311)',
+  ['oferta do dia ligada', 'preço de atacado', 'custo anotado', 'tamanhos com preço', '1 grupo de opções'].every(x => ocultos.includes(x)));
 conf('sem ocultos produto simples', api.ocultosAtivosProduto({ nome: 'Ração', precoCentavos: 1000 }, 0).length === 0);
 
 // --- Exemplos do ramo ---
@@ -84,7 +84,7 @@ conf('duplicar no cartao', gestao.includes('data-acao="prod-duplicar"') && gesta
 conf('copia pausada sem inventar estoque', gestao.includes('c.pausado = true;') && gestao.includes('if (c.controlarEstoque) c.estoque = 0;'));
 conf('filtros rapidos', ['pausados', 'sem-foto', 'estoque'].every(f => gestao.includes(`'${f}'`)) && gestao.includes('gc-filtros'));
 conf('alerta estoque baixo com limite', gestao.includes('gc-alerta-estoque') && gestao.includes('gc-estoque-baixo-${AppState.lojaId}') && gestao.includes('seloEstoqueProduto(p, AppState.lojaDados, limiteEstoqueBaixo)'));
-conf('busca por codigo anunciada', gestao.includes('Buscar por nome ou código') && gestao.includes('${p.codigo || \'\'} ${p.codigoBarras || \'\'}'));
+conf('busca por codigo anunciada', gestao.includes('Buscar ou bipar o código') && gestao.includes('${p.codigo || \'\'} ${p.codigoBarras || \'\'}'));
 conf('ajuste massa so completo com previa', gestao.includes("completo() && b.itens.length") && gestao.includes('popupAjustePrecos') && gestao.includes('previaAjustePrecos(itens, campoTipo.value, valor)'));
 conf('exemplos do ramo na tela', gestao.includes('exemplosDoRamo(AppState.lojaDados)') && gestao.includes('esc(exemplos.nome)') && !gestao.includes('placeholder="Ex: Pizza Grande"'));
 conf('obrigatorio marcado', (gestao.match(/gc-obrigatorio/g) || []).length >= 3);

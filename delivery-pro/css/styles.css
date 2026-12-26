@@ -1199,7 +1199,7 @@ body.pdv-aberto { overflow: hidden; }
 .pdv-busca { display: flex; gap: 8px; }
 .pdv-busca input { flex: 1; min-width: 0; background: #0f172a; color: #fff; border: 2px solid var(--pdv-verde); border-radius: 12px; padding: 14px 16px; font-size: 18px; }
 .pdv-busca input:focus { outline: 3px solid rgba(34,197,94,.35); }
-.pdv-camera { display: none; background: #1f2937; color: #fff; border: 2px solid #334155; border-radius: 12px; padding: 0 14px; font-size: 22px; }
+.pdv-camera { display: block; min-width: 56px; min-height: 52px; background: #1f2937; color: #fff; border: 2px solid #334155; border-radius: 12px; padding: 0 14px; font-size: 22px; }
 .pdv-cats { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
 .pdv-cat { background: #1f2937; color: var(--pdv-texto); border: none; border-radius: 99px; padding: 8px 16px; white-space: nowrap; font-size: 15px; }
 .pdv-cat.ativa { background: var(--pdv-verde); color: #04120a; font-weight: 700; }
@@ -5407,4 +5407,34 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .gc-modo-chave button.on, :root:not([data-theme="light"]) .gc-filtros button.on { background: #F8FAFC; color: #0B1220; border-color: #F8FAFC; }
   :root:not([data-theme="light"]) .gc-ocultos, :root:not([data-theme="light"]) .gc-alerta-estoque { background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.4); color: #fcd34d; }
+}
+
+/* v311: código de barras — câmera no cadastro e no PDV, estado do código */
+.gc-camera-btn { flex-shrink: 0; min-width: 52px; min-height: 52px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-size: 22px; cursor: pointer; }
+.gc-codigo-linha { display: flex; gap: 8px; align-items: stretch; }
+.gc-codigo-linha input { flex: 1; min-width: 0; }
+.gc-codigo-estado { font-size: 13px; line-height: 1.45; margin: 6px 0 0; }
+.gc-codigo-estado.ok { color: #15803d; font-weight: 700; }
+.gc-codigo-estado.erro { color: #b91c1c; font-weight: 600; }
+.gc-codigo-confirmar { min-height: 44px; margin-top: 8px; }
+.gc-busca-dica { margin: 0 0 10px; }
+.gc2-busca input:focus { outline: 3px solid rgba(34,197,94,.45); border-color: #16a34a; }
+.leitor-overlay { z-index: 10100; }
+.leitor-janela { max-width: 460px; width: 100%; margin: 0; max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.leitor-caixa { position: relative; background: #000; border-radius: 12px; overflow: hidden; min-height: 220px; }
+.leitor-caixa video { width: 100%; display: block; }
+.leitor-mira { position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: rgba(239,68,68,.9); box-shadow: 0 0 0 1px rgba(255,255,255,.35); pointer-events: none; }
+.leitor-status { min-height: 20px; }
+.leitor-escolhas { display: flex; flex-direction: column; gap: 8px; }
+.leitor-escolhas:empty { display: none; }
+.leitor-escolha { min-height: 52px; width: 100%; font-size: 15px; text-align: left; }
+.leitor-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.leitor-botoes > * { flex: 1; min-height: 52px; }
+.leitor-botoes .ativo { background: #fde68a; }
+.pdv-codigo-linha { display: flex; gap: 8px; }
+.pdv-codigo-linha input { flex: 1; min-width: 0; }
+.pdv-codigo-linha button { min-width: 52px; font-size: 20px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .gc-codigo-estado.ok { color: #4ade80; }
+  :root:not([data-theme="light"]) .gc-codigo-estado.erro { color: #fca5a5; }
 }

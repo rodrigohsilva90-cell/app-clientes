@@ -18,6 +18,7 @@ import { exigirPro, cadeadoPro, recursoLoja } from './assinatura.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { ligarAvisosEntrega, abrirHistoricoPagamentos } from './entrega-motoboy.js';
 import { somLigado, contextoSom, botaoSom } from './som.js';
+import { abrirLeitorCamera, validarCodigoBarras, mensagemCodigoBarras, produtosComCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
 import { aplicarCorDaTela, limparCorDaTela } from './tema.js';
 import { pixLoja, desenharPixLoja } from './pix-loja.js';
 import { apiMesa, salaoDaLoja } from './config-salao.js';
@@ -183,7 +184,7 @@ export function abrirPdv(opcoes) {
       <section class="pdv-esq">
         <div class="pdv-busca">
           <input id="pdv-busca" type="search" autocomplete="off" enterkeyhint="go" placeholder="Buscar produto ou bipar o código..." aria-label="Buscar produto, código de barras, recibo ou vale-troca" />
-          <button type="button" class="pdv-camera" data-camera title="Ler código com a câmera">📷</button>
+          <button type="button" class="pdv-camera" data-camera title="Ler código com a câmera" aria-label="Ler código de barras com a câmera">📷</button>
         </div>
         <div class="pdv-cats" data-cats></div>
         <div class="pdv-grade" data-grade></div>
@@ -509,26 +510,55 @@ function entrarBusca() {
   const m = texto.match(/^(\d{1,3})\s*[*xX]\s*(.+)$/);
   const qtd = m ? Math.max(1, Math.min(999, Number(m[1]))) : 1;
   const termo = (m ? m[2] : texto).trim();
-  const prod = acharPorCodigo(termo);
-  if (prod) { adicionarProduto(prod, qtd); b.value = ''; destaque = 0; renderGrade(); return; }
+  const achadosCodigo = acharProdutosPorCodigo(termo);
+  if (achadosCodigo.length === 1) { adicionarProduto(achadosCodigo[0], qtd); b.value = ''; destaque = 0; renderGrade(); return; }
+  if (achadosCodigo.length > 1) { escolherProdutoDuplicadoPdv(termo, achadosCodigo, qtd); return; }
   const lista = filtrados();
   if (/^\d{6,}$/.test(termo) || !lista.length) {
     bipe(false);
     if (/^[0-9A-Za-z-]{4,20}$/.test(termo)) ultimoNaoAchado = termo;
-    showToast(`Código "${termo}" não encontrado. Alt+1 = cadastro rápido.`);
+    const vCodigo = validarCodigoBarras(termo);
+    showToast(vCodigo.estado === 'invalido'
+      ? `⚠️ ${mensagemCodigoBarras(vCodigo)} Alt+1 cadastra com este código, se for interno.`
+      : `Código "${termo}" não encontrado. Alt+1 = cadastro rápido com o código preenchido.`, 7000);
     b.select(); return;
   }
   adicionarProduto(lista[Math.min(destaque, lista.length - 1)], qtd);
   b.value = ''; destaque = 0; renderGrade();
 }
 
-function acharPorCodigo(termo) {
-  const t = String(termo).trim();
-  if (!t) return null;
+// Todos os produtos com este código (de barras ou curto). Código repetido
+// antigo devolve mais de um: quem chama mostra a escolha, nunca lança o errado.
+function acharProdutosPorCodigo(termo) {
+  const t = normalizarCodigoBarras(termo);
+  if (!t) return [];
+  const porBarras = produtosComCodigoBarras(produtos, t);
+  if (porBarras.length) return porBarras;
   const semZeros = t.replace(/^0+/, '');
-  return produtos.find(p => p.codigoBarras && String(p.codigoBarras) === t)
-    || produtos.find(p => p.codigo && (String(p.codigo) === t || (semZeros && String(p.codigo).replace(/^0+/, '') === semZeros)))
-    || null;
+  return produtos.filter(p => p.codigo && (normalizarCodigoBarras(p.codigo) === t
+    || (semZeros && normalizarCodigoBarras(p.codigo).replace(/^0+/, '') === semZeros)));
+}
+const acharPorCodigo = (termo) => {
+  const achados = acharProdutosPorCodigo(termo);
+  return achados.length === 1 ? achados[0] : null;
+};
+// ⚠️ Código em mais de um produto: escolha na tela antes de lançar
+function escolherProdutoDuplicadoPdv(codigo, achados, qtd = 1, aoEscolher = null) {
+  const m = abrirModal(`
+    <h3>⚠️ Código em ${achados.length} produtos</h3>
+    <p class="gc-dica">O código <strong>${esc(normalizarCodigoBarras(codigo))}</strong> está cadastrado em mais de um produto. Qual deles é este? Corrija o código de um deles em Produtos e preços para o bipar não confundir.</p>
+    <div class="pdv-formas">
+      ${achados.map(x => `<button type="button" data-duplicado="${esc(x.id)}">${esc(x.nome)}<br /><small>${esc(reais(x.precoCentavos || 0))}</small></button>`).join('')}
+    </div>
+    <button type="button" class="btn-outline-sm pdv-largo" data-cancelar-duplicado>Cancelar</button>`);
+  m.el.querySelectorAll('[data-duplicado]').forEach(b => b.onclick = () => {
+    const prod = achados.find(x => x.id === b.dataset.duplicado);
+    m.fechar(true);
+    if (!prod) return;
+    if (aoEscolher) aoEscolher(prod);
+    else { adicionarProduto(prod, qtd); limparBuscaPdv(); destaque = 0; renderGrade(); }
+  });
+  m.el.querySelector('[data-cancelar-duplicado]').onclick = () => m.fechar();
 }
 
 // Tela escura (padrão) ou clara: escolha guardada neste aparelho
@@ -1939,77 +1969,65 @@ async function estornar(p) {
 }
 
 // ===================== Câmera (celular/tablet) =====================
-let camera = null;
-async function abrirCamera() {
-  const m = abrirModal(`
-    <h3>📷 Ler código de barras</h3>
-    <div class="pdv-camera-caixa" id="pdv-camera-caixa"><video playsinline muted></video></div>
-    <p class="gc-dica" data-status>Aponte para o código. A câmera fica ligada: pode ler vários seguidos.</p>
-    <div class="pdv-camera-botoes">
-      <button type="button" class="btn-outline-sm hidden" data-lanterna>🔦 Lanterna</button>
-      <button type="button" class="btn-outline-sm" data-mais1 disabled>+1</button>
-      <button type="button" class="btn-primary" data-pronto>Pronto</button>
-    </div>`, () => pararCamera());
-  m.el.querySelector('[data-pronto]').onclick = () => m.fechar();
-  const status = m.el.querySelector('[data-status]');
-  const mais1 = m.el.querySelector('[data-mais1]');
-  let ultimo = '', ultimoEm = 0, ultimoProd = null;
-  const lido = (codigo) => {
-    const c = String(codigo || '').trim();
-    if (!c || (c === ultimo && Date.now() - ultimoEm < 1800)) return;
-    ultimo = c; ultimoEm = Date.now();
-    const prod = acharPorCodigo(c);
-    if (prod) { adicionarProduto(prod, 1); ultimoProd = prod; mais1.disabled = false; mais1.textContent = `+1 ${prod.nome.slice(0, 18)}`; status.textContent = `✔ ${prod.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; }
-    else { bipe(false); ultimoNaoAchado = c; status.textContent = `Código ${c} não cadastrado. Feche e use Alt+1 (cadastro rápido).`; }
-  };
-  // "+1": mesmo produto de novo sem precisar mirar outra vez (ex.: 6 latas iguais)
-  mais1.onclick = () => { if (ultimoProd) { adicionarProduto(ultimoProd, 1); status.textContent = `✔ +1 ${ultimoProd.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`; } };
-  // Lanterna: só aparece se a câmera do aparelho tiver
-  const lanterna = m.el.querySelector('[data-lanterna]');
-  let luz = false;
-  const ligarLanterna = (aplicar, temLuz) => {
-    if (!temLuz) return;
-    lanterna.classList.remove('hidden');
-    lanterna.onclick = async () => { try { luz = !luz; await aplicar(luz); lanterna.classList.toggle('ativo', luz); } catch (_) { showToast('Não foi possível ligar a lanterna.'); } };
-  };
-  try {
-    if ('BarcodeDetector' in window) {
-      const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      const video = m.el.querySelector('video');
-      video.srcObject = stream;
-      await video.play();
-      const trilha = stream.getVideoTracks()[0];
-      try { const cap = trilha.getCapabilities ? trilha.getCapabilities() : {}; ligarLanterna((on) => trilha.applyConstraints({ advanced: [{ torch: on }] }), Boolean(cap.torch)); } catch (_) {}
-      camera = { parar: () => stream.getTracks().forEach(t => t.stop()), timer: setInterval(async () => {
-        try { const r = await detector.detect(video); if (r[0]) lido(r[0].rawValue); } catch (_) {}
-      }, 300) };
-    } else {
-      await carregarScript('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js');
-      m.el.querySelector('video').remove();
-      const leitor = new window.Html5Qrcode('pdv-camera-caixa');
-      await leitor.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 140 } }, lido, () => {});
-      try { const cap = leitor.getRunningTrackCapabilities ? leitor.getRunningTrackCapabilities() : {}; ligarLanterna((on) => leitor.applyVideoConstraints({ advanced: [{ torch: on }] }), Boolean(cap.torch)); } catch (_) {}
-      camera = { parar: () => leitor.stop().catch(() => {}) };
-    }
-  } catch (err) {
-    console.error(err);
-    status.textContent = 'Não foi possível abrir a câmera. Libere o acesso à câmera nas permissões do navegador.';
-  }
+// v311: leitor compartilhado (js/codigo-barras.js) — BarcodeDetector nativo
+// ou reserva html5-qrcode, com som/vibração, lanterna e erro explicado.
+// A câmera fica ligada para ler vários seguidos, igual à leitora física.
+let leitorCameraPdv = null;
+function abrirCamera() {
+  if (leitorCameraPdv) return;
+  let ultimoProd = null;
+  leitorCameraPdv = abrirLeitorCamera({
+    titulo: '📷 Ler código de barras',
+    instrucao: 'Aponte para o código. A câmera fica ligada: pode ler vários seguidos.',
+    continuo: true,
+    aoLer: async (codigo, controles) => {
+      const c = normalizarCodigoBarras(codigo);
+      if (String(codigo).trim().length > 20) {
+        controles.status('Isso que a câmera leu é um QR ou texto longo, não um código de barras de produto. Aponte para o código da embalagem.');
+        controles.acaoExtra(null);
+        return false;
+      }
+      const achados = acharProdutosPorCodigo(c);
+      if (achados.length > 1) {
+        controles.acaoExtra(null);
+        const id = await controles.escolher(
+          `⚠️ O código ${c} está em ${achados.length} produtos. Qual deles é este? Corrija o código de um deles em Produtos e preços.`,
+          achados.map(x => ({ id: x.id, texto: `${x.nome} · ${reais(x.precoCentavos || 0)}` })));
+        const escolhido = achados.find(x => x.id === id);
+        if (!escolhido) return false;
+        ultimoProd = escolhido;
+        adicionarProduto(escolhido, 1);
+        controles.status(`✔ ${escolhido.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`);
+        controles.acaoExtra(`+1 ${escolhido.nome.slice(0, 18)}`, () => { adicionarProduto(escolhido, 1); controles.status(`✔ +1 ${escolhido.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`); });
+        return true;
+      }
+      if (achados.length === 1) {
+        const prod = achados[0];
+        ultimoProd = prod;
+        ultimoNaoAchado = '';
+        adicionarProduto(prod, 1);
+        controles.status(`✔ ${prod.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`);
+        // "+1": mesmo produto de novo sem mirar outra vez (ex.: 6 latas iguais)
+        controles.acaoExtra(`+1 ${prod.nome.slice(0, 18)}`, () => { adicionarProduto(prod, 1); controles.status(`✔ +1 ${prod.nome} · ${venda.itens.reduce((a, i) => a + i.quantidade, 0)} item(ns) na venda`); });
+        return true;
+      }
+      ultimoProd = null;
+      ultimoNaoAchado = c;
+      const vCodigo = validarCodigoBarras(c);
+      controles.status(vCodigo.estado === 'invalido'
+        ? `⚠️ ${mensagemCodigoBarras(vCodigo)}`
+        : `Código ${c} não cadastrado.`);
+      controles.acaoExtra('➕ Cadastrar com este código', () => { pararCamera(); abrirCadastroRapido(c); });
+      return false;
+    },
+    aoFechar: () => { leitorCameraPdv = null; focarBusca(); }
+  });
 }
 function pararCamera() {
-  if (!camera) return;
-  if (camera.timer) clearInterval(camera.timer);
-  try { camera.parar(); } catch (_) {}
-  camera = null;
-}
-function carregarScript(src) {
-  return new Promise((ok, erro) => {
-    if (document.querySelector(`script[src="${src}"]`)) return ok();
-    const s = document.createElement('script');
-    s.src = src; s.onload = ok; s.onerror = () => erro(new Error('script'));
-    document.head.appendChild(s);
-  });
+  if (!leitorCameraPdv) return;
+  const leitor = leitorCameraPdv;
+  leitorCameraPdv = null;
+  leitor.fechar();
 }
 
 // ===================== Utilidades =====================
@@ -2651,7 +2669,10 @@ function abrirCadastroRapido(codigo = '') {
       <p class="gc-dica">O produto entra na hora para vender e fica marcado <strong>“revisar cadastro”</strong> para o dono completar depois (foto, categoria, custo).</p>
       <label>Nome do produto<input name="nome" maxlength="80" autocomplete="off" /></label>
       <label>Preço de venda (R$)<input name="preco" inputmode="decimal" autocomplete="off" placeholder="0,00" /></label>
-      <label>Código de barras<input name="codigo" inputmode="numeric" maxlength="20" autocomplete="off" value="${esc(codigo)}" /></label>
+      <label>Código de barras
+        <span class="pdv-codigo-linha"><input name="codigo" inputmode="numeric" maxlength="20" autocomplete="off" value="${esc(codigo)}" />
+        <button type="button" class="btn-outline-sm" data-camera-cadastro title="Ler o código com a câmera" aria-label="Ler código de barras com a câmera">📷</button></span>
+      </label>
       <label>Estoque agora (vazio = sem controle)<input name="estoque" inputmode="numeric" autocomplete="off" /></label>
       ${ehDono() ? '' : '<label>PIN do supervisor<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="pin-campo" /></label>'}
       <label class="gc-check"><input type="checkbox" name="adicionar" checked /> Colocar 1 na venda atual</label>
@@ -2659,6 +2680,21 @@ function abrirCadastroRapido(codigo = '') {
       <button class="btn-primary" type="submit">Cadastrar</button>
     </form>`);
   const f = m.el.querySelector('form');
+  let codigoInternoConfirmado = false;
+  f.codigo.addEventListener('input', () => { codigoInternoConfirmado = false; });
+  m.el.querySelector('[data-camera-cadastro]').onclick = () => {
+    abrirLeitorCamera({
+      titulo: '📷 Ler código de barras',
+      instrucao: 'Aponte para o código da embalagem do produto novo.',
+      aoLer: (lido) => {
+        if (String(lido).trim().length > 20) { showToast('Isso é um QR ou texto longo, não um código de barras de produto.'); return false; }
+        f.codigo.value = normalizarCodigoBarras(lido);
+        codigoInternoConfirmado = false;
+        return true;
+      },
+      aoFechar: () => f.nome.focus()
+    });
+  };
   f.nome.focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -2668,10 +2704,27 @@ function abrirCadastroRapido(codigo = '') {
     if (f.nome.value.trim().length < 2) { erro.textContent = 'Digite o nome.'; return; }
     if (!preco) { erro.textContent = 'Digite o preço. Ex.: 12,90'; return; }
     if (est && !/^\d{1,6}$/.test(est)) { erro.textContent = 'Estoque: só números inteiros.'; return; }
+    // v311: duplicado nomeado e dígito verificador conferidos antes de gravar
+    const codigoNovo = normalizarCodigoBarras(f.codigo.value);
+    if (codigoNovo) {
+      const duplicados = produtosComCodigoBarras(produtos, codigoNovo);
+      if (duplicados.length) {
+        erro.textContent = `⚠️ O código ${codigoNovo} já está no produto "${duplicados[0].nome}". Feche e bipe esse produto, ou corrija o código.`;
+        f.codigo.focus(); f.codigo.select();
+        return;
+      }
+      const vCodigo = validarCodigoBarras(codigoNovo);
+      if (vCodigo.estado !== 'valido' && !codigoInternoConfirmado) {
+        erro.textContent = `⚠️ ${mensagemCodigoBarras(vCodigo)} Toque em Cadastrar de novo para usar como código interno, ou corrija o código.`;
+        codigoInternoConfirmado = true;
+        f.codigo.focus(); f.codigo.select();
+        return;
+      }
+    }
     const btn = f.querySelector('button[type="submit"]');
     btn.disabled = true;
     try {
-      const d = await apiPdv({ acao: 'cadastroRapido', nome: f.nome.value.trim(), precoCentavos: preco, codigoBarras: f.codigo.value.trim(), estoque: est === '' ? null : Number(est), pin: f.pin ? f.pin.value.trim() : '' });
+      const d = await apiPdv({ acao: 'cadastroRapido', nome: f.nome.value.trim(), precoCentavos: preco, codigoBarras: normalizarCodigoBarras(f.codigo.value), codigoInternoConfirmado, estoque: est === '' ? null : Number(est), pin: f.pin ? f.pin.value.trim() : '' });
       m.fechar(true);
       if (!produtos.some(p => p.id === d.produto.id)) produtos.push(d.produto);
       ultimoNaoAchado = '';
@@ -2716,7 +2769,17 @@ function abrirEntradaEstoque() {
     achados.innerHTML = lista.map(p => `<button type="button" class="pdv-opcao" data-ep="${esc(p.id)}">${esc(p.nome)}</button>`).join('');
     achados.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => escolher(produtos.find(p => p.id === b.dataset.ep)));
   };
-  f.busca.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const p = acharPorCodigo(f.busca.value) || produtos.find(x => x.id === (achados.querySelector('[data-ep]') || {}).dataset?.ep); if (p) escolher(p); else showToast('Produto não encontrado. Use Alt+1 para cadastrar.'); } };
+  f.busca.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault();
+    const porCodigo = acharProdutosPorCodigo(f.busca.value);
+    if (porCodigo.length > 1) {
+      achados.innerHTML = porCodigo.map(p => `<button type="button" class="pdv-opcao" data-ep="${esc(p.id)}">${esc(p.nome)}</button>`).join('');
+      achados.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => escolher(produtos.find(p => p.id === b.dataset.ep)));
+      showToast(`⚠️ Este código está em ${porCodigo.length} produtos. Toque no produto certo.`, 6000);
+      return;
+    }
+    const p = porCodigo[0] || produtos.find(x => x.id === (achados.querySelector('[data-ep]') || {}).dataset?.ep);
+    if (p) escolher(p); else showToast('Produto não encontrado. Use Alt+1 para cadastrar.');
+  } };
   f.busca.focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -2831,7 +2894,7 @@ function ligarInatividade() {
   ultimoUso = Date.now();
   const mexeu = () => { if (!travado) ultimoUso = Date.now(); };
   ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, mexeu, true));
-  const timer = setInterval(() => { if (raiz && !travado && Date.now() - ultimoUso > INATIVIDADE_MS && !camera) travar(); }, 10000);
+  const timer = setInterval(() => { if (raiz && !travado && Date.now() - ultimoUso > INATIVIDADE_MS && !leitorCameraPdv) travar(); }, 10000);
   desligar.push(() => { clearInterval(timer); ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.removeEventListener(ev, mexeu, true)); });
 }
 const chavePinLocal = () => `pdv_pinop_${AppState.lojaId}_${auth.currentUser ? auth.currentUser.uid : ''}`;
