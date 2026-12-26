@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v311 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v311`).
+- **v312 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v312`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -152,6 +152,14 @@
     verificador conferido com aviso e confirmação de código
     interno, duplicado nomeando o outro produto na tela e no
     servidor, bipar na busca abre o produto.
+  - v312: padrão de foto — produto 1200×1200, logo 800×800,
+    capa 1600×900, WebP qualidade alta (JPEG reserva), foto
+    pequena nunca ampliada e avisa; enquadrar arrastando com
+    zoom/pinça/girar e grade dos terços (produto, extras,
+    logo, capa), cancelar sem mexer; prévia igual ao cartão
+    e ao detalhe do cliente; foto por link tratada igual e
+    link quebrado avisado com reserva; reenquadrar foto já
+    salva sem reenviar; nenhuma tela estica ou espreme.
 
 ## Fluxo de trabalho obrigatório
 
@@ -238,4 +246,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v311 no ar.*
+*Última atualização: 25/12/2026, com a v312 no ar.*

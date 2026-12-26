@@ -2542,3 +2542,33 @@ v311 — 25/12/2026 (codigo de barras: camera, validacao, duplicado; previa apro
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 334c91d28fa9468cb6386359c09bd649c55f3e993e3b2aab9b3312e043c5b9ef;
   no ar = repositorio, site 200 v311.
+
+v312 — 25/12/2026 (padrao de foto: enquadrar, qualidade, previa; previa aprovada)
+  Rodrigo pediu: foto enviada nao pode ficar esticada nem
+  espremida, melhor qualidade possivel. Aprovou as 22:03.
+  Padrao no envio: produto 1200x1200, logo 800x800, capa
+  1600x900, WebP qualidade alta (0,92; JPEG reserva com
+  fundo branco). So diminui: foto pequena nunca e ampliada
+  (ampliar borra) e a tela avisa quando e pequena demais.
+  Orientacao visivel de tamanho/formato; EXIF respeitado.
+  Enquadrar antes de salvar (js/fotos.js reescrito):
+  arrastar, pincar/deslizar/rodinha para zoom ate 4x,
+  girar 90, centrar, grade dos tercos. Vale produto,
+  fotos extras, logo e capa. Cancelar volta sem mexer.
+  Previa igual ao cliente: cartao da vitrine (nome/preco)
+  e foto grande do detalhe; logo/capa com previa do topo.
+  Foto por link: "Usar o link e enquadrar" baixa, enquadra
+  e guarda copia tratada; link quebrado/bloqueado explica
+  e mantem a foto atual; foto quebrada ja salva avisa e
+  mostra reserva colorida, nunca vazio em silencio.
+  Reenquadrar foto ja salva sem reenviar, com aviso de que
+  a original inteira nao fica guardada. Fotos antigas como
+  estao. Nunca estica/espreme: corte na proporcao exata,
+  detalhe quadrado, PDV object-fit cover, sem fill.
+  sw.js delivery-pro-v312.
+  Teste novo foto-v312 60 ok; suite 40 arquivos 0 falhas.
+  GitHub 8e34ffed8d8c129c430ce16d55d00e869342f2cd +
+  9cf7e30999a576c4402486cae0a2309dfdf9b0b5 (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 615af87abf049a39458b463843e9e00ca2e1da493040ff99fba861bae7162e48;
+  no ar = repositorio, site 200 v312.
