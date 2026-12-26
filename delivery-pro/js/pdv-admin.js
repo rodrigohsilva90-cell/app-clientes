@@ -15,9 +15,21 @@ const NOME_ACAO = {
   CONSUMO_INTERNO: 'Consumo interno', TRANSFERENCIA_MOTOBOY: 'Dinheiro de motoboy p/ próximo turno', BLOQUEIO_INATIVIDADE: 'Tela bloqueada',
   TROCA_OPERADOR: 'Troca de operador', DIVERGENCIA_ESTOQUE: '⚠️ Divergência de estoque', AJUSTE_PAGAMENTO: 'Mudou forma de pagamento', PIN: 'PIN do supervisor',
   TRANSFERENCIA_TERMINAL: 'Dinheiro entre caixas', QUITACAO_MOTOBOY: 'Pagou motoboy', DIVERGENCIA_REPASSE: '⚠️ Motoboy reclamou de corrida', AJUSTE_REPASSE: 'Corrigiu corrida do motoboy', TRANSFERENCIA_PENDENCIAS: 'Passou pendências para outro caixa', TROCO_MOTOBOY: '💵 Troco enviado ao motoboy', REABERTURA_TURNO: '↺ Reabriu um fechamento (v2)', PAGAMENTO_EQUIPE: '💰 Pagou a equipe',
-  PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente', FECHAMENTO_DIA: '🌙 Fechou o dia', SAIDA_CAIXA_LIBERADA: '🔓 Gerente liberou a saída do caixa', CREDENCIAL_EQUIPE: '🔐 Dono trocou senha ou zerou PIN da equipe'
+  PRECO_ABAIXO: '📉 Vendeu abaixo do cardápio', DEVOLUCAO_PIX: '↩ Devolveu Pix ao cliente', FECHAMENTO_DIA: '🌙 Fechou o dia', SAIDA_CAIXA_LIBERADA: '🔓 Gerente liberou a saída do caixa', CREDENCIAL_EQUIPE: '🔐 Dono trocou senha ou zerou PIN da equipe',
+  DEVOLUCAO_CLIENTE: '↩ Devolveu ao cliente', DEVOLUCAO_CARTAO: '↩ Devolveu no cartão', VENDA_DIVERGENTE: '⚠️ Venda com valor divergente',
+  VALE_SEM_BAIXA: '⚠️ Vale-troca que não baixou', CONTAGEM_REFEITA: '⚠️ Contagem refeita', MOTOBOY_REABRIU_TURNO: 'Entregador reabriu o turno',
+  ENTREGA_MOTOBOY_NAO_CONFERE: '⚠️ Entrega que não confere', HISTORICO_PAGAMENTOS: 'Abriu o histórico de pagamentos',
+  BAIXA_FROTA: 'Baixa de entrega da frota', PRESENCA_MOTOBOY: 'Presença do entregador', QR_MESAS_TROCADOS: 'Trocou os QR das mesas',
+  ESTORNO_MESA: 'Estornou item da mesa', TRANSFERIR_MESA: 'Transferiu mesa'
 };
-const ALERTA = new Set(['ABERTURA_DIVERGENTE', 'DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO', 'PRECO_ABAIXO']);
+// v324: código que ainda não tem nome vira texto legível, nunca código cru na tela
+const humanizar = (v) => String(v ?? '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
+const nomeAcao = (acao) => NOME_ACAO[acao] || humanizar(String(acao || '').toLowerCase());
+const NOME_PAPEL = { dono: 'Dono', gerente: 'Gerente', balcao: 'Atendimento', caixa: 'Caixa', motoboy: 'Entregador', entregador: 'Entregador', garcom: 'Atendimento de mesas', cozinha: 'Preparo/separação', separador: 'Preparo/separação', suporte: 'Suporte' };
+const nomePapel = (papel) => NOME_PAPEL[papel] || humanizar(papel);
+const VALOR_LEGIVEL = { proximo_turno: 'próximo turno', lancamento_em_aberto: 'lançamento em aberto', 'lancamento em aberto': 'lançamento em aberto', repasse_motoboy: 'acerto do entregador', dinheiro: 'dinheiro', pix: 'Pix', cartao: 'cartão', debito: 'débito', credito: 'crédito', vale: 'vale-troca', consumo: 'consumo interno' };
+const valorLegivel = (v) => VALOR_LEGIVEL[String(v)] || (typeof v === 'string' && /^[a-z_]+$/.test(v) ? humanizar(v).toLowerCase() : v);
+const ALERTA = new Set(['ABERTURA_DIVERGENTE', 'DIVERGENCIA_ESTOQUE', 'SAIDA_TELA_CHEIA', 'CANCELAMENTO_ITEM', 'ESTORNO', 'DEVOLUCAO_TROCA', 'CONSUMO_INTERNO', 'DESCONTO', 'AJUSTE_PAGAMENTO', 'DIVERGENCIA_REPASSE', 'TRANSFERENCIA_TERMINAL', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'REABERTURA_TURNO', 'PRECO_ABAIXO', 'CONTAGEM_REFEITA', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'ESTORNO_MESA']);
 
 async function apiPdv(corpo) {
   const u = auth.currentUser;
@@ -160,11 +172,18 @@ function cartaoTurno(t, lista, { fechavel = false, fechando = false } = {}) {
 }
 
 const ehAlerta = (l) => ALERTA.has(l.acao) || (l.acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false) || (l.acao === 'FECHAMENTO_TURNO' && l.detalhes && l.detalhes.fechouPorOutro);
-function linhaLog(l) {
+const ehPinErrado = (l) => (l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false;
+// Selo consistente: dono é dono em todo registro (papel ou autorização), PIN só quando foi PIN
+const seloQuem = (l) => (l.papel === 'dono' || l.autorizadoPorSupervisor === 'Dono' ? ' · ✔ Dono'
+  : l.autorizadoPorSupervisor ? ` · ✔ ${esc(l.autorizadoPorSupervisor)}` : '');
+const quemLog = (l) => String(l.operadorNome || '').split(/\s+/)[0] || nomePapel(l.papel) || '—';
+function linhaLog(l, idx = null) {
   const quando = l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '?');
-  return `<div class="pa-log${ehAlerta({ ...l, acao }) ? ' alerta' : ''}">
-    <span><strong>${esc(NOME_ACAO[acao] || acao)}</strong> <small>${esc(quando)} · ${esc(l.terminalId || '-')} · ${esc(String(l.operadorNome || l.papel || '').split(/\s+/)[0])}${l.autorizadoPorSupervisor ? ` · ✔ ${esc(l.autorizadoPorSupervisor)}` : ''}</small></span>
+  const pinErrado = ehPinErrado(l);
+  const tocavel = idx !== null;
+  return `<div class="pa-log${ehAlerta({ ...l, acao }) ? ' alerta' : ''}${pinErrado ? ' pa-pin-errado' : ''}${tocavel ? ' pa-log-tocavel' : ''}"${tocavel ? ` role="button" tabindex="0" data-log="${idx}" title="Toque para ver o detalhe"` : ''}>
+    <span><strong>${pinErrado ? '🚨 ' : ''}${esc(nomeAcao(acao))}</strong> <small>${esc(quando)} · ${esc(l.terminalId || 'sem caixa')} · ${esc(quemLog(l))}${seloQuem(l)}${tocavel ? ' · toque p/ detalhe ›' : ''}</small></span>
     <small>${esc(resumoDetalhes(acao, l.detalhes || {}))}</small>
   </div>`;
 }
@@ -182,12 +201,20 @@ function resumoDetalhes(acao, d) {
   if (d.nome) partes.push(`${d.quantidade ? `${d.quantidade}x ` : ''}${d.nome}`);
   if (Array.isArray(d.itens)) partes.push(d.itens.join(', '));
   if (Array.isArray(d.faltas)) partes.push(d.faltas.map(f => `${f.nome || f.produtoId}: faltou ${f.faltou}`).join(', '));
-  if (d.motivo) partes.push(d.motivo);
+  if (d.motivo) partes.push(valorLegivel(d.motivo));
   if (acao === 'FECHAMENTO_TURNO' && d.fechouPorOutro) partes.push(`fechou no lugar de ${d.operadorDoCaixa || 'outro operador'}${d.paradoMin != null ? ` (sem movimento havia ${d.paradoMin >= 60 ? `${Math.floor(d.paradoMin / 60)}h${String(d.paradoMin % 60).padStart(2, '0')}` : `${d.paradoMin} min`})` : ''}`);
-  if (acao === 'FECHAMENTO_TURNO' && d.diferenca != null) partes.push(`diferença ${reais(d.diferenca)}`);
+  if (acao === 'FECHAMENTO_TURNO') {
+    if (d.snapshotId) partes.push(`selo #${d.snapshotId}`);
+    if (d.retirada != null) partes.push(`malote ${reais(d.retirada)}`);
+    if (d.informado != null) partes.push(`contou ${reais(d.informado)}`);
+    if (d.esperado != null) partes.push(`esperado ${reais(d.esperado)}`);
+    if (d.diferenca != null) partes.push(d.diferenca === 0 ? 'bateu ✅' : `diferença ${reais(d.diferenca)}`);
+    if (d.semContagem) partes.push('selado sem contagem');
+    if (d.justificativa) partes.push(d.justificativa);
+  }
   if (acao === 'ABERTURA_DIVERGENTE' && d.esperado != null) partes.push(`esperado ${reais(d.esperado)}, abriu com ${reais(d.informado)}${d.obs ? ` · “${d.obs}”` : ''}`);
-  if (acao === 'PIN') partes.push(d.autorizado ? 'certo' : 'ERRADO');
-  if (d.de && d.para && acao !== 'AJUSTE_REPASSE') partes.push(`${d.de} → ${d.para}`);
+  if (acao === 'PIN') partes.push(d.autorizado ? 'certo ✅' : '🚨 PIN ERRADO');
+  if (d.de && d.para && acao !== 'AJUSTE_REPASSE') partes.push(`${valorLegivel(d.de)} → ${valorLegivel(d.para)}`);
   if (d.vale) partes.push(`vale ${d.vale}`);
   if (acao === 'QUITACAO_MOTOBOY') partes.push(`${d.entregas || 0} entrega(s) · ${d.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}${d.periodo === 'dia' ? ' · só o dia' : ''}`);
   if (acao === 'TRANSFERENCIA_PENDENCIAS') partes.push(`${d.pedidos || 0} pedido(s)${d.valorCentavos ? ` · ${reais(d.valorCentavos)} com motoboys` : ''}`);
@@ -411,40 +438,182 @@ export function fechamentoGeral(box) {
   carregar();
 }
 
-// ===================== Auditoria (filtro por período e ação) =====================
+// ===================== Auditoria (v324: filtro na hora, quem/caixa/busca, detalhe, exportar com retorno) =====================
 export function auditoria(box) {
   const hoje = new Date();
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const semana = new Date(hoje.getTime() - 6 * 86400000);
+  const br = (v) => v ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '';
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   box.innerHTML = `
-    <div class="gc-linha">
-      <div><label>De</label><input type="date" data-de value="${iso(semana)}" /></div>
-      <div><label>Até</label><input type="date" data-ate value="${iso(hoje)}" /></div>
-      <div><label>O quê</label><select data-filtro><option value="">Tudo</option>${Object.entries(NOME_ACAO).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></div>
+    <div class="au-topo">
+      <div class="rl-periodos au-atalhos" role="group" aria-label="Período rápido">
+        <button type="button" class="rl-chip" data-atalho="hoje">Hoje</button>
+        <button type="button" class="rl-chip ativo" data-atalho="7dias">7 dias</button>
+        <button type="button" class="rl-chip" data-atalho="mes">Mês</button>
+      </div>
+      <div class="au-filtros">
+        <label>De<input type="date" data-de value="${iso(new Date(hoje.getTime() - 6 * 86400000))}" /></label>
+        <label>Até<input type="date" data-ate value="${iso(hoje)}" /></label>
+        <label>O quê<select data-filtro><option value="">Tudo</option>${Object.entries(NOME_ACAO).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></label>
+        <label>Quem<select data-quem><option value="">Todo mundo</option></select></label>
+        <label>Caixa<select data-caixa><option value="">Todos os caixas</option></select></label>
+        <label class="au-busca">Buscar<input type="search" data-busca placeholder="nome, pedido, valor, motivo..." /></label>
+      </div>
+      <div class="au-acoes">
+        <button type="button" class="btn-outline-sm" data-csv disabled>📥 Baixar planilha (CSV)</button>
+        <button type="button" class="btn-outline-sm" data-imprimir disabled>🖨️ Imprimir / PDF</button>
+        <button type="button" class="btn-outline-sm" data-limpar>Limpar filtros</button>
+      </div>
+      <p class="gc-dica au-aviso" data-aviso aria-live="polite">Carregando...</p>
     </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;">
-      <button type="button" class="btn-primary" data-buscar>🔎 Buscar</button>
-      <button type="button" class="btn-outline-sm" data-csv disabled>📥 Baixar planilha (CSV)</button>
-    </div>
-    <p class="gc-dica">Os registros não podem ser apagados nem mudados pelo app. Rotina fica 90 dias; ocorrências importantes (desconto, estorno, devolução, saída da tela cheia...) ficam 12 meses.</p>
+    <div data-resumo></div>
+    <p class="gc-dica">Os registros não podem ser apagados nem mudados pelo app. Rotina fica 90 dias; ocorrências importantes (desconto, estorno, devolução, saída da tela cheia...) ficam 12 meses. Toque num registro para ver o detalhe.</p>
     <div data-lista></div>`;
-  let ultimos = [];
-  const buscar = async () => {
-    const de = new Date(box.querySelector('[data-de]').value + 'T00:00:00');
-    const ate = new Date(box.querySelector('[data-ate]').value + 'T23:59:59');
-    if (isNaN(de) || isNaN(ate) || de > ate) return showToast('Período inválido.');
-    const lista = box.querySelector('[data-lista]');
-    lista.innerHTML = '<p class="gc-dica">Carregando...</p>';
+  const el = (sel) => box.querySelector(sel);
+  let brutos = [], filtrados = [], carregando = false, timer = null;
+  const filtrosAtuais = () => ({ de: el('[data-de]').value, ate: el('[data-ate]').value, acao: el('[data-filtro]').value, quem: el('[data-quem]').value, caixa: el('[data-caixa]').value, busca: el('[data-busca]').value.trim() });
+  const textoLog = (l) => semAcento([nomeAcao(l.acao || ''), quemLog(l), l.operadorNome, nomePapel(l.papel), l.terminalId, resumoDetalhes(l.acao || '', l.detalhes || {})].join(' '));
+  function aplicarFiltrosLocais() {
+    const f = filtrosAtuais();
+    filtrados = brutos.filter(l => (!f.quem || quemLog(l) === f.quem)
+      && (!f.caixa || (l.terminalId || 'sem caixa') === f.caixa)
+      && (!f.busca || textoLog(l).includes(semAcento(f.busca))));
+    render();
+  }
+  function popularQuemCaixa() {
+    const f = filtrosAtuais();
+    const quem = [...new Set(brutos.map(quemLog))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const caixas = [...new Set(brutos.map(l => l.terminalId || 'sem caixa'))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+    el('[data-quem]').innerHTML = '<option value="">Todo mundo</option>' + quem.map(q => `<option${q === f.quem ? ' selected' : ''}>${esc(q)}</option>`).join('');
+    el('[data-caixa]').innerHTML = '<option value="">Todos os caixas</option>' + caixas.map(c => `<option${c === f.caixa ? ' selected' : ''}>${esc(c)}</option>`).join('');
+    // ação que apareceu nos registros mas não estava no filtro entra na lista
+    const sel = el('[data-filtro]');
+    [...new Set(brutos.map(l => l.acao).filter(Boolean))].forEach(a => {
+      if (!sel.querySelector(`option[value="${CSS.escape(a)}"]`)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(a)}">${esc(nomeAcao(a))}</option>`);
+    });
+  }
+  function render() {
+    const f = filtrosAtuais();
+    const partes = [`${br(f.de)} a ${br(f.ate)}`, f.acao ? nomeAcao(f.acao) : 'tudo', f.quem || 'todo mundo', f.caixa || 'todos os caixas', f.busca ? `busca “${f.busca}”` : null].filter(Boolean);
+    el('[data-aviso]').textContent = carregando ? 'Atualizando...'
+      : `Mostrando ${filtrados.length} de ${brutos.length} registro(s) · ${partes.join(' · ')}${brutos.length >= 1000 ? ' · máximo de 1000: diminua o período' : ''}`;
+    const semNada = !filtrados.length;
+    el('[data-csv]').disabled = semNada; el('[data-imprimir]').disabled = semNada;
+    el('[data-csv]').title = semNada ? 'Nada para baixar: nenhum registro com esses filtros.' : 'Baixa só os registros filtrados que estão na tela.';
+    el('[data-imprimir]').title = semNada ? 'Nada para imprimir: nenhum registro com esses filtros.' : 'Imprime só os registros filtrados que estão na tela.';
+    // Resumo por tipo e por pessoa (tocável: filtra)
+    const conta = (fn) => { const m = new Map(); filtrados.forEach(l => { const k = fn(l); m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+    const porTipo = conta(l => l.acao || 'PIN').slice(0, 8), porPessoa = conta(quemLog).slice(0, 8);
+    el('[data-resumo]').innerHTML = filtrados.length ? `<div class="au-resumo">
+      <div><strong>Por tipo</strong> ${porTipo.map(([a, q]) => `<button type="button" class="rl-chip" data-resumo-acao="${esc(a)}">${esc(nomeAcao(a))} · ${q}</button>`).join(' ')}</div>
+      <div><strong>Por pessoa</strong> ${porPessoa.map(([q2, q]) => `<button type="button" class="rl-chip" data-resumo-quem="${esc(q2)}">${esc(q2)} · ${q}</button>`).join(' ')}</div>
+    </div>` : '';
+    el('[data-resumo]').querySelectorAll('[data-resumo-acao]').forEach(b => b.onclick = () => { el('[data-filtro]').value = b.dataset.resumoAcao; buscar(); });
+    el('[data-resumo]').querySelectorAll('[data-resumo-quem]').forEach(b => b.onclick = () => { el('[data-quem]').value = b.dataset.resumoQuem; aplicarFiltrosLocais(); });
+    // Agrupado por dia, do mais novo para o mais antigo
+    let html = '', diaAtual = '';
+    filtrados.forEach((l, i) => {
+      const d = l.criadoEm ? new Date(l.criadoEm) : null;
+      const dia = d ? d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Sem data';
+      if (dia !== diaAtual) { diaAtual = dia; html += `<h4 class="gc-subtitulo au-dia">${esc(dia)}</h4>`; }
+      html += linhaLog(l, i);
+    });
+    el('[data-lista]').innerHTML = html || '<p class="gc-dica">Nenhum registro com esses filtros. Toque em Limpar filtros para ver tudo do período.</p>';
+    el('[data-lista]').querySelectorAll('[data-log]').forEach(div => {
+      const abrir = () => detalheLog(box, filtrados[Number(div.dataset.log)]);
+      div.onclick = abrir;
+      div.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } };
+    });
+  }
+  async function buscar() {
+    const f = filtrosAtuais();
+    const de = new Date(f.de + 'T00:00:00'), ate = new Date(f.ate + 'T23:59:59');
+    if (isNaN(de) || isNaN(ate) || de > ate) { el('[data-aviso]').textContent = 'Período inválido: a data inicial está depois da final. Ajuste as datas que a lista atualiza sozinha.'; return; }
+    carregando = true; render();
     try {
-      const d = await apiPdv({ acao: 'logs', deMs: de.getTime(), ateMs: ate.getTime() + 999, filtroAcao: box.querySelector('[data-filtro]').value || undefined });
-      ultimos = d.logs || [];
-      lista.innerHTML = ultimos.length ? `<p class="gc-dica">${ultimos.length} registro(s)${ultimos.length >= 1000 ? ' (máximo de 1000: diminua o período)' : ''}.</p>${ultimos.map(linhaLog).join('')}` : '<p class="gc-dica">Nenhum registro neste período.</p>';
-      box.querySelector('[data-csv]').disabled = !ultimos.length;
-    } catch (err) { lista.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+      const d = await apiPdv({ acao: 'logs', deMs: de.getTime(), ateMs: ate.getTime() + 999, filtroAcao: f.acao || undefined });
+      brutos = (d.logs || []).slice().sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+      popularQuemCaixa();
+    } catch (err) { brutos = []; el('[data-lista]').innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+    carregando = false; aplicarFiltrosLocais();
+  }
+  const buscarLogo = () => { clearTimeout(timer); timer = setTimeout(buscar, 250); };
+  ['[data-de]', '[data-ate]', '[data-filtro]'].forEach(sel => el(sel).onchange = () => { box.querySelectorAll('[data-atalho]').forEach(b => b.classList.remove('ativo')); buscarLogo(); });
+  ['[data-quem]', '[data-caixa]'].forEach(sel => el(sel).onchange = aplicarFiltrosLocais);
+  el('[data-busca]').oninput = () => { clearTimeout(timer); timer = setTimeout(aplicarFiltrosLocais, 200); };
+  box.querySelectorAll('[data-atalho]').forEach(b => b.onclick = () => {
+    box.querySelectorAll('[data-atalho]').forEach(x => x.classList.toggle('ativo', x === b));
+    const h = new Date();
+    el('[data-ate]').value = iso(h);
+    el('[data-de]').value = b.dataset.atalho === 'hoje' ? iso(h)
+      : b.dataset.atalho === 'mes' ? iso(new Date(h.getFullYear(), h.getMonth(), 1))
+      : iso(new Date(h.getTime() - 6 * 86400000));
+    buscar();
+  });
+  el('[data-limpar]').onclick = () => {
+    el('[data-filtro]').value = ''; el('[data-quem]').value = ''; el('[data-caixa]').value = ''; el('[data-busca]').value = '';
+    buscar();
   };
-  box.querySelector('[data-buscar]').onclick = buscar;
-  box.querySelector('[data-csv]').onclick = () => baixarCsv(`auditoria-${box.querySelector('[data-de]').value}-a-${box.querySelector('[data-ate]').value}.csv`, linhasLogsCsv(ultimos));
+  el('[data-csv]').onclick = () => {
+    const f = filtrosAtuais();
+    const nome = `auditoria-${f.de}-a-${f.ate}.csv`;
+    baixarCsv(nome, linhasLogsCsv(filtrados));
+    el('[data-aviso]').textContent = `✅ Baixou ${nome} com ${filtrados.length} registro(s) — só os filtrados que estão na tela.`;
+    showToast(`✅ Baixou ${nome} (${filtrados.length} registros filtrados).`, 6000);
+  };
+  el('[data-imprimir]').onclick = () => imprimirAuditoria(filtrados, filtrosAtuais());
   buscar();
+}
+// Detalhe de um registro: tudo traduzido; fechamento com malote/contagem/selo e caminho para o fechamento
+function detalheLog(box, l) {
+  if (!l) return;
+  const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '');
+  const d = l.detalhes || {};
+  const rotulo = { numeroTurno: 'Turno', snapshotId: 'Selo do fechamento', retirada: 'Malote retirado', informado: 'Contou na gaveta', esperado: 'Esperado na gaveta', diferenca: 'Diferença', total: 'Vendas do turno', totalCentavos: 'Total', valorCentavos: 'Valor', motivo: 'Motivo', justificativa: 'Justificativa', numeroPedido: 'Pedido', codigoRecibo: 'Recibo', nome: 'Item', quantidade: 'Quantidade', itens: 'Itens', de: 'De', para: 'Para', vale: 'Vale-troca', autorizado: 'PIN certo?', via: 'Como conferiu', operadorDoCaixa: 'Operador do caixa', fechouPorOutro: 'Fechou no lugar de outro', semContagem: 'Selado sem contagem', versao: 'Versão', versaoAnterior: 'Versão anterior', obs: 'Observação', mesas: 'Mesas', mesa: 'Mesa', item: 'Item', entregas: 'Entregas', pagoComo: 'Pago como', periodo: 'Período', linhas: 'Linhas', supervisorNome: 'Supervisor', supervisorGerente: 'Gerente que autorizou', dentroTolerancia: 'Dentro da tolerância', divergente: 'Conta do aparelho diferente do servidor', pinCaixa: 'PIN do caixa', naoBateu: 'Não bateu na 1ª contagem', evento: 'Evento', modo: 'Modo', minutos: 'Minutos', telas: 'Telas', pedido: 'Pedido', valor: 'Valor', pago: 'Pago', saldoCentavos: 'Saldo', tipo: 'Tipo' };
+  const ehCentavos = (k) => /centavos$/i.test(k) || ['retirada', 'informado', 'esperado', 'diferenca', 'total', 'valor', 'pago'].includes(k);
+  const valor = (k, v) => v === null || v === undefined || v === '' ? '—'
+    : typeof v === 'boolean' ? (v ? 'sim' : 'não')
+    : Array.isArray(v) ? v.map(x => typeof x === 'object' ? Object.entries(x).map(([a, b]) => `${humanizar(a)}: ${valor(a, b)}`).join(', ') : valorLegivel(x)).join(' · ')
+    : typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${rotulo[a] || humanizar(a)}: ${valor(a, b)}`).join(' · ')
+    : ehCentavos(k) && Number.isFinite(Number(v)) ? reais(Number(v))
+    : k === 'snapshotId' ? `#${v}` : valorLegivel(v);
+  const linhas = Object.entries(d).filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([k, v]) => `<div class="au-det-linha"><span>${esc(rotulo[k] || humanizar(k))}</span><strong>${esc(String(valor(k, v)))}</strong></div>`).join('');
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.innerHTML = `<div class="card gc-form au-detalhe" role="dialog" aria-modal="true" aria-label="Detalhe do registro">
+    <h3>${ehPinErrado(l) ? '🚨 ' : ''}${esc(nomeAcao(acao))}</h3>
+    <p class="gc-dica">${esc(l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR') : '')} · ${esc(l.terminalId || 'sem caixa')} · ${esc(quemLog(l))}${l.papel ? ` (${esc(nomePapel(l.papel))})` : ''}${seloQuem(l)}</p>
+    ${resumoDetalhes(acao, d) ? `<p>${esc(resumoDetalhes(acao, d))}</p>` : ''}
+    ${linhas || '<p class="gc-dica">Sem detalhes extras neste registro.</p>'}
+    <div class="au-acoes">
+      ${acao === 'FECHAMENTO_TURNO' ? '<button type="button" class="btn-outline-sm" data-ver-fechamento>🧾 Ver o fechamento do dia</button>' : ''}
+      <button type="button" class="btn-primary" data-fechar-det>Fechar</button>
+    </div>
+  </div>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  ov.querySelector('[data-fechar-det]').onclick = fechar;
+  ov.onclick = (e) => { if (e.target === ov) fechar(); };
+  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
+  const ver = ov.querySelector('[data-ver-fechamento]');
+  if (ver) ver.onclick = () => {
+    fechar();
+    fechamentoGeral(box);
+    box.insertAdjacentHTML('afterbegin', '<p><button type="button" class="btn-outline-sm" data-voltar-auditoria>← Voltar à auditoria</button></p>');
+    box.querySelector('[data-voltar-auditoria]').onclick = () => auditoria(box);
+  };
+  ov.querySelector('[data-fechar-det]').focus();
+}
+function imprimirAuditoria(logs, f) {
+  const w = window.open('', '_blank');
+  if (!w) return showToast('O navegador bloqueou a janela de impressão. Libere pop-ups deste site e toque de novo.', 7000);
+  const linhas = logs.map(l => `<tr><td>${esc(l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR') : '')}</td><td>${esc(nomeAcao(l.acao || ''))}</td><td>${esc(l.terminalId || 'sem caixa')}</td><td>${esc(quemLog(l))}${seloQuem(l)}</td><td>${esc(resumoDetalhes(l.acao || '', l.detalhes || {}))}</td></tr>`).join('');
+  w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Auditoria</title><style>body{font-family:system-ui,sans-serif;margin:24px;color:#111}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}</style></head><body>
+    <h1>Auditoria</h1><p>${logs.length} registro(s) filtrados · ${esc(f.de)} a ${esc(f.ate)}${f.acao ? ` · ${esc(nomeAcao(f.acao))}` : ''}${f.quem ? ` · ${esc(f.quem)}` : ''}${f.caixa ? ` · ${esc(f.caixa)}` : ''}${f.busca ? ` · busca “${esc(f.busca)}”` : ''}</p>
+    <table><thead><tr><th>Data e hora</th><th>O quê</th><th>Caixa</th><th>Quem</th><th>Detalhes</th></tr></thead><tbody>${linhas}</tbody></table>
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
 }
 
 // ===================== ⚠️ Exceções: tudo o que saiu da regra num período (M1) + Pix a devolver (B5) =====================
@@ -610,7 +779,7 @@ function linhasLogsCsv(logs) {
   const cab = ['Data e hora', 'Ação', 'Caixa', 'Operador', 'Papel', 'Autorizado por', 'Detalhes', 'Turno'];
   return [cab, ...logs.map(l => {
     const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '');
-    return [l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR') : '', NOME_ACAO[acao] || acao, l.terminalId || '', l.operadorNome || '', l.papel || '', l.autorizadoPorSupervisor || '', resumoDetalhes(acao, l.detalhes || {}), l.turnoId || ''];
+    return [l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR') : '', nomeAcao(acao), l.terminalId || '', l.operadorNome || '', l.papel || '', l.autorizadoPorSupervisor || '', resumoDetalhes(acao, l.detalhes || {}), l.turnoId || ''];
   })];
 }
 // ";" separa as colunas (Excel em português); BOM no começo para os acentos saírem certos

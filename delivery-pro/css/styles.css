@@ -1344,7 +1344,7 @@ body.pdv-aberto { overflow: hidden; }
 body.pdv-aberto #sw-update-banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1200; }
 .gc-revisar { background: #fef3c7; color: #92400e; border-radius: 6px; padding: 0 5px; font-size: 11px; font-weight: 700; }
 /* Painel do dono: caixas (PDV) */
-.pa-janela { max-width: 760px; width: 100%; margin: 0; max-height: 94vh; overflow-y: auto; }
+.pa-janela { max-width: 1100px; width: 100%; margin: 0; max-height: 94vh; overflow-y: auto; }
 .pa-turno { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
 .pa-turno-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pa-verde { color: #16a34a; font-weight: 700; font-size: 13px; }
@@ -2463,7 +2463,7 @@ textarea.ap-campo { resize: vertical; }
 .cfg-passos li::before { content: counter(passo); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--primary-text); font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
 .cfg-rolagem .cfg-segredos { border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px 12px; margin-top: 12px; }
 .cfg-abas.ap-abas { margin: 10px 16px 2px; position: static; }
-.cfg-janela.pa-janela { max-width: 760px; }
+.cfg-janela.pa-janela { max-width: 1100px; width: min(1100px, 100%); }
 .pa-abas { margin: 10px 16px 0 !important; }
 .pa-rolagem { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 18px; overscroll-behavior: contain; }
 .pa-terminal .cfg-chave { margin-top: 6px; }
@@ -5768,3 +5768,22 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .fx-cat span { overflow-wrap:anywhere; text-align:left; }
 .fx-cat.ativo { outline:2px solid #16A34A; }
 .rl-tabela { display:block; overflow-x:auto; max-width:100%; }
+
+/* Auditoria v324: filtros fixos, detalhe, PIN errado em destaque */
+.au-topo { position: sticky; top: 0; z-index: 5; background: var(--surface, #fff); padding: 8px 0 4px; border-bottom: 1px solid var(--border, #e5e7eb); }
+.au-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.au-filtros label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.au-filtros input, .au-filtros select { min-height: 42px; padding: 8px; border: 1px solid var(--border, #e5e7eb); border-radius: 10px; font: inherit; background: var(--surface, #fff); color: inherit; min-width: 0; }
+.au-busca { grid-column: span 2; }
+.au-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.au-aviso { font-weight: 600; }
+.au-resumo { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-size: 13px; }
+.au-resumo .rl-chip { margin: 2px 0; }
+.au-dia { position: sticky; top: 0; background: var(--surface, #fff); padding: 6px 0; }
+.pa-log-tocavel { cursor: pointer; }
+.pa-log-tocavel:hover, .pa-log-tocavel:focus-visible { background: var(--dp-surface-2, #f8fafc); outline: 2px solid var(--primary, #2563eb); outline-offset: -2px; }
+.pa-pin-errado { background: #fef2f2 !important; border-left: 4px solid #dc2626 !important; }
+.au-detalhe { max-width: 640px; width: 100%; max-height: 92vh; overflow-y: auto; }
+.au-det-linha { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--border, #f1f5f9); font-size: 14px; }
+.au-det-linha strong { text-align: right; overflow-wrap: break-word; }
+@media (max-width: 560px) { .au-busca { grid-column: span 1; } .au-filtros { grid-template-columns: 1fr 1fr; } }
