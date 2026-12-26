@@ -42,16 +42,18 @@
 
 ## Estado atual (26/12/2026)
 
-- **v319 no ar**, aprovada por Rodrigo em 26/12/2026 às 07:20, publicada e
+- **v320 no ar**, aprovada por Rodrigo em 26/12/2026 às 07:40, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v319`; 9 bindings mantidos). Importar planilha sem o
-  modelo do site: cabeçalho em qualquer linha, sinônimos de coluna
-  (nome do produto, preço venda, custo, estoque inicial, SKU, peso,
-  status), título/resumo/total e aba sem produtos ignorados com aviso,
-  prévia mostrando o que entendeu de cada coluna com troca manual.
-  Testado com o Excel real de Rodrigo: 10 produtos, 0 erros. A v318
-  (07:10) melhorou a tela principal de produtos e a v317 (06:57)
-  corrigiu o travamento do painel da v316.
+  `delivery-pro-v320`; 9 bindings mantidos). Estoque nos dois controles
+  genéricos pedidos por Rodrigo: **Por quantidade** (produto da vitrine
+  com saldo próprio; todos aparecem, sem controle com ativar, Contar
+  funcionando, busca com código de barras, limite visível, histórico
+  hoje/7/30 dias) e **Por insumo** (insumos fora da vitrine + ficha
+  técnica; venda baixa os insumos, faltou insumo o produto aparece
+  esgotado). **Estoque de segurança**: aviso ao dono no mural antes de
+  esgotar, sem repetir a cada venda. A v319 (07:20) importou planilha
+  sem modelo, a v318 (07:10) melhorou a tela de produtos e a v317
+  (06:57) corrigiu o travamento do painel da v316.
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -206,6 +208,10 @@
   - v319: importar planilha sem modelo — cabeçalho em
     qualquer linha, sinônimos de coluna, abas, prévia
     do que entendeu com troca manual.
+  - v320: estoque Por quantidade e Por insumo (ficha
+    técnica), Contar funcionando, sem controle visível
+    com ativar, busca, histórico por período e estoque
+    de segurança com aviso antes de esgotar.
 
 ## Fluxo de trabalho obrigatório
 
@@ -292,4 +298,4 @@
 
 ---
 
-*Última atualização: 26/12/2026, com a v319 no ar.*
+*Última atualização: 26/12/2026, com a v320 no ar.*

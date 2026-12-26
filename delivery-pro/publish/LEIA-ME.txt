@@ -2762,3 +2762,42 @@ v319 (26/12/2026) - importar planilha sem modelo
   publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha 7244c5e3685d6d8a21d234bf3e852e3df82e87a84d5468ebb2e769e2c05ddf03;
   no ar = repositorio, site 200, sw.js v319.
+
+v320 (26/12/2026) - estoque por quantidade e por insumo
+  Verificacao do botao Estoque: a loja tinha 13
+  produtos mas a tela so mostrava 1 (os 12 sem
+  controle sumiam sem aviso), "Contar" nao fazia
+  nada visivel (prompt nativo), sem busca, limite
+  de acabando invisivel e historico so de hoje.
+  Rodrigo lembrou que vitrine nao e estoque: o
+  produto pode consumir insumos que nao estao na
+  vitrine. Nomes genericos pedidos por ele:
+  "Por quantidade" e "Por insumo", sem nome de ramo.
+  Correcoes: todos os produtos aparecem, sem
+  controle em secao propria com ativar um a um ou
+  todos com previa; Contar em formulario na tela
+  (contado, diferenca, motivo, previa); busca com
+  codigo de barras/camera; limite de acabando
+  visivel e editavel; historico hoje/7/30 dias por
+  produto ou insumo; um vocabulario so
+  (Entrada/Baixa/Contar), confirmar sem corte.
+  Por insumo: insumos fora da vitrine (unidade
+  un/kg/g/L/ml, saldo quebrado, custo, limite) e
+  ficha tecnica por produto; cada venda baixa os
+  insumos (site, PDV e mesa), cancelamento devolve,
+  faltou insumo o produto aparece esgotado e o
+  servidor recusa o pedido nomeando o produto.
+  Estoque de seguranca (pedido de Rodrigo): limite
+  por produto e por insumo (padrao 5 un.); ao
+  cruzar, aviso ao dono no mural antes de esgotar,
+  no insumo com quantos ainda da para montar, sem
+  repetir a cada venda; esgotado continua no zero.
+  sw.js delivery-pro-v320.
+  Teste novo estoque-v320 40 ok; suite 48 arquivos
+  0 falhas.
+  Aprovada por Rodrigo as 07:40.
+  GitHub 2b73eeee48af8bfdacb875be5eedb8ed1f5300dc +
+  4d6f207b13cfe18eeab9f1d9b069678a6e1b74b5 (dois envios);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 24b52175f7e19b035f0b252e4390d00fedade091fe94777f1fc839cdbafc1aaa;
+  no ar = repositorio, site 200, sw.js v320.
