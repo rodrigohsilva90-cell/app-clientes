@@ -234,7 +234,10 @@ export async function iniciarBalcao(opcoes = {}) {
     <div id="print-receipt"></div>
   `;
 
-  ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral, abrirMenuRelatorios, abrirCaixaPdv: () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque }) });
+  // v317: botões principais ligados já ao desenhar e verificação com prazo.
+  // Se qualquer parte auxiliar falhar depois, o painel continua utilizável e nada fica mudo.
+  ligarBotoesPrincipaisPainel({ ehDono });
+  vigiarVerificacaoPainel();
   prepararCampainha();
   if (AppState.lojaDados.pixOnline) escutarPixPendentes();
   if (papel !== 'cozinha') escutarAgendados();
@@ -331,6 +334,16 @@ export async function iniciarBalcao(opcoes = {}) {
       });
     } catch (err) { console.error(err); showToast('Não foi possível abrir agora. Confira a internet.'); }
   };
+  // v317: a busca de função só liga depois que abrirCentral/abrirMenuRelatorios existem
+  // (na v316 ela era chamada antes e derrubava toda a inicialização do painel).
+  // Mesmo se ela falhar, o erro é explicado e o resto do painel segue funcionando.
+  try {
+    ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral: () => abrirCentral(), abrirMenuRelatorios: (aba, extra) => abrirMenuRelatorios(aba, extra), abrirCaixaPdv: () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque }) });
+  } catch (err) {
+    console.error('busca de função', err);
+    const campoBusca = document.getElementById('pt-busca-funcao');
+    if (campoBusca) campoBusca.oninput = () => popupPainel('A busca de função não carregou agora. Use os botões do painel abaixo — eles continuam funcionando. Se continuar assim, feche e abra o painel de novo.');
+  }
   if (veIndicadores) {
     abrirIndicadoresDoAviso = () => { if (!exigirPro('Indicadores da loja')) return; telaCheiaNaProxima(); abrirTelaIndicadores(); };
     escutarDivergencias();
@@ -913,6 +926,7 @@ function adotarPedidosNoTurno() {
 // Topo do painel: etiqueta colorida de situação (ok = verde, alerta = amarelo, perigo = vermelho, neutro = cinza)
 function chipStatus(el, tipo, texto) {
   if (!el) return;
+  el.onclick = null; el.style.cursor = ''; el.title = '';
   el.className = `pt-chip pt-chip-${tipo}`;
   el.innerHTML = `${tipo === 'ok' ? '<span class="pt-ponto"></span>' : ''}${esc(texto)}`;
 }
@@ -2647,4 +2661,48 @@ function ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral, abrirMenuRelato
   campo.oninput = desenharRes;
   campo.onkeydown = (e) => { if (e.key === 'Enter') caixaRes.querySelector('[data-ir]')?.click(); };
   desenharFav();
+}
+
+
+// v317: popup só com a explicação do que fazer (botão nunca mudo)
+function popupPainel(mensagem) {
+  if (document.getElementById('dp-popup-painel')) return;
+  const ov = document.createElement('div');
+  ov.className = 'gc-overlay';
+  ov.id = 'dp-popup-painel';
+  ov.innerHTML = `<div class="card" role="alertdialog" aria-modal="true" style="max-width:380px; width:100%; margin:0;">
+      <p style="margin:0 0 14px;">${esc(mensagem)}</p>
+      <button class="btn-primary" type="button" data-fechar>Entendi</button>
+    </div>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  ov.querySelector('[data-fechar]').onclick = fechar;
+  ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+}
+
+// v317: liga os botões principais assim que o painel é desenhado, antes de qualquer
+// parte auxiliar. As ligações completas mais abaixo substituem estas quando carregam.
+function ligarBotoesPrincipaisPainel({ ehDono }) {
+  const ligar = (id, fn) => { const b = document.getElementById(id); if (b && !b.onclick) b.onclick = () => { try { fn(); } catch (err) { console.error(id, err); popupPainel('Esta parte não carregou agora. Confira a internet, feche e abra o painel de novo.'); } }; };
+  if (ehDono) ligar('btn-produtos', () => abrirGestaoCardapio());
+  ligar('btn-estoque', () => abrirEstoqueRapido());
+  if (ehDono) ligar('btn-config', () => abrirMenuConfig());
+  if (ehDono) ligar('btn-equipe', () => abrirEquipe());
+}
+
+// v317: "Verificando loja/caixa..." nunca é eterno. Em 12s sem resposta, o selo
+// explica o que aconteceu e vira botão de tentar de novo (recarregar o painel).
+function vigiarVerificacaoPainel() {
+  const vigiar = (id, nome) => {
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      if (!el || !/Verificando/.test(el.textContent || '')) return;
+      chipStatus(el, 'alerta', `⚠️ Não consegui verificar ${nome} · toque para tentar de novo`);
+      el.style.cursor = 'pointer';
+      el.title = 'Toque para recarregar o painel e tentar de novo';
+      el.onclick = () => location.reload();
+    }, 12000);
+  };
+  vigiar('status-loja', 'a loja');
+  vigiar('status-caixa', 'o caixa');
 }

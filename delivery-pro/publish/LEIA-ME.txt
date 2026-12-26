@@ -2658,3 +2658,40 @@ v315 (25/12/2026, noite) - nome legivel no selecionar varios
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 1a8e0e5a48dcfefdb7f486e381a34ab4c18a2edd2114e6ad52a0d7354ea3eeb5;
   no ar = repositorio, site 200, sw.js v315.
+
+v316 (25/12/2026, noite) - pacote do dia a dia
+  Aprovada por Rodrigo as 23:04; publicacao concluida apos
+  ele pedir continuar as 23:44 (cartao anterior expirou).
+  Caixa aberto ha dias com aviso crescente e fechamento
+  guiado passo a passo; mural que zera (ja vi/resolvido
+  com historico, antifraude exige acao nomeada); alerta de
+  capa/logo e de produto de teste publico com pausar em um
+  toque e modo oculto so na loja; PDV sem foto cortada,
+  atalhos sem transbordar, sair visivel e saldo com
+  contexto; busca de funcao com favoritos no painel;
+  textos pelo ramo, proxima acao clara no Master, contraste
+  e desfazer nomeando a acao.
+  sw.js delivery-pro-v316.
+  Teste novo diaadia-v316 45 ok; suite 44 arquivos
+  0 falhas.
+  GitHub 1e3adb29709afdc4c59b36fef5a20efc41e60cb2 +
+  83e642a2682c5525bbec24910a5a9f64909d2763 (dois envios);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 996ff3b8428e626262601b7261895ec466984f79cb5d33d8bb0ffc287f4451cb;
+  no ar = repositorio, site 200, sw.js v316.
+
+v317 (26/12/2026) - correcao do travamento do painel
+  Defeito confirmado ao vivo por Rodrigo: apos a v316,
+  Produtos e precos nao abria, selos presos em
+  "Verificando loja/caixa..." e busca de funcao muda.
+  Causa: ligarBuscaFuncao era chamada antes de
+  abrirCentral/abrirMenuRelatorios existirem; o erro
+  abortava toda a inicializacao do painel depois do HTML.
+  Correcao: busca liga depois das definicoes, com setas
+  preguicosas e protecao com popup explicando; botoes
+  principais ligados logo ao desenhar; verificacao com
+  prazo de 12s, explicacao e tentar de novo.
+  sw.js delivery-pro-v317.
+  Teste novo travamento-v317 18 ok.
+  Registro da v316 (acima) incluido neste envio.
+  Aguardando aprovacao/publicacao (GitHub -> Cloudflare).

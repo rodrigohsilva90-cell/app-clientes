@@ -11,5 +11,5 @@ conf('registra quem', w.includes('corrigidoPor: usuario.sub'));
 conf('proximo pedido usa', w.includes('pinoCorrigido = true'));
 conf('cliente manual prevalece', w.includes('!pinoManual'));
 conf('botao marcar aqui', mb.includes('btn-corrigir-pino') && mb.includes('marcar aqui onde estou'));
-conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v316';"));
+conf('sw v286', sw.includes("const CACHE_NAME = 'delivery-pro-v317';"));
 console.log(`corrigir-pino: ${ok} ok, ${falhas} falhas`); process.exit(falhas?1:0);

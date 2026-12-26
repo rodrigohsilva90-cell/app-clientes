@@ -40,10 +40,16 @@
   versão. Testes ficam em `testes/*/teste.mjs`; rode todos antes de publicar.
 - Histórico completo de versões: **`delivery-pro/publish/LEIA-ME.txt`**.
 
-## Estado atual (25/12/2026)
+## Estado atual (26/12/2026)
 
-- **v315 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v315`).
+- **v316 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v316`).
+- **v317 montada, aguardando aprovação/publicação**: corrige o travamento do
+  painel confirmado ao vivo em 26/12/2026 (Produtos e preços não abria,
+  selos presos em "Verificando loja/caixa..."). Causa: a busca de função da
+  v316 era ligada antes de `abrirCentral`/`abrirMenuRelatorios` existirem e
+  o erro abortava a inicialização do painel. Inclui o registro pendente da
+  v316 neste arquivo e no `publish/LEIA-ME.txt`.
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -179,6 +185,16 @@
   - v315: nome legível no Selecionar vários (cartão enxuto,
     tocar seleciona); nome nunca quebra letra a letra em
     Produtos, PDV, pedido, garçom e cozinha.
+  - v316: pacote do dia a dia — caixa aberto há dias com
+    fechamento guiado; mural que zera (já vi/resolvido,
+    antifraude exige ação); alerta de capa/logo e produto
+    de teste público, modo oculto só na loja; PDV sem
+    corte e saldo com contexto; busca de função com
+    favoritos; próxima ação clara no Master.
+  - v317: correção do travamento do painel (busca de
+    função ligada na ordem certa e protegida, botões
+    principais ligados ao desenhar, verificação com
+    prazo e tentar de novo).
 
 ## Fluxo de trabalho obrigatório
 
@@ -265,4 +281,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v315 no ar.*
+*Última atualização: 26/12/2026, com a v316 no ar e a v317 aguardando publicação.*
