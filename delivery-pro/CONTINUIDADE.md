@@ -42,9 +42,15 @@
 
 ## Estado atual (26/12/2026)
 
-- **v327 no ar**, aprovada por Rodrigo em 26/12/2026 às 09:19, publicada e
+- **v328 no ar**, aprovada por Rodrigo em 26/12/2026 às 09:39, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v327`; 9 bindings mantidos). Sobras das conferências:
+  `delivery-pro-v328`; 9 bindings mantidos). Exceções fáceis de conferir:
+  período incluindo hoje de verdade (PIN errado não some), filtro na hora
+  com atalhos/tipo/quem/busca, item tocável com detalhe e caminhos,
+  "já conferi" com ação nomeada e histórico (não some, reabre), códigos
+  traduzidos, sobra × falta claras, resumo com dinheiro em risco, ordem
+  por gravidade, busca do painel achando Exceções e tela completa.
+  A v327 (09:19) foram as sobras das conferências:
   logo RH sem duplicar no painel, rodapé da vitrine com espaço, favicon
   conferido, cabeçalho fixo compacto sem esconder a lista, campo curto
   sem esticar, papel de mesas só com salão ativo com mesas e exemplo de
@@ -346,4 +352,4 @@
 
 ---
 
-*Última atualização: 26/12/2026, com a v327 no ar.*
+*Última atualização: 26/12/2026, com a v328 no ar.*

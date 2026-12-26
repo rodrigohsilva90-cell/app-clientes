@@ -2998,3 +2998,29 @@ v327 (26/12/2026) — Sobras das conferencias de hoje.
   Publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha 2b05b0a4cf81554afa4b23ee637dd6b61adc90cedbde5b433065bf700954fcbb;
   no ar = repositorio, site 200, sw.js v327.
+
+v328 (26/12/2026) — Excecoes faceis de conferir.
+  1) Periodo incluindo o dia final/hoje de verdade (PIN
+  errado de hoje nao some no "so hoje"), criterio escrito;
+  se a auditoria falhar, a tela avisa em vez de sumir.
+  2) Filtro na hora: Hoje/7 dias/Mes, De/Ate sozinhos,
+  tipo com contagem, quem, busca por texto.
+  3) Item tocavel com detalhe traduzido e caminhos (Ver o
+  fechamento / Ver na auditoria / Ver os caixas, com voltar).
+  4) "Ja conferi" com acao nomeada: grava quem/quando/
+  historico (excecoesConferidas + auditoria 12 meses), nao
+  some, da para reabrir. So dono/gerente, Pro.
+  5) Codigos crus traduzidos; sobra x falta com sinal/cor
+  certos; resumo no topo (pendentes, conferidas, dinheiro
+  em risco) e ordem por gravidade.
+  6) Busca do painel acha "Excecoes" (e Auditoria); tela
+  completa usando a largura, lista em 2 colunas.
+  sw.js delivery-pro-v328.
+  Teste novo excecoes-v328 37 ok; suite 56 arquivos 0 falhas.
+  Aprovada por Rodrigo as 09:39.
+  GitHub d99cc5f343a051999b0a44f9a1f60603d5df8aff +
+  ee1bd3e7535033976455e194e7e8292143c41729 (codigo/testes
+  e publish/worker.js; imagens de marca/ seguem embutidas).
+  Publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha d5ca97f37d999d1aae6508e260614372751194da9957e8d08c7bd9074c70ef38;
+  no ar = repositorio, site 200, sw.js v328.
