@@ -153,15 +153,25 @@ async function carregarSuportes() {
 // Erro ou dado que não veio vira "—" com aviso e tentar de novo, nunca "…" eterno
 // (antes o erro era engolido no console e o cartão ficava em "…" para sempre).
 export function valoresIndicadores(st, estado) {
-  if (estado === 'erro' || (st && st.erro)) return { pedidos: '—', vendas: '—', ultimo: '—', caixa: '—', erro: true };
-  if (!st) return { pedidos: '…', vendas: '…', ultimo: '…', caixa: '…', erro: false };
+  if (estado === 'erro' || (st && st.erro)) return { pedidos: '—', vendas: '—', ultimo: '—', caixa: '—', erro: true, erroTexto: 'Não consegui carregar os indicadores desta loja agora.' };
+  if (!st) return { pedidos: '…', vendas: '…', ultimo: '…', caixa: '…', erro: false, erroTexto: '' };
   const diasU = st.ultimoPedido ? diasDesde(st.ultimoPedido) : null;
+  // Falha nomeada (v307): qual parte não carregou e o motivo simples,
+  // em vez de um aviso genérico que não diz onde quebrou.
+  const NOME_PARTE = { pedidos: 'Pedidos e vendas (7 dias)', ultimoPedido: 'Último pedido', caixa: 'Caixa' };
+  const detalhe = (Array.isArray(st.falhasDetalhe) ? st.falhasDetalhe : [])
+    .map(f => `${NOME_PARTE[f.parte] || f.parte}: ${f.motivo || 'o banco não respondeu agora'}.`);
+  const erro = Array.isArray(st.falhas) && st.falhas.length > 0;
   return {
-    pedidos: st.pedidos7d == null ? '—' : String(st.pedidos7d),
-    vendas: st.total7dCentavos == null ? '—' : formatarCentavos(st.total7dCentavos),
+    pedidos: st.pedidos7d == null ? '—' : String(st.pedidos7d) + (st.parcial ? '+' : ''),
+    vendas: st.total7dCentavos == null ? '—' : formatarCentavos(st.total7dCentavos) + (st.parcial ? '+' : ''),
     ultimo: st.ultimoPedido === undefined ? '—' : !st.ultimoPedido ? 'nunca' : diasU === 0 ? 'hoje' : `há ${diasU} dia(s)`,
     caixa: st.caixa === undefined ? '—' : !st.caixa || !st.caixa.em ? 'não usa' : st.caixa.aberto ? 'aberto agora' : diasDesde(st.caixa.em) === 0 ? 'abriu hoje' : `há ${diasDesde(st.caixa.em)} dia(s)`,
-    erro: Array.isArray(st.falhas) && st.falhas.length > 0
+    erro,
+    erroTexto: detalhe.length ? detalhe.join(' ')
+      : erro ? 'Não consegui carregar os indicadores desta loja agora.'
+      : st.parcial ? 'Leitura parcial dos últimos 7 dias: pode haver mais pedidos.'
+      : ''
   };
 }
 
@@ -326,7 +336,7 @@ function cartao({ l, ass, st, vencendo, saude }) {
         ${celula('🕒', 'Último pedido', esc(ind.ultimo))}
         ${celula('🧾', 'Caixa', esc(ind.caixa))}
       </div>
-      ${ind.erro ? `<p class="ms-ind-erro">⚠️ Não consegui carregar os indicadores desta loja agora. <button class="btn-outline-sm" type="button" data-stats-retry="${esc(l.id)}">Tentar de novo</button></p>` : ''}
+      ${ind.erroTexto ? `<p class="ms-ind-erro">⚠️ ${esc(ind.erroTexto)} <button class="btn-outline-sm" type="button" data-stats-retry="${esc(l.id)}">Tentar de novo</button></p>` : ''}
       ${saude ? `<div class="ms-saude ms-saude-${saude.nivel}"><strong>${SAUDE[saude.nivel][0]} ${SAUDE[saude.nivel][1]}</strong>${saude.motivos.length ? ` · ${esc(saude.motivos.join(' e '))}` : ''}${saude.nivel === 'risco' ? '<small>Ligue para o dono antes que ele desista.</small>' : ''}</div>` : ''}
       <p class="ms-limites" title="Limites: funcionários, motoboys e caixas">${textoLimites(l)}${textoRecursos(l) ? ` · 🎛 ${textoRecursos(l)}` : ''}</p>
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}

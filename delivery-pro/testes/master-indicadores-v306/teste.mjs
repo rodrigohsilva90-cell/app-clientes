@@ -9,7 +9,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const master = ler('js/master.js'), worker = ler('worker/index.js'), sw = ler('sw.js'), css = ler('css/styles.css');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v306', sw.includes("const CACHE_NAME = 'delivery-pro-v306';"));
+conf('sw v306', sw.includes("const CACHE_NAME = 'delivery-pro-v307';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 const DIA = 24 * 60 * 60 * 1000;
@@ -45,13 +45,13 @@ conf('falha parcial', parcial.pedidos === '—' && parcial.vendas === '—' && p
 conf('cliente busca loja a loja', master.includes('lojaIds: [id]') && master.includes('trabalhador(), trabalhador(), trabalhador()'));
 conf('cliente tem timeout de 15s', master.includes('15000') && master.includes('AbortController'));
 conf('cliente marca erro em vez de engolir', master.includes("statsEstado[id] = 'erro'"));
-conf('cartao tem tentar de novo', master.includes('data-stats-retry') && master.includes('Não consegui carregar os indicadores desta loja agora.'));
+conf('cartao tem tentar de novo', master.includes('data-stats-retry') && master.includes('ind.erroTexto'));
 conf('retry recarrega so aquela loja', master.includes('carregarEstatisticas([b.dataset.statsRetry])'));
 conf('css do aviso', css.includes('.ms-ind-erro'));
 
 // Servidor: cada parte falha sozinha e a loja sempre volta na resposta
-conf('servidor usa allSettled', worker.includes('Promise.allSettled([fs.resumoPedidos(id, desde), fs.ultimoPedido(id), fs.ultimoTurno(id)])'));
-conf('servidor nomeia falhas', worker.includes("falhas.push('pedidos')") && worker.includes("falhas.push('ultimoPedido')") && worker.includes("falhas.push('caixa')"));
+conf('servidor usa allSettled', worker.includes('Promise.allSettled([fs.resumoPedidos(id, loja), fs.ultimoPedido(id), fs.ultimoTurno(id)])'));
+conf('servidor nomeia falhas', worker.includes("anotar('pedidos', r)") && worker.includes("anotar('ultimoPedido', ultimo)") && worker.includes("anotar('caixa', turno)"));
 conf('servidor marca erro total', worker.includes("falhas.length === 3 ? { erro: true }"));
 conf('servidor nao omite a loja', !worker.includes("catch (err) { console.error('estatisticas', id"));
 

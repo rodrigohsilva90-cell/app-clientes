@@ -3210,6 +3210,40 @@ const DIAS_EXTRATO = 45;
 // O turno da noite que passa da meia-noite é um turno só: uma diária e uma meta (antes contava 2 diárias e dividia a meta).
 const VIRADA_DIA_TRABALHO_MS = 5 * 60 * 60 * 1000;
 const diaTrabalho = (loja, ms) => diaDaLoja(loja, new Date((Number(ms) || 0) - VIRADA_DIA_TRABALHO_MS));
+// 📊 Master, pedidos/vendas de 7 dias (v307): mesmo critério do painel da loja —
+// pedido CONCLUÍDO, dia da loja virando às 5h, pela hora da entrega/conclusão.
+// Janela: hoje (dia da loja) e os 6 dias anteriores, desde as 5h do primeiro dia.
+// Cancelado/ocorrência/em andamento nunca contam como venda.
+function inicioJanela7Dias(loja, agoraMs = Date.now()) {
+  const hoje = diaTrabalho(loja, agoraMs);
+  const [y, m, d] = hoje.split('-').map(Number);
+  const primeiro = new Date(Date.UTC(y, m - 1, d - 6)).toISOString().slice(0, 10);
+  return instanteNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', primeiro, 5 * 60);
+}
+function resumo7DiasMaster(pedidos, loja, agoraMs = Date.now()) {
+  const inicio = inicioJanela7Dias(loja, agoraMs);
+  const fim = inicio + 7 * 24 * 60 * 60 * 1000;
+  const vistos = new Set();
+  let qtd = 0, totalCentavos = 0;
+  for (const p of (Array.isArray(pedidos) ? pedidos : [])) {
+    if (!p || p.status !== 'concluido') continue;
+    if (p.id) { if (vistos.has(p.id)) continue; vistos.add(p.id); }
+    const quando = msDe(p.entregueEm || p.concluidoEm || p.criadoEm);
+    if (!quando || quando < inicio || quando >= fim) continue;
+    qtd++;
+    totalCentavos += Number(p.totalCentavos) || 0;
+  }
+  return { pedidos: qtd, totalCentavos: Math.round(totalCentavos) };
+}
+// Motivo simples da falha de leitura, para a tela nomear o que quebrou (v307)
+function motivoFalhaBanco(err) {
+  const t = String((err && err.message) || err || '');
+  if (/FAILED_PRECONDITION|requires an index|index/i.test(t)) return 'falta um índice no banco de dados';
+  if (/PERMISSION_DENIED|403/.test(t)) return 'o banco recusou a leitura (permissão)';
+  if (/UNAVAILABLE|DEADLINE|timeout|timed out/i.test(t)) return 'o banco demorou demais para responder';
+  const codigo = (t.match(/Firestore \w+: (\d{3})/) || [])[1];
+  return codigo ? `o banco respondeu com erro ${codigo}` : 'o banco não respondeu agora';
+}
 // Resumo de HOJE da loja inteira (v294): TODAS as entregas concluídas do dia de trabalho, de qualquer
 // entregador — motoboy da loja, equipe ou entregador do app/frota (que não tem cartão de acerto).
 // Antes o topo dos Acertos somava só os motoboys cadastrados: na fofurinhas, 3 das 4 entregas do dia
@@ -9432,20 +9466,44 @@ async function firestore(env) {
       if (/\/equipe$/.test(colecao)) return docs.filter(x => !(x.suporte === true && !(Number(x.suporteAteMs) > Date.now())));
       return docs;
     },
-    // Quantidade e soma dos pedidos de uma loja desde uma data (inclui cancelados)
-    async resumoPedidos(lojaId, desdeIso) {
-      const resp = await fetch(`${url}/lojas/${lojaId}:runAggregationQuery`, {
-        method: 'POST',
-        headers: await cabecalhos(),
-        body: JSON.stringify({ structuredAggregationQuery: {
-          structuredQuery: { from: [{ collectionId: 'pedidos' }], where: { fieldFilter: { field: { fieldPath: 'criadoEm' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: desdeIso } } } },
-          aggregations: [{ alias: 'n', count: {} }, { alias: 'total', sum: { field: { fieldPath: 'totalCentavos' } } }]
-        } })
-      });
-      if (!resp.ok) throw new Error(`Firestore agg: ${resp.status} ${await resp.text()}`);
-      const r = await resp.json();
-      const campos = (r[0] && r[0].result && r[0].result.aggregateFields) || {};
-      return { pedidos: deValor(campos.n || { integerValue: '0' }) || 0, totalCentavos: Math.round(deValor(campos.total || { integerValue: '0' }) || 0) };
+    // Pedidos/vendas dos últimos 7 dias da loja, para o cartão do Master (v307).
+    // Antes era runAggregationQuery (count + sum totalCentavos com desigualdade em
+    // criadoEm): essa combinação exige índice composto criadoEm+totalCentavos, que
+    // não existe no banco — falhava em TODAS as lojas (FAILED_PRECONDITION) e o
+    // cartão mostrava "—", enquanto último pedido/caixa (runQuery simples) abriam.
+    // Agora é a mesma consulta de campo único que o painel usa (entregueEm >=,
+    // índice automático), somando aqui no servidor com o critério do painel.
+    // entregueEm existe em carimbo e em texto ISO (baixa offline do motoboy):
+    // busca dos dois jeitos e junta sem contar o mesmo pedido duas vezes.
+    async resumoPedidos(lojaId, loja, agoraMs = Date.now()) {
+      const inicio = inicioJanela7Dias(loja, agoraMs);
+      const campos = ['status', 'totalCentavos', 'entregueEm', 'concluidoEm', 'criadoEm'];
+      const buscar = async (valor) => {
+        const resp = await fetch(`${url}/lojas/${lojaId}:runQuery`, {
+          method: 'POST',
+          headers: await cabecalhos(),
+          body: JSON.stringify({ structuredQuery: {
+            select: { fields: campos.map(fieldPath => ({ fieldPath })) },
+            from: [{ collectionId: 'pedidos' }],
+            where: { fieldFilter: { field: { fieldPath: 'entregueEm' }, op: 'GREATER_THAN_OR_EQUAL', value: valor } },
+            limit: 5000
+          } })
+        });
+        if (!resp.ok) throw new Error(`Firestore query: ${resp.status} ${await resp.text()}`);
+        return (await resp.json()).filter(r => r.document)
+          .map(r => ({ id: r.document.name.split('/').pop(), ...deCampos(r.document.fields || {}) }));
+      };
+      const [carimbo, texto] = await Promise.allSettled([
+        buscar({ timestampValue: new Date(inicio).toISOString() }),
+        buscar({ stringValue: new Date(inicio).toISOString() })
+      ]);
+      if (carimbo.status === 'rejected' && texto.status === 'rejected') throw carimbo.reason;
+      const docs = [
+        ...(carimbo.status === 'fulfilled' ? carimbo.value : []),
+        ...(texto.status === 'fulfilled' ? texto.value : [])
+      ];
+      const parcial = carimbo.status === 'rejected' || texto.status === 'rejected' || docs.length >= 5000;
+      return { ...resumo7DiasMaster(docs, loja, agoraMs), ...(parcial ? { parcial: true } : {}) };
     },
     // Soma nativa (sum) do que o motoboy já recebeu em corridas pagas, desde o início (usa o índice motoboyId + repasseMotoboyStatus)
     async somarPagoMotoboy(lojaId, uid) {
@@ -11729,26 +11787,32 @@ async function painelMaster(request, env) {
 
     if (corpo.acao === 'estatisticas') {
       const ids = (Array.isArray(corpo.lojaIds) ? corpo.lojaIds : []).filter(id => /^[A-Za-z0-9_-]{2,60}$/.test(id)).slice(0, 10);
-      const desde = new Date(Date.now() - 7 * DIA_MS).toISOString();
       const estatisticas = {};
       await Promise.all(ids.map(async (id) => {
         // Cada parte falha sozinha e a loja SEMPRE volta na resposta (v306):
         // antes, um erro em qualquer consulta omitia a loja inteira e o cartão
         // ficava em "…" para sempre, sem aviso. Agora a tela mostra o que veio,
-        // "—" no que falhou e botão de tentar de novo.
-        const [r, ultimo, turno] = await Promise.allSettled([fs.resumoPedidos(id, desde), fs.ultimoPedido(id), fs.ultimoTurno(id)]);
-        const falhas = [];
-        if (r.status === 'rejected') { falhas.push('pedidos'); console.error('estatisticas pedidos', id, r.reason && r.reason.message); }
-        if (ultimo.status === 'rejected') { falhas.push('ultimoPedido'); console.error('estatisticas ultimo', id, ultimo.reason && ultimo.reason.message); }
-        if (turno.status === 'rejected') { falhas.push('caixa'); console.error('estatisticas caixa', id, turno.reason && turno.reason.message); }
+        // "—" no que falhou e botão de tentar de novo. A falha vai NOMEADA
+        // (qual parte e o motivo simples), não só um aviso genérico (v307).
+        const loja = await fs.ler(`lojas/${id}`).catch(() => null);
+        const [r, ultimo, turno] = await Promise.allSettled([fs.resumoPedidos(id, loja), fs.ultimoPedido(id), fs.ultimoTurno(id)]);
+        const falhas = [], falhasDetalhe = [];
+        const anotar = (parte, res) => {
+          if (res.status !== 'rejected') return;
+          falhas.push(parte);
+          falhasDetalhe.push({ parte, motivo: motivoFalhaBanco(res.reason) });
+          console.error('estatisticas', parte, id, res.reason && res.reason.message);
+        };
+        anotar('pedidos', r); anotar('ultimoPedido', ultimo); anotar('caixa', turno);
         estatisticas[id] = {
           pedidos7d: r.status === 'fulfilled' ? r.value.pedidos : null,
           total7dCentavos: r.status === 'fulfilled' ? r.value.totalCentavos : null,
+          ...(r.status === 'fulfilled' && r.value.parcial ? { parcial: true } : {}),
           // ultimoPedido: null = nunca teve pedido; ausente = não deu para ler agora
           ...(ultimo.status === 'fulfilled' ? { ultimoPedido: ultimo.value } : {}),
           // caixa: null = nunca abriu caixa (só delivery); ausente = não deu para ler agora
           ...(turno.status === 'fulfilled' ? { caixa: turno.value } : {}),
-          ...(falhas.length ? { falhas } : {}),
+          ...(falhas.length ? { falhas, falhasDetalhe } : {}),
           ...(falhas.length === 3 ? { erro: true } : {})
         };
       }));
