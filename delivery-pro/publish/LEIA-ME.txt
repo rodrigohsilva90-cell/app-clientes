@@ -2453,3 +2453,27 @@ v308 — 25/12/2026 (produtos: rascunho, pausado x esgotado; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha ff6b46d1930194b22589a55c81c5dc7df39f688369530893efa61806ba3e2afa;
   no ar = repositorio, site 200 v308.
+
+v309 — 25/12/2026 (produtos: excluir/descartar e estoque; previa aprovada)
+  Conferencia ao vivo da v308: "Excluir produto" de rascunho
+  nao respondia (confirm() nativo do navegador, invisivel para
+  luva/automacao); Desfazer/Fechar nao descartavam alteracoes
+  nao salvas, so recarregando; estoque de 10 do cadastro sumiu
+  ao pausar (pausa antiga apagava o controle e o salvar gravava
+  a perda por cima; grade tambem apagava a quantidade).
+  Correcao: popup na propria tela (botoes de 52px) no lugar de
+  todos os confirm()/prompt() de Produtos; rascunho vira
+  "Descartar rascunho", produto salvo exclui com explicacao e
+  "Desfazer exclusao" ate salvar; botao Descartar alteracoes;
+  fechar pergunta Salvar e sair / Descartar e sair / Continuar
+  editando; estoque so muda quando o campo e mexido (tela e
+  servidor restauram controle/quantidade/diario/grade, venda
+  durante a edicao vence, tirar o controle de proposito vale);
+  grade leva a quantidade, nunca apaga.
+  sw.js delivery-pro-v309.
+  Teste novo produtos-v309 25 ok; suite 37 arquivos 0 falhas.
+  GitHub b05182cbe9734b2a704cf0ecc80939d3ab261239 +
+  e01798792bfbc3602f4869599786eda878569e97 (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha ec8450cd2c954c426c4942f4079f7dc42a73ae3eb2241791032e0c0cede170bd;
+  no ar = repositorio, site 200 v309.

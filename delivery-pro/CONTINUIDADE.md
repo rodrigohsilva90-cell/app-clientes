@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v308 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v308`).
+- **v309 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v309`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -133,6 +133,12 @@
     sem foto (emoji/iniciais); pausado × esgotado distintos
     sem mexer no estoque; vocabulário pelo ramo; botão
     direto "Produtos e preços" no painel.
+  - v309: produtos — popup na própria tela no lugar do
+    `confirm()` nativo; descartar rascunho, desfazer exclusão,
+    descartar alterações e fechar perguntando salvar/descartar/
+    continuar; estoque só muda quando o campo é mexido (tela e
+    servidor restauram controle/quantidade/grade; pausar,
+    reativar e trocar preço não tocam no estoque).
 
 ## Fluxo de trabalho obrigatório
 
@@ -219,4 +225,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v307 no ar.*
+*Última atualização: 25/12/2026, com a v309 no ar.*
