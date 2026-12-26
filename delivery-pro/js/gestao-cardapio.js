@@ -1006,6 +1006,27 @@ export async function abrirGestaoCardapio() {
     const selo = seloEstoqueProduto(p, AppState.lojaDados, limiteEstoqueBaixo);
     const temTamanhos = (p.grupos || []).some(g => g.tipo === 'tamanho');
     const editandoPreco = editandoPrecoId === p.id;
+    // v315: no modo selecionar vários o cartão fica enxuto — caixinha, foto,
+    // nome legível, preço e o selo essencial. Ordem/duplicar/interruptor somem
+    // nesse modo (era o que espremia o nome letra por letra na lista estreita)
+    // e tocar no cartão seleciona/desseleciona.
+    if (selecionando) {
+      const essencial = pausado && falta ? '📝 Rascunho — ainda não está à venda'
+        : pausado ? '⏸ Pausado'
+        : esg ? '⛔ Esgotado'
+        : selo && selo.tipo === 'baixo' ? selo.texto : '';
+      return `
+            <div class="gc-item gc-item-selecionando${estado !== 'venda' ? ' gc2-esgotado' : ''}${selecionados.has(p.id) ? ' selecionado' : ''}" data-acao="abrir" data-id="${esc(p.id)}" role="checkbox" aria-checked="${selecionados.has(p.id) ? 'true' : 'false'}" aria-label="Selecionar ${esc(p.nome || 'produto')}">
+              <input type="checkbox" class="gc-sel-caixa" data-sel="${esc(p.id)}" ${selecionados.has(p.id) ? 'checked' : ''} tabindex="-1" aria-hidden="true" />
+              <span class="gc-item-foto" style="background:${reserva.cor}" aria-hidden="true"><span class="gc-reserva">${esc(reserva.texto)}</span>${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" style="position:absolute; inset:0;" onerror="this.remove()" />` : ''}</span>
+              <span class="gc-item-info">
+                <span class="gc-item-nome">${p.destaque ? '⭐ ' : ''}${esc(p.nome || '(sem nome)')}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}</span>
+                <small class="gc-item-preco">${precoNaLista(p)}</small>
+                ${essencial ? `<small class="gc-selo-essencial">${esc(essencial)}</small>` : ''}
+              </span>
+            </div>
+          `;
+    }
     return `
             <div class="gc-item${p.id === selecionadoId ? ' ativo' : ''}${estado !== 'venda' ? ' gc2-esgotado' : ''}${selecionados.has(p.id) ? ' selecionado' : ''}" data-acao="abrir" data-id="${esc(p.id)}">
               ${selecionando ? `<input type="checkbox" class="gc-sel-caixa" data-sel="${esc(p.id)}" ${selecionados.has(p.id) ? 'checked' : ''} aria-label="Selecionar ${esc(p.nome || 'produto')}" />` : ''}
@@ -1117,7 +1138,7 @@ export async function abrirGestaoCardapio() {
     else if (acao === 'selecionar') {
       selecionando = !selecionando;
       if (!selecionando) selecionados.clear();
-      else showToast('☑️ Toque na caixinha dos produtos e escolha a ação em massa no topo da lista.', 5000);
+      else showToast('☑️ Toque nos produtos para selecionar e escolha a ação em massa no topo da lista.', 5000);
     }
     else if (acao === 'sel-visiveis') {
       $('#gc-lista').querySelectorAll('.gc-item[data-id]').forEach(el => selecionados.add(el.dataset.id));
@@ -1245,8 +1266,14 @@ export async function abrirGestaoCardapio() {
       selecionadoId = p.id;
       marcarAlterado();
     } else if (acao === 'abrir') {
-      selecionadoId = alvo.dataset.id;
-      setTimeout(() => { $('#gc-editor').scrollTop = 0; }, 0);
+      // v315: no modo selecionar vários, tocar no cartão seleciona (não abre)
+      if (selecionando) {
+        if (selecionados.has(alvo.dataset.id)) selecionados.delete(alvo.dataset.id);
+        else selecionados.add(alvo.dataset.id);
+      } else {
+        selecionadoId = alvo.dataset.id;
+        setTimeout(() => { $('#gc-editor').scrollTop = 0; }, 0);
+      }
     } else if (acao === 'prod-venda') {
       e.stopPropagation();
       const p = rascunho.produtos.find(x => x.id === alvo.dataset.id);

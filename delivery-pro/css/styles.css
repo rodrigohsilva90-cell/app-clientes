@@ -5543,3 +5543,41 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .gc-historico small { display: block; color: var(--muted, #64748b); }
 .gc-atalhos { color: var(--muted, #64748b); white-space: nowrap; }
 @media (max-width: 720px) { .gc-atalhos { display: none; } .gc-historico li { flex-direction: column; align-items: flex-start; } }
+
+/* v315: nome nunca colapsa letra por letra. A coluna do nome tem largura
+   mínima de verdade, quebra por palavra (nunca anywhere) e quem cede são
+   os botões, que quebram para a linha de baixo em lista estreita/celular. */
+.gc-lista .gc-item { flex-wrap: wrap; }
+.gc-lista .gc-item-info { flex: 1 1 150px; min-width: 130px; }
+.gc-lista .gc-item-nome {
+  overflow-wrap: break-word; word-break: normal; hyphens: none;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.gc-lista .gc2-mover { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.gc-lista .gc-cat-topo { flex-wrap: wrap; }
+.gc-lista .gc-cat-topo > strong { flex: 1 1 140px; min-width: 120px; overflow-wrap: break-word; word-break: normal; }
+.gc-lista .gc-cat-topo .gc-acoes { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+/* Modo selecionar vários: cartão enxuto, nome com a largura toda que sobra */
+.gc-lista .gc-item-selecionando { flex-wrap: nowrap; min-height: 64px; }
+.gc-lista .gc-item-selecionando .gc-item-info { flex: 1 1 auto; min-width: 120px; }
+.gc-lista .gc-item-selecionando .gc-sel-caixa { pointer-events: none; }
+.gc-selo-essencial { display: block; font-size: 11.5px; font-weight: 700; color: var(--text-muted); }
+@media (max-width: 760px) {
+  .gc-lista .gc-item-info { flex-basis: 130px; min-width: 115px; }
+  .gc-lista .gc2-mover { flex-basis: 100%; justify-content: flex-start; margin-left: 0; }
+}
+/* Mesmo defeito, mesmo conserto nos outros cartões estreitos:
+   PDV (grade e recibo), checkout/pedido, garçom e cozinha (KDS) */
+.pdv-prod-nome, .pdv-item-nome, .chk-item-nome, .gm-prod-info, .kds-nome,
+.pc-item-linha > span:first-child, .gm-item > span:first-child {
+  overflow-wrap: break-word; word-break: normal; hyphens: none; min-width: 0;
+}
+.pdv-prod-nome { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.pdv-item { grid-template-columns: auto minmax(100px, 1fr) auto auto; }
+.chk-item { flex-wrap: wrap; }
+.chk-item-nome { flex: 1 1 150px; min-width: 120px; }
+.pc-item-linha > span:first-child { flex: 1 1 140px; min-width: 110px; }
+.gm-item { flex-wrap: wrap; }
+.gm-item > span:first-child { flex: 1 1 140px; min-width: 110px; }
+.gm-prod-info { flex: 1 1 130px; min-width: 110px; }

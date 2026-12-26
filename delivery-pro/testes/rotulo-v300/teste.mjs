@@ -5,7 +5,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const fin = ler('js/motoboy-financeiro.js'), mot = ler('js/motoboy.js'), worker = ler('worker/index.js'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v300', sw.includes("const CACHE_NAME = 'delivery-pro-v314';"));
+conf('sw v300', sw.includes("const CACHE_NAME = 'delivery-pro-v315';"));
 conf('servidor etapa guardado', worker.includes("? 'guardado' : 'a_receber'"));
 conf('hoje tres caixas', fin.includes('já acertado (guardado em A pagar)') && fin.includes('ainda sem acerto') && fin.includes('já pago'));
 conf('nunca sem acerto guardado', !fin.includes('a receber (sem acerto)'));
