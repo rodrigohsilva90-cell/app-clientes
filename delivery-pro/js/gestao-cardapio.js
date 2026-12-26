@@ -7,7 +7,7 @@ const temCozinha = () => { try { return recursoLoja('kds') || Boolean(AppState.l
 import { AppState } from './router.js';
 import { enviarFoto, enviarFotoDeLink, reenquadrarFoto } from './fotos.js';
 import { abrirLeitorCamera, validarCodigoBarras, mensagemCodigoBarras, produtosComCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
-import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos, orientacaoFoto } from './frete.js';
+import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos, orientacaoFoto, margemProduto, margemMediaCategoria, precoAbaixoDoCusto, modelosVariacaoDoRamo, grupoDeModeloVariacao, resumoEstoqueGrade, modeloDescricaoDoRamo, sugestaoDescricao, UNIDADES_VENDA, precoPorPesoCentavos, sufixoUnidade, estadoOfertaProgramada, textoContagemOferta, hashCatalogo, mudancasDesdeAbertura } from './frete.js';
 import { MODELO_PLANILHA_CSV, lerCsvProdutos, lerXlsxProdutos, lerTextoColadoProdutos, analisarImportacao, aplicarImportacao, linhasDaGradeRapida, previaMassa, aplicarMassa, moverProdutoPara, reordenarPorArrastar, ordenarCategoria, exportarCatalogoCsv } from './importacao.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -42,9 +42,15 @@ const centavosParaTexto = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.'
 
 export async function abrirGestaoCardapio() {
   let rascunho;
+  // v314: foto do catálogo como estava ao abrir (conflito de edição) e
+  // última sincronização visível na barra
+  let baseServidor = { categorias: [], produtos: [] };
+  let sincronizadoEm = null;
   try {
     const snap = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo'));
     const dados = snap.exists() ? snap.data() : {};
+    baseServidor = { categorias: copia(dados.categorias || []), produtos: copia(dados.produtos || []) };
+    sincronizadoEm = dados.atualizadoEm && dados.atualizadoEm.toDate ? dados.atualizadoEm.toDate() : null;
     rascunho = { categorias: copia(dados.categorias || []), produtos: copia(dados.produtos || []) };
   } catch (err) {
     console.error(err);
@@ -58,10 +64,15 @@ export async function abrirGestaoCardapio() {
   // Custo de cada produto: fica guardado à parte (só o dono vê), nunca no cardápio público
   let custos = {};
   let custosMudou = false;
+  let custosCarregados = false; // sem ler, nunca manda custos (não apaga os do servidor)
   const idsNaAbertura = new Set(rascunho.produtos.map(p => p.id));
-  apiCustos({ acao: 'custos' }).then(d => { custos = d.custos || {}; if (selecionadoId) renderEditor(); }).catch(() => {});
+  apiCustos({ acao: 'custos' }).then(d => { custos = d.custos || {}; custosCarregados = true; renderLista(); if (selecionadoId) renderEditor(); }).catch(() => {});
+  // v314: histórico guardado no servidor (quem mudou o quê), lido uma vez
+  let historico = [];
+  apiCustos({ acao: 'historicoProdutos' }).then(d => { historico = Array.isArray(d.itens) ? d.itens : []; if (selecionadoId) renderEditor(); }).catch(() => {});
 
   let selecionadoId = null;  // produto aberto no formulário
+  let zerarVendidosOferta = false; // v314: dono pediu zerar a contagem da oferta
   // v310: chave Básico/Completo lembrada por aparelho e loja; Básico é o
   // padrão (só nome, preço, foto, categoria, descrição, venda e estoque).
   const guardarLocal = (chave, valor) => { try { localStorage.setItem(chave, valor); } catch (_) {} };
@@ -122,10 +133,10 @@ export async function abrirGestaoCardapio() {
         <section class="gc-editor" id="gc-editor"></section>
       </div>
       <div class="cfg-barra gc2-barra">
-        <button class="btn-outline-sm" id="gc-desfazer" type="button" title="Voltar o cardápio para como estava antes do último salvamento">↩ Desfazer</button>
+        <button class="btn-outline-sm" id="gc-desfazer" type="button" title="Desfazer o último salvamento do catálogo (a tela diz o que será desfeito e quem salvou)">↩ Desfazer último salvamento</button>
         <button class="btn-outline-sm gc-perigo" id="gc-descartar" type="button" hidden title="Jogar fora as mudanças desta tela e voltar ao cardápio salvo">🗑️ Descartar alterações</button>
         <button class="btn-outline-sm" id="gc-desfazer-exclusao" type="button" hidden>↩ Desfazer exclusão</button>
-        <small id="gc-status" class="gc-status"></small>
+        <small id="gc-status" class="gc-status"></small><small class="gc-atalhos" title="Ctrl+S salvar · Ctrl+K buscar · Alt+N novo produto · ? ver atalhos">⌨️ Ctrl+S salvar · Ctrl+K buscar · Alt+N novo</small>
         <button class="btn-outline-sm" id="gc-fechar2" type="button">Fechar</button>
         <button class="btn-primary cfg-salvar-quieto" id="gc-salvar" type="button">💾 Salvar</button>
       </div>
@@ -284,11 +295,32 @@ export async function abrirGestaoCardapio() {
       campoValor.focus();
     });
   }
+  // v314: rascunho automático neste aparelho — fechou a aba no meio, ao
+  // reabrir dá para recuperar ou descartar. Limpa ao salvar/descartar.
+  const chaveRascunho = `gc-rascunho-${AppState.lojaId}`;
+  let timerRascunho = null;
+  const guardarRascunhoLocal = () => {
+    clearTimeout(timerRascunho);
+    timerRascunho = setTimeout(() => {
+      try {
+        if (!alterado) { localStorage.removeItem(chaveRascunho); return; }
+        localStorage.setItem(chaveRascunho, JSON.stringify({
+          em: new Date().toISOString(), categorias: rascunho.categorias, produtos: rascunho.produtos,
+          custos, custosMudou, selecionadoId, baseHash: hashCatalogo(baseServidor.categorias, baseServidor.produtos)
+        }));
+      } catch (_) { /* aparelho sem espaço: o popup de sair continua protegendo */ }
+    }, 600);
+  };
+  const limparRascunhoLocal = () => { clearTimeout(timerRascunho); try { localStorage.removeItem(chaveRascunho); } catch (_) {} };
+  const textoSincronizado = () => sincronizadoEm
+    ? `✓ Sincronizado às ${sincronizadoEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+    : '✓ Sincronizado';
   const atualizarEstadoAlterado = () => {
     alterado = custosMudou || fotoDoRascunho() !== fotoInicial;
-    $('#gc-status').textContent = alterado ? '● Alterações não salvas' : '';
+    $('#gc-status').textContent = alterado ? '● Alterações não salvas (rascunho guardado neste aparelho)' : textoSincronizado();
     $('#gc-salvar').classList.toggle('cfg-salvar-quieto', !alterado);
     $('#gc-descartar').hidden = !alterado;
+    guardarRascunhoLocal();
     return alterado;
   };
   const marcarAlterado = () => { atualizarEstadoAlterado(); };
@@ -339,7 +371,7 @@ export async function abrirGestaoCardapio() {
     if (campo) { campo.focus(); $('#gc-lista').scrollTop = 0; }
   };
 
-  const fecharDeVez = () => { overlay.remove(); document.body.style.overflow = ''; };
+  const fecharDeVez = () => { if (!alterado) limparRascunhoLocal(); overlay.remove(); document.body.style.overflow = ''; };
   // Alterações não salvas: a pessoa escolhe salvar, descartar ou continuar.
   // Devolve true quando pode sair da tela.
   async function resolverAlteracoes(paraOnde) {
@@ -351,6 +383,7 @@ export async function abrirGestaoCardapio() {
     ]);
     if (escolha === 'continuar') return false;
     if (escolha === 'salvar') return salvarCardapio();
+    limparRascunhoLocal(); alterado = false;
     return true; // descartar: sai sem gravar; o cardápio salvo continua como estava
   }
   const fechar = async () => { if (await resolverAlteracoes('fechar')) fecharDeVez(); };
@@ -358,6 +391,8 @@ export async function abrirGestaoCardapio() {
   $('#gc-fechar2').onclick = fechar;
   $('#gc-descartar').onclick = async () => {
     if (!await popupConfirmacao('Descartar as alterações desta tela? O cardápio volta a ficar como está salvo, e o que você mexeu aqui se perde.', '🗑️ Descartar alterações')) return;
+    limparRascunhoLocal();
+    alterado = false;
     fecharDeVez();
     abrirGestaoCardapio(); // reabre lendo o cardápio salvo do servidor
   };
@@ -885,11 +920,11 @@ export async function abrirGestaoCardapio() {
       ...(semCategoria.length ? [{ cat: { id: '', nome: 'Sem categoria' }, ci: -1, itens: semCategoria }] : [])
     ];
     // Com busca ou filtro rápido: só as categorias com produto que passa
-    const passa = (p) => acha(p) && passaFiltroProduto(p, filtroLista, AppState.lojaDados, limiteEstoqueBaixo);
+    const passa = (p) => acha(p) && passaFiltroProduto(p, filtroLista, AppState.lojaDados, limiteEstoqueBaixo, custos);
     const filtrando = Boolean(busca) || filtroLista !== 'todos';
     const blocos = filtrando ? todos.map(b => ({ ...b, itens: b.itens.filter(passa) })).filter(b => b.itens.length) : todos;
     const baixos = rascunho.produtos.filter(p => estoqueBaixoProduto(p, AppState.lojaDados, limiteEstoqueBaixo));
-    const contagemFiltro = (f) => rascunho.produtos.filter(p => passaFiltroProduto(p, f, AppState.lojaDados, limiteEstoqueBaixo)).length;
+    const contagemFiltro = (f) => rascunho.produtos.filter(p => passaFiltroProduto(p, f, AppState.lojaDados, limiteEstoqueBaixo, custos)).length;
     const nCat = rascunho.categorias.length, nProd = rascunho.produtos.length;
     $('#gc-contagem').textContent = `${nProd} ${nProd === 1 ? 'produto' : 'produtos'} · ${nCat} ${nCat === 1 ? 'categoria' : 'categorias'}`;
     const novaCatAberta = mostrarNovaCat || !nCat;
@@ -920,7 +955,8 @@ export async function abrirGestaoCardapio() {
         </span>
       </div>` : ''}
       <div class="gc-filtros" role="group" aria-label="Filtros rápidos">
-        ${[['todos', 'Todos'], ['pausados', '⏸ Pausados'], ['sem-foto', '🖼️ Sem foto'], ['estoque', '⚠️ Estoque baixo']].map(([f, t]) =>
+        ${[['todos', 'Todos'], ['pausados', '⏸ Pausados'], ['sem-foto', '🖼️ Sem foto'], ['estoque', '⚠️ Estoque baixo'],
+          ...(completo() ? [['sem-custo', '🧾 Sem custo'], ['abaixo-custo', '📉 Abaixo do custo']] : [])].map(([f, t]) =>
           `<button type="button" data-acao="filtro" data-filtro="${f}" class="${filtroLista === f ? 'on' : ''}" aria-pressed="${filtroLista === f}">${t} <small>${contagemFiltro(f)}</small></button>`).join('')}
       </div>
       ${baixos.length ? `<div class="gc-alerta-estoque" role="alert">
@@ -936,7 +972,7 @@ export async function abrirGestaoCardapio() {
       ${blocos.map(b => `
         <div class="gc-cat">
           <div class="gc-cat-topo">
-            <strong>${esc(b.cat.nome)} <small class="gc-cat-qtd">${b.itens.length}</small></strong>
+            <strong>${esc(b.cat.nome)} <small class="gc-cat-qtd">${b.itens.length}</small>${completo() && b.itens.length ? (() => { const mm = margemMediaCategoria(b.itens, custos); return mm.percentual !== null ? ` <small class="gc-cat-margem" title="Margem média de quem tem custo cadastrado${mm.semCusto ? ` · ${mm.semCusto} sem custo` : ''}${mm.abaixoDoCusto ? ` · ${mm.abaixoDoCusto} abaixo do custo` : ''}">📈 margem média ${mm.percentual}%${mm.abaixoDoCusto ? ` · 📉 ${mm.abaixoDoCusto} abaixo do custo` : ''}</small>` : (mm.semCusto ? ` <small class="gc-cat-margem">🧾 ${mm.semCusto} sem custo</small>` : ''); })() : ''}</strong>
             ${b.ci >= 0 ? `
               <span class="gc-acoes">
                 <button title="Subir categoria" aria-label="Subir categoria" data-acao="cat-subir" data-i="${b.ci}">↑</button>
@@ -976,7 +1012,7 @@ export async function abrirGestaoCardapio() {
               <button type="button" class="gc-arrastar" data-arrastar="${esc(p.id)}" title="Segure e arraste para mudar a ordem" aria-label="Arrastar ${esc(p.nome || 'produto')} para mudar a ordem">⠿</button>
               <span class="gc-item-foto" style="background:${reserva.cor}" aria-hidden="true"><span class="gc-reserva">${esc(reserva.texto)}</span>${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" style="position:absolute; inset:0;" onerror="this.remove()" />` : ''}</span>
               <span class="gc-item-info">
-                <span class="gc-item-nome">${esc(p.nome || '(sem nome)')}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
+                <span class="gc-item-nome">${p.destaque ? '⭐ ' : ''}${esc(p.nome || '(sem nome)')}${p.seloNovo ? ' <span class="gc-selo-novo">✨ novo</span>' : ''}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
                 ${editandoPreco ? `<span class="gc-preco-edita" data-preco-caixa>
                     <span aria-hidden="true">R$</span>
                     <input data-preco-lista="${esc(p.id)}" inputmode="decimal" value="${centavosParaTexto(p.precoCentavos)}" aria-label="Novo preço de ${esc(p.nome || 'produto')}" />
@@ -986,6 +1022,11 @@ export async function abrirGestaoCardapio() {
                 : temTamanhos ? `<small class="gc-item-preco" title="O preço é o de cada tamanho: abra o produto no modo Completo">${precoNaLista(p)}</small>`
                 : `<button type="button" class="gc-item-preco gc-preco-btn" data-acao="preco-editar" data-id="${esc(p.id)}" title="Toque para mudar o preço sem abrir o produto" aria-label="Mudar preço de ${esc(p.nome || 'produto')}, hoje ${esc(precoNaLista(p).replace(/<[^>]+>/g, ''))}">${precoNaLista(p)} <span aria-hidden="true">✏️</span></button>`}
                 ${selo && selo.tipo !== 'esgotado' ? `<small class="gc-selo-estoque ${selo.tipo}">${selo.texto}</small>` : ''}
+                ${resumoEstoqueGrade(p) ? `<small class="gc-grade-resumo">📦 ${esc(resumoEstoqueGrade(p))}</small>` : ''}
+                ${completo() ? (() => { const m = margemProduto(p.precoCentavos, custos[p.id]);
+                    if (m) return `<small class="gc-margem-lista${m.abaixoDoCusto ? ' ruim' : ''}">${m.abaixoDoCusto ? '📉 abaixo do custo' : `📈 margem ${m.percentual}%`} · lucro ${formatarCentavos(m.lucroCentavos)}</small>`;
+                    return Number(p.precoCentavos) > 0 ? '<small class="gc-margem-lista sem">🧾 sem custo cadastrado</small>' : ''; })() : ''}
+                ${precoPorPesoCentavos(p) ? `<small class="gc-preco-peso">${formatarCentavos(precoPorPesoCentavos(p).valorCentavos)}${precoPorPesoCentavos(p).rotulo}</small>` : ''}
                 ${pausado && falta ? `<small class="gc2-pausado">📝 Rascunho — falta ${falta === 'nome' ? 'o nome' : 'o preço'}; ainda não está à venda</small>`
                   : pausado ? '<small class="gc2-pausado">⏸ Pausado — a loja tirou de venda</small>'
                   : esg ? '<small class="gc2-esg">⛔ Esgotado — acabou o estoque</small>' : ''}
@@ -1036,6 +1077,7 @@ export async function abrirGestaoCardapio() {
     // código quebram o bipar no caixa) — bipe/digite o código da cópia
     delete c.codigoBarras;
     delete c.codigoBarrasInterno;
+    if (c.oferta) c.oferta = { ...c.oferta, vendidos: 0 }; // contagem da oferta é da cópia, do zero
     if (c.controlarEstoque) c.estoque = 0;
     if (c.estoqueGrade) c.estoqueGrade = Object.fromEntries(Object.keys(c.estoqueGrade).map(k => [k, 0]));
     rascunho.produtos.splice(rascunho.produtos.indexOf(p) + 1, 0, c);
@@ -1331,7 +1373,7 @@ export async function abrirGestaoCardapio() {
     ed.classList.toggle('gc-basico', !completo());
     const ocultos = completo() ? [] : ocultosAtivosProduto(p, custos[p.id]);
     const atalhos = completo()
-      ? [['info', '📝 Informações'], ['foto', '📷 Foto'], ['tamanhos', '📏 Tamanhos'], ...(varejo ? [['cores', '🎨 Cores']] : []), ['estoque', '📦 Estoque'], ['oferta', '🔥 Oferta'], ['opcoes', '🧩 Opções']]
+      ? [['info', '📝 Informações'], ['foto', '📷 Foto'], ['tamanhos', '📏 Tamanhos'], ...(varejo ? [['cores', '🎨 Cores']] : []), ['estoque', '📦 Estoque'], ['oferta', '🔥 Oferta'], ['opcoes', '🧩 Opções'], ['historico', '🕘 Histórico']]
       : [['info', '📝 Informações'], ['foto', '📷 Foto'], ['estoque', '📦 Estoque']];
     ed.innerHTML = `
       <nav class="gc2-chips" aria-label="Partes do produto">${atalhos.map(([k, t]) => `<button type="button" data-ir="${k}">${t}</button>`).join('')}</nav>
@@ -1344,8 +1386,13 @@ export async function abrirGestaoCardapio() {
         <label>Nome do produto <span class="gc-obrigatorio" title="Obrigatório">*</span></label>
         <input data-campo="nome" value="${esc(p.nome)}" maxlength="80" placeholder="${esc(exemplos.nome)}" />
 
-        <label>Descrição curta <small>(opcional)</small></label>
+        <label>Descrição curta <small>(opcional)</small> <small class="gc-contador" data-contador-descricao>${(p.descricao || '').length}/300</small></label>
         <textarea data-campo="descricao" rows="2" maxlength="300" placeholder="${esc(exemplos.descricao)}">${esc(p.descricao || '')}</textarea>
+        <div class="gc-desc-ajuda">
+          <button type="button" class="btn-outline-sm" data-acao="descricao-modelo" title="Modelo pelo ramo da loja: para que serve, tamanho, para quem">📝 Usar modelo</button>
+          <button type="button" class="btn-outline-sm" data-acao="descricao-sugerir" title="Monta a descrição só com o que já está no cadastro (nome, categoria, tamanhos), sem inventar">✨ Sugerir pelo nome</button>
+          <button type="button" class="btn-outline-sm" data-acao="descricao-copiar" title="Reaproveitar a descrição de um produto parecido da mesma categoria">📄 Copiar de parecido</button>
+        </div>
 
         <div class="gc-linha">
           <div><label>Código de barras <small>(opcional)</small></label><p class="gc-dica">O código impresso na embalagem: bipe com a leitora, leia com a câmera ou digite. No caixa, bipar lança o produto na hora.</p>
@@ -1392,7 +1439,22 @@ export async function abrirGestaoCardapio() {
             <input data-campo="custo" inputmode="decimal" value="${custos[p.id] ? centavosParaTexto(custos[p.id]) : ''}" placeholder="quanto você paga" /></div>
         </div>
         ${!tamanhos && p.precoAtacadoCentavos && p.qtdMinimaAtacado ? `<p class="gc-dica gc-so-completo">No caixa, levando ${esc(p.qtdMinimaAtacado)} ou mais, cada um sai por ${formatarCentavos(p.precoAtacadoCentavos)}.</p>` : ''}
-        ${custos[p.id] && p.precoCentavos ? `<span class="gc2-margem gc-so-completo${p.precoCentavos <= custos[p.id] ? ' ruim' : ''}">📈 Margem ${Math.round((p.precoCentavos - custos[p.id]) / p.precoCentavos * 100)}% · lucro ${formatarCentavos(p.precoCentavos - custos[p.id])} por unidade</span>` : ''}
+        ${(() => { const m = margemProduto(p.precoCentavos, custos[p.id]);
+          if (!m) return Number(p.precoCentavos) > 0 ? '<p class="gc-dica gc-so-completo">🧾 Sem custo cadastrado: informe o custo acima para ver a margem deste produto.</p>' : '';
+          return `<span class="gc2-margem gc-so-completo${m.abaixoDoCusto ? ' ruim' : ''}">${m.abaixoDoCusto
+            ? `📉 Preço abaixo do custo: você perde ${formatarCentavos(-m.lucroCentavos)} em cada venda (margem ${m.percentual}%). Ao salvar, a tela pede confirmação.`
+            : `📈 Margem ${m.percentual}% · lucro ${formatarCentavos(m.lucroCentavos)} por unidade`}</span>`; })()}
+        <div class="gc-linha gc-so-completo">
+          <label class="gc-check"><input type="checkbox" data-campo="destaque" ${p.destaque ? 'checked' : ''} /> ⭐ Destaque na vitrine</label>
+          <label class="gc-check"><input type="checkbox" data-campo="seloNovo" ${p.seloNovo ? 'checked' : ''} /> ✨ Selo de novo</label>
+        </div>
+        <div class="gc-linha gc-so-completo">
+          <div><label>Unidade de venda</label><p class="gc-dica">Para mercadinho, açougue e hortifruti: o preço pode ser por quilo ou litro.</p>
+            <select data-campo="unidadeVenda">${UNIDADES_VENDA.map(([v, t]) => `<option value="${v}" ${(p.unidadeVenda || 'un') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+          <div><label>Peso (gramas) <small>(opcional)</small></label><p class="gc-dica">Com o peso, o cliente vê o preço por quilo.</p>
+            <input data-campo="pesoGramas" type="number" min="0" inputmode="numeric" value="${Number(p.pesoGramas) > 0 ? esc(p.pesoGramas) : ''}" placeholder="ex.: 500" /></div>
+        </div>
+        ${precoPorPesoCentavos(p) ? `<p class="gc-dica gc-so-completo">Preço por peso para o cliente: <strong>${formatarCentavos(precoPorPesoCentavos(p).valorCentavos)}${precoPorPesoCentavos(p).rotulo}</strong>${sufixoUnidade(p) ? ` (preço cadastrado${sufixoUnidade(p)})` : ''}.</p>` : ''}
 
         </section>
         <details class="gc-secao gc-so-completo" data-secao="tamanhos" ${aberta('tamanhos', Boolean(tamanhos))}>
@@ -1410,8 +1472,9 @@ export async function abrirGestaoCardapio() {
             <button class="btn-outline-sm" data-acao="add-opcao" data-g="${gT}">+ Tamanho</button>
             <button class="btn-outline-sm gc-perigo" data-acao="rem-tamanhos">Tirar tamanhos</button>
           </div>`
-        : `<p class="gc-dica">Use quando o mesmo produto tem vários tamanhos com preços diferentes. Ex.: Bolo de chocolate → Inteiro R$ 60, Fatia R$ 9, Pedaço R$ 6.</p>
-           <button class="btn-outline-sm gc-largo" data-acao="add-tamanhos">+ Adicionar tamanhos</button>`}
+        : `<p class="gc-dica">Use quando o mesmo produto tem vários tamanhos com preços diferentes. Comece por um modelo pronto do seu ramo e só ajuste os preços:</p>
+           <div class="gc-modelos">${modelosVariacaoDoRamo(AppState.lojaDados).map(m => `<button type="button" class="btn-outline-sm" data-acao="modelo-variacao" data-modelo="${esc(m.id)}">📏 ${esc(m.titulo)}: ${esc(m.opcoes.join(' · '))}</button>`).join('')}</div>
+           <button class="btn-outline-sm gc-largo" data-acao="add-tamanhos">+ Adicionar tamanhos na mão</button>`}
         </details>
         ${varejo ? `
         <details class="gc-secao gc-so-completo" data-secao="cores" ${aberta('cores', Boolean(cores))}>
@@ -1499,7 +1562,7 @@ export async function abrirGestaoCardapio() {
 
         </details>
         <details class="gc-secao gc-so-completo" data-secao="oferta" ${aberta('oferta', Boolean(p.oferta && p.oferta.precoCentavos))}>
-        <summary>🔥 Oferta do dia <small>${p.oferta && p.oferta.precoCentavos ? `por ${formatarCentavos(p.oferta.precoCentavos)}` : 'nenhuma'}</small></summary>
+        <summary>🔥 Oferta <small>${p.oferta && p.oferta.precoCentavos ? `por ${formatarCentavos(p.oferta.precoCentavos)}${textoContagemOferta(p.oferta) ? ` · ${esc(textoContagemOferta(p.oferta))}` : ''}` : 'nenhuma'}</small></summary>
         <div class="gc-linha">
           <div>
             <label>De (preço normal)</label>
@@ -1514,6 +1577,18 @@ export async function abrirGestaoCardapio() {
           ${DIAS_OFERTA.map(([d, nome]) => `<label class="gc-dia"><input type="checkbox" data-dia="${d}" ${p.oferta && (p.oferta.dias || []).includes(d) ? 'checked' : ''} /> ${nome}</label>`).join('')}
         </div>
         <p class="gc-dica">Nos dias marcados o cliente vê "de ${formatarCentavos(p.precoCentavos || 0)} por ..." e paga o preço da oferta. Nos outros dias vale o preço normal.</p>
+        <div class="gc-linha">
+          <div><label>Começa em <small>(opcional)</small></label><p class="gc-dica">Oferta programada: ex. sexta às 18h.</p>
+            <input data-campo="ofertaInicio" type="datetime-local" value="${esc((p.oferta && p.oferta.inicioEm ? String(p.oferta.inicioEm).slice(0, 16) : ''))}" /></div>
+          <div><label>Termina em <small>(opcional)</small></label><p class="gc-dica">Ex. domingo às 23h59. Depois volta o preço normal sozinho.</p>
+            <input data-campo="ofertaFim" type="datetime-local" value="${esc((p.oferta && p.oferta.fimEm ? String(p.oferta.fimEm).slice(0, 16) : ''))}" /></div>
+          <div><label>Limite de quantidade <small>(opcional)</small></label><p class="gc-dica">Ex.: só 20 un. na oferta. A contagem é do servidor, pelas vendas.</p>
+            <input data-campo="ofertaLimite" type="number" min="1" inputmode="numeric" value="${p.oferta && Number(p.oferta.limiteQtd) > 0 ? esc(p.oferta.limiteQtd) : ''}" placeholder="sem limite" /></div>
+        </div>
+        ${(() => { const e = estadoOfertaProgramada(p.oferta);
+          if (!e || (!e.limiteQtd && !e.inicioEm && !e.fimEm)) return '';
+          return `<p class="gc-dica">🔥 ${e.aindaNaoComecou ? 'Ainda não começou. ' : e.jaTerminou ? 'Já terminou. ' : e.esgotouLimite ? 'Limite esgotado: vale o preço normal. ' : 'Valendo agora. '}${e.limiteQtd ? `Vendidos na oferta: ${e.vendidos} de ${e.limiteQtd} (restam ${e.restam}).` : ''} ${textoContagemOferta(p.oferta) ? esc(textoContagemOferta(p.oferta)) + '.' : ''}</p>
+          ${e.vendidos > 0 ? '<button type="button" class="btn-outline-sm" data-acao="oferta-zerar-vendidos">↩ Zerar a contagem de vendidos</button>' : ''}`; })()}
 
         </details>
         <details class="gc-secao gc-so-completo" data-secao="opcoes" ${aberta('opcoes', outrosGrupos > 0)}>
@@ -1557,7 +1632,22 @@ export async function abrirGestaoCardapio() {
             </div>
           `).join('')}
         </div>
-        <button class="btn-outline-sm gc-largo" data-acao="add-grupo">+ Adicionar grupo de opções</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-outline-sm gc-largo" data-acao="add-grupo">+ Adicionar grupo de opções</button>
+          <button class="btn-outline-sm gc-largo" data-acao="copiar-opcoes" title="Copiar tamanhos, cores e grupos de outro produto">📄 Copiar opções de outro produto</button>
+        </div>
+        </details>
+
+        <details class="gc-secao gc-so-completo" data-secao="historico" ${aberta('historico', false)}>
+        <summary>🕘 Histórico <small>quem alterou o quê e quando</small></summary>
+        ${(() => { const doProduto = historico.filter(h => h.produtoId === p.id).slice(0, 30);
+          if (!doProduto.length) return '<p class="gc-dica">Nenhuma alteração guardada ainda. Preço, estoque, pausa, nome, foto, oferta e custo passam a ficar registrados aqui a cada salvamento, com quem mudou.</p>';
+          return `<ul class="gc-historico">${doProduto.map(h => `<li>
+            <span><strong>${esc(h.rotulo || h.campo)}</strong>: ${esc(h.de || '—')} → <strong>${esc(h.para || '—')}</strong>
+            <small>${h.em ? new Date(h.em).toLocaleString('pt-BR') : ''}${h.por ? ` · por ${esc(h.por)}` : ''}</small></span>
+            ${h.campo === 'preco' && Number(h.deCentavos) > 0 && Number(h.deCentavos) !== Number(p.precoCentavos)
+              ? `<button type="button" class="btn-outline-sm" data-acao="voltar-preco" data-preco="${Number(h.deCentavos)}" title="Voltar o preço para ${esc(h.de)}">↩ Voltar para ${esc(h.de)}</button>` : ''}
+          </li>`).join('')}</ul>`; })()}
         </details>
 
         <div class="gc-rodape">
@@ -1574,7 +1664,21 @@ export async function abrirGestaoCardapio() {
     if (!p) return;
     const el = e.target;
     const campo = el.dataset.campo;
-    if (campo === 'nome' || campo === 'descricao') p[campo] = el.value;
+    if (campo === 'nome' || campo === 'descricao') {
+      p[campo] = el.value;
+      if (campo === 'descricao') { const c = $('#gc-editor [data-contador-descricao]'); if (c) c.textContent = `${el.value.length}/300`; }
+    }
+    else if (campo === 'pesoGramas') { const n = Math.round(Number(el.value) || 0); if (n > 0) p.pesoGramas = Math.min(n, 1000000); else delete p.pesoGramas; }
+    else if (campo === 'ofertaInicio' || campo === 'ofertaFim') {
+      p.oferta = p.oferta || { precoCentavos: 0, dias: [] };
+      const chave = campo === 'ofertaInicio' ? 'inicioEm' : 'fimEm';
+      if (el.value) p.oferta[chave] = new Date(el.value).toISOString(); else delete p.oferta[chave];
+    }
+    else if (campo === 'ofertaLimite') {
+      p.oferta = p.oferta || { precoCentavos: 0, dias: [] };
+      const n = Math.round(Number(el.value) || 0);
+      if (n >= 1) p.oferta.limiteQtd = Math.min(n, 100000); else delete p.oferta.limiteQtd;
+    }
     else if (campo === 'codigoBarras') { p.codigoBarras = el.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, 20); delete p.codigoBarrasInterno; }
     else if (campo === 'codigo') p.codigo = el.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, 10);
     else if (campo === 'imagemUrl') p.imagemUrl = el.value.trim();
@@ -1691,6 +1795,10 @@ export async function abrirGestaoCardapio() {
         .finally(() => { conferindoCodigo = false; });
       marcarAlterado();
       return;
+    } else if (el.dataset.campo === 'destaque' || el.dataset.campo === 'seloNovo') {
+      if (el.checked) p[el.dataset.campo] = true; else delete p[el.dataset.campo];
+    } else if (el.dataset.campo === 'unidadeVenda') {
+      if (el.value && el.value !== 'un') p.unidadeVenda = el.value; else delete p.unidadeVenda;
     } else if (el.dataset.campo !== 'imagemUrl') return;
     marcarAlterado();
     renderLista();
@@ -1805,6 +1913,73 @@ export async function abrirGestaoCardapio() {
       });
       return;
     }
+    if (acao === 'descricao-modelo' || acao === 'descricao-sugerir' || acao === 'descricao-copiar') {
+      const aplicarDescricao = async (texto, origem) => {
+        if (!texto) { popupExplicacao('Não achei o que usar aqui ainda. Escreva o nome do produto primeiro, ou copie de um produto parecido que já tenha descrição.'); return; }
+        if ((p.descricao || '').trim() && !await popupConfirmacao(`Trocar a descrição atual por ${origem}? A descrição de agora se perde nesta tela (dá para descartar as alterações antes de salvar).`, 'Trocar descrição')) return;
+        p.descricao = texto.slice(0, 300);
+        marcarAlterado(); renderEditor();
+        showToast('📝 Descrição pronta. Confira o texto e toque em 💾 Salvar.', 5000);
+      };
+      if (acao === 'descricao-modelo') { await aplicarDescricao(modeloDescricaoDoRamo(AppState.lojaDados), 'o modelo do ramo'); return; }
+      if (acao === 'descricao-sugerir') {
+        await aplicarDescricao(sugestaoDescricao(p, rascunho.categorias.find(c => c.id === p.categoriaId)), 'a sugestão pelo nome');
+        return;
+      }
+      const parecidos = rascunho.produtos.filter(x => x.id !== p.id && x.categoriaId === p.categoriaId && String(x.descricao || '').trim());
+      const outros = rascunho.produtos.filter(x => x.id !== p.id && x.categoriaId !== p.categoriaId && String(x.descricao || '').trim());
+      const lista = [...parecidos, ...outros].slice(0, 8);
+      if (!lista.length) { popupExplicacao('Nenhum outro produto tem descrição ainda para copiar. Use o modelo ou a sugestão pelo nome.'); return; }
+      const escolha = await popupEscolha('Copiar a descrição de qual produto parecido?', [
+        ...lista.map(x => ({ id: x.id, texto: `${x.nome || '(sem nome)'}: ${String(x.descricao).slice(0, 60)}` })),
+        { id: 'voltar', texto: 'Não, voltar' }
+      ]);
+      const fonte = lista.find(x => x.id === escolha);
+      if (fonte) await aplicarDescricao(String(fonte.descricao).trim(), `a descrição de "${fonte.nome}"`);
+      return;
+    }
+    if (acao === 'modelo-variacao') {
+      const modelo = modelosVariacaoDoRamo(AppState.lojaDados).find(m => m.id === alvo.dataset.modelo);
+      if (!modelo) return;
+      p.grupos.unshift(grupoDeModeloVariacao(modelo, p.precoCentavos));
+      p.precoCentavos = 0;
+      secoesAbertas.set(`${p.id}:tamanhos`, true);
+      marcarAlterado(); renderLista(); renderEditor();
+      showToast(`📏 Modelo "${modelo.titulo}" aplicado (${modelo.opcoes.join(' · ')}). Confira o preço de cada tamanho e toque em 💾 Salvar.`, 6000);
+      return;
+    }
+    if (acao === 'copiar-opcoes') {
+      const fontes = rascunho.produtos.filter(x => x.id !== p.id && (x.grupos || []).length).slice(0, 8);
+      if (!fontes.length) { popupExplicacao('Nenhum outro produto tem tamanhos ou opções para copiar ainda.'); return; }
+      const escolha = await popupEscolha('Copiar tamanhos, cores e opções de qual produto? Isso substitui os grupos atuais deste produto (dá para descartar as alterações antes de salvar).', [
+        ...fontes.map(x => ({ id: x.id, texto: `${x.nome || '(sem nome)'} (${(x.grupos || []).map(g => g.titulo || g.tipo).join(', ')})` })),
+        { id: 'voltar', texto: 'Não, voltar' }
+      ]);
+      const fonte = fontes.find(x => x.id === escolha);
+      if (!fonte) return;
+      p.grupos = copia(fonte.grupos).map(g => ({ ...g, opcoes: (g.opcoes || []).map(o => { const { pausada, ...resto } = o; return resto; }) }));
+      if (p.grupos.some(g => g.tipo === 'tamanho')) p.precoCentavos = 0;
+      marcarAlterado(); renderLista(); renderEditor();
+      showToast(`📄 Opções de "${fonte.nome}" copiadas. Confira preços e toque em 💾 Salvar.`, 6000);
+      return;
+    }
+    if (acao === 'oferta-zerar-vendidos') {
+      if (!await popupConfirmacao('Zerar a contagem de vendidos desta oferta? O limite volta a valer do começo depois de salvar.', '↩ Zerar contagem')) return;
+      if (p.oferta) p.oferta.vendidos = 0;
+      zerarVendidosOferta = true;
+      marcarAlterado(); renderEditor();
+      showToast('↩ Contagem zerada nesta tela. Toque em 💾 Salvar para valer.');
+      return;
+    }
+    if (acao === 'voltar-preco') {
+      const preco = Math.round(Number(alvo.dataset.preco) || 0);
+      if (!(preco > 0)) return;
+      if (!await popupConfirmacao(`Voltar o preço de "${p.nome}" para ${formatarCentavos(preco)}? Vale depois de tocar em 💾 Salvar.`, '↩ Voltar preço')) return;
+      p.precoCentavos = preco;
+      marcarAlterado(); renderLista(); renderEditor();
+      showToast(`↩ Preço voltou para ${formatarCentavos(preco)} nesta tela. Toque em 💾 Salvar.`, 5000);
+      return;
+    }
     if (acao === 'add-tamanhos') {
       // O preço que já estava vira o primeiro tamanho; o produto passa a custar o tamanho escolhido
       const base = Number(p.precoCentavos) || 0;
@@ -1893,12 +2068,15 @@ export async function abrirGestaoCardapio() {
       if (!rascunho.categorias.some(c => c.id === p.categoriaId)) { abrir('[data-campo="categoriaId"]'); return `"${nome}" está sem categoria.`; }
       if (p.precoCentavos === null) { abrir('[data-campo="preco"]'); return `Preço inválido em "${nome}". Use o formato 25,90.`; }
       if (!gs.length && !(p.precoCentavos > 0)) { abrir('[data-campo="preco"]'); return `"${nome}" está sem preço: informe o preço dele antes de salvar.`; }
-      if (p.oferta && (p.oferta.precoCentavos || (p.oferta.dias || []).length)) {
+      if (p.oferta && (p.oferta.precoCentavos || (p.oferta.dias || []).length || p.oferta.inicioEm || p.oferta.fimEm)) {
         const por = p.oferta.precoCentavos;
         if (por === null) { abrir('[data-campo="ofertaPreco"]'); return `Preço da oferta inválido em "${nome}". Use o formato 19,90.`; }
-        if (!por) { abrir('[data-campo="ofertaPreco"]'); return `Informe o preço da oferta de "${nome}" (ou desmarque os dias).`; }
+        if (!por) { abrir('[data-campo="ofertaPreco"]'); return `Informe o preço da oferta de "${nome}" (ou desmarque os dias e apague o período).`; }
         if (por >= (p.precoCentavos || 0)) { abrir('[data-campo="ofertaPreco"]'); return `A oferta de "${nome}" precisa ser mais barata que o preço normal.`; }
-        if (!(p.oferta.dias || []).length) { abrir('.gc-dias'); return `Marque em quais dias vale a oferta de "${nome}".`; }
+        const ini = p.oferta.inicioEm ? Date.parse(p.oferta.inicioEm) : null;
+        const fim = p.oferta.fimEm ? Date.parse(p.oferta.fimEm) : null;
+        if (Number.isFinite(ini) && Number.isFinite(fim) && fim <= ini) { abrir('[data-campo="ofertaFim"]'); return `A oferta de "${nome}" termina antes de começar. Confira o começo e o fim.`; }
+        if (!(p.oferta.dias || []).length && !Number.isFinite(ini) && !Number.isFinite(fim)) { abrir('.gc-dias'); return `Marque em quais dias vale a oferta de "${nome}", ou programe o começo e o fim dela.`; }
       }
       const cor = gs.find(g => g.tipo === 'cor');
       if (cor) {
@@ -2001,7 +2179,19 @@ export async function abrirGestaoCardapio() {
     } else if (p.controlarGrade && p.estoqueGrade) { out.controlarEstoque = true; out.estoque = totalGrade(p); }
     else if (p.controlarEstoque) { out.controlarEstoque = true; out.estoque = Number(p.estoque) || 0; }
     if (p.controlarEstoque && Number(p.estoqueDiario) > 0) { out.estoqueDiario = Number(p.estoqueDiario); if (p.estoqueRepostoEm) out.estoqueRepostoEm = String(p.estoqueRepostoEm); }
-    if (p.oferta && p.oferta.precoCentavos > 0 && (p.oferta.dias || []).length) out.oferta = { precoCentavos: p.oferta.precoCentavos, dias: [...p.oferta.dias] };
+    if (p.destaque) out.destaque = true;
+    if (p.seloNovo) out.seloNovo = true;
+    if (p.unidadeVenda && p.unidadeVenda !== 'un') out.unidadeVenda = p.unidadeVenda;
+    if (Number(p.pesoGramas) > 0) out.pesoGramas = Math.round(Number(p.pesoGramas));
+    if (p.oferta && p.oferta.precoCentavos > 0 && ((p.oferta.dias || []).length || p.oferta.inicioEm || p.oferta.fimEm)) {
+      out.oferta = { precoCentavos: p.oferta.precoCentavos, dias: [...(p.oferta.dias || [])] };
+      if (p.oferta.inicioEm) out.oferta.inicioEm = String(p.oferta.inicioEm);
+      if (p.oferta.fimEm) out.oferta.fimEm = String(p.oferta.fimEm);
+      if (Number(p.oferta.limiteQtd) > 0) {
+        out.oferta.limiteQtd = Math.round(Number(p.oferta.limiteQtd));
+        out.oferta.vendidos = Math.max(0, Math.round(Number(p.oferta.vendidos) || 0));
+      }
+    }
     if (p.grupos?.length) {
       out.grupos = p.grupos.map(g => ({
         titulo: g.titulo.trim(),
@@ -2024,7 +2214,10 @@ export async function abrirGestaoCardapio() {
       if (!b.exists()) { showToast('Ainda não há uma versão anterior para voltar.'); return; }
       const anterior = b.data();
       const quando = anterior.salvoEm?.toDate ? anterior.salvoEm.toDate().toLocaleString('pt-BR') : 'antes do último salvamento';
-      if (!await popupConfirmacao(`Voltar o cardápio para como estava em ${quando}? A versão de agora fica guardada: se mudar de ideia, toque em ↩ Desfazer de novo.`, '↩ Voltar versão anterior')) return;
+      // v314: desfazer nomeia a ação que será desfeita (e quem salvou)
+      const oQue = anterior.rotulo ? `Desfazer ${anterior.rotulo}${anterior.salvoPor ? `, salvo por ${anterior.salvoPor}` : ''}, e voltar o cardápio para como estava em ${quando}?`
+        : `Voltar o cardápio para como estava em ${quando}?`;
+      if (!await popupConfirmacao(`${oQue} A versão de agora fica guardada: se mudar de ideia, toque em ↩ Desfazer de novo.`, '↩ Voltar versão anterior')) return;
       const atual = (await getDoc(refAtual)).data() || {};
       const estoqueAgora = new Map((atual.produtos || []).map(x => [x.id, x]));
       const produtos = (anterior.produtos || []).map(x => {
@@ -2057,6 +2250,41 @@ export async function abrirGestaoCardapio() {
       const ref = doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo');
       const atual = await getDoc(ref);
       const doServidor = atual.exists() ? atual.data() : null;
+      // v314: conflito de edição — outra pessoa salvou enquanto esta tela
+      // estava aberta. Nomeia o que mudou e oferece recarregar ou manter as
+      // minhas alterações por cima; nunca sobrescreve em silêncio. (Venda
+      // mexendo no estoque/contagem da oferta não é conflito.)
+      let confirmouConflito = false;
+      if (doServidor) {
+        const mud = mudancasDesdeAbertura(baseServidor, doServidor);
+        if (mud.temConflito) {
+          const linhas = mud.itens.slice(0, 8).map(h => `• ${h.produtoNome}: ${h.rotulo} ${h.de || '—'} → ${h.para || '—'}`);
+          if (mud.categoriasMudaram) linhas.push('• Categorias foram renomeadas ou reorganizadas');
+          if (mud.itens.length > 8) linhas.push(`• e mais ${mud.itens.length - 8} alteração(ões)`);
+          const escolha = await popupEscolha(`Outra pessoa salvou alterações nos produtos enquanto você editava:\n${linhas.join('\n')}\n\nRecarregar mostra o catálogo como está salvo e descarta as suas alterações desta tela. Manter as minhas grava as suas por cima dessas.`, [
+            { id: 'recarregar', texto: '↩ Recarregar o catálogo salvo', classe: 'btn-primary' },
+            { id: 'manter', texto: 'Manter as minhas alterações por cima' },
+            { id: 'voltar', texto: 'Voltar sem salvar' }
+          ]);
+          if (escolha === 'voltar') return false;
+          if (escolha === 'recarregar') {
+            limparRascunhoLocal();
+            alterado = false;
+            fecharDeVez();
+            abrirGestaoCardapio();
+            return false;
+          }
+          confirmouConflito = true;
+        }
+      }
+      // v314: preço abaixo do custo só salva com confirmação explícita
+      let confirmouAbaixoDoCusto = false;
+      const abaixo = rascunho.produtos.filter(x => precoAbaixoDoCusto(x, custos[x.id]));
+      if (abaixo.length) {
+        const ok = await popupConfirmacao(`Preço abaixo do custo em: ${abaixo.slice(0, 5).map(x => `"${x.nome}" (vende ${formatarCentavos(x.precoCentavos)}, custa ${formatarCentavos(custos[x.id])})`).join(', ')}${abaixo.length > 5 ? ` e mais ${abaixo.length - 5}` : ''}. Você perde dinheiro em cada venda desses produtos. Salvar assim mesmo?`, 'Salvar mesmo abaixo do custo');
+        if (!ok) return false;
+        confirmouAbaixoDoCusto = true;
+      }
       // Estoque só muda se o campo foi mexido aqui: pausar/preço/outra edição
       // nunca apaga o controle nem a quantidade que estão no servidor (v309)
       const produtosFinais = preservarEstoqueServidor(rascunho.produtos.map(limpar), (doServidor && doServidor.produtos) || [], estoqueEditado);
@@ -2079,7 +2307,13 @@ export async function abrirGestaoCardapio() {
         categorias: rascunho.categorias.map(c => ({ id: c.id, nome: c.nome, ...(c.vaiParaKds === false ? { vaiParaKds: false } : {}), ...((c.subcategorias || []).length ? { subcategorias: c.subcategorias.map(sb => ({ id: sb.id, nome: sb.nome.trim().slice(0, 30) })) } : {}) })),
         produtos: produtosFinais,
         idsNaAbertura: [...idsNaAbertura],
-        idsEstoqueEditado: [...estoqueEditado]
+        idsEstoqueEditado: [...estoqueEditado],
+        // v314: foto da abertura por produto (conflito), confirmações e custos junto
+        baseHashes: Object.fromEntries(baseServidor.produtos.filter(x => x && x.id).map(x => [x.id, hashCatalogo([], [x])])),
+        confirmouConflito,
+        confirmouAbaixoDoCusto,
+        zerarVendidosOferta,
+        ...(custosCarregados ? { custos } : {})
       });
       // Produto do caixa que entrou enquanto salvava: o servidor juntou e devolveu
       (gravado.novos || []).forEach(x => {
@@ -2090,22 +2324,20 @@ export async function abrirGestaoCardapio() {
         if (!rascunho.categorias.some(y => y.id === c.id)) rascunho.categorias.push(copia(c));
       });
       estoqueEditado.clear();
+      zerarVendidosOferta = false;
       rascunho.produtos.forEach(x => idsNaAbertura.add(x.id));
       ultimoExcluido = null;
       $('#gc-desfazer-exclusao').hidden = true;
-      let custoFalhou = false;
-      if (custosMudou) {
-        const ids = new Set(produtosFinais.map(x => x.id));
-        await apiCustos({ acao: 'salvarCustos', custos: Object.fromEntries(Object.entries(custos).filter(([k]) => ids.has(k))) })
-          .then(() => { custosMudou = false; })
-          .catch(err => { custoFalhou = true; showToast('⚠️ Cardápio salvo, mas o custo não: ' + err.message, 6000); });
-      }
+      if (custosCarregados) custosMudou = false; // custos foram junto no salvarCardapio
+      // v314: a base do conflito e a sincronização passam a ser esta versão
+      baseServidor = { categorias: copia(rascunho.categorias), produtos: copia(produtosFinais) };
+      sincronizadoEm = gravado.sincronizadoEm ? new Date(gravado.sincronizadoEm) : new Date();
+      apiCustos({ acao: 'historicoProdutos' }).then(d => { historico = Array.isArray(d.itens) ? d.itens : historico; if (selecionadoId) renderEditor(); }).catch(() => {});
       fotoInicial = fotoDoRascunho();
       atualizarEstadoAlterado();
-      $('#gc-status').textContent = alterado ? '● Alterações não salvas' : '✓ Salvo';
+      if (!alterado) limparRascunhoLocal();
       renderLista();
       renderEditor();
-      if (custoFalhou) return false;
       // v308: salvar NÃO fecha — continua em Produtos para seguir editando;
       // sair é pelo botão Fechar (ou ✕)
       showToast(textoLoja('✅ Cardápio salvo! Os clientes já veem a versão nova.', AppState.lojaDados));
@@ -2121,8 +2353,56 @@ export async function abrirGestaoCardapio() {
   }
   $('#gc-salvar').onclick = () => salvarCardapio();
 
+  // v314: atalhos de teclado anunciados (Ctrl+S salvar, Ctrl+K buscar,
+  // Alt+N novo produto, ? lista os atalhos, Esc fecha com a pergunta)
+  overlay.addEventListener('keydown', async (e) => {
+    const digitando = /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '');
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); salvarCardapio(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); const b = $('#gc-busca'); if (b) { b.focus(); b.select(); } return; }
+    if (e.altKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      const cat = rascunho.categorias[0];
+      if (!cat) { popupExplicacao('Crie uma categoria primeiro, depois o produto entra dentro dela.'); return; }
+      const novo = { id: novoId('p'), categoriaId: cat.id, nome: '', descricao: '', precoCentavos: 0, grupos: [], pausado: true };
+      rascunho.produtos.push(novo);
+      selecionadoId = novo.id;
+      marcarAlterado(); renderLista(); renderEditor();
+      const campo = $('#gc-editor [data-campo="nome"]'); if (campo) campo.focus();
+      return;
+    }
+    if (digitando) return;
+    if (e.key === '?') {
+      popupExplicacao('Atalhos desta tela: Ctrl+S salva o catálogo · Ctrl+K vai para a busca (bipe e aperte Enter para abrir o produto) · Alt+N cria um produto novo · Esc fecha (perguntando antes se houver alteração não salva).');
+    } else if (e.key === 'Escape') { fechar(); }
+  });
+
   renderLista();
   renderEditor();
+  atualizarEstadoAlterado();
+  // v314: rascunho guardado neste aparelho de uma edição interrompida
+  (async () => {
+    let guardado = null;
+    try { guardado = JSON.parse(localStorage.getItem(chaveRascunho) || 'null'); } catch (_) {}
+    if (!guardado || !Array.isArray(guardado.produtos)) return;
+    const fotoGuardada = JSON.stringify({ categorias: guardado.categorias || [], produtos: guardado.produtos },
+      (k, v) => ((k === 'grupos' || k === 'fotosExtras') && Array.isArray(v) && !v.length ? undefined : v));
+    if (fotoGuardada === fotoInicial && !guardado.custosMudou) { limparRascunhoLocal(); return; }
+    const quando = guardado.em ? new Date(guardado.em).toLocaleString('pt-BR') : 'antes';
+    const escolha = await popupEscolha(`Você tinha alterações nos produtos sem salvar, guardadas neste aparelho em ${quando} (a aba pode ter fechado no meio). Quer recuperar essas alterações ou descartar e ficar com o catálogo salvo?`, [
+      { id: 'recuperar', texto: '↩ Recuperar alterações', classe: 'btn-primary' },
+      { id: 'descartar', texto: '🗑️ Descartar e ficar com o salvo' }
+    ]);
+    if (escolha !== 'recuperar') { limparRascunhoLocal(); return; }
+    rascunho.categorias = copia(guardado.categorias || []);
+    rascunho.produtos = copia(guardado.produtos || []);
+    rascunho.produtos.forEach(x => { x.fotosExtras = (Array.isArray(x.fotos) ? x.fotos.slice(1) : []).filter(u => urlSegura(u)); });
+    if (guardado.custos && typeof guardado.custos === 'object') { custos = guardado.custos; custosMudou = Boolean(guardado.custosMudou); }
+    selecionadoId = rascunho.produtos.some(x => x.id === guardado.selecionadoId) ? guardado.selecionadoId : null;
+    marcarAlterado();
+    renderLista();
+    renderEditor();
+    showToast('↩ Alterações recuperadas. Confira e toque em 💾 Salvar para valer.', 6000);
+  })();
   // 🔫 Foco garantido na busca para bipar direto (no celular, sem abrir o teclado sozinho)
   try {
     if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) $('#gc-busca').focus({ preventScroll: true });

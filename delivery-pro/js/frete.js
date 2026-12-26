@@ -315,11 +315,14 @@ export const estoqueBaixoProduto = (prod, loja, limite) => {
   return Boolean(selo && selo.tipo !== 'ok');
 };
 // Filtros rápidos da lista de produtos
-export function passaFiltroProduto(prod, filtro, loja, limite) {
+export function passaFiltroProduto(prod, filtro, loja, limite, custos = {}) {
   if (!filtro || filtro === 'todos') return true;
   if (filtro === 'pausados') return produtoPausado(prod);
   if (filtro === 'sem-foto') return !String((prod && prod.imagemUrl) || '').trim();
   if (filtro === 'estoque') return estoqueBaixoProduto(prod, loja, limite);
+  // v314: margem — sem custo cadastrado e preço abaixo do custo
+  if (filtro === 'sem-custo') return Number(prod && prod.precoCentavos) > 0 && !(Number(custos[prod && prod.id]) > 0);
+  if (filtro === 'abaixo-custo') return precoAbaixoDoCusto(prod, custos[prod && prod.id]);
   return true;
 }
 // O que está ativo no Completo e fica escondido no Básico (aviso discreto;
@@ -341,6 +344,9 @@ export function ocultosAtivosProduto(prod, custoCentavos = 0) {
   else if (Number(prod.estoqueDiario) > 0) out.push('repor estoque todo dia');
   if (typeof prod.vaiParaKds === 'boolean') out.push('regra própria de separação/cozinha');
   if (Array.isArray(prod.fotos) && prod.fotos.length > 1) out.push('fotos extras');
+  if (prod.destaque) out.push('destaque na vitrine');
+  if (prod.seloNovo) out.push('selo de novo');
+  if (prod.unidadeVenda && prod.unidadeVenda !== 'un') out.push(`venda por ${prod.unidadeVenda}`);
   return out;
 }
 // Exemplos pelo ramo da loja: pet shop não sugere pizza
@@ -447,3 +453,229 @@ export function avisoFotoPequena(largura, altura, tipo = 'produto') {
 }
 export const orientacaoFoto = (tipo = 'produto') =>
   `Foto ${padraoFoto(tipo).rotulo}, JPG, PNG ou WebP. Você enquadra antes de salvar; a foto nunca é esticada nem espremida.`;
+
+// ================= v314: margem, histórico, oferta, modelos, conflito =====
+// Margem: custo (só o dono vê) vira lucro em R$ e % sobre o preço de venda.
+export function margemProduto(precoCentavos, custoCentavos) {
+  const preco = Math.round(Number(precoCentavos) || 0);
+  const custo = Math.round(Number(custoCentavos) || 0);
+  if (!(preco > 0) || !(custo > 0)) return null;
+  const lucroCentavos = preco - custo;
+  return { precoCentavos: preco, custoCentavos: custo, lucroCentavos,
+    percentual: Math.round(lucroCentavos / preco * 100), abaixoDoCusto: preco <= custo };
+}
+export const precoAbaixoDoCusto = (prod, custoCentavos) => {
+  const m = margemProduto(prod && prod.precoCentavos, custoCentavos);
+  return Boolean(m && m.abaixoDoCusto);
+};
+// Margem média da categoria: média do % de quem tem custo e preço;
+// quem não tem custo é contado à parte (nunca entra como zero).
+export function margemMediaCategoria(produtos, custos = {}) {
+  const margens = [];
+  let semCusto = 0, abaixo = 0;
+  for (const p of produtos || []) {
+    const m = margemProduto(p && p.precoCentavos, custos[p && p.id]);
+    if (!m) { if (Number(p && p.precoCentavos) > 0) semCusto++; continue; }
+    margens.push(m.percentual);
+    if (m.abaixoDoCusto) abaixo++;
+  }
+  return { percentual: margens.length ? Math.round(margens.reduce((a, b) => a + b, 0) / margens.length) : null,
+    comCusto: margens.length, semCusto, abaixoDoCusto: abaixo };
+}
+
+// Histórico por produto: o que mudou, de → para. A MESMA conta existe no
+// Worker (historicoDeCatalogosServidor) — se mudar aqui, mude lá.
+const textoCentavosHist = (c) => `R$ ${((Number(c) || 0) / 100).toFixed(2).replace('.', ',')}`;
+export function textoOfertaHist(oferta) {
+  if (!oferta || !(Number(oferta.precoCentavos) > 0)) return 'sem oferta';
+  const partes = [textoCentavosHist(oferta.precoCentavos)];
+  if (Array.isArray(oferta.dias) && oferta.dias.length) partes.push(oferta.dias.join(', '));
+  if (oferta.inicioEm || oferta.fimEm) partes.push(`${oferta.inicioEm ? String(oferta.inicioEm).slice(0, 16).replace('T', ' ') : '…'} até ${oferta.fimEm ? String(oferta.fimEm).slice(0, 16).replace('T', ' ') : '…'}`);
+  if (Number(oferta.limiteQtd) > 0) partes.push(`limite ${Math.round(Number(oferta.limiteQtd))} un.`);
+  return partes.join(' · ');
+}
+const estoqueTextoHist = (p) => {
+  if (!p) return 'sem controle';
+  if (usaGrade(p)) return `${totalGrade(p)} un. (por tamanho/cor)`;
+  if (p.controlarEstoque) return `${Math.round(Number(p.estoque) || 0)} un.`;
+  return 'sem controle';
+};
+export function diferencasProduto(antes, depois) {
+  const out = [];
+  if (!antes && depois) { out.push({ campo: 'novo', rotulo: 'Produto criado', de: '', para: String(depois.nome || '') }); return out; }
+  if (antes && !depois) { out.push({ campo: 'excluido', rotulo: 'Produto excluído', de: String(antes.nome || ''), para: '' }); return out; }
+  if (!antes || !depois) return out;
+  if (String(antes.nome || '') !== String(depois.nome || ''))
+    out.push({ campo: 'nome', rotulo: 'Nome', de: String(antes.nome || ''), para: String(depois.nome || '') });
+  if ((Number(antes.precoCentavos) || 0) !== (Number(depois.precoCentavos) || 0))
+    out.push({ campo: 'preco', rotulo: 'Preço', de: textoCentavosHist(antes.precoCentavos), para: textoCentavosHist(depois.precoCentavos),
+      deCentavos: Math.round(Number(antes.precoCentavos) || 0), paraCentavos: Math.round(Number(depois.precoCentavos) || 0) });
+  if (Boolean(antes.pausado) !== Boolean(depois.pausado))
+    out.push({ campo: 'pausa', rotulo: 'Venda', de: antes.pausado ? 'pausado' : 'à venda', para: depois.pausado ? 'pausado' : 'à venda' });
+  if (estoqueTextoHist(antes) !== estoqueTextoHist(depois))
+    out.push({ campo: 'estoque', rotulo: 'Estoque', de: estoqueTextoHist(antes), para: estoqueTextoHist(depois) });
+  if (String(antes.imagemUrl || '') !== String(depois.imagemUrl || ''))
+    out.push({ campo: 'foto', rotulo: 'Foto', de: antes.imagemUrl ? 'com foto' : 'sem foto', para: depois.imagemUrl ? 'com foto' : 'sem foto' });
+  // vendidos da oferta é contagem de venda, não edição: fora do histórico
+  const semVendidos = (o) => { if (!o) return ''; const { vendidos, ...resto } = o; return JSON.stringify(resto); };
+  if (semVendidos(antes.oferta) !== semVendidos(depois.oferta))
+    out.push({ campo: 'oferta', rotulo: 'Oferta', de: textoOfertaHist(antes.oferta), para: textoOfertaHist(depois.oferta) });
+  return out;
+}
+export function historicoDeCatalogos(antes, depois, quem = '', em = new Date().toISOString()) {
+  const mapaAntes = new Map((antes || []).filter(p => p && p.id).map(p => [p.id, p]));
+  const mapaDepois = new Map((depois || []).filter(p => p && p.id).map(p => [p.id, p]));
+  const itens = [];
+  for (const id of new Set([...mapaAntes.keys(), ...mapaDepois.keys()])) {
+    const a = mapaAntes.get(id), d = mapaDepois.get(id);
+    for (const dif of diferencasProduto(a, d))
+      itens.push({ produtoId: id, produtoNome: String((d && d.nome) || (a && a.nome) || '').slice(0, 80), ...dif, por: String(quem || '').slice(0, 60), em });
+  }
+  return itens;
+}
+
+// Oferta programada: dias da semana continuam; período e limite são extras.
+// (A conta de "está valendo agora" fica em cardapio.js ofertaDoDia + Worker.)
+export function estadoOfertaProgramada(oferta, agora = new Date()) {
+  if (!oferta || !(Number(oferta.precoCentavos) > 0)) return null;
+  const ms = agora instanceof Date ? agora.getTime() : Number(agora) || Date.now();
+  const inicio = oferta.inicioEm ? Date.parse(oferta.inicioEm) : null;
+  const fim = oferta.fimEm ? Date.parse(oferta.fimEm) : null;
+  const limite = Math.round(Number(oferta.limiteQtd) || 0);
+  const vendidos = Math.max(0, Math.round(Number(oferta.vendidos) || 0));
+  return { inicioEm: Number.isFinite(inicio) ? inicio : null, fimEm: Number.isFinite(fim) ? fim : null,
+    limiteQtd: limite > 0 ? limite : null, vendidos,
+    restam: limite > 0 ? Math.max(0, limite - vendidos) : null,
+    aindaNaoComecou: Number.isFinite(inicio) && ms < inicio,
+    jaTerminou: Number.isFinite(fim) && ms > fim,
+    esgotouLimite: limite > 0 && vendidos >= limite };
+}
+export function textoContagemOferta(oferta, agora = new Date()) {
+  const e = estadoOfertaProgramada(oferta, agora);
+  if (!e) return '';
+  const partes = [];
+  if (e.restam !== null) partes.push(e.restam === 1 ? 'resta 1 un. na oferta' : `restam ${e.restam} un. na oferta`);
+  if (e.fimEm) {
+    const faltaMs = e.fimEm - (agora instanceof Date ? agora.getTime() : Number(agora) || Date.now());
+    if (faltaMs > 0 && faltaMs <= 48 * 3600000) {
+      const h = Math.floor(faltaMs / 3600000), min = Math.round((faltaMs % 3600000) / 60000);
+      partes.push(h >= 1 ? `termina em ${h}h${min ? ` ${min}min` : ''}` : `termina em ${Math.max(1, min)}min`);
+    }
+  }
+  return partes.join(' · ');
+}
+
+// Modelos de variação prontos por ramo (preço e estoque por variação depois)
+const MODELOS_VARIACAO = {
+  petshop: [{ id: 'racao', titulo: 'Ração por peso', opcoes: ['1kg', '3kg', '10kg', '15kg'] }, { id: 'embalagem', titulo: 'Embalagem', opcoes: ['Pequena', 'Média', 'Grande'] }],
+  mercadinho: [{ id: 'peso', titulo: 'Peso', opcoes: ['500g', '1kg', '5kg'] }, { id: 'embalagem', titulo: 'Embalagem', opcoes: ['Unidade', 'Pacote', 'Caixa'] }],
+  farmacia: [{ id: 'apresentacao', titulo: 'Apresentação', opcoes: ['10 un.', '20 un.', '30 un.'] }],
+  roupas: [{ id: 'roupa', titulo: 'Tamanho', opcoes: ['P', 'M', 'G', 'GG'] }],
+  calcados: [{ id: 'calcado', titulo: 'Numeração', opcoes: ['34', '35', '36', '37', '38', '39', '40', '41', '42'] }],
+  adega: [{ id: 'embalagem', titulo: 'Embalagem', opcoes: ['Lata', 'Long neck', 'Garrafa 1L'] }],
+  pizzaria: [{ id: 'pizza', titulo: 'Tamanho', opcoes: ['Broto', 'Média', 'Grande'] }],
+  hamburgueria: [{ id: 'lanche', titulo: 'Tamanho', opcoes: ['Simples', 'Duplo', 'Triplo'] }],
+  acai: [{ id: 'acai', titulo: 'Tamanho', opcoes: ['300ml', '500ml', '700ml'] }],
+  marmitaria: [{ id: 'marmita', titulo: 'Tamanho', opcoes: ['Pequena', 'Média', 'Grande'] }]
+};
+export function modelosVariacaoDoRamo(loja) {
+  const ramo = String((loja && loja.ramo) || '').toLowerCase();
+  const base = MODELOS_VARIACAO[ramo] || [{ id: 'pmg', titulo: 'Tamanho', opcoes: ['P', 'M', 'G'] }, { id: 'peso', titulo: 'Peso', opcoes: ['500g', '1kg'] }];
+  return base.map(m => ({ ...m, opcoes: [...m.opcoes] }));
+}
+// Aplica o modelo: nomes prontos, preço atual entra na opção do meio (a mais
+// comum) para a pessoa só ajustar; as outras começam zeradas para preencher.
+export function grupoDeModeloVariacao(modelo, precoAtualCentavos = 0) {
+  const nomes = (modelo && modelo.opcoes) || [];
+  const meio = Math.floor(nomes.length / 2);
+  return { tipo: 'tamanho', titulo: 'Tamanho', minimo: 1, maximo: 1, regraDePreco: 'SOMA',
+    opcoes: nomes.map((nome, i) => ({ nome, precoCentavos: i === meio ? Math.round(Number(precoAtualCentavos) || 0) : 0 })) };
+}
+// Estoque por variação visível na lista: "P: 3 · M: 0 · G: 5"
+export function resumoEstoqueGrade(prod) {
+  if (!usaGrade(prod)) return '';
+  return Object.entries(prod.estoqueGrade || {})
+    .map(([k, v]) => `${k.split('|').filter(x => x !== '-').join('/') || 'Qtd.'}: ${Math.max(0, Math.round(Number(v) || 0))}`)
+    .join(' · ');
+}
+
+// Descrição com ajuda: modelo pelo ramo e sugestão só com fato que já está
+// no cadastro (nome, categoria, tamanhos, unidade) — nada inventado.
+const MODELOS_DESCRICAO = {
+  petshop: 'Para que serve: … · Para quem: (cães/gatos, porte, idade) · Peso/quantidade: …',
+  mercadinho: 'O que é: … · Peso/quantidade: … · Marca: …',
+  farmacia: 'Para que serve: … · Quantidade: … · Atenção: siga a orientação do médico/farmacêutico.',
+  roupas: 'Tecido: … · Modelagem: … · Para quem: …',
+  calcados: 'Material: … · Para que serve: (corrida, dia a dia) · Solado: …',
+  adega: 'Tipo: … · Volume: … · Gelada/pronta para beber: sim/não (+18)',
+  pizzaria: 'Fatias: … · Ingredientes: … · Serve quantas pessoas: …',
+  hamburgueria: 'O que vem: … · Peso do hambúrguer: … · Acompanha: …',
+  acai: 'Tamanho: … · Acompanhamentos: … · Cremes inclusos: …',
+  marmitaria: 'O que vem: arroz, feijão, … · Serve: 1 pessoa · Peso aprox.: …'
+};
+export function modeloDescricaoDoRamo(loja) {
+  const ramo = String((loja && loja.ramo) || '').toLowerCase();
+  return MODELOS_DESCRICAO[ramo] || 'Para que serve: … · Tamanho/quantidade: … · Para quem: …';
+}
+export function sugestaoDescricao(prod, categoria) {
+  if (!prod) return '';
+  const partes = [];
+  const nome = String(prod.nome || '').trim();
+  if (nome) partes.push(nome.endsWith('.') ? nome : `${nome}.`);
+  const cat = String((categoria && categoria.nome) || '').replace(/\p{Extended_Pictographic}️?/gu, '').trim();
+  if (cat && nome && !nome.toLowerCase().includes(cat.toLowerCase())) partes.push(`Categoria: ${cat}.`);
+  const tam = (prod.grupos || []).find(g => g && g.tipo === 'tamanho');
+  const nomesTam = tam ? (tam.opcoes || []).map(o => String(o.nome || '').trim()).filter(Boolean) : [];
+  if (nomesTam.length) partes.push(`Tamanhos: ${nomesTam.join(', ')}.`);
+  if (prod.unidadeVenda && prod.unidadeVenda !== 'un') partes.push(`Vendido por ${prod.unidadeVenda}.`);
+  if (Number(prod.pesoGramas) > 0) partes.push(`Peso: ${Number(prod.pesoGramas) >= 1000 ? `${String(Number(prod.pesoGramas) / 1000).replace('.', ',')}kg` : `${Math.round(Number(prod.pesoGramas))}g`}.`);
+  return partes.join(' ').slice(0, 300);
+}
+
+// Unidade de venda e preço por peso (mercadinho, açougue, hortifruti…)
+export const UNIDADES_VENDA = [['un', 'unidade'], ['kg', 'quilo (kg)'], ['g', 'grama (g)'], ['L', 'litro (L)'], ['ml', 'mililitro (ml)']];
+export function precoPorPesoCentavos(prod) {
+  if (!prod || !(Number(prod.precoCentavos) > 0)) return null;
+  if (prod.unidadeVenda === 'kg') return { valorCentavos: Math.round(Number(prod.precoCentavos)), rotulo: '/kg' };
+  if (prod.unidadeVenda === 'L') return { valorCentavos: Math.round(Number(prod.precoCentavos)), rotulo: '/L' };
+  if (Number(prod.pesoGramas) > 0) return { valorCentavos: Math.round(Number(prod.precoCentavos) / Number(prod.pesoGramas) * 1000), rotulo: '/kg' };
+  return null;
+}
+export const sufixoUnidade = (prod) => (prod && prod.unidadeVenda && prod.unidadeVenda !== 'un' ? `/${prod.unidadeVenda}` : '');
+
+// Conflito de edição: foto do catálogo ignorando o que a VENDA mexe sozinha
+// (estoque e contagem da oferta), para venda não parecer edição de outra
+// pessoa. A MESMA conta existe no Worker (hashCatalogoServidor).
+export function canonicoCatalogo(categorias, produtos) {
+  const limpar = (v, chave) => {
+    if (Array.isArray(v)) return v.map(x => limpar(x, ''));
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const k of Object.keys(v).sort()) {
+        if (['estoque', 'estoqueGrade', 'estoqueRepostoEm', 'vendidos', 'atualizadoEm', 'salvoEm'].includes(k)) continue;
+        out[k] = limpar(v[k], k);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(limpar({ categorias: categorias || [], produtos: produtos || [] }, ''));
+}
+export function hashCatalogo(categorias, produtos) {
+  const s = canonicoCatalogo(categorias, produtos);
+  let h1 = 5381, h2 = 52711;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = ((h1 * 33) ^ c) >>> 0; h2 = ((h2 * 31) + c) >>> 0; }
+  return `${s.length}:${h1.toString(36)}:${h2.toString(36)}`;
+}
+// O que mudou no servidor desde que a tela abriu (para nomear no aviso).
+// Produto novo do caixa não é conflito: ele entra junto ao salvar.
+export function mudancasDesdeAbertura(base, atual) {
+  const idsBase = new Set(((base && base.produtos) || []).map(p => p && p.id));
+  const antes = ((base && base.produtos) || []);
+  const depois = ((atual && atual.produtos) || []).filter(p => p && idsBase.has(p.id));
+  // estoque muda pela venda sozinha: não é edição de outra pessoa
+  const itens = historicoDeCatalogos(antes, depois).filter(h => h.campo !== 'estoque');
+  const catsAntes = JSON.stringify(((base && base.categorias) || []).map(c => [c && c.id, c && c.nome]));
+  const catsDepois = JSON.stringify(((atual && atual.categorias) || []).filter(c => ((base && base.categorias) || []).some(x => x && x.id === (c && c.id))).map(c => [c && c.id, c && c.nome]));
+  return { itens, categoriasMudaram: catsAntes !== catsDepois, temConflito: itens.length > 0 || catsAntes !== catsDepois };
+}

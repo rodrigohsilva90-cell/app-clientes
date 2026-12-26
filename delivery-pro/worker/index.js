@@ -4764,6 +4764,13 @@ async function mexerNoEstoque(fs, lojaId, loja, mudar) {
     const resultado = {};
     if (mudar.faltas) mudar.faltas.length = 0;
     for (const p of produtos) {
+      // v314: venda na oferta programada conta para o limite (e a devolução
+      // desconta). Só conta se a oferta está valendo agora.
+      const deltaOferta = mudar.contarOferta ? Number(mudar.contarOferta[p.id]) || 0 : 0;
+      if (deltaOferta && p.oferta && Number(p.oferta.limiteQtd) > 0 && ofertaDoDia(p, loja)) {
+        p.oferta = { ...p.oferta, vendidos: Math.max(0, Math.round(Number(p.oferta.vendidos) || 0) + deltaOferta) };
+        mexeu = true;
+      }
       if (mudar.grade && usaGrade(p)) {
         const deltas = mudar.grade(p);
         if (!deltas) continue;
@@ -4808,7 +4815,7 @@ async function baixarEstoque(fs, lojaId, loja, itens, faltas = null) {
     });
     return Object.keys(deltas).length ? deltas : null;
   };
-  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas });
+  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas, contarOferta: qtd });
 }
 
 // Reserva atômica para o pedido do site: confere e baixa na MESMA gravação (trava de versão).
@@ -4825,7 +4832,7 @@ async function reservarEstoque(fs, lojaId, loja, itens) {
     });
     return Object.keys(deltas).length ? deltas : null;
   };
-  await mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas, tudoOuNada: true });
+  await mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas, tudoOuNada: true, contarOferta: qtd });
   return { ok: faltas.length === 0, faltas };
 }
 // Desfaz uma reserva (pedido repetido ou Pix que não pôde ser criado)
@@ -4837,7 +4844,7 @@ async function desfazerReserva(fs, lojaId, loja, itens) {
     itens.filter(i => i.produtoId === p.id).forEach(i => { if (i.variacao) deltas[i.variacao] = (deltas[i.variacao] || 0) + (Number(i.quantidade) || 0); });
     return Object.keys(deltas).length ? deltas : null;
   };
-  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual + qtd[p.id] : undefined), grade });
+  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual + qtd[p.id] : undefined), grade, contarOferta: Object.fromEntries(Object.entries(qtd).map(([k, v]) => [k, -v])) });
 }
 
 // Pedido cancelado antes de sair da loja: devolve ao estoque o que foi baixado na venda e devolve o
@@ -6417,6 +6424,86 @@ function erroCodigoBarrasProdutos(produtos) {
   }
   return null;
 }
+
+// v314: histórico por produto (quem alterou o quê e quando, de → para) e
+// foto do catálogo para conflito de edição. MESMA conta de js/frete.js
+// (diferencasProduto/historicoDeCatalogos/hashCatalogo) — mudou lá, mude aqui.
+const textoCentavosHistSrv = (c) => `R$ ${((Number(c) || 0) / 100).toFixed(2).replace('.', ',')}`;
+function textoOfertaHistSrv(oferta) {
+  if (!oferta || !(Number(oferta.precoCentavos) > 0)) return 'sem oferta';
+  const partes = [textoCentavosHistSrv(oferta.precoCentavos)];
+  if (Array.isArray(oferta.dias) && oferta.dias.length) partes.push(oferta.dias.join(', '));
+  if (oferta.inicioEm || oferta.fimEm) partes.push(`${oferta.inicioEm ? String(oferta.inicioEm).slice(0, 16).replace('T', ' ') : '…'} até ${oferta.fimEm ? String(oferta.fimEm).slice(0, 16).replace('T', ' ') : '…'}`);
+  if (Number(oferta.limiteQtd) > 0) partes.push(`limite ${Math.round(Number(oferta.limiteQtd))} un.`);
+  return partes.join(' · ');
+}
+function totalGradeSrv(p) { return Object.values((p && p.estoqueGrade) || {}).reduce((a, n) => a + Math.max(0, Number(n) || 0), 0); }
+function estoqueTextoHistSrv(p) {
+  if (!p) return 'sem controle';
+  if (p.controlarGrade && p.estoqueGrade) return `${totalGradeSrv(p)} un. (por tamanho/cor)`;
+  if (p.controlarEstoque) return `${Math.round(Number(p.estoque) || 0)} un.`;
+  return 'sem controle';
+}
+function diferencasProdutoServidor(antes, depois) {
+  const out = [];
+  if (!antes && depois) { out.push({ campo: 'novo', rotulo: 'Produto criado', de: '', para: String(depois.nome || '') }); return out; }
+  if (antes && !depois) { out.push({ campo: 'excluido', rotulo: 'Produto excluído', de: String(antes.nome || ''), para: '' }); return out; }
+  if (!antes || !depois) return out;
+  if (String(antes.nome || '') !== String(depois.nome || ''))
+    out.push({ campo: 'nome', rotulo: 'Nome', de: String(antes.nome || ''), para: String(depois.nome || '') });
+  if ((Number(antes.precoCentavos) || 0) !== (Number(depois.precoCentavos) || 0))
+    out.push({ campo: 'preco', rotulo: 'Preço', de: textoCentavosHistSrv(antes.precoCentavos), para: textoCentavosHistSrv(depois.precoCentavos),
+      deCentavos: Math.round(Number(antes.precoCentavos) || 0), paraCentavos: Math.round(Number(depois.precoCentavos) || 0) });
+  if (Boolean(antes.pausado) !== Boolean(depois.pausado))
+    out.push({ campo: 'pausa', rotulo: 'Venda', de: antes.pausado ? 'pausado' : 'à venda', para: depois.pausado ? 'pausado' : 'à venda' });
+  if (estoqueTextoHistSrv(antes) !== estoqueTextoHistSrv(depois))
+    out.push({ campo: 'estoque', rotulo: 'Estoque', de: estoqueTextoHistSrv(antes), para: estoqueTextoHistSrv(depois) });
+  if (String(antes.imagemUrl || '') !== String(depois.imagemUrl || ''))
+    out.push({ campo: 'foto', rotulo: 'Foto', de: antes.imagemUrl ? 'com foto' : 'sem foto', para: depois.imagemUrl ? 'com foto' : 'sem foto' });
+  const semVendidos = (o) => { if (!o) return ''; const { vendidos, ...resto } = o; return JSON.stringify(resto); };
+  if (semVendidos(antes.oferta) !== semVendidos(depois.oferta))
+    out.push({ campo: 'oferta', rotulo: 'Oferta', de: textoOfertaHistSrv(antes.oferta), para: textoOfertaHistSrv(depois.oferta) });
+  return out;
+}
+function historicoDeCatalogosServidor(antes, depois, quem = '', em = new Date().toISOString()) {
+  const mapaAntes = new Map((antes || []).filter(x => x && x.id).map(x => [x.id, x]));
+  const mapaDepois = new Map((depois || []).filter(x => x && x.id).map(x => [x.id, x]));
+  const itens = [];
+  for (const id of new Set([...mapaAntes.keys(), ...mapaDepois.keys()])) {
+    const a = mapaAntes.get(id), d = mapaDepois.get(id);
+    for (const dif of diferencasProdutoServidor(a, d))
+      itens.push({ produtoId: id, produtoNome: String((d && d.nome) || (a && a.nome) || '').slice(0, 80), ...dif, por: String(quem || '').slice(0, 60), em });
+  }
+  return itens;
+}
+function canonicoCatalogoServidor(categorias, produtos) {
+  const limpar = (v) => {
+    if (Array.isArray(v)) return v.map(x => limpar(x));
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const k of Object.keys(v).sort()) {
+        if (['estoque', 'estoqueGrade', 'estoqueRepostoEm', 'vendidos', 'atualizadoEm', 'salvoEm'].includes(k)) continue;
+        out[k] = limpar(v[k]);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(limpar({ categorias: categorias || [], produtos: produtos || [] }));
+}
+function hashCatalogoServidor(categorias, produtos) {
+  const s = canonicoCatalogoServidor(categorias, produtos);
+  let h1 = 5381, h2 = 52711;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = ((h1 * 33) ^ c) >>> 0; h2 = ((h2 * 31) + c) >>> 0; }
+  return `${s.length}:${h1.toString(36)}:${h2.toString(36)}`;
+}
+// v314: preço abaixo do custo (margem negativa) só salva com confirmação
+// explícita da tela; o servidor nomeia os produtos em vez de gravar calado.
+function produtosAbaixoDoCustoServidor(produtos, custos) {
+  return (produtos || []).filter(x => x && !x.excluido && Number(x.precoCentavos) > 0
+    && Number((custos || {})[x.id]) > 0 && Number(x.precoCentavos) <= Number(custos[x.id]))
+    .map(x => String(x.nome || '(sem nome)').slice(0, 60));
+}
 function erroCardapioParaSalvar(categorias, produtos) {
   if (!Array.isArray(categorias) || !Array.isArray(produtos)) return 'Catálogo inválido: categorias e produtos precisam ser listas.';
   if (categorias.length > 200 || produtos.length > 3000) return 'Catálogo grande demais para salvar de uma vez.';
@@ -6439,6 +6526,21 @@ function erroCardapioParaSalvar(categorias, produtos) {
     if (p.oferta && Number(p.oferta.precoCentavos) > 0 && preco > 0 && Number(p.oferta.precoCentavos) >= preco) {
       return `A oferta de "${nome}" precisa ser mais barata que o preço normal.`;
     }
+    // v314: oferta programada — período e limite conferidos no servidor
+    if (p.oferta && Number(p.oferta.precoCentavos) > 0) {
+      const ini = p.oferta.inicioEm ? Date.parse(p.oferta.inicioEm) : null;
+      const fim = p.oferta.fimEm ? Date.parse(p.oferta.fimEm) : null;
+      if ((p.oferta.inicioEm && !Number.isFinite(ini)) || (p.oferta.fimEm && !Number.isFinite(fim)))
+        return `Data da oferta de "${nome}" inválida. Confira o começo e o fim da oferta.`;
+      if (Number.isFinite(ini) && Number.isFinite(fim) && fim <= ini)
+        return `A oferta de "${nome}" termina antes de começar. Confira as datas da oferta.`;
+      const lim = Number(p.oferta.limiteQtd);
+      if (p.oferta.limiteQtd !== undefined && p.oferta.limiteQtd !== null && (!Number.isInteger(lim) || lim < 1 || lim > 100000))
+        return `Limite da oferta de "${nome}" inválido: só quantidade inteira, de 1 em diante.`;
+      const diasOk = Array.isArray(p.oferta.dias) && p.oferta.dias.length > 0;
+      if (!diasOk && !Number.isFinite(ini) && !Number.isFinite(fim))
+        return `Marque os dias ou o período da oferta de "${nome}".`;
+    }
   }
   for (const p of produtos) {
     if (!p || typeof p !== 'object' || p.excluido || p.pausado) continue;
@@ -6452,7 +6554,7 @@ function erroCardapioParaSalvar(categorias, produtos) {
   return null;
 }
 const PDV_FORA_DO_CAIXA = new Set(['indicadores', 'fechamento', 'configTerminal', 'fecharDia', 'statusDia', 'reabrirTurno', 'excecoes', 'selarSemContagem',
-  'devolucaoPix', 'devolucaoCartao', 'devolucaoCliente', 'resolverPixDivergente', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos', 'salvarCardapio']);
+  'devolucaoPix', 'devolucaoCartao', 'devolucaoCliente', 'resolverPixDivergente', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos', 'salvarCardapio', 'historicoProdutos']);
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -8089,6 +8191,8 @@ async function pdvApi(request, env) {
     // ---------- Catálogo: o servidor confere e grava (v308) ----------
     // Item à venda sem nome ou sem preço nunca entra: produto vazio não vai à vitrine.
     // Pausado/rascunho pode estar incompleto, porque não está à venda.
+    // v314: conflito de edição (foto da abertura), preço abaixo do custo só
+    // com confirmação explícita, custos junto e histórico de quem mudou o quê.
     if (acao === 'salvarCardapio') {
       if (papel !== 'dono') throw new ErroPedido('Só o dono altera o catálogo.', 403);
       const categorias = Array.isArray(corpo.categorias) ? corpo.categorias : null;
@@ -8097,6 +8201,19 @@ async function pdvApi(request, env) {
       if (erro) throw new ErroPedido(erro, 400);
       const caminho = `${base}/publico/cardapio_completo`;
       const atual = await fs.ler(caminho).catch(() => null);
+      // Conflito: outra pessoa salvou desde que esta tela abriu. Produto novo
+      // do caixa não é conflito (entra junto); mudança em produto que já
+      // existia é — e nunca é sobrescrita em silêncio.
+      if (atual && corpo.baseHashes && typeof corpo.baseHashes === 'object' && !corpo.confirmouConflito) {
+        const daTela = new Map(produtos.filter(x => x && x.id).map(x => [x.id, hashCatalogoServidor([], [x])]));
+        const mexidosPorOutro = (atual.produtos || []).filter(x => x && x.id in corpo.baseHashes
+          && hashCatalogoServidor([], [x]) !== String(corpo.baseHashes[x.id])
+          && hashCatalogoServidor([], [x]) !== daTela.get(x.id));
+        const excluidosPorOutro = Object.keys(corpo.baseHashes)
+          .filter(id => !(atual.produtos || []).some(x => x && x.id === id) && daTela.has(id));
+        if (mexidosPorOutro.length || excluidosPorOutro.length)
+          throw new ErroPedido(`Outra pessoa salvou alterações enquanto você editava (${[...mexidosPorOutro.map(x => x.nome || x.id), ...excluidosPorOutro].slice(0, 5).join(', ')}). Recarregue a tela para ver o que mudou, ou confirme que quer manter as suas alterações por cima.`, 409);
+      }
       // Produto criado no caixa enquanto a tela estava aberta entra junto, não some
       const idsNaAbertura = new Set(Array.isArray(corpo.idsNaAbertura) ? corpo.idsNaAbertura.map(String) : []);
       const daqui = new Set(produtos.map(p => p && p.id));
@@ -8114,11 +8231,58 @@ async function pdvApi(request, env) {
       const erroCodigoJunto = erroCodigoBarrasProdutos([...produtos, ...novosOk]);
       if (erroCodigoJunto) throw new ErroPedido(erroCodigoJunto, 400);
       const produtosPreservados = preservarEstoqueCardapio(produtos, (atual && atual.produtos) || [], corpo.idsEstoqueEditado);
+      // Oferta: a contagem de vendidos é do servidor (venda), nunca da tela
+      const vendidosServidor = new Map(((atual && atual.produtos) || []).filter(x => x && x.oferta).map(x => [x.id, Math.max(0, Math.round(Number(x.oferta.vendidos) || 0))]));
+      produtosPreservados.forEach(x => {
+        if (x && x.oferta && Number(x.oferta.limiteQtd) > 0 && !corpo.zerarVendidosOferta)
+          x.oferta = { ...x.oferta, vendidos: vendidosServidor.get(x.id) || 0 };
+      });
+      // Custos junto (quando a tela conseguiu ler): margem conferida aqui
+      const caminhoCustos = `${base}/segredos/custos`;
+      const custosAntes = ((await fs.ler(caminhoCustos).catch(() => null)) || {}).produtos || {};
+      let custosFinais = custosAntes;
+      if (corpo.custos && typeof corpo.custos === 'object') {
+        const idsValidos = new Set([...produtosPreservados, ...novosOk].map(x => x && x.id));
+        custosFinais = Object.fromEntries(Object.entries(corpo.custos).slice(0, 3000)
+          .filter(([k, v]) => idsValidos.has(k) && Number.isInteger(Number(v)) && Number(v) > 0 && Number(v) <= 10000000)
+          .map(([k, v]) => [k, Number(v)]));
+      }
+      const abaixo = produtosAbaixoDoCustoServidor(produtosPreservados, custosFinais);
+      if (abaixo.length && !corpo.confirmouAbaixoDoCusto)
+        throw new ErroPedido(`Preço abaixo do custo em: ${abaixo.slice(0, 5).join(', ')}${abaixo.length > 5 ? ` e mais ${abaixo.length - 5}` : ''}. Você perde dinheiro em cada venda. Corrija o preço ou o custo, ou confirme na tela que quer vender assim mesmo.`, 400);
+      // Histórico: quem alterou o quê e quando, de → para (últimos 500)
+      const em = new Date().toISOString();
+      const historicoNovos = historicoDeCatalogosServidor((atual && atual.produtos) || [], [...produtosPreservados, ...novosOk], nome, em)
+        .filter(h => !(h.campo === 'novo' && novosOk.some(x => x.id === h.produtoId))); // produto do caixa já tem o log dele
+      for (const [id, custoNovo] of Object.entries(custosFinais)) {
+        const custoAntes = Number(custosAntes[id]) || 0;
+        if (custoAntes !== custoNovo) {
+          const prod = produtosPreservados.find(x => x.id === id);
+          historicoNovos.push({ produtoId: id, produtoNome: String((prod && prod.nome) || '').slice(0, 80),
+            campo: 'custo', rotulo: 'Custo', de: custoAntes ? textoCentavosHistSrv(custoAntes) : 'sem custo',
+            para: textoCentavosHistSrv(custoNovo), por: String(nome || '').slice(0, 60), em });
+        }
+      }
+      const caminhoHist = `${base}/segredos/historicoProdutos`;
+      const histAntes = historicoNovos.length ? (((await fs.ler(caminhoHist).catch(() => null)) || {}).itens || []) : [];
       const escritas = [];
-      if (atual) escritas.push({ caminho: `${base}/publico/cardapio_backup`, dados: { categorias: atual.categorias || [], produtos: atual.produtos || [], salvoEm: new Date() } });
+      if (atual) escritas.push({ caminho: `${base}/publico/cardapio_backup`, dados: { categorias: atual.categorias || [], produtos: atual.produtos || [], salvoEm: new Date(),
+        rotulo: historicoNovos.length ? `${historicoNovos.length} alteração(ões) de produto` : 'salvamento do catálogo', salvoPor: String(nome || '').slice(0, 60) } });
       escritas.push({ caminho, dados: { categorias: categoriasFinais, produtos: [...produtosPreservados, ...novosOk], atualizadoEm: new Date() } });
+      if (corpo.custos && typeof corpo.custos === 'object')
+        escritas.push({ caminho: caminhoCustos, dados: { produtos: custosFinais, atualizadoEm: new Date() } });
+      if (historicoNovos.length)
+        escritas.push({ caminho: caminhoHist, dados: { itens: [...historicoNovos, ...histAntes].slice(0, 500), atualizadoEm: new Date() } });
       await fs.gravarJuntos(escritas);
-      return jsonResponse({ ok: true, novos: novosOk, categoriasNovas });
+      return jsonResponse({ ok: true, novos: novosOk, categoriasNovas, sincronizadoEm: em,
+        hash: hashCatalogoServidor(categoriasFinais, [...produtosPreservados, ...novosOk]) });
+    }
+
+    // ---------- Histórico dos produtos (só o dono): quem mudou o quê ----------
+    if (acao === 'historicoProdutos') {
+      if (papel !== 'dono') throw new ErroPedido('Só o dono vê o histórico dos produtos.', 403);
+      const doc = await fs.ler(`${base}/segredos/historicoProdutos`).catch(() => null);
+      return jsonResponse({ itens: ((doc && doc.itens) || []).slice(0, 500) });
     }
 
     // ---------- Custo dos produtos (fora do cardápio público): o dono grava e lê ----------
@@ -8128,8 +8292,20 @@ async function pdvApi(request, env) {
       if (acao === 'custos') return jsonResponse({ custos: ((await fs.ler(caminho)) || {}).produtos || {} });
       const entrada = corpo.custos && typeof corpo.custos === 'object' ? corpo.custos : {};
       const produtos = Object.fromEntries(Object.entries(entrada).slice(0, 3000)
-        .filter(([k, v]) => /^[A-Za-z0-9_-]{1,60}$/.test(k) && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 10000000).map(([k, v]) => [k, Number(v)]));
-      await fs.gravarJuntos([{ caminho, dados: { produtos, atualizadoEm: new Date() } }]);
+        .filter(([k, v]) => /^[A-Za-z0-9_-]{1,60}$/.test(k) && Number.isInteger(Number(v)) && Number(v) > 0 && Number(v) <= 10000000).map(([k, v]) => [k, Number(v)]));
+      const antes = ((await fs.ler(caminho).catch(() => null)) || {}).produtos || {};
+      const em = new Date().toISOString();
+      const mudancas = Object.entries(produtos).filter(([k, v]) => (Number(antes[k]) || 0) !== v)
+        .map(([k, v]) => ({ produtoId: k, produtoNome: '', campo: 'custo', rotulo: 'Custo',
+          de: Number(antes[k]) > 0 ? textoCentavosHistSrv(antes[k]) : 'sem custo', para: textoCentavosHistSrv(v),
+          por: String(nome || '').slice(0, 60), em }));
+      const escritas = [{ caminho, dados: { produtos, atualizadoEm: new Date() } }];
+      if (mudancas.length) {
+        const caminhoHist = `${base}/segredos/historicoProdutos`;
+        const histAntes = (((await fs.ler(caminhoHist).catch(() => null)) || {}).itens || []);
+        escritas.push({ caminho: caminhoHist, dados: { itens: [...mudancas, ...histAntes].slice(0, 500), atualizadoEm: new Date() } });
+      }
+      await fs.gravarJuntos(escritas);
       return jsonResponse({ ok: true });
     }
 
@@ -8812,15 +8988,31 @@ async function notificarCliente(request, env) {
   }
 }
 
-// Oferta do dia: MESMA conta de js/cardapio.js (se mudar lá, mude aqui)
+// Oferta: MESMA conta de js/cardapio.js (se mudar lá, mude aqui).
+// v314 programada: inicioEm/fimEm e limiteQtd com vendidos do servidor.
 function ofertaDoDia(prod, loja, data = new Date()) {
   const o = prod && prod.oferta;
   const de = Number(prod && prod.precoCentavos) || 0;
-  if (!o || !Array.isArray(o.dias) || !o.dias.length) return null;
+  if (!o) return null;
   const por = Number(o.precoCentavos);
   if (!Number.isInteger(por) || por < 0 || por >= de) return null;
-  const { dia } = agoraNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', data);
-  return o.dias.includes(DIAS[dia]) ? { deCentavos: de, porCentavos: por } : null;
+  const dias = Array.isArray(o.dias) ? o.dias : [];
+  const inicio = o.inicioEm ? Date.parse(o.inicioEm) : null;
+  const fim = o.fimEm ? Date.parse(o.fimEm) : null;
+  if (!dias.length && !Number.isFinite(inicio) && !Number.isFinite(fim)) return null;
+  const ms = data instanceof Date ? data.getTime() : Number(data) || Date.now();
+  if (Number.isFinite(inicio) && ms < inicio) return null;
+  if (Number.isFinite(fim) && ms > fim) return null;
+  const limite = Math.round(Number(o.limiteQtd) || 0);
+  const vendidos = Math.max(0, Math.round(Number(o.vendidos) || 0));
+  if (limite > 0 && vendidos >= limite) return null;
+  if (dias.length) {
+    const { dia } = agoraNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', data instanceof Date ? data : new Date(ms));
+    if (!dias.includes(DIAS[dia])) return null;
+  }
+  return { deCentavos: de, porCentavos: por,
+    ...(limite > 0 ? { limiteQtd: limite, vendidos, restam: limite - vendidos } : {}),
+    ...(Number.isFinite(fim) ? { terminaEm: fim } : {}) };
 }
 
 // =====================================================================
@@ -11727,8 +11919,11 @@ async function guiaListaBase(fs, todas = false) {
     const naBusca = todas || (l.guia && l.guia.produtosNaBusca === true);
     // Produtos com oferta cadastrada (o dia da semana é conferido na hora da consulta)
     const comOferta = ((cardapio && cardapio.produtos) || [])
-      .filter(p => p && !p.excluido && p.oferta && Array.isArray(p.oferta.dias) && p.oferta.dias.length)
-      .slice(0, 400).map(p => ({ precoCentavos: p.precoCentavos, oferta: { dias: p.oferta.dias, precoCentavos: p.oferta.precoCentavos } }));
+      .filter(p => p && !p.excluido && p.oferta && Number(p.oferta.precoCentavos) > 0
+        && ((Array.isArray(p.oferta.dias) && p.oferta.dias.length) || p.oferta.inicioEm || p.oferta.fimEm))
+      .slice(0, 400).map(p => ({ precoCentavos: p.precoCentavos, oferta: { dias: p.oferta.dias || [], precoCentavos: p.oferta.precoCentavos,
+        ...(p.oferta.inicioEm ? { inicioEm: p.oferta.inicioEm } : {}), ...(p.oferta.fimEm ? { fimEm: p.oferta.fimEm } : {}),
+        ...(Number(p.oferta.limiteQtd) > 0 ? { limiteQtd: p.oferta.limiteQtd, vendidos: p.oferta.vendidos || 0 } : {}) } }));
     const produtos = (naBusca ? ((cardapio && cardapio.produtos) || []) : [])
       .filter(p => p && !p.excluido && p.nome && Number(p.precoCentavos) > 0)
       .slice(0, 400)

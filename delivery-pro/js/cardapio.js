@@ -2,15 +2,33 @@
 // Valores sempre em centavos inteiros. A MESMA conta existe no Worker (calcularItemOficial / ofertaDoDia).
 import { agoraNoFuso, DIAS } from './horario.js';
 
-// Oferta do dia: prod.oferta = { precoCentavos, dias: ['seg','sex',...] } (dia da semana no fuso da loja)
+// Oferta: prod.oferta = { precoCentavos, dias: ['seg','sex',...] } (dia da
+// semana no fuso da loja). v314 programada: inicioEm/fimEm (data e hora) e
+// limiteQtd com vendidos contados pelo servidor — vale só dentro do período,
+// antes de esgotar o limite e, se houver dias marcados, nesses dias.
 export function ofertaDoDia(prod, loja, data = new Date()) {
   const o = prod && prod.oferta;
   const de = Number(prod && prod.precoCentavos) || 0;
-  if (!o || !Array.isArray(o.dias) || !o.dias.length) return null;
+  if (!o) return null;
   const por = Number(o.precoCentavos);
   if (!Number.isInteger(por) || por < 0 || por >= de) return null;
-  const { dia } = agoraNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', data);
-  return o.dias.includes(DIAS[dia]) ? { deCentavos: de, porCentavos: por } : null;
+  const dias = Array.isArray(o.dias) ? o.dias : [];
+  const inicio = o.inicioEm ? Date.parse(o.inicioEm) : null;
+  const fim = o.fimEm ? Date.parse(o.fimEm) : null;
+  if (!dias.length && !Number.isFinite(inicio) && !Number.isFinite(fim)) return null;
+  const ms = data instanceof Date ? data.getTime() : Number(data) || Date.now();
+  if (Number.isFinite(inicio) && ms < inicio) return null;
+  if (Number.isFinite(fim) && ms > fim) return null;
+  const limite = Math.round(Number(o.limiteQtd) || 0);
+  const vendidos = Math.max(0, Math.round(Number(o.vendidos) || 0));
+  if (limite > 0 && vendidos >= limite) return null;
+  if (dias.length) {
+    const { dia } = agoraNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', data instanceof Date ? data : new Date(ms));
+    if (!dias.includes(DIAS[dia])) return null;
+  }
+  return { deCentavos: de, porCentavos: por,
+    ...(limite > 0 ? { limiteQtd: limite, vendidos, restam: limite - vendidos } : {}),
+    ...(Number.isFinite(fim) ? { terminaEm: fim } : {}) };
 }
 
 // prod: produto do cardápio | selecoes: { indiceDoGrupo: [opcoesEscolhidas] }

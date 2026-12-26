@@ -3,7 +3,7 @@ import { AppState } from './router.js';
 import { montarItem, ofertaDoDia, opcaoPausada, semOpcaoParaPedir } from './cardapio.js';
 import { avisoCompraSegura } from './ui.js';
 import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanhar.js';
-import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja, produtoPausado, reservaFotoProduto } from './frete.js';
+import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja, produtoPausado, reservaFotoProduto, textoContagemOferta, precoPorPesoCentavos, sufixoUnidade } from './frete.js';
 import { situacaoLoja } from './horario.js';
 import { calcularDistanciaMetros } from './geo.js';
 import { statusAssinatura } from './plano.js';
@@ -421,7 +421,10 @@ function renderizarProdutos(dados, modoLayout) {
 
   const idsCategorias = new Set(categorias.map(c => c.id));
   const emOferta = ativos.filter(p => ofertaDoDia(p, AppState.lojaDados) && !produtoPausado(p) && !esgotadoAgora(p, AppState.lojaDados) && !semOpcaoParaPedir(p));
+  // v314: destaque do dono ganha seção no topo (continua também na categoria)
+  const destaques = ativos.filter(p => p.destaque && !produtoPausado(p) && !esgotadoAgora(p, AppState.lojaDados) && !semOpcaoParaPedir(p));
   const secoes = [
+    ...(destaques.length ? [{ id: '_destaques', nome: '⭐ Destaques', itens: destaques }] : []),
     ...(emOferta.length ? [{ id: '_ofertas', nome: '🔥 Ofertas de hoje', itens: emOferta }] : []),
     ...categorias.map(c => ({ id: c.id, nome: c.nome, itens: ativos.filter(p => p.categoriaId === c.id) })),
     { id: '_outros', nome: 'Outros', itens: ativos.filter(p => !idsCategorias.has(p.categoriaId)) }
@@ -445,13 +448,15 @@ function renderizarProdutos(dados, modoLayout) {
             <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${indisponivel ? ' esgotado' : ''}${pausado ? ' vt-pausado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${indisponivel ? 'disabled' : ''}>
               <div class="vt-foto${foto ? '' : ' sem-foto'}" style="background:${reserva.cor}"><span class="vt2-iniciais" aria-hidden="true">${esc(reserva.texto)}</span>${foto ? `<img src="${foto}" alt="" loading="lazy" style="position:absolute; inset:0;" onerror="this.remove()"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : ''}${pausado ? '<span class="vt2-esg vt2-pausado">⏸ Pausado</span>' : esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
               <div class="vt-produto-info">
-                ${oferta && !indisponivel ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
+                ${oferta && !indisponivel ? `<span class="vt-oferta">🔥 Oferta${textoContagemOferta(prod.oferta) ? ` · ${esc(textoContagemOferta(prod.oferta))}` : ''}</span>` : ''}
+                ${prod.destaque && !indisponivel ? '<span class="vt-destaque">⭐ Destaque</span>' : ''}${prod.seloNovo && !indisponivel ? '<span class="vt-novo">✨ Novo</span>' : ''}
                 ${pausado ? '<small class="vt-estado-explica">⏸ Pausado — a loja tirou este produto de venda por enquanto.</small>' : esgotado ? '<small class="vt-estado-explica">⛔ Esgotado — acabou o estoque.</small>' : ''}
                 <strong>${esc(prod.nome)}</strong>${comSub && prod.subcategoriaNome ? `<small class="vt-sub-tag">${esc(prod.subcategoriaNome)}</small>` : ''}
                 ${prod.descricao ? `<p>${esc(prod.descricao)}</p>` : ''}
                 <small class="vt-achou hidden"></small>
                 ${(() => { const t = (prod.grupos || []).find(g => g.tipo === 'tamanho'); return t ? `<span class="vt-tamanhos">${t.opcoes.map(o => `${esc(o.nome)} <b>${formatarCentavos(o.precoCentavos)}</b>`).join(' · ')}</span>` : ''; })()}
-                <span class="vt-preco${oferta && !indisponivel ? ' vt2-of' : ''}">${pausado ? `Pausado · ${formatarCentavos(preco)}` : esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>a partir de</small> ' : ''}${formatarCentavos(preco)}${oferta ? ` <s>${formatarCentavos(oferta.deCentavos)}</s>` : ''}`}</span>
+                <span class="vt-preco${oferta && !indisponivel ? ' vt2-of' : ''}">${pausado ? `Pausado · ${formatarCentavos(preco)}` : esgotado ? 'Esgotado' : `${temOpcoes && !oferta ? '<small>a partir de</small> ' : ''}${formatarCentavos(preco)}${esc(sufixoUnidade(prod))}${oferta ? ` <s>${formatarCentavos(oferta.deCentavos)}</s>` : ''}`}</span>
+                ${!indisponivel && precoPorPesoCentavos(prod) && !sufixoUnidade(prod) ? `<small class="vt-preco-peso">${formatarCentavos(precoPorPesoCentavos(prod).valorCentavos)}${precoPorPesoCentavos(prod).rotulo}</small>` : ''}
               </div>
               ${indisponivel || modoLayout !== 'varejo' ? '' : `<span class="vt-add">${temOpcoes ? 'Escolher' : '+ Adicionar'}</span>`}
             </button>
@@ -463,7 +468,7 @@ function renderizarProdutos(dados, modoLayout) {
   const conteudoDaSecao = (sec) => {
     const cat = categorias.find(c => c.id === sec.id);
     const subs = (cat && cat.subcategorias) || [];
-    if (!subs.length) return grade(sec.itens, sec.id === '_ofertas' || sec.id === '_outros');
+    if (!subs.length) return grade(sec.itens, sec.id === '_ofertas' || sec.id === '_destaques' || sec.id === '_outros');
     const ids = new Set(subs.map(x => x.id));
     const soltos = sec.itens.filter(p => !ids.has(p.subcategoriaId));
     return (soltos.length ? `<div class="vt-subgrupo">${grade(soltos)}</div>` : '')
@@ -657,7 +662,9 @@ function abrirModalProduto(prod) {
     </div>
     <h3 class="vt2-gnome">${esc(prod.nome)}</h3>
     ${prod.descricao ? `<p class="vt2-gdesc">${esc(prod.descricao)}</p>` : ''}
-    ${precoBase && !(prod.grupos || []).some(g => g.tipo === 'tamanho') ? `<div class="vt2-gpreco${ofertaProd ? ' vt2-of' : ''}">${formatarCentavos(precoBase)}${ofertaProd ? ` <s>${formatarCentavos(ofertaProd.deCentavos)}</s>` : ''}</div>` : ''}
+    ${prod.destaque ? '<span class="vt-destaque">⭐ Destaque</span>' : ''}${prod.seloNovo ? '<span class="vt-novo">✨ Novo</span>' : ''}
+    ${ofertaProd && textoContagemOferta(prod.oferta) ? `<p class="vt-oferta-contagem">🔥 ${esc(textoContagemOferta(prod.oferta))}</p>` : ''}
+    ${precoBase && !(prod.grupos || []).some(g => g.tipo === 'tamanho') ? `<div class="vt2-gpreco${ofertaProd ? ' vt2-of' : ''}">${formatarCentavos(precoBase)}${esc(sufixoUnidade(prod))}${ofertaProd ? ` <s>${formatarCentavos(ofertaProd.deCentavos)}</s>` : ''}${precoPorPesoCentavos(prod) && !sufixoUnidade(prod) ? ` <small>${formatarCentavos(precoPorPesoCentavos(prod).valorCentavos)}${precoPorPesoCentavos(prod).rotulo}</small>` : ''}</div>` : ''}
     ${(prod.grupos || []).map((grp, idx) => {
       const unico = Number(grp.maximo || 1) === 1;
       const tamanho = grp.tipo === 'tamanho';

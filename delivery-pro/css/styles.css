@@ -5525,3 +5525,21 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
   .gc-grade-linha .gc-codigo-linha { grid-column: 1 / -1; order: 4; }
   .gc-ferramentas button { flex: 1 1 42%; }
 }
+
+/* v314: margem, histórico, oferta programada, modelos, descrição, selos */
+.gc-margem-lista { display: block; color: #15803d; font-weight: 600; }
+.gc-margem-lista.ruim { color: #b91c1c; }
+.gc-margem-lista.sem { color: #92400e; font-weight: 500; }
+.gc-cat-margem { color: #15803d; font-weight: 600; }
+.gc-grade-resumo { display: block; color: var(--muted, #64748b); }
+.gc-preco-peso, .vt-preco-peso { display: block; color: var(--muted, #64748b); font-size: .82em; }
+.gc-selo-novo, .vt-novo { background: #ecfeff; color: #0e7490; border-radius: 999px; padding: 1px 7px; font-size: .78em; font-weight: 700; }
+.vt-destaque { background: #fef9c3; color: #854d0e; border-radius: 999px; padding: 1px 7px; font-size: .78em; font-weight: 700; margin-right: 4px; }
+.vt-oferta-contagem { color: #b91c1c; font-weight: 700; margin: 4px 0; }
+.gc-contador { color: var(--muted, #64748b); float: right; }
+.gc-desc-ajuda, .gc-modelos { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+.gc-historico { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gc-historico li { display: flex; justify-content: space-between; gap: 10px; align-items: center; border-bottom: 1px solid var(--border, #e5e7eb); padding-bottom: 8px; }
+.gc-historico small { display: block; color: var(--muted, #64748b); }
+.gc-atalhos { color: var(--muted, #64748b); white-space: nowrap; }
+@media (max-width: 720px) { .gc-atalhos { display: none; } .gc-historico li { flex-direction: column; align-items: flex-start; } }
