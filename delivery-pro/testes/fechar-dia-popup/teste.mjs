@@ -5,5 +5,5 @@ conf('popup existe', pa.includes('popupCaixaAberto') && !pa.includes('defeito do
 conf('botao clicavel', !pa.includes("data-fechar-dia-btn ${bloqueia ? 'disabled'"));
 conf('clique abre popup', pa.includes('if (bloqueia) { popupCaixaAberto'));
 conf('aviso identifica turno', wk.includes('turno #'));
-conf('sw v288', sw.includes("const CACHE_NAME = 'delivery-pro-v327';"));
+conf('sw v288', sw.includes("const CACHE_NAME = 'delivery-pro-v328';"));
 console.log(ok+' ok, '+f+' falhas'); process.exit(f?1:0);

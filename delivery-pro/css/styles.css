@@ -5886,3 +5886,22 @@ input[data-ativar-seguranca] { width: 92px !important; flex: 0 0 92px; text-alig
 .gc-overlay.dp-tela-cheia .cfg-rolagem input[type="date"] { width: auto; min-width: 140px; }
 .gc-atalhos { white-space: normal; overflow-wrap: break-word; }
 .vt-selo-rh { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+
+/* ===== v328: Exceções em tela completa =====
+   Resumo no topo, lista usando a largura, sobra x falta com cor certa e
+   conferida apagada mas visível (histórico não some). */
+.ex-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 10px 0; }
+.ex-resumo > div { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.ex-resumo small { color: var(--muted, #64748b); }
+.ex-resumo b { font-size: 22px; }
+.ex-lista { display: grid; grid-template-columns: 1fr; gap: 8px; }
+@media (min-width: 1100px) { .ex-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.ex-item { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; cursor: pointer; }
+.ex-item:hover, .ex-item:focus-visible { background: var(--dp-surface-2, #f8fafc); outline: 2px solid var(--primary, #2563eb); outline-offset: -2px; }
+.ex-item.ex-conferida { opacity: .72; }
+.ex-conferida-selo { color: #15803d; font-weight: 600; }
+.ex-acoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.ex-falta { color: #b91c1c; font-weight: 700; }
+.ex-sobra { color: #15803d; font-weight: 700; }
+.ex-conferidas { flex-direction: row !important; align-items: center; gap: 8px !important; }
+.ex-conferidas input { min-height: 0 !important; width: 20px; height: 20px; }

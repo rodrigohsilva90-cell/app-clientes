@@ -3091,9 +3091,11 @@ function ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral, abrirMenuRelato
     equipe: () => document.getElementById('btn-equipe')?.click(),
     config: () => ehDono ? abrirMenuConfig() : showToast('Só o dono abre as configurações.'),
     frota: () => document.getElementById('btn-frota')?.click(),
-    troco: () => document.getElementById('btn-troco-motoboy')?.click()
+    troco: () => document.getElementById('btn-troco-motoboy')?.click(),
+    excecoes: () => ehDono ? abrirMenuRelatorios('excecoes') : showToast('Só o dono e o gerente veem as exceções.'),
+    auditoria: () => ehDono ? abrirMenuRelatorios('auditoria') : showToast('Só o dono vê a auditoria.')
   };
-  const disponivel = (f) => acoes[f.id] && (f.id !== 'produtos' && f.id !== 'equipe' && f.id !== 'config' || ehDono);
+  const disponivel = (f) => acoes[f.id] && (!['produtos', 'equipe', 'config', 'excecoes', 'auditoria'].includes(f.id) || ehDono);
   const desenharFav = () => {
     const favs = lerFav().map(id => FUNCOES_PAINEL.find(f => f.id === id)).filter(f => f && disponivel(f));
     caixaFav.innerHTML = favs.map(f => `<button type="button" class="pt-fav" data-fav="${f.id}" title="${esc(f.dica)}">${f.icone} ${esc(f.nome)}</button>`).join('');

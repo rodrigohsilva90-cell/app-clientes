@@ -5576,11 +5576,11 @@ const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRI
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
   'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'BAIXA_FROTA', 'PRESENCA_MOTOBOY', 'QR_MESAS_TROCADOS', 'ESTORNO_MESA', 'TRANSFERIR_MESA']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'BAIXA_FROTA', 'PRESENCA_MOTOBOY', 'QR_MESAS_TROCADOS', 'ESTORNO_MESA', 'TRANSFERIR_MESA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'BAIXA_FROTA', 'PRESENCA_MOTOBOY', 'QR_MESAS_TROCADOS', 'ESTORNO_MESA', 'TRANSFERIR_MESA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'EXCECAO_CONFERIDA'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'ESTORNO_MESA', 'QR_MESAS_TROCADOS']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'ESTORNO_MESA', 'QR_MESAS_TROCADOS', 'EXCECAO_CONFERIDA']);
 const textoLimpo = (v, max = 120) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
 function detalhesLimpos(d, nivel = 0) {
   if (d === null || d === undefined) return null;
@@ -7059,7 +7059,20 @@ function erroCardapioParaSalvar(categorias, produtos) {
   return null;
 }
 const PDV_FORA_DO_CAIXA = new Set(['indicadores', 'fechamento', 'configTerminal', 'fecharDia', 'statusDia', 'reabrirTurno', 'excecoes', 'selarSemContagem',
-  'devolucaoPix', 'devolucaoCartao', 'devolucaoCliente', 'resolverPixDivergente', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos', 'salvarCardapio', 'historicoProdutos']);
+  'devolucaoPix', 'devolucaoCartao', 'devolucaoCliente', 'resolverPixDivergente', 'caixasParados', 'fluxoDia', 'dinheiro', 'logs', 'custos', 'salvarCustos', 'salvarCardapio', 'historicoProdutos', 'excecaoConferida']);
+
+// ⚠️ Exceções (v328): período pelo dia do calendário, incluindo o dia final inteiro.
+// O cliente manda deMs = 00:00 do primeiro dia e ateMs = 00:00 do dia seguinte ao
+// último (fim exclusivo). Cliente antigo mandava 23:59:59.999 — também entra inteiro.
+function periodoExcecoes(deMsBruto, ateMsBruto, agoraMs = Date.now()) {
+  const ateNum = Number(ateMsBruto), deNum = Number(deMsBruto);
+  let ateMs = Math.min(Number.isFinite(ateNum) && ateNum > 0 ? ateNum : agoraMs + 60000, agoraMs + 86400000);
+  let deMs = Number.isFinite(deNum) && deNum > 0 ? deNum : ateMs - 7 * 86400000;
+  if (!(deMs < ateMs)) deMs = ateMs - 86400000;
+  deMs = Math.max(deMs, ateMs - 62 * 86400000);
+  return { deMs, ateMs };
+}
+const noPeriodoExcecoes = (emMs, deMs, ateMs) => emMs != null && emMs >= deMs && emMs < ateMs;
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -7085,7 +7098,7 @@ async function pdvApi(request, env) {
       return jsonResponse({ ok: true, ateMs });
     }
     const limCaixas = limitesLoja(lojaPlano).caixas || 1;
-    if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes' || acao === 'fluxoDia' || acao === 'indicadores')) throw new ErroPedido(MSG_PRO, 403);
+    if (!temPro(lojaPlano) && (acao === 'logs' || acao === 'dinheiro' || acao === 'excecoes' || acao === 'excecaoConferida' || acao === 'fluxoDia' || acao === 'indicadores')) throw new ErroPedido(MSG_PRO, 403);
 
     // ---------- Terminal: na primeira vez cria o Caixa 01 (com gaveta). Cada aparelho guarda o seu ID. ----------
     if (acao === 'terminal') {
@@ -7862,15 +7875,21 @@ async function pdvApi(request, env) {
 
     if (acao === 'excecoes') {
       if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente veem as exceções.', 403);
-      const agoraMs = Date.now();
-      const ateMs = Math.min(Number(corpo.ateMs) || agoraMs + 60000, agoraMs + 86400000);
-      const deMs = Math.max(Number(corpo.deMs) || ateMs - 7 * 86400000, ateMs - 62 * 86400000);
-      if (!(deMs < ateMs)) throw new ErroPedido('Período inválido.');
-      const [pedidos, fechamentos, logs] = await Promise.all([
+      // v328: dia final inteiro dentro do período (fim exclusivo na virada do dia)
+      const { deMs, ateMs } = periodoExcecoes(corpo.deMs, corpo.ateMs);
+      // v328: se a auditoria falhar, avisa na tela — nunca some em silêncio
+      // (PIN errado de hoje sumia e o dono achava que estava tudo limpo)
+      let logsFalhou = false;
+      const [pedidos, fechamentos, logs, conferidasDocs] = await Promise.all([
         fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(deMs), new Date(ateMs), 3000),
         fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', deMs, ateMs, 1000),
-        fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(deMs)), String(Math.ceil(ateMs)), 2000).catch(() => [])
+        fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(deMs)), String(Math.ceil(ateMs)), 2000)
+          .catch((e) => { console.error('excecoes logs', e && e.message); logsFalhou = true; return []; }),
+        fs.listar(`${base}/excecoesConferidas`).catch(() => [])
       ]);
+      const conferidas = {};
+      for (const c of conferidasDocs) if (c && c.id && c.conferidaEmMs && !c.reabertaEmMs)
+        conferidas[c.id] = { porNome: c.porNome || null, emMs: Number(c.conferidaEmMs) || null, acaoNomeada: c.acaoNomeada || null };
       const equipe = new Map((await fs.listar(`${base}/equipe`).catch(() => [])).map(e => [e.id, e.nome || e.email || '']));
       if (lojaPlano && lojaPlano.donoUid) equipe.set(lojaPlano.donoUid, equipe.get(lojaPlano.donoUid) || 'Dono');
       const nomeUid = (u) => (u && equipe.get(u)) || null;
@@ -7994,11 +8013,35 @@ async function pdvApi(request, env) {
       }
       for (const l of logs) {
         if ((l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false) {
-          out.pinErrado.push({ emMs: msDe(l.criadoEm), operador: l.operadorNome || nomeUid(l.operadorId), motivo: l.detalhes.motivo || null });
+          const emMs = msDe(l.criadoEm);
+          if (!noPeriodoExcecoes(emMs, deMs, ateMs)) continue;
+          out.pinErrado.push({ emMs, operador: l.operadorNome || nomeUid(l.operadorId), motivo: l.detalhes.motivo || null, terminalId: l.terminalId || null });
         }
       }
       for (const k of Object.keys(out)) out[k].sort((a, b) => (b.emMs || 0) - (a.emMs || 0));
-      return jsonResponse({ deMs, ateMs, ...out, limitado: pedidos.length >= 3000 });
+      return jsonResponse({ deMs, ateMs, ...out, conferidas, logsFalhou, criterio: 'Período pelo dia do calendário, incluindo o dia final inteiro (00:00 até 23:59). A fila A devolver não tem filtro de data: o saldo fica até zerar.', limitado: pedidos.length >= 3000 });
+    }
+
+    // ✔ Exceção conferida (v328): o dono/gerente marca "já conferi" dizendo o que fez.
+    // Antifraude: exige ação nomeada, fica guardado com quem/quando e entra na auditoria;
+    // a exceção não some — aparece como conferida e dá para reabrir (histórico fica).
+    if (acao === 'excecaoConferida') {
+      if (papel !== 'dono' && !gerente) throw new ErroPedido('Só o dono e o gerente marcam exceção como conferida.', 403);
+      const chave = String(corpo.chave || '');
+      if (!/^[A-Za-z0-9_-]{3,120}$/.test(chave)) throw new ErroPedido('Exceção inválida.');
+      const reabrir = corpo.modo === 'reabrir';
+      const acaoNomeada = textoLimpo(corpo.acaoNomeada, 200);
+      if (!reabrir && acaoNomeada.length < 5) throw new ErroPedido('Escreva o que você conferiu ou fez (ex.: falei com quem fechou e conferi a gaveta).');
+      const caminho = `${base}/excecoesConferidas/${chave}`;
+      const atual = (await fs.ler(caminho).catch(() => null)) || {};
+      const historico = [...(Array.isArray(atual.historico) ? atual.historico : []),
+        { modo: reabrir ? 'reabriu' : 'conferiu', por: uid, porNome: nome || null, emMs: Date.now(), acaoNomeada: reabrir ? null : acaoNomeada }].slice(-20);
+      const dados = { tipo: textoLimpo(corpo.tipo, 40) || atual.tipo || null, historico, atualizadoEm: new Date(),
+        ...(reabrir ? { reabertaEmMs: Date.now(), reabertaPorNome: nome || null }
+          : { conferidaEmMs: Date.now(), reabertaEmMs: null, por: uid, porNome: nome || null, acaoNomeada }) };
+      await fs.gravarJuntos([{ caminho, dados, mascara: true }]);
+      await gravarLogPdv(fs, lojaId, { ...quem, acao: 'EXCECAO_CONFERIDA', detalhes: { chave, tipo: dados.tipo, modo: reabrir ? 'reabriu' : 'conferiu', motivo: reabrir ? null : acaoNomeada } }).catch(() => {});
+      return jsonResponse({ ok: true, conferida: !reabrir, porNome: nome || null, emMs: dados.conferidaEmMs || null, acaoNomeada: reabrir ? null : acaoNomeada });
     }
 
     // A6: turno que ficou "fechado" sem selo (feito antes destas regras, ou por erro) — o dono sela com a conta do servidor,

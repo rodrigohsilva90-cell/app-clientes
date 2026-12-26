@@ -908,7 +908,9 @@ export const FUNCOES_PAINEL = [
   { id: 'equipe', icone: '👥', nome: 'Equipe', busca: 'equipe funcionario acesso gerente motoboy login', dica: 'Acessos, gerente e motoboys' },
   { id: 'config', icone: '⚙', nome: 'Configurações', busca: 'configuracao horario logo capa frete pix senha aparencia', dica: 'Horário, logo, capa, frete e Pix' },
   { id: 'frota', icone: '🗺️', nome: 'Motoboys', busca: 'motoboy mapa frota rota entregador onde esta', dica: 'Mapa e entregadores na rua' },
-  { id: 'troco', icone: '💵', nome: 'Troco ao motoboy', busca: 'troco motoboy entregar dinheiro', dica: 'Entregar troco para a entrega' }
+  { id: 'troco', icone: '💵', nome: 'Troco ao motoboy', busca: 'troco motoboy entregar dinheiro', dica: 'Entregar troco para a entrega' },
+  { id: 'excecoes', icone: '⚠️', nome: 'Exceções', busca: 'excecao excecoes pin errado caixa nao bateu falta sobra cancelamento desconto sangria devolver conferir', dica: 'O que fugiu do normal para o dono conferir' },
+  { id: 'auditoria', icone: '📜', nome: 'Auditoria', busca: 'auditoria quem fez registro historico pin', dica: 'Quem fez o quê, com detalhe' }
 ];
 export function buscarFuncoesPainel(termo) {
   const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

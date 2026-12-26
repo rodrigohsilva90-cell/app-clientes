@@ -7,7 +7,7 @@ const ler = (p) => readFileSync(raiz + p, 'utf8');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
 
-conf('sw v326', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v327';"));
+conf('sw v326', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v328';"));
 conf('sw guarda marca', ler('sw.js').includes("'/marca/logo-rh.gif'") && ler('sw.js').includes("'/marca/logo-rh.webp'"));
 
 // Arquivos da marca existem e são leves; originais guardados fora do Worker

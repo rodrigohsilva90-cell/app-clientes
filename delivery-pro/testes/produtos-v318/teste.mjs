@@ -9,7 +9,7 @@ const css = ler('css/styles.css');
 const balcao = ler('js/balcao.js');
 const config = ler('js/config.js');
 
-conf('sw v318', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v327';"));
+conf('sw v318', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v328';"));
 // 1 lista larga / grade / sem corte
 conf('janela larga', css.includes('.gc-janela { width: min(1280px, 100%); }'));
 conf('sem editor vazio ocupando', css.includes('.gc-janela:not(.editando) .gc-editor { display: none; }'));

@@ -9,7 +9,7 @@ const equipe = ler('js/equipe.js'), balcao = ler('js/balcao.js'), worker = ler('
   css = ler('css/styles.css'), sw = ler('sw.js'), rules = ler('firestore.rules');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v321', sw.includes("const CACHE_NAME = 'delivery-pro-v327';"));
+conf('sw v321', sw.includes("const CACHE_NAME = 'delivery-pro-v328';"));
 const f = await import(new URL('../../js/frete.js', import.meta.url));
 
 // Contagem: dono entregando e desativado não inflam

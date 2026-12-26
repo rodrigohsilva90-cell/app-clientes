@@ -20,7 +20,7 @@ const NOME_ACAO = {
   VALE_SEM_BAIXA: '⚠️ Vale-troca que não baixou', CONTAGEM_REFEITA: '⚠️ Contagem refeita', MOTOBOY_REABRIU_TURNO: 'Entregador reabriu o turno',
   ENTREGA_MOTOBOY_NAO_CONFERE: '⚠️ Entrega que não confere', HISTORICO_PAGAMENTOS: 'Abriu o histórico de pagamentos',
   BAIXA_FROTA: 'Baixa de entrega da frota', PRESENCA_MOTOBOY: 'Presença do entregador', QR_MESAS_TROCADOS: 'Trocou os QR das mesas',
-  ESTORNO_MESA: 'Estornou item da mesa', TRANSFERIR_MESA: 'Transferiu mesa'
+  ESTORNO_MESA: 'Estornou item da mesa', TRANSFERIR_MESA: 'Transferiu mesa', EXCECAO_CONFERIDA: '✔ Conferiu uma exceção'
 };
 // v324: código que ainda não tem nome vira texto legível, nunca código cru na tela
 const humanizar = (v) => String(v ?? '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
@@ -439,7 +439,7 @@ export function fechamentoGeral(box) {
 }
 
 // ===================== Auditoria (v324: filtro na hora, quem/caixa/busca, detalhe, exportar com retorno) =====================
-export function auditoria(box) {
+export function auditoria(box, opcoes = {}) {
   const hoje = new Date();
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const br = (v) => v ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '';
@@ -457,7 +457,7 @@ export function auditoria(box) {
         <label>O quê<select data-filtro><option value="">Tudo</option>${Object.entries(NOME_ACAO).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></label>
         <label>Quem<select data-quem><option value="">Todo mundo</option></select></label>
         <label>Caixa<select data-caixa><option value="">Todos os caixas</option></select></label>
-        <label class="au-busca">Buscar<input type="search" data-busca placeholder="nome, pedido, valor, motivo..." /></label>
+        <label class="au-busca">Buscar<input type="search" data-busca placeholder="nome, pedido, valor, motivo..." value="${esc(opcoes.buscaInicial || '')}" /></label>
       </div>
       <div class="au-acoes">
         <button type="button" class="btn-outline-sm" data-csv disabled>📥 Baixar planilha (CSV)</button>
@@ -617,95 +617,319 @@ function imprimirAuditoria(logs, f) {
 }
 
 // ===================== ⚠️ Exceções: tudo o que saiu da regra num período (M1) + Pix a devolver (B5) =====================
+// v328: período incluindo o dia final inteiro, filtro na hora (tipo/pessoa/busca),
+// resumo com dinheiro em risco, ordem por gravidade, item tocável com detalhe e
+// "já conferi" com ação nomeada (fica guardado, não some sozinho).
+const CODIGO_CRU = {
+  contagemMudou: 'contagem mudou', cartaoContado: 'cartão contado', pixContado: 'Pix contado',
+  fechamentoRefeito: 'fechamento refeito', precoAbaixoSemPin: 'venda abaixo do preço sem PIN',
+  pix_divergente_menor: 'Pix pago a menos', pix_cancelado: 'Pix cancelado', cartao_cancelado: 'cartão cancelado',
+  frete_retirada: 'frete que virou retirada', estorno_pix: 'estorno de Pix', estorno_cartao: 'estorno no cartão'
+};
+// Código técnico que escapou num texto vira português (nunca código cru na tela)
+const traduzirCru = (v) => String(v ?? '')
+  .replace(/[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+/g, (m) => CODIGO_CRU[m] || humanizar(m).toLowerCase())
+  .replace(/\b[a-z]+(?:[A-Z][a-z]+)+\b/g, (m) => CODIGO_CRU[m] || m.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase());
+const escCru = (v) => esc(traduzirCru(v));
+// Popup na própria tela pedindo um texto (nada de prompt/confirm nativo: botão nunca mudo)
+function pedirTextoNaTela({ titulo, dica, confirmar = 'Continuar', minimo = 5, valor = '' }) {
+  return new Promise((resolver) => {
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.innerHTML = `<div class="card gc-form" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
+      <h3>${esc(titulo)}</h3>
+      <label>${esc(dica)}<input type="text" data-texto maxlength="200" autocomplete="off" value="${esc(valor)}" /></label>
+      <p class="gc-dica" data-erro></p>
+      <button type="button" class="btn-primary" data-sim>${esc(confirmar)}</button>
+      <button type="button" class="btn-outline-sm" data-nao style="width:100%; margin-top:8px;">Não, voltar</button>
+    </div>`;
+    document.body.appendChild(ov);
+    const campo = ov.querySelector('[data-texto]');
+    const fim = (v) => { document.removeEventListener('keydown', teclas, true); ov.remove(); resolver(v); };
+    const teclas = (e) => { if (e.key === 'Escape') { e.preventDefault(); fim(null); } };
+    document.addEventListener('keydown', teclas, true);
+    ov.querySelector('[data-sim]').onclick = () => {
+      const v = campo.value.trim();
+      if (v.length < minimo) { ov.querySelector('[data-erro]').textContent = 'Escreva com mais detalhes para ficar registrado.'; campo.focus(); return; }
+      fim(v);
+    };
+    ov.querySelector('[data-nao]').onclick = () => fim(null);
+    ov.addEventListener('click', (e) => { if (e.target === ov) fim(null); });
+    campo.focus();
+  });
+}
 export function excecoes(box) {
   const hoje = new Date();
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const br = (v) => v ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '';
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   box.innerHTML = `
-    <div class="gc-linha">
-      <div><label>De</label><input type="date" data-de value="${iso(new Date(hoje.getTime() - 6 * 86400000))}" /></div>
-      <div><label>Até</label><input type="date" data-ate value="${iso(hoje)}" /></div>
+    <div class="au-topo ex-topo">
+      <div class="rl-periodos au-atalhos" role="group" aria-label="Período rápido">
+        <button type="button" class="rl-chip" data-atalho="hoje">Hoje</button>
+        <button type="button" class="rl-chip ativo" data-atalho="7dias">7 dias</button>
+        <button type="button" class="rl-chip" data-atalho="mes">Mês</button>
+      </div>
+      <div class="au-filtros">
+        <label>De<input type="date" data-de value="${iso(new Date(hoje.getTime() - 6 * 86400000))}" /></label>
+        <label>Até<input type="date" data-ate value="${iso(hoje)}" /></label>
+        <label>Tipo<select data-tipo><option value="">Todos os tipos</option></select></label>
+        <label>Quem<select data-quem><option value="">Todo mundo</option></select></label>
+        <label class="au-busca">Buscar<input type="search" data-busca placeholder="pedido, pessoa, motivo, valor..." /></label>
+        <label class="ex-conferidas"><input type="checkbox" data-mostrar-conferidas checked /> Mostrar já conferidas</label>
+      </div>
+      <p class="gc-dica au-aviso" data-aviso aria-live="polite">Carregando...</p>
     </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;"><button type="button" class="btn-primary" data-buscar>🔎 Buscar</button></div>
-    <p class="gc-dica">A fila <strong>A devolver</strong> não tem filtro de data: o saldo fica até zerar (pode devolver em partes). O resto é do período escolhido (até 62 dias): sangrias/despesas com quem lançou, cancelamentos, descontos, venda com valor divergente, vale que não baixou, caixa com diferença e PIN errado.</p>
+    <div data-resumo></div>
+    <p class="gc-dica">📅 <strong>Período pelo dia do calendário, incluindo o dia final inteiro</strong> (00:00 até 23:59) — o que aconteceu hoje entra em “Hoje”. A fila <strong>A devolver</strong> não tem filtro de data: o saldo fica até zerar (pode devolver em partes). Toque numa exceção para ver o detalhe, ir ao caixa/auditoria e marcar <strong>✔ Já conferi</strong> dizendo o que você fez: fica guardado com quem e quando, e não some sozinho.</p>
     <div data-lista></div>`;
+  const el = (sel) => box.querySelector(sel);
   const quando = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   const pin = (x) => x ? ' · ✔ PIN' : '';
   const quem = (x) => x ? ` · ${esc(String(x).split(/\s+/)[0])}` : '';
+  // Sobra × falta com sinal e cor certos (sobra não é falta)
+  const sobraFalta = (dif) => dif > 0 ? `<span class="ex-sobra">sobrou ${reais(dif)} (a mais na gaveta)</span>`
+    : dif < 0 ? `<span class="ex-falta">faltou ${reais(-dif)} (a menos na gaveta)</span>`
+    : '<span class="ex-sobra">gaveta bateu</span>';
+  // gravidade: menor = mais grave (ordem das seções na tela)
   const SECOES = [
-    ['turnosSemSelo', '🔓 Turno fechado sem selo (fora do relatório Dinheiro)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · aberto ${quando(x.emMs)}`],
-    ['aberturasDivergentes', '💵 Caixa aberto com valor diferente do esperado', (x) => `${esc(x.terminalId || 'Caixa da loja')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · abriu com ${reais(x.informadoCentavos)}, esperado ${reais(x.esperadoCentavos)} (${x.origem === 'padrao' ? 'fundo padrão' : 'último fechamento'}) · ${x.diferencaCentavos < 0 ? `faltou ${reais(-x.diferencaCentavos)}` : `sobrou ${reais(x.diferencaCentavos)}`} · ${x.motivo ? `motivo: ${esc(x.motivo)}` : 'sem motivo informado'}${x.obs ? ` · “${esc(x.obs)}”` : ''}${x.comPin ? ' · ✔ supervisor conferiu' : ''}${x.aberto ? ' · caixa ainda aberto' : ''} · ${quando(x.emMs)}`],
-    ['aDevolver', '↩️ A devolver ao cliente (saldo até zerar, sem filtro de data)', (x) => `Pedido ${esc(x.pedido)} · ${esc(x.rotulo || 'Devolução')}${x.infinitePay ? ` na InfinitePay (${x.infinitePay === 'pix' ? 'Pix' : 'cartão'}): devolva pelo app da InfinitePay` : ''}${x.final ? ` · cartão final ${esc(x.final)}` : ''} · devido ${reais(x.devidoCentavos)}${x.devolvidoCentavos ? ` · já devolvido ${reais(x.devolvidoCentavos)}` : ''} · <strong>saldo ${reais(x.saldoCentavos)}</strong>${x.tipo === 'pix_divergente_menor' ? ` (pagou ${reais(x.pagoCentavos)} de ${reais(x.esperadoCentavos)})` : ''}${quem(x.operador)} · ${quando(x.emMs)}`],
-    ['sangriasDespesas', '💸 Sangrias, despesas e suprimentos (quem lançou)', (x) => `${x.tipo === 'sangria' ? 'Sangria' : x.tipo === 'despesa' ? 'Despesa' : 'Suprimento'} ${reais(x.valorCentavos)}${x.descricao ? ` · ${esc(x.descricao)}` : ''}${quem(x.por)}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''}${x.origem === 'conta_pix' ? ' · conta/Pix' : ''}${x.comAutorizacao ? ' · ✔ PIN/dono' : x.reforcoVenda ? ' · reforço de troco da venda' : ' · ⚠️ sem PIN registrado'}${x.alta ? ' · valor alto' : ''} · ${quando(x.emMs)}`],
-    ['vendaDivergente', '🧾 Venda do balcão com valor divergente', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${quem(x.operador)} · ${(x.divergencias || []).map(d => d.tipo === 'preco_acima' || d.tipo === 'preco_abaixo' ? `${esc(d.item)} ${reais(d.cobradoCentavos)} (cardápio ${reais(d.cardapioCentavos)})` : d.tipo === 'pagamentos' ? `pagamentos ${reais(d.pagamentosCentavos)} × total ${reais(d.totalCentavos)}` : d.tipo === 'total' ? `soma ${reais(d.esperadoCentavos)} × total ${reais(d.totalCentavos)}` : 'soma dos itens não bate').join(' · ')} · ${quando(x.emMs)}`],
-    ['valeSemBaixa', '🎟️ Vale-troca que não baixou (desconto mantido)', (x) => `Pedido ${esc(x.pedido)} · vale ${esc(x.codigo || '')} −${reais(x.valorCentavos)}${quem(x.operador)} · ${esc(x.erro || '')} · ${quando(x.emMs)}`],
-    ['infinitePayDuplicado', '💸 Pago duas vezes na InfinitePay', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorCentavos)} pago a mais (${x.vezes}x): devolva pelo app da InfinitePay · ${quando(x.emMs)}`],
-    ['cancelamentos', '❌ Cancelamentos e estornos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${x.estornado ? ' · estorno' : ''}${x.emRota ? ' · em rota' : ''}${quem(x.por)}${pin(x.comPin)} · ${esc(x.motivo || 'sem motivo')} · ${quando(x.canceladoEmMs || x.emMs)}`],
-    ['descontos', '🏷 Descontos', (x) => `Pedido ${esc(x.pedido)} · −${reais(x.descontoCentavos)} de ${reais(x.totalCentavos + x.descontoCentavos)}${quem(x.operador)}${pin(x.comPin)} · ${quando(x.emMs)}`],
-    ['consumo', '🍕 Consumo interno', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.consumoCentavos)}${quem(x.operador)}${pin(x.comPin)} · ${quando(x.emMs)}`],
-    ['trocasPagamento', '🔁 Troca de forma de pagamento', (x) => `Pedido ${esc(x.pedido)} · ${esc(x.de || '?')} → ${esc(x.para || '?')}${quem(x.por)} · ${esc(x.motivo || '')}`],
-    ['pixManual', '✅ Pix conferido na mão', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${quem(x.por)} · ${quando(x.emMs)}`],
-    ['precoAbaixo', '📉 Venda abaixo do cardápio', (x) => `Pedido ${esc(x.pedido)} · ${esc(x.item)} por ${reais(x.cobradoCentavos)} (cardápio ${reais(x.cardapioCentavos)})${quem(x.operador)} · ${x.comPin ? '✔ PIN' : '⚠️ sem PIN'}`],
-    ['fechamentosDivergentes', '🧾 Caixa que não bateu', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · diferença ${reais(x.diferencaCentavos)}${x.divergenteServidor ? ' · ⚠️ conta do aparelho diferente do servidor (vale o servidor)' : ''}${(x.diferencas || []).map(d => d.campo === 'precoAbaixoSemPin' ? ` · ${d.servidor} venda(s) abaixo do preço sem PIN` : d.campo === 'quantidade' ? ` · pedidos: aparelho ${d.snapshot} × servidor ${d.servidor}` : ` · ${{ faturamento: 'vendas', esperado: 'gaveta esperada', canais: 'formas de pagamento', contagemCartao: 'cartão contado', contagemPix: 'Pix contado' }[d.campo] || d.campo}: aparelho ${reais(d.snapshot)} × servidor ${reais(d.servidor)}`).join('')}${x.contagemMudou ? (x.contagemMudou.primeiraCentavos == null ? ' · ⚠️ contagem não registrada' : ` · ⚠️ 1ª contagem ${reais(x.contagemMudou.primeiraCentavos)}, fechou com ${reais(x.contagemMudou.finalCentavos)}`) : ''}${x.cartaoPix && x.cartaoPix.cartao && x.cartaoPix.cartao.diferencaCentavos ? ` · 💳 cartão contado ${reais(x.cartaoPix.cartao.contadoCentavos)}, sistema ${reais(x.cartaoPix.cartao.esperadoCentavos)}` : ''}${x.cartaoPix && x.cartaoPix.pix && x.cartaoPix.pix.diferencaCentavos ? ` · 💠 Pix contado ${reais(x.cartaoPix.pix.contadoCentavos)}, sistema ${reais(x.cartaoPix.pix.esperadoCentavos)}` : ''}${x.dentroTolerancia ? ` · ⚖️ dentro da tolerância de ${reais(x.dentroTolerancia.toleranciaCentavos)}` : ''}${x.supervisor === 'pin' ? (x.supervisorGerente ? ` · 🔐 com PIN do gerente ${esc(String(x.supervisorGerente).split(/\s+/)[0])}` : ' · 🔐 com PIN do supervisor') : x.supervisor === 'dono' ? ' · fechado pelo dono' : ''} · ${quando(x.emMs)}`],
-    ['pinErrado', '🔐 PIN do supervisor errado', (x) => `${quem(x.operador).slice(3) || '?'} · ${esc(x.motivo || '')} · ${quando(x.emMs)}`],
-    ['cartaoDevolvidos', '↩ Cartão online já devolvido', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.devolvido.valorCentavos)} devolvido no cartão${quem(x.devolvido.por)}`],
-    ['pixDevolvidos', '↩ Pix já devolvidos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.devolvido.valorCentavos)} devolvido${quem(x.devolvido.por)}${x.devolvido.obs ? ` · ${esc(x.devolvido.obs)}` : ''}`]
+    ['aDevolver', 1, '↩️ A devolver ao cliente (saldo até zerar, sem filtro de data)', (x) => `Pedido ${esc(x.pedido)} · ${escCru(x.rotulo || 'Devolução')}${x.infinitePay ? ` na InfinitePay (${x.infinitePay === 'pix' ? 'Pix' : 'cartão'}): devolva pelo app da InfinitePay` : ''}${x.final ? ` · cartão final ${esc(x.final)}` : ''} · devido ${reais(x.devidoCentavos)}${x.devolvidoCentavos ? ` · já devolvido ${reais(x.devolvidoCentavos)}` : ''} · <strong>saldo ${reais(x.saldoCentavos)}</strong>${x.tipo === 'pix_divergente_menor' ? ` (pagou ${reais(x.pagoCentavos)} de ${reais(x.esperadoCentavos)})` : ''}${quem(x.operador)} · ${quando(x.emMs)}`],
+    ['pinErrado', 2, '🚨 PIN do supervisor errado', (x) => `${esc(String(x.operador || '?').split(/\s+/)[0])}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''} · ${escCru(x.motivo || '')} · ${quando(x.emMs)}`],
+    ['turnosSemSelo', 3, '🔓 Turno fechado sem selo (fora do relatório Dinheiro)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · aberto ${quando(x.emMs)}`],
+    ['fechamentosDivergentes', 4, '🧾 Caixa que não bateu (falta e sobra)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · ${sobraFalta(x.diferencaCentavos)}${x.divergenteServidor ? ' · ⚠️ conta do aparelho diferente do servidor (vale o servidor)' : ''}${(x.diferencas || []).map(d => d.campo === 'precoAbaixoSemPin' ? ` · ${d.servidor} venda(s) abaixo do preço sem PIN` : d.campo === 'quantidade' ? ` · pedidos: aparelho ${d.snapshot} × servidor ${d.servidor}` : ` · ${{ faturamento: 'vendas', esperado: 'gaveta esperada', canais: 'formas de pagamento', contagemCartao: 'cartão contado', contagemPix: 'Pix contado' }[d.campo] || traduzirCru(d.campo)}: aparelho ${reais(d.snapshot)} × servidor ${reais(d.servidor)}`).join('')}${x.contagemMudou ? (x.contagemMudou.primeiraCentavos == null ? ' · ⚠️ contagem não registrada' : ` · ⚠️ 1ª contagem ${reais(x.contagemMudou.primeiraCentavos)}, fechou com ${reais(x.contagemMudou.finalCentavos)}`) : ''}${x.cartaoPix && x.cartaoPix.cartao && x.cartaoPix.cartao.diferencaCentavos ? ` · 💳 cartão ${sobraFalta(x.cartaoPix.cartao.diferencaCentavos)} (contado ${reais(x.cartaoPix.cartao.contadoCentavos)}, sistema ${reais(x.cartaoPix.cartao.esperadoCentavos)})` : ''}${x.cartaoPix && x.cartaoPix.pix && x.cartaoPix.pix.diferencaCentavos ? ` · 💠 Pix ${sobraFalta(x.cartaoPix.pix.diferencaCentavos)} (contado ${reais(x.cartaoPix.pix.contadoCentavos)}, sistema ${reais(x.cartaoPix.pix.esperadoCentavos)})` : ''}${x.dentroTolerancia ? ` · ⚖️ dentro da tolerância de ${reais(x.dentroTolerancia.toleranciaCentavos)}` : ''}${x.supervisor === 'pin' ? (x.supervisorGerente ? ` · 🔐 com PIN do gerente ${esc(String(x.supervisorGerente).split(/\s+/)[0])}` : ' · 🔐 com PIN do supervisor') : x.supervisor === 'dono' ? ' · fechado pelo dono' : ''} · ${quando(x.emMs)}`],
+    ['aberturasDivergentes', 5, '💵 Caixa aberto com valor diferente do esperado', (x) => `${esc(x.terminalId || 'Caixa da loja')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · abriu com ${reais(x.informadoCentavos)}, esperado ${reais(x.esperadoCentavos)} (${x.origem === 'padrao' ? 'fundo padrão' : 'último fechamento'}) · ${sobraFalta(x.diferencaCentavos)} · ${x.motivo ? `motivo: ${escCru(x.motivo)}` : 'sem motivo informado'}${x.obs ? ` · “${escCru(x.obs)}”` : ''}${x.comPin ? ' · ✔ supervisor conferiu' : ''}${x.aberto ? ' · caixa ainda aberto' : ''} · ${quando(x.emMs)}`],
+    ['valeSemBaixa', 6, '🎟️ Vale-troca que não baixou (desconto mantido)', (x) => `Pedido ${esc(x.pedido)} · vale ${esc(x.codigo || '')} −${reais(x.valorCentavos)}${quem(x.operador)} · ${escCru(x.erro || '')} · ${quando(x.emMs)}`],
+    ['infinitePayDuplicado', 6, '💸 Pago duas vezes', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorCentavos)} pago a mais (${x.vezes}x): devolva pelo app de pagamento · ${quando(x.emMs)}`],
+    ['vendaDivergente', 7, '🧾 Venda do balcão com valor divergente', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${quem(x.operador)} · ${(x.divergencias || []).map(d => d.tipo === 'preco_acima' || d.tipo === 'preco_abaixo' ? `${esc(d.item)} ${reais(d.cobradoCentavos)} (cardápio ${reais(d.cardapioCentavos)})` : d.tipo === 'pagamentos' ? `pagamentos ${reais(d.pagamentosCentavos)} × total ${reais(d.totalCentavos)}` : d.tipo === 'total' ? `soma ${reais(d.esperadoCentavos)} × total ${reais(d.totalCentavos)}` : 'soma dos itens não bate').join(' · ')} · ${quando(x.emMs)}`],
+    ['precoAbaixo', 7, '📉 Venda abaixo do cardápio', (x) => `Pedido ${esc(x.pedido)} · ${esc(x.item)} por ${reais(x.cobradoCentavos)} (cardápio ${reais(x.cardapioCentavos)})${quem(x.operador)} · ${x.comPin ? '✔ PIN' : '⚠️ sem PIN'}`],
+    ['sangriasDespesas', 8, '💸 Sangrias, despesas e suprimentos (quem lançou)', (x) => `${x.tipo === 'sangria' ? 'Sangria' : x.tipo === 'despesa' ? 'Despesa' : 'Suprimento'} ${reais(x.valorCentavos)}${x.descricao ? ` · ${escCru(x.descricao)}` : ''}${quem(x.por)}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''}${x.origem === 'conta_pix' ? ' · conta/Pix' : ''}${x.comAutorizacao ? ' · ✔ PIN/dono' : x.reforcoVenda ? ' · reforço de troco da venda' : ' · ⚠️ sem PIN registrado'}${x.alta ? ' · valor alto' : ''} · ${quando(x.emMs)}`],
+    ['cancelamentos', 9, '❌ Cancelamentos e estornos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${x.estornado ? ' · estorno' : ''}${x.emRota ? ' · em rota' : ''}${quem(x.por)}${pin(x.comPin)} · ${escCru(x.motivo || 'sem motivo')} · ${quando(x.canceladoEmMs || x.emMs)}`],
+    ['descontos', 10, '🏷 Descontos', (x) => `Pedido ${esc(x.pedido)} · −${reais(x.descontoCentavos)} de ${reais(x.totalCentavos + x.descontoCentavos)}${quem(x.operador)}${pin(x.comPin)} · ${quando(x.emMs)}`],
+    ['consumo', 10, '🍽 Consumo interno', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.consumoCentavos)}${quem(x.operador)}${pin(x.comPin)} · ${quando(x.emMs)}`],
+    ['trocasPagamento', 11, '🔁 Troca de forma de pagamento', (x) => `Pedido ${esc(x.pedido)} · ${escCru(x.de || '?')} → ${escCru(x.para || '?')}${quem(x.por)} · ${escCru(x.motivo || '')}`],
+    ['pixManual', 11, '✅ Pix conferido na mão', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.totalCentavos)}${quem(x.por)} · ${quando(x.emMs)}`],
+    ['cartaoDevolvidos', 12, '↩ Cartão online já devolvido', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.devolvido.valorCentavos)} devolvido no cartão${quem(x.devolvido.por)}`],
+    ['pixDevolvidos', 12, '↩ Pix já devolvidos', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.devolvido.valorCentavos)} devolvido${quem(x.devolvido.por)}${x.devolvido.obs ? ` · ${escCru(x.devolvido.obs)}` : ''}`]
   ];
-  const buscar = async () => {
-    const de = new Date(box.querySelector('[data-de]').value + 'T00:00:00');
-    const ate = new Date(box.querySelector('[data-ate]').value + 'T23:59:59');
-    if (isNaN(de) || isNaN(ate) || de > ate) return showToast('Período inválido.');
-    if (ate - de > 62 * 86400000) return showToast('Escolha no máximo 62 dias.');
-    const lista = box.querySelector('[data-lista]');
-    lista.innerHTML = '<p class="gc-dica">Carregando...</p>';
-    try {
-      const d = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ate.getTime() + 999 });
-      // Fila "a devolver" sempre visível (v296), mesmo vazia: o dono sabe onde fica antes de precisar
-      const filaVazia = (d.aDevolver || []).length ? '' : `<h4 style="margin:14px 0 6px;">↩️ A devolver ao cliente (0)</h4>
-        <p class="gc-dica">✅ <strong>Nada a devolver.</strong> Quando um Pix/cartão pago for cancelado, o frete de uma entrega virar retirada ou um Pix vier com valor diferente, o saldo aparece aqui e fica até zerar (pode devolver em partes). Também fica em <b>🧮 Central do caixa → ↩️ A devolver ao cliente</b>.</p>`;
-      const partes = SECOES.filter(([k]) => (d[k] || []).length).map(([k, titulo, fmt]) => `
-        <h4 style="margin:14px 0 6px;">${titulo} (${d[k].length})</h4>
-        ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'aDevolver' || k === 'vendaDivergente' || k === 'valeSemBaixa' || k === 'infinitePayDuplicado' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'aberturasDivergentes' && x.semMotivo) || (k === 'precoAbaixo' && !x.comPin) || (k === 'sangriasDespesas' && (!x.comAutorizacao && !x.reforcoVenda || x.alta)) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'aDevolver' && x.tipo === 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-aceitar-diferenca="${esc(x.pedidoId)}">Aceitar a diferença</button><button type="button" class="btn-outline-sm" data-devolver-tudo="${esc(x.pedidoId)}" data-valor="${x.pagoCentavos}">Devolver o Pix inteiro</button>` : ''}${k === 'aDevolver' && x.tipo !== 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-devolver-cliente="${esc(x.pedidoId)}" data-tipo="${esc(x.tipo)}" data-valor="${x.saldoCentavos}">${x.tipo === 'cartao_cancelado' ? 'Devolver no cartão' : 'Marcar devolvido'}</button>` : ''}</div>`).join('')}`);
-      lista.innerHTML = (d.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : '') + filaVazia + (partes.join('') || '<p class="gc-dica">Nenhuma outra exceção neste período. 👍</p>');
-      lista.querySelectorAll('[data-selar]').forEach(b => b.onclick = async () => {
-        if (!(await confirmarNaTela({ titulo: 'Selar este turno sem contagem?', texto: 'O turno é selado com a conta do servidor, sem contagem da gaveta. As vendas dele passam a contar no relatório Dinheiro.', confirmar: 'Sim, selar sem contagem' }))) return;
-        b.disabled = true;
-        try { const r = await apiPdv({ acao: 'selarSemContagem', turnoId: b.dataset.selar }); showToast(`Turno selado: ${reais(r.faturamentoCentavos)} de vendas.`); buscar(); }
-        catch (err) { b.disabled = false; showToast(err.message); }
-      });
-      lista.querySelectorAll('[data-devolver-cliente]').forEach(b => b.onclick = async () => {
-        const saldo = Number(b.dataset.valor) || 0;
-        const sugerido = (saldo / 100).toFixed(2).replace('.', ',');
-        const cartao = b.dataset.tipo === 'cartao_cancelado';
-        const v = prompt(cartao
-          ? `Quanto devolver no cartão do cliente (R$)? Saldo: ${reais(saldo)}. Pode ser em partes; o Mercado Pago devolve ao mesmo cartão.`
-          : `Quanto você devolveu ao cliente (R$)? Saldo: ${reais(saldo)}. Faça a devolução no app do banco antes de marcar. Pode ser em partes.`, sugerido);
-        if (v == null) return;
-        const centavos = Math.round(Number(String(v).replace(/\./g, '').replace(',', '.')) * 100);
-        if (!(centavos > 0) || centavos > saldo) return showToast(`Valor inválido. O saldo é ${reais(saldo)}.`);
-        const obs = cartao ? '' : (prompt('Observação (opcional, ex.: comprovante, data):', '') || '');
-        b.disabled = true;
-        try {
-          const r = await apiPdv({ acao: 'devolucaoCliente', pedidoId: b.dataset.devolverCliente, tipo: b.dataset.tipo, valorCentavos: centavos, obs });
-          showToast(r.saldoCentavos > 0 ? `Devolução anotada. Ainda falta devolver ${reais(r.saldoCentavos)}.` : 'Devolução completa: saldo zerado.', 6000);
-          buscar();
-        } catch (err) { b.disabled = false; showToast(err.message, 7000); }
-      });
-      lista.querySelectorAll('[data-aceitar-diferenca]').forEach(b => b.onclick = async () => {
-        if (!confirm('Aceitar o Pix pago a menos e liberar o pedido como pago? A diferença fica registrada.')) return;
-        b.disabled = true;
-        try { await apiPdv({ acao: 'resolverPixDivergente', pedidoId: b.dataset.aceitarDiferenca, modo: 'aceitar' }); showToast('Diferença aceita: pedido liberado como pago.'); buscar(); }
-        catch (err) { b.disabled = false; showToast(err.message, 7000); }
-      });
-      lista.querySelectorAll('[data-devolver-tudo]').forEach(b => b.onclick = async () => {
-        const valor = reais(Number(b.dataset.valor) || 0);
-        if (!confirm(`Você já devolveu ${valor} ao cliente pelo banco? O pedido será cancelado e a diferença sai da fila.`)) return;
-        b.disabled = true;
-        try { await apiPdv({ acao: 'resolverPixDivergente', pedidoId: b.dataset.devolverTudo, modo: 'devolver_tudo' }); showToast('Devolução anotada e pedido cancelado.'); buscar(); }
-        catch (err) { b.disabled = false; showToast(err.message, 7000); }
-      });
-    } catch (err) { lista.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+  const alertaDe = (k, x) => k === 'aDevolver' || k === 'pinErrado' || k === 'turnosSemSelo' || k === 'vendaDivergente' || k === 'valeSemBaixa' || k === 'infinitePayDuplicado'
+    || (k === 'fechamentosDivergentes' && x.diferencaCentavos < 0) || (k === 'aberturasDivergentes' && x.semMotivo)
+    || (k === 'precoAbaixo' && !x.comPin) || (k === 'sangriasDespesas' && (!x.comAutorizacao && !x.reforcoVenda || x.alta));
+  // Dinheiro em risco: o que pode ter saído ou falta devolver (sobra não entra)
+  const riscoDe = (k, x) => k === 'aDevolver' ? Math.max(0, x.saldoCentavos || 0)
+    : k === 'fechamentosDivergentes' || k === 'aberturasDivergentes' ? Math.max(0, -(x.diferencaCentavos || 0))
+    : k === 'valeSemBaixa' || k === 'infinitePayDuplicado' ? Math.max(0, x.valorCentavos || 0) : 0;
+  const pessoaDe = (x) => String(x.operador || x.por || '').split(/\s+/)[0] || '';
+  // Chave estável da exceção (para o "já conferi" ficar guardado no servidor)
+  const chaveDe = (k, x) => {
+    const base = [k, x.pedidoId || x.turnoId || x.chave || '', x.terminalId || '', x.numeroTurno || '', x.emMs || x.canceladoEmMs || '', x.tipo || '', x.descricao || '', x.motivo || ''].join('|');
+    let h = 5381; for (let i = 0; i < base.length; i++) h = ((h << 5) + h + base.charCodeAt(i)) >>> 0;
+    return `${k}_${h.toString(36)}`;
   };
-  box.querySelector('[data-buscar]').onclick = buscar;
+  let dados = null, carregando = false, timer = null;
+  const filtros = () => ({ de: el('[data-de]').value, ate: el('[data-ate]').value, tipo: el('[data-tipo]').value, quem: el('[data-quem]').value, busca: el('[data-busca]').value.trim(), mostrarConferidas: el('[data-mostrar-conferidas]').checked });
+  const itens = () => {
+    if (!dados) return [];
+    const f = filtros();
+    const todos = [];
+    for (const [k, grav, titulo, fmt] of SECOES) for (const x of dados[k] || []) {
+      const chave = chaveDe(k, x);
+      todos.push({ k, grav, titulo, fmt, x, chave, conferida: (dados.conferidas || {})[chave] || null });
+    }
+    return todos.filter(it => (!f.tipo || it.k === f.tipo)
+      && (!f.quem || pessoaDe(it.x) === f.quem)
+      && (f.mostrarConferidas || !it.conferida)
+      && (!f.busca || semAcento(it.titulo + ' ' + it.fmt(it.x).replace(/<[^>]+>/g, ' ')).includes(semAcento(f.busca))));
+  };
+  function popularFiltros() {
+    if (!dados) return;
+    const f = filtros();
+    const tipos = SECOES.filter(([k]) => (dados[k] || []).length);
+    el('[data-tipo]').innerHTML = '<option value="">Todos os tipos</option>' + tipos.map(([k, , t]) => `<option value="${k}"${k === f.tipo ? ' selected' : ''}>${esc(t)} (${dados[k].length})</option>`).join('');
+    const pessoas = [...new Set(SECOES.flatMap(([k]) => (dados[k] || []).map(pessoaDe)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    el('[data-quem]').innerHTML = '<option value="">Todo mundo</option>' + pessoas.map(p => `<option${p === f.quem ? ' selected' : ''}>${esc(p)}</option>`).join('');
+  }
+  function render() {
+    const f = filtros();
+    const lista = itens();
+    const pendentes = lista.filter(it => !it.conferida);
+    const conferidas = lista.length - pendentes.length;
+    const risco = pendentes.reduce((a, it) => a + riscoDe(it.k, it.x), 0);
+    el('[data-aviso]').textContent = carregando ? 'Atualizando...'
+      : `Mostrando ${lista.length} exceção(ões) · ${br(f.de)} a ${br(f.ate)} (dia final inteiro)${f.tipo ? ` · ${(SECOES.find(s => s[0] === f.tipo) || [])[2] || f.tipo}` : ''}${f.quem ? ` · ${f.quem}` : ''}${f.busca ? ` · busca “${f.busca}”` : ''}`;
+    el('[data-resumo]').innerHTML = dados ? `<div class="ex-resumo">
+      <div><small>⚠️ Pendentes de conferir</small><b>${pendentes.length}</b></div>
+      <div><small>✔ Já conferidas</small><b>${conferidas}</b></div>
+      <div><small>💸 Dinheiro em risco</small><b>${reais(risco)}</b><small>a devolver + faltas no caixa + vale que não baixou</small></div>
+    </div>${dados.logsFalhou ? '<p class="gc-dica ex-falta">⚠️ A auditoria não carregou agora: PIN errado pode estar faltando nesta lista. Toque num atalho de período para tentar de novo.</p>' : ''}${dados.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : ''}` : '';
+    const filaVazia = dados && !(dados.aDevolver || []).length && !f.tipo && !f.busca && !f.quem ? `<h4 class="gc-subtitulo">↩️ A devolver ao cliente (0)</h4>
+      <p class="gc-dica">✅ <strong>Nada a devolver.</strong> Quando um Pix/cartão pago for cancelado, o frete de uma entrega virar retirada ou um Pix vier com valor diferente, o saldo aparece aqui e fica até zerar (pode devolver em partes). Também fica em <b>🧮 Central do caixa → ↩️ A devolver ao cliente</b>.</p>` : '';
+    const porSecao = new Map();
+    for (const it of lista) { if (!porSecao.has(it.k)) porSecao.set(it.k, []); porSecao.get(it.k).push(it); }
+    const secoes = [...porSecao.entries()].sort((a, b) => SECOES.find(s => s[0] === a[0])[1] - SECOES.find(s => s[0] === b[0])[1]);
+    const html = secoes.map(([k, its]) => {
+      const titulo = SECOES.find(s => s[0] === k)[2];
+      const ordenados = its.slice().sort((a, b) => (a.conferida ? 1 : 0) - (b.conferida ? 1 : 0)
+        || riscoDe(k, b.x) - riscoDe(k, a.x) || (b.x.emMs || b.x.canceladoEmMs || 0) - (a.x.emMs || a.x.canceladoEmMs || 0));
+      return `<h4 class="gc-subtitulo">${esc(titulo)} (${its.length})</h4>
+        <div class="ex-lista">${ordenados.slice(0, 200).map(it => `
+          <div class="pa-log ex-item${alertaDe(k, it.x) && !it.conferida ? ' alerta' : ''}${it.conferida ? ' ex-conferida' : ''}" role="button" tabindex="0" data-ex="${esc(it.chave)}" aria-label="Ver detalhe da exceção">
+            <span>${it.fmt(it.x)}</span>
+            ${it.conferida ? `<small class="ex-conferida-selo">✔ Conferido por ${esc(String(it.conferida.porNome || 'dono').split(/\s+/)[0])} · ${quando(it.conferida.emMs)}${it.conferida.acaoNomeada ? ` · “${escCru(it.conferida.acaoNomeada)}”` : ''}</small>` : ''}
+            <span class="ex-acoes">
+              ${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(it.x.turnoId)}">Selar sem contagem</button>` : ''}
+              ${k === 'aDevolver' && it.x.tipo === 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-aceitar-diferenca="${esc(it.x.pedidoId)}">Aceitar a diferença</button><button type="button" class="btn-outline-sm" data-devolver-tudo="${esc(it.x.pedidoId)}" data-valor="${it.x.pagoCentavos}">Devolver o Pix inteiro</button>` : ''}
+              ${k === 'aDevolver' && it.x.tipo !== 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-devolver-cliente="${esc(it.x.pedidoId)}" data-tipo="${esc(it.x.tipo)}" data-valor="${it.x.saldoCentavos}">${it.x.tipo === 'cartao_cancelado' ? 'Devolver no cartão' : 'Marcar devolvido'}</button>` : ''}
+              <button type="button" class="btn-outline-sm" data-conferir="${esc(it.chave)}">${it.conferida ? '↩ Reabrir' : '✔ Já conferi'}</button>
+            </span>
+          </div>`).join('')}</div>`;
+    }).join('');
+    el('[data-lista]').innerHTML = filaVazia + (html || '<p class="gc-dica">Nenhuma exceção com esses filtros neste período. 👍</p>');
+    ligarAcoes(lista);
+  }
+  function ligarAcoes(lista) {
+    const alvo = el('[data-lista]');
+    alvo.querySelectorAll('[data-ex]').forEach(div => {
+      const it = lista.find(i => i.chave === div.dataset.ex);
+      const abrir = (e) => { if (e.target.closest('button')) return; detalheExcecao(it); };
+      div.onclick = abrir;
+      div.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); detalheExcecao(it); } };
+    });
+    alvo.querySelectorAll('[data-conferir]').forEach(b => b.onclick = () => marcarConferida(lista.find(i => i.chave === b.dataset.conferir), b));
+    alvo.querySelectorAll('[data-selar]').forEach(b => b.onclick = async () => {
+      if (!(await confirmarNaTela({ titulo: 'Selar este turno sem contagem?', texto: 'O turno é selado com a conta do servidor, sem contagem da gaveta. As vendas dele passam a contar no relatório Dinheiro.', confirmar: 'Sim, selar sem contagem' }))) return;
+      b.disabled = true;
+      try { const r = await apiPdv({ acao: 'selarSemContagem', turnoId: b.dataset.selar }); showToast(`Turno selado: ${reais(r.faturamentoCentavos)} de vendas.`); buscar(); }
+      catch (err) { b.disabled = false; showToast(err.message); }
+    });
+    alvo.querySelectorAll('[data-devolver-cliente]').forEach(b => b.onclick = async () => {
+      const saldo = Number(b.dataset.valor) || 0;
+      const cartao = b.dataset.tipo === 'cartao_cancelado';
+      const v = await pedirTextoNaTela({ titulo: cartao ? 'Devolver no cartão' : 'Marcar devolvido',
+        dica: cartao ? `Quanto devolver no cartão do cliente (R$)? Saldo: ${reais(saldo)}. Pode ser em partes; o Mercado Pago devolve ao mesmo cartão.`
+          : `Quanto você devolveu ao cliente (R$)? Saldo: ${reais(saldo)}. Faça a devolução no app do banco antes de marcar. Pode ser em partes.`,
+        confirmar: 'Continuar', minimo: 1, valor: (saldo / 100).toFixed(2).replace('.', ',') });
+      if (v == null) return;
+      const centavos = Math.round(Number(String(v).replace(/\./g, '').replace(',', '.')) * 100);
+      if (!(centavos > 0) || centavos > saldo) return showToast(`Valor inválido. O saldo é ${reais(saldo)}.`);
+      const obs = cartao ? '' : ((await pedirTextoNaTela({ titulo: 'Observação', dica: 'Observação (opcional, ex.: comprovante, data):', confirmar: 'Marcar devolvido', minimo: 0 })) || '');
+      b.disabled = true;
+      try {
+        const r = await apiPdv({ acao: 'devolucaoCliente', pedidoId: b.dataset.devolverCliente, tipo: b.dataset.tipo, valorCentavos: centavos, obs });
+        showToast(r.saldoCentavos > 0 ? `Devolução anotada. Ainda falta devolver ${reais(r.saldoCentavos)}.` : 'Devolução completa: saldo zerado.', 6000);
+        buscar();
+      } catch (err) { b.disabled = false; showToast(err.message, 7000); }
+    });
+    alvo.querySelectorAll('[data-aceitar-diferenca]').forEach(b => b.onclick = async () => {
+      if (!(await confirmarNaTela({ titulo: 'Aceitar a diferença?', texto: 'Aceitar o Pix pago a menos e liberar o pedido como pago? A diferença fica registrada.', confirmar: 'Sim, aceitar a diferença' }))) return;
+      b.disabled = true;
+      try { await apiPdv({ acao: 'resolverPixDivergente', pedidoId: b.dataset.aceitarDiferenca, modo: 'aceitar' }); showToast('Diferença aceita: pedido liberado como pago.'); buscar(); }
+      catch (err) { b.disabled = false; showToast(err.message, 7000); }
+    });
+    alvo.querySelectorAll('[data-devolver-tudo]').forEach(b => b.onclick = async () => {
+      const valor = reais(Number(b.dataset.valor) || 0);
+      if (!(await confirmarNaTela({ titulo: 'Devolver o Pix inteiro?', texto: `Você já devolveu ${valor} ao cliente pelo banco? O pedido será cancelado e a diferença sai da fila.`, confirmar: 'Sim, já devolvi' }))) return;
+      b.disabled = true;
+      try { await apiPdv({ acao: 'resolverPixDivergente', pedidoId: b.dataset.devolverTudo, modo: 'devolver_tudo' }); showToast('Devolução anotada e pedido cancelado.'); buscar(); }
+      catch (err) { b.disabled = false; showToast(err.message, 7000); }
+    });
+  }
+  async function marcarConferida(it, b) {
+    if (!it) return;
+    if (it.conferida) {
+      if (!(await confirmarNaTela({ titulo: 'Reabrir esta exceção?', texto: 'Ela volta para as pendentes. O histórico de quem conferiu continua guardado.', confirmar: 'Sim, reabrir' }))) return;
+      b.disabled = true;
+      try { await apiPdv({ acao: 'excecaoConferida', chave: it.chave, tipo: it.k, modo: 'reabrir' }); showToast('Exceção reaberta.'); buscar(); }
+      catch (err) { b.disabled = false; showToast(err.message, 7000); }
+      return;
+    }
+    const acaoNomeada = await pedirTextoNaTela({ titulo: '✔ Já conferi', dica: 'O que você conferiu ou fez? (ex.: falei com quem fechou e conferi a gaveta)', confirmar: 'Marcar como conferida' });
+    if (!acaoNomeada) return;
+    b.disabled = true;
+    try {
+      const r = await apiPdv({ acao: 'excecaoConferida', chave: it.chave, tipo: it.k, acaoNomeada });
+      if (dados) { dados.conferidas = dados.conferidas || {}; dados.conferidas[it.chave] = { porNome: r.porNome, emMs: r.emMs, acaoNomeada: r.acaoNomeada }; }
+      showToast('✔ Conferida e guardada no histórico. Ela continua na lista como conferida.', 6000);
+      render();
+    } catch (err) { b.disabled = false; showToast(err.message, 7000); }
+  }
+  function detalheExcecao(it) {
+    if (!it) return;
+    const x = it.x;
+    const rotulo = { pedido: 'Pedido', terminalId: 'Caixa', numeroTurno: 'Turno', operador: 'Quem', por: 'Quem', emMs: 'Quando', canceladoEmMs: 'Cancelado em', totalCentavos: 'Total', valorCentavos: 'Valor', saldoCentavos: 'Saldo a devolver', devidoCentavos: 'Devido', devolvidoCentavos: 'Já devolvido', diferencaCentavos: 'Diferença no caixa', esperadoCentavos: 'Esperado', informadoCentavos: 'Informado na abertura', descontoCentavos: 'Desconto', consumoCentavos: 'Consumo interno', cobradoCentavos: 'Cobrado', cardapioCentavos: 'Preço do cardápio', motivo: 'Motivo', descricao: 'Descrição', obs: 'Observação', tipo: 'Tipo', rotulo: 'O que é', item: 'Item', codigo: 'Vale-troca', erro: 'Erro', comPin: 'Com PIN do supervisor', comAutorizacao: 'Com PIN/dono', estornado: 'Estornado', emRota: 'Estava em rota', divergenteServidor: 'Conta do aparelho diferente do servidor', supervisor: 'Quem autorizou a diferença', dentroTolerancia: 'Dentro da tolerância', contagemMudou: 'Contagem mudou', cartaoPix: 'Cartão e Pix contados', diferencas: 'Diferenças aparelho × servidor', divergencias: 'Divergências da venda', de: 'De', para: 'Para', final: 'Cartão final', aberto: 'Caixa ainda aberto', semMotivo: 'Sem motivo informado', alta: 'Valor alto' };
+    const valor = (k, v) => v === null || v === undefined || v === '' ? '—'
+      : typeof v === 'boolean' ? (v ? 'sim' : 'não')
+      : k === 'emMs' || k === 'canceladoEmMs' ? quando(v)
+      : k === 'diferencaCentavos' ? (v > 0 ? `sobrou ${reais(v)} (a mais na gaveta)` : v < 0 ? `faltou ${reais(-v)} (a menos na gaveta)` : 'bateu')
+      : /Centavos$/.test(k) && Number.isFinite(Number(v)) ? reais(Number(v))
+      : Array.isArray(v) ? v.map(i => typeof i === 'object' ? Object.entries(i).map(([a, b]) => `${rotulo[a] || traduzirCru(a)}: ${valor(a, b)}`).join(', ') : traduzirCru(i)).join(' · ')
+      : typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${rotulo[a] || traduzirCru(a)}: ${valor(a, b)}`).join(' · ')
+      : traduzirCru(v);
+    const linhas = Object.entries(x).filter(([k, v]) => v !== null && v !== undefined && v !== '' && !['pedidoId', 'turnoId', 'chave', 'valorPagoCentavos', 'reforcoVenda', 'semRegistro', 'origem', 'autorizadoPor', 'supervisorGerente', 'vezes', 'pagoCentavos'].includes(k))
+      .map(([k, v]) => `<div class="au-det-linha"><span>${esc(rotulo[k] || traduzirCru(k))}</span><strong>${esc(String(valor(k, v)))}</strong></div>`).join('');
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.innerHTML = `<div class="card gc-form au-detalhe" role="dialog" aria-modal="true" aria-label="Detalhe da exceção">
+      <h3>${esc(it.titulo)}</h3>
+      <p>${it.fmt(x)}</p>
+      ${it.conferida ? `<p class="gc-dica">✔ Conferido por ${esc(String(it.conferida.porNome || 'dono').split(/\s+/)[0])} · ${quando(it.conferida.emMs)}${it.conferida.acaoNomeada ? ` · “${escCru(it.conferida.acaoNomeada)}”` : ''}</p>` : ''}
+      ${linhas}
+      <div class="au-acoes">
+        ${x.chave ? '<button type="button" class="btn-outline-sm" data-ver-fechamento>🧾 Ver o fechamento</button>' : ''}
+        <button type="button" class="btn-outline-sm" data-ver-auditoria>📜 Ver na auditoria</button>
+        <button type="button" class="btn-outline-sm" data-ver-caixas>🔒 Ver os caixas</button>
+        <button type="button" class="btn-primary" data-conferir-det>${it.conferida ? '↩ Reabrir' : '✔ Já conferi'}</button>
+        <button type="button" class="btn-outline-sm" data-fechar-det>Fechar</button>
+      </div>
+    </div>`;
+    document.body.appendChild(ov);
+    const fechar = () => ov.remove();
+    ov.querySelector('[data-fechar-det]').onclick = fechar;
+    ov.onclick = (e) => { if (e.target === ov) fechar(); };
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
+    ov.querySelector('[data-conferir-det]').onclick = (e) => { fechar(); marcarConferida(it, e.target); };
+    const verFech = ov.querySelector('[data-ver-fechamento]');
+    if (verFech) verFech.onclick = async () => { fechar(); (await import('./indicadores.js')).abrirFechamentoSelado(x.chave); };
+    ov.querySelector('[data-ver-auditoria]').onclick = () => {
+      fechar();
+      auditoria(box, { buscaInicial: x.pedido ? String(x.pedido) : pessoaDe(x) });
+      box.insertAdjacentHTML('afterbegin', '<p><button type="button" class="btn-outline-sm" data-voltar-excecoes>← Voltar às exceções</button></p>');
+      box.querySelector('[data-voltar-excecoes]').onclick = () => excecoes(box);
+    };
+    ov.querySelector('[data-ver-caixas]').onclick = () => {
+      fechar();
+      fechamentoGeral(box);
+      box.insertAdjacentHTML('afterbegin', '<p><button type="button" class="btn-outline-sm" data-voltar-excecoes>← Voltar às exceções</button></p>');
+      box.querySelector('[data-voltar-excecoes]').onclick = () => excecoes(box);
+    };
+    ov.querySelector('[data-fechar-det]').focus();
+  }
+  async function buscar() {
+    const f = filtros();
+    const de = new Date(f.de + 'T00:00:00');
+    const ateDia = new Date(f.ate + 'T00:00:00');
+    if (isNaN(de) || isNaN(ateDia) || de > ateDia) { el('[data-aviso]').textContent = 'Período inválido: a data inicial está depois da final. Ajuste as datas que a lista atualiza sozinha.'; return; }
+    if (ateDia - de > 61 * 86400000) { el('[data-aviso]').textContent = 'Escolha no máximo 62 dias. Ajuste as datas que a lista atualiza sozinha.'; return; }
+    carregando = true; render();
+    try {
+      // ateMs = virada do dia seguinte: o dia final entra inteiro, até 23:59
+      dados = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ateDia.getTime() + 86400000 });
+      popularFiltros();
+    } catch (err) { dados = null; el('[data-lista]').innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+    carregando = false; render();
+  }
+  const buscarLogo = () => { clearTimeout(timer); timer = setTimeout(buscar, 250); };
+  ['[data-de]', '[data-ate]'].forEach(sel => el(sel).onchange = () => { box.querySelectorAll('[data-atalho]').forEach(b => b.classList.remove('ativo')); buscarLogo(); });
+  ['[data-tipo]', '[data-quem]', '[data-mostrar-conferidas]'].forEach(sel => el(sel).onchange = render);
+  el('[data-busca]').oninput = () => { clearTimeout(timer); timer = setTimeout(render, 200); };
+  box.querySelectorAll('[data-atalho]').forEach(b => b.onclick = () => {
+    box.querySelectorAll('[data-atalho]').forEach(x => x.classList.toggle('ativo', x === b));
+    const h = new Date();
+    el('[data-ate]').value = iso(h);
+    el('[data-de]').value = b.dataset.atalho === 'hoje' ? iso(h)
+      : b.dataset.atalho === 'mes' ? iso(new Date(h.getFullYear(), h.getMonth(), 1))
+      : iso(new Date(h.getTime() - 6 * 86400000));
+    buscar();
+  });
   buscar();
 }
 

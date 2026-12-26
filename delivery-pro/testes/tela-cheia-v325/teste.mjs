@@ -7,7 +7,7 @@ const raiz = fileURLToPath(new URL('../../', import.meta.url));
 const ler = (p) => readFileSync(raiz + p, 'utf8');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v325', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v327';"));
+conf('sw v325', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v328';"));
 const css = ler('css/styles.css'), ui = ler('js/ui.js'), balcao = ler('js/balcao.js');
 
 // Telas do painel marcadas como tela cheia
