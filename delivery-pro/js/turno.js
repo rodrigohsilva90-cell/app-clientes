@@ -33,6 +33,57 @@ const reaisParaCentavos = (t) => {
 
 const refEstado = () => doc(db, 'lojas', AppState.lojaId, 'publico', 'estado');
 
+// v323: confirmação do fechamento na própria tela. confirm()/prompt() nativos
+// podem não aparecer (navegador/extensão) e o botão parece mudo — nunca usar aqui.
+export function confirmarNaTela({ titulo, texto, confirmar = 'Sim, continuar', cancelar = 'Não, voltar' } = {}) {
+  return new Promise((resolver) => {
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.innerHTML = `<div class="card gc-form" role="alertdialog" aria-modal="true" aria-label="${esc(titulo || 'Confirmar')}">
+      <h3>${esc(titulo || 'Confirmar')}</h3>
+      <p>${esc(texto || '')}</p>
+      <button type="button" class="btn-primary" data-sim>${esc(confirmar)}</button>
+      <button type="button" class="btn-outline-sm" data-nao style="width:100%; margin-top:8px;">${esc(cancelar)}</button>
+    </div>`;
+    document.body.appendChild(ov);
+    const fim = (v) => { document.removeEventListener('keydown', teclas, true); ov.remove(); resolver(v); };
+    const teclas = (e) => { if (e.key === 'Escape') { e.preventDefault(); fim(false); } };
+    document.addEventListener('keydown', teclas, true);
+    ov.querySelector('[data-sim]').onclick = () => fim(true);
+    ov.querySelector('[data-nao]').onclick = () => fim(false);
+    ov.addEventListener('click', (e) => { if (e.target === ov) fim(false); });
+    ov.querySelector('[data-nao]').focus(); // foco no botão seguro
+  });
+}
+
+function pedirMotivoNaTela(titulo, dica) {
+  return new Promise((resolver) => {
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay';
+    ov.innerHTML = `<div class="card gc-form" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
+      <h3>${esc(titulo)}</h3>
+      <label>${esc(dica)}<input type="text" data-motivo maxlength="200" autocomplete="off" /></label>
+      <p class="gc-dica" data-erro></p>
+      <button type="button" class="btn-primary" data-sim>Continuar</button>
+      <button type="button" class="btn-outline-sm" data-nao style="width:100%; margin-top:8px;">Não, voltar</button>
+    </div>`;
+    document.body.appendChild(ov);
+    const campo = ov.querySelector('[data-motivo]');
+    const fim = (v) => { document.removeEventListener('keydown', teclas, true); ov.remove(); resolver(v); };
+    const teclas = (e) => { if (e.key === 'Escape') { e.preventDefault(); fim(''); } };
+    document.addEventListener('keydown', teclas, true);
+    ov.querySelector('[data-sim]').onclick = () => {
+      const v = campo.value.trim();
+      if (v.length < 5) { ov.querySelector('[data-erro]').textContent = 'Escreva o motivo com mais detalhes.'; campo.focus(); return; }
+      fim(v);
+    };
+    ov.querySelector('[data-nao]').onclick = () => fim('');
+    ov.addEventListener('click', (e) => { if (e.target === ov) fim(''); });
+    campo.focus();
+  });
+}
+
+
 // Chamada ao servidor do caixa (/api/pdv): selar fechamento, reabrir, corrigir pagamento
 export async function apiCaixa(corpo) {
   const u = auth.currentUser;
@@ -709,7 +760,7 @@ export async function fecharCaixa(estado, opcoes = {}) {
   }
   // Dinheiro ainda com motoboy: no PDV passa para o próximo turno (sem PIN); o supervisor faz o acerto depois
   if (pedirPin && r.dinheiroPendenteMotoboyCentavos > 0 && !estado.motoboyTransferidoCentavos) {
-    const passar = aoPendencias ? true : confirm(`🛵 Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes (sem acerto).\n\nOK = passar esse valor para o próximo turno (o supervisor faz o acerto depois).\nCancelar = voltar.`);
+    const passar = aoPendencias ? true : await confirmarNaTela({ titulo: '🛵 Dinheiro ainda com motoboys', texto: `Motoboys ainda estão com ${formatarCentavos(r.dinheiroPendenteMotoboyCentavos)} em dinheiro de clientes (sem acerto). Passar esse valor para o próximo turno? O supervisor faz o acerto depois.`, confirmar: 'Passar para o próximo turno' });
     if (!passar) return false;
     try {
       await updateDoc(doc(db, 'lojas', AppState.lojaId, 'turnos', estado.turnoId), { motoboyTransferidoCentavos: r.dinheiroPendenteMotoboyCentavos, motoboyTransferidoPor: auth.currentUser?.uid || null });
@@ -844,9 +895,8 @@ export async function pausarPedidos(pausar, minutos = 0) {
 // Reabrir um fechamento selado (v1 → v2): PIN do supervisor + motivo. Logo em seguida abre a recontagem.
 // O fechamento antigo fica guardado como "reaberto" e o novo sai como "Revisado v2".
 export async function reabrirFechamento(turnoId, { dono = false, operadorNome = null } = {}) {
-  const motivo = (prompt('Reabrir este fechamento\n\nQual o motivo? (ex.: esqueci de lançar uma despesa)') || '').trim();
+  const motivo = await pedirMotivoNaTela('↺ Reabrir este fechamento', 'Qual o motivo? (ex.: esqueci de lançar uma despesa)');
   if (!motivo) return false;
-  if (motivo.length < 5) { showToast('Escreva o motivo com mais detalhes.'); return false; }
   const pin = await pedirPinServidor('reabrir o fechamento', dono);
   if (pin === null) return false;
   let d;

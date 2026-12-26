@@ -8,7 +8,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const worker = ler('worker/index.js'), ind = ler('js/indicadores.js'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v304', sw.includes("const CACHE_NAME = 'delivery-pro-v322';"));
+conf('sw v304', sw.includes("const CACHE_NAME = 'delivery-pro-v323';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 const montar = new Function(pegar(worker, 'function montarContaGaveta') + '\nreturn montarContaGaveta;')();

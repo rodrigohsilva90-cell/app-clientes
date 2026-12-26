@@ -394,10 +394,11 @@ export async function iniciarBalcao(opcoes = {}) {
       box.querySelectorAll('[data-fechar-parado]').forEach(b => b.onclick = async () => {
         const c = lista.find(x => x.turnoId === b.dataset.fecharParado);
         if (!c) return;
-        b.disabled = true;
-        await fecharCaixa({ turnoId: c.turnoId, terminalId: c.terminalId, numeroTurno: c.numeroTurno, operadorNome: c.operadorNome, fundoTrocoCentavos: c.fundoTrocoCentavos,
+        b.disabled = true; b.textContent = 'Abrindo o fechamento...';
+        try { await fecharCaixa({ turnoId: c.turnoId, terminalId: c.terminalId, numeroTurno: c.numeroTurno, operadorNome: c.operadorNome, fundoTrocoCentavos: c.fundoTrocoCentavos,
           abertoEm: c.abertoEmMs ? Timestamp.fromMillis(c.abertoEmMs) : null },
-          { dono: ehDono, secundario: !(estadoCaixa && estadoCaixa.turnoId === c.turnoId), operadorNome: meuNome, pedirPinGerencial: pedirPinDono });
+          { dono: ehDono, secundario: !(estadoCaixa && estadoCaixa.turnoId === c.turnoId), operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); }
+        catch (err) { console.error(err); popupPainel('Não foi possível abrir o fechamento agora. Confira a internet e toque de novo.'); }
         vigiarParados();
       });
     };
@@ -552,14 +553,17 @@ export async function iniciarBalcao(opcoes = {}) {
       const nivelCx = nivelCaixaAberto(estado.abertoEm?.toMillis ? estado.abertoEm.toMillis() : 0, Date.now(), horaFecharHoje(AppState.lojaDados));
       chipStatus(status, nivelCx.nivel >= 2 ? 'perigo' : nivelCx.nivel === 1 ? 'alerta' : 'ok',
         nivelCx.nivel ? `${nivelCx.titulo} · toque para fechar com conferência` : `Caixa aberto${desde ? ` desde ${desde}` : ''}`);
-      status.title = nivelCx.texto || status.title;
-      status.title = `Fundo de troco: ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
+      status.title = `${nivelCx.texto ? nivelCx.texto + ' ' : ''}Fundo de troco: ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
+      // v323: o aviso diz "toque para fechar" — o toque abre o fechamento guiado de verdade
+      status.style.cursor = 'pointer';
+      status.setAttribute('role', 'button');
+      status.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono });
       // 🔐 O PIN é pedido no fim do fechamento: o de quem fecha e, se a gaveta não bater, o do supervisor (o servidor confere)
       if (btn) { tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde'); btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); }
     } else {
       // Dono e gerente não abrem o caixa (só o operador do caixa): o aviso diz quem abre
       chipStatus(status, 'perigo', btn ? 'Caixa fechado · abra para começar o turno' : 'Caixa fechado · o operador do caixa abre');
-      status.title = '';
+      status.title = ''; status.removeAttribute('role');
       if (btn) {
         tile(btn, '🔓', 'Abrir caixa', 'pt-tile-forte');
         btn.onclick = async () => {

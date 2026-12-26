@@ -9,7 +9,7 @@ const gestao = ler('js/gestao-cardapio.js'), worker = ler('worker/index.js'),
   vitrine = ler('js/vitrine.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v322';"));
+conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v323';"));
 
 const f = await import(new URL('../../js/frete.js', import.meta.url));
 const c = await import(new URL('../../js/cardapio.js', import.meta.url));

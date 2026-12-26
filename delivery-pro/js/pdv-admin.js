@@ -4,7 +4,7 @@ import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { cabecalhoCfg, chaveCfg } from './ui.js';
 import { exigirPro, lojaTemPro } from './assinatura.js';
-import { partesDoPagamento, dinheiroAReceber, reabrirFechamento, fecharCaixa } from './turno.js';
+import { partesDoPagamento, dinheiroAReceber, reabrirFechamento, fecharCaixa, confirmarNaTela } from './turno.js';
 import { collection, query, where, onSnapshot, getDocs, getDoc, doc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const reais = (c) => formatarCentavos(c);
@@ -81,7 +81,7 @@ function caixaAoVivo(box, { dono = true, pedirPinGerencial = null, meuNome: nome
     const t = turnos.get(b.dataset.fecharTurno);
     if (!t || fechando.has(t.id)) return;
     const nomeCx = `${t.terminalId || 'Caixa'}${t.operadorNome ? ` de ${String(t.operadorNome).split(/\s+/)[0]}` : ''}`;
-    if (!confirm(`Fechar agora o caixa ${nomeCx}?\n\nVocê conta a gaveta e confirma com o seu PIN. Se não bater, entra o supervisor. Na tela do caixa ele aparece como fechado, e o operador precisa abrir de novo para vender.`)) return;
+    if (!(await confirmarNaTela({ titulo: `🔒 Fechar agora o caixa ${nomeCx}?`, texto: 'Você conta a gaveta e confirma com o seu PIN. Se não bater, entra o supervisor. Na tela do caixa ele aparece como fechado, e o operador precisa abrir de novo para vender.', confirmar: 'Sim, fechar com conferência' }))) return;
     fechando.add(t.id); b.disabled = true; b.textContent = 'Fechando...';
     let principal = false;
     try { const est = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'estado')); principal = est.exists() && est.data().turnoId === t.id; } catch (_) {}
@@ -89,7 +89,8 @@ function caixaAoVivo(box, { dono = true, pedirPinGerencial = null, meuNome: nome
     try {
       await fecharCaixa({ turnoId: t.id, terminalId: t.terminalId || null, numeroTurno: t.numeroTurno, operadorNome: t.operadorNome, fundoTrocoCentavos: t.fundoTrocoCentavos, abertoEm: t.abertoEm || null },
         { dono, secundario: !principal, operadorNome: meuNome, ...(pedirPinGerencial ? { pedirPinGerencial } : {}) });
-    } finally { fechando.delete(t.id); render(); }
+    } catch (err) { console.error(err); showToast('Não foi possível abrir o fechamento agora. Confira a internet e toque de novo.', 7000); }
+    finally { fechando.delete(t.id); render(); }
   };
   box.innerHTML = '<p class="gc-dica">Carregando...</p>';
   const render = () => {
@@ -497,7 +498,7 @@ export function excecoes(box) {
         ${d[k].slice(0, 200).map(x => `<div class="pa-log${k === 'aDevolver' || k === 'vendaDivergente' || k === 'valeSemBaixa' || k === 'infinitePayDuplicado' || k === 'pinErrado' || k === 'turnosSemSelo' || (k === 'aberturasDivergentes' && x.semMotivo) || (k === 'precoAbaixo' && !x.comPin) || (k === 'sangriasDespesas' && (!x.comAutorizacao && !x.reforcoVenda || x.alta)) ? ' alerta' : ''}"><span>${fmt(x)}</span>${k === 'turnosSemSelo' ? `<button type="button" class="btn-outline-sm" data-selar="${esc(x.turnoId)}">Selar sem contagem</button>` : ''}${k === 'aDevolver' && x.tipo === 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-aceitar-diferenca="${esc(x.pedidoId)}">Aceitar a diferença</button><button type="button" class="btn-outline-sm" data-devolver-tudo="${esc(x.pedidoId)}" data-valor="${x.pagoCentavos}">Devolver o Pix inteiro</button>` : ''}${k === 'aDevolver' && x.tipo !== 'pix_divergente_menor' ? `<button type="button" class="btn-outline-sm" data-devolver-cliente="${esc(x.pedidoId)}" data-tipo="${esc(x.tipo)}" data-valor="${x.saldoCentavos}">${x.tipo === 'cartao_cancelado' ? 'Devolver no cartão' : 'Marcar devolvido'}</button>` : ''}</div>`).join('')}`);
       lista.innerHTML = (d.limitado ? '<p class="gc-dica">⚠️ Período com muitos pedidos: diminua as datas para ver tudo.</p>' : '') + filaVazia + (partes.join('') || '<p class="gc-dica">Nenhuma outra exceção neste período. 👍</p>');
       lista.querySelectorAll('[data-selar]').forEach(b => b.onclick = async () => {
-        if (!confirm('Selar este turno com a conta do servidor, sem contagem da gaveta? As vendas dele passam a contar no relatório Dinheiro.')) return;
+        if (!(await confirmarNaTela({ titulo: 'Selar este turno sem contagem?', texto: 'O turno é selado com a conta do servidor, sem contagem da gaveta. As vendas dele passam a contar no relatório Dinheiro.', confirmar: 'Sim, selar sem contagem' }))) return;
         b.disabled = true;
         try { const r = await apiPdv({ acao: 'selarSemContagem', turnoId: b.dataset.selar }); showToast(`Turno selado: ${reais(r.faturamentoCentavos)} de vendas.`); buscar(); }
         catch (err) { b.disabled = false; showToast(err.message); }

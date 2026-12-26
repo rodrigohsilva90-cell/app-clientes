@@ -5,7 +5,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const mot = ler('js/motoboy.js'), worker = ler('worker/index.js'), sw = ler('sw.js'), css = ler('css/styles.css');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v301', sw.includes("const CACHE_NAME = 'delivery-pro-v322';"));
+conf('sw v301', sw.includes("const CACHE_NAME = 'delivery-pro-v323';"));
 conf('pino colado <100m', mot.includes('pinoColadoNaLoja') && mot.includes('d < 100'));
 conf('alerta pino colado cartao', mot.includes('⚠️ Pino colado na loja — confira o endereço'));
 conf('distancia ruas+tempo cartao', mot.includes('distanciaRuasGuardada') && mot.includes('pelas ruas') && mot.includes('tempoEstimadoMin'));
