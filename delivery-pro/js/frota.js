@@ -25,14 +25,14 @@ export async function abrirMapaFrota({ concluidosHoje = () => [] } = {}) {
   const loja = AppState.lojaDados || {};
   const lojaPos = coordsValidas(loja.localizacao) ? loja.localizacao : null;
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay frota-real';
+  overlay.className = 'gc-overlay dp-tela-cheia frota-real';
   overlay.innerHTML = `
     <div class="gc-janela frota-janela">
       <header class="gc-topo">
         <h3>🛵 Motoboys</h3>
         <div style="display:flex; gap:8px;">
           <button class="btn-outline-sm" type="button" data-centralizar>🎯 Ver todos</button>
-          <button class="btn-outline-sm" type="button" data-fechar>✕</button>
+          <button class="btn-outline-sm" type="button" data-fechar>← Voltar</button>
         </div>
       </header>
       <div class="rl-periodos frota-abas">

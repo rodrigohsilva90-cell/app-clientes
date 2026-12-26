@@ -29,7 +29,7 @@ export function abrirConfigRepasse() {
   const r = AppState.lojaDados.repasse || {};
   const faixas = Array.isArray(r.faixas) && r.faixas.length ? r.faixas : [{ ateKm: 2, centavos: 500 }, { ateKm: 4, centavos: 700 }, { ateKm: 99, centavos: 1000 }];
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('🛵', 'Repasse dos motoboys', 'Quanto cada motoboy ganha. O acerto do fim do dia sai calculado.')}
@@ -142,11 +142,11 @@ export async function alternarChuva() {
 // Janela própria (menu ⚙) — o mesmo conteúdo também aparece na aba 🗺️ Motoboys → 💰 Hoje e acerto
 export async function abrirAcertos(ctx = null) {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card gc-form cl-caixa" style="max-width:640px; width:100%; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>💰 Motoboys: hoje e acerto${ctx && ctx.terminalId ? ` <small>· ${esc(ctx.terminalNome || ctx.terminalId)}</small>` : ''}</h3><button class="btn-outline-sm" type="button" data-fechar>✕</button>
+        <h3>💰 Motoboys: hoje e acerto${ctx && ctx.terminalId ? ` <small>· ${esc(ctx.terminalNome || ctx.terminalId)}</small>` : ''}</h3><button class="btn-outline-sm" type="button" data-fechar>← Voltar</button>
       </div>
       <button class="btn-outline-sm ep-atalho" type="button" data-equipe>💰 Equipe: a pagar (ganho dos motoboys e 10% dos garçons)</button>
       <div id="ac-caixa"></div>

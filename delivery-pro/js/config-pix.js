@@ -89,7 +89,7 @@ async function chamar(corpo, jaConfirmou = false, rota = '/api/mp/config') {
 
 export async function abrirConfigPix() {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <div class="card cfg-janela">
       ${cabecalhoCfg('💳', 'Pix automático e cartão online', 'O cliente paga na hora (Pix ou cartão de crédito) e o dinheiro cai na sua conta Mercado Pago ou InfinitePay.')}

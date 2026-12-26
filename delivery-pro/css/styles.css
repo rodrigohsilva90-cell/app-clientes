@@ -5787,3 +5787,50 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .au-det-linha { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--border, #f1f5f9); font-size: 14px; }
 .au-det-linha strong { text-align: right; overflow-wrap: break-word; }
 @media (max-width: 560px) { .au-busca { grid-column: span 1; } .au-filtros { grid-template-columns: 1fr 1fr; } }
+
+/* ===== v325: painel em tela completa =====
+   As telas do painel ocupam a largura e a altura toda (no computador e no
+   celular), com o conteúdo numa coluna de leitura (--larg-max). Formulário
+   de configuração usa coluna mais estreita (.dp-forma) para o campo não
+   esticar demais. Popup curto de confirmação continua popup. */
+.gc-overlay.dp-tela-cheia { padding: 0; align-items: stretch; justify-content: stretch; overflow: hidden; background: var(--bg, #f1f5f9); }
+.gc-overlay.dp-tela-cheia.dp-forma { --larg-max: 880px; }
+.gc-overlay.dp-tela-cheia > * {
+  width: 100% !important; max-width: none !important;
+  height: 100vh; height: 100dvh; max-height: none !important;
+  margin: 0 !important; border-radius: 0 !important; box-sizing: border-box;
+  padding-left: max(16px, calc((100% - var(--larg-max, 1100px)) / 2)) !important;
+  padding-right: max(16px, calc((100% - var(--larg-max, 1100px)) / 2)) !important;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+/* Telas com rolagem própria por dentro: o quadro não rola, quem rola é o miolo */
+.gc-overlay.dp-tela-cheia > .cfg-janela,
+.gc-overlay.dp-tela-cheia > .gc-janela,
+.gc-overlay.dp-tela-cheia > .ap-janela { overflow: hidden; padding-top: 0; padding-bottom: 0; }
+.gc-overlay.dp-tela-cheia > .card:not(.cfg-janela) { padding-top: 16px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+/* Cabeçalho sempre à vista, com o ← Voltar */
+.gc-overlay.dp-tela-cheia .cfg-cab,
+.gc-overlay.dp-tela-cheia .gc-topo,
+.gc-overlay.dp-tela-cheia .ep-topo { position: sticky; top: 0; z-index: 6; background: var(--surface, #fff); }
+.cfg-x { width: auto; min-width: 40px; padding: 0 14px; border-radius: 99px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.gc-overlay.dp-tela-cheia .rh-abas { max-width: none; padding-left: 0; padding-right: 0; }
+.gc-overlay.dp-tela-cheia .pa-abas { margin-left: 0 !important; margin-right: 0 !important; }
+/* Aproveitar a largura: listas em grade no computador */
+@media (min-width: 1024px) {
+  .gc-overlay.dp-tela-cheia #eq-lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  .gc-overlay.dp-tela-cheia #eq-lista > .eq-plano,
+  .gc-overlay.dp-tela-cheia #eq-lista > .eq-pessoa,
+  .gc-overlay.dp-tela-cheia #eq-lista > p { grid-column: 1 / -1; }
+  .gc-overlay.dp-tela-cheia .eq-cartao { margin-top: 0; }
+  .gc-overlay.dp-tela-cheia #car-lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  .gc-overlay.dp-tela-cheia .car-item { margin-bottom: 0; }
+}
+@media (min-width: 1280px) {
+  .gc-overlay.dp-tela-cheia .es2-lista,
+  .gc-overlay.dp-tela-cheia .cl2-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gc-overlay.dp-tela-cheia .cfg2-grupos { columns: 3; }
+  .gc-overlay.dp-tela-cheia .rl2-janela .cfg2-grupos { columns: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* Auditoria: resumo sem chip cortado */
+.au-resumo .rl-chip { line-height: 1.5; padding-top: 4px; padding-bottom: 4px; white-space: normal; text-align: left; }
+.app-container:has(.ms-cab-card) { max-width: var(--larg-max, 1100px); }

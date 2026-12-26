@@ -80,7 +80,32 @@ export function ligarOlhoSenha(raiz = document) {
 // Estrutura: <form class="card gc-form cfg-janela"> cabecalhoCfg + <div class="cfg-rolagem">…</div> + barraCfg </form>
 export const cabecalhoCfg = (ic, titulo, sub = '') =>
   `<div class="cfg-cab"><span class="cfg-ic" aria-hidden="true">${ic}</span><div class="cfg-tit"><h3>${titulo}</h3>${sub ? `<small>${sub}</small>` : ''}</div>` +
-  `<button class="cfg-x" type="button" data-fechar aria-label="Fechar">✕</button></div>`;
+  `<button class="cfg-x" type="button" data-fechar aria-label="Voltar">← Voltar</button></div>`;
+
+// v325: Esc volta da tela cheia do painel (só da tela de cima; popup curto por
+// cima continua cuidando do próprio Esc). Clica no botão de voltar da tela,
+// então "sair sem salvar?" e as outras perguntas continuam valendo.
+let escTelaCheiaLigado = false;
+export function ligarEscTelaCheia() {
+  if (escTelaCheiaLigado) return;
+  escTelaCheiaLigado = true;
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const alvo = e.target;
+    // Busca com texto: o primeiro Esc limpa a busca (quem cuida é a própria tela)
+    if (alvo && alvo.type === 'search' && alvo.value) return;
+    // Edição de preço na lista e lista suspensa aberta: o Esc é deles
+    if (alvo && (alvo.dataset?.precoLista || alvo.tagName === 'SELECT')) return;
+    const telas = [...document.querySelectorAll('.gc-overlay')].filter(o => o.isConnected && !o.hidden);
+    const topo = telas[telas.length - 1];
+    if (!topo || !(topo.classList.contains('dp-tela-cheia') || topo.classList.contains('in-overlay'))) return;
+    const voltar = topo.querySelector('.cfg-cab [data-fechar], #gc-fechar, [data-fechar]');
+    if (!voltar) return;
+    e.preventDefault();
+    e.stopPropagation();
+    voltar.click();
+  }, true);
+}
 
 export const chaveCfg = (nome, ligado, titulo, sub = '', extra = '') =>
   `<label class="cfg-chave"><span><strong>${titulo}</strong>${sub ? `<small>${sub}</small>` : ''}</span>` +

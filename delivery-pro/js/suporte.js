@@ -44,7 +44,7 @@ const LISTA_MODO = {
 
 export async function abrirSuporteRemoto() {
   const ov = document.createElement('div');
-  ov.className = 'gc-overlay';
+  ov.className = 'gc-overlay dp-tela-cheia dp-forma';
   ov.innerHTML = `
     <div class="card gc-form sr-card cfg-janela" role="dialog" aria-modal="true">
       ${cabecalhoCfg('🆘', 'Suporte remoto', 'Um código para o suporte ver (ou arrumar) o seu painel. Você corta quando quiser.')}

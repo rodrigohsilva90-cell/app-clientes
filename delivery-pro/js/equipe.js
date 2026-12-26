@@ -59,7 +59,7 @@ async function chamarApi(corpo) {
 
 export function abrirEquipe() {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card cfg-janela eq-janela">
       ${cabecalhoCfg('👥', 'Equipe da loja', 'Quem entra no painel, no preparo/separação, nas mesas e nas entregas — conforme os módulos da sua loja.')}

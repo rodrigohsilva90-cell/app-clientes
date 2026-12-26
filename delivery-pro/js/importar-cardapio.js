@@ -448,7 +448,7 @@ export function montarDoTexto(texto) {
 
 export function abrirImportarCardapio() {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card gc-form cfg-janela imp2-janela">
       ${cabecalhoCfg('📥', 'Importar cardápio', 'Comece em 1 minuto. Depois é só ajustar preços e fotos em "Produtos e preços".')}

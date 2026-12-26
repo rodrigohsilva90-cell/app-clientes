@@ -52,10 +52,10 @@ const venceu = (p) => { const v = vencimento(p); if (!v || !(liquido(p) > 0)) re
 export function abrirEquipeAPagar(ctx = null, abaInicial = null, { pagarId = null } = {}) {
   CTX = ctx;
   const ov = document.createElement('div');
-  ov.className = 'gc-overlay';
+  ov.className = 'gc-overlay dp-tela-cheia';
   ov.innerHTML = `
     <div class="card gc-form ep-janela">
-      <div class="ep-topo"><h3>💰 Equipe: a pagar${ctx && ctx.terminalId ? ` <small>· ${esc(ctx.terminalNome || ctx.terminalId)}</small>` : ''}</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button></div>
+      <div class="ep-topo"><h3>💰 Equipe: a pagar${ctx && ctx.terminalId ? ` <small>· ${esc(ctx.terminalNome || ctx.terminalId)}</small>` : ''}</h3><button class="btn-outline-sm" type="button" data-fechar aria-label="Voltar">← Voltar</button></div>
       <p class="gc-dica">O 10% dos garçons e o ganho dos motoboys ficam guardados aqui. O dinheiro só sai da gaveta quando você tocar em <strong>Pagar</strong>.</p>
       <div class="rl-periodos" role="tablist">
         <button type="button" class="rl-chip" data-aba="garcom" role="tab">🍽 Garçons</button>

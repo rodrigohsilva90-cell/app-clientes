@@ -44,7 +44,7 @@ export function abrirPainelCaixas(abaInicial = 'aovivo', opcoes = {}) {
   const soGeral = Boolean(opcoes.gerente);
   if (soGeral && abaInicial !== 'aovivo') abaInicial = 'geral';
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card gc-form pa-janela cfg-janela">
       ${cabecalhoCfg('🖥', 'Caixas (PDV)', 'Caixa ao vivo, histórico, auditoria, planilhas e os aparelhos de caixa.')}

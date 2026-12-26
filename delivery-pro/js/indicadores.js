@@ -450,7 +450,7 @@ export function abrirCentralCaixa(opcoes = {}) {
     ...(t.emAndamento ? [celula('Em andamento (não somado)', `${t.emAndamento} · ${oculto ? 'R$ ••••' : formatarCentavos(t.emAndamentoCentavos || 0)}`)] : [])
   ] : [];
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card gc-form cfg-janela cfg2-menu cx2-janela">
       ${cabecalhoCfg('💰', 'Caixa', 'Abrir, fechar e acompanhar o dinheiro')}

@@ -7,7 +7,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const frete = ler('js/frete.js'), gestao = ler('js/gestao-cardapio.js'), worker = ler('worker/index.js'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v309', sw.includes("const CACHE_NAME = 'delivery-pro-v324';"));
+conf('sw v309', sw.includes("const CACHE_NAME = 'delivery-pro-v325';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 

@@ -23,7 +23,7 @@ const dataBr = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
 function janela(html) {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = html;
   document.body.appendChild(overlay);
   return overlay;

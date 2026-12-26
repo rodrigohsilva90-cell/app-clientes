@@ -9,7 +9,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const gestao = ler('js/gestao-cardapio.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v315', sw.includes("const CACHE_NAME = 'delivery-pro-v324';"));
+conf('sw v315', sw.includes("const CACHE_NAME = 'delivery-pro-v325';"));
 
 // --- 1. Cartão enxuto no modo seleção ---
 const iniSel = gestao.indexOf('// v315: no modo selecionar');

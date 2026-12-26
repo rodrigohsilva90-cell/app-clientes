@@ -41,7 +41,7 @@ export function abrirConfigEntrega({ aviso = '' } = {}) {
   const horaOk = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || '');
 
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="gc-janela cfg-janela ce-janela">
       ${cabecalhoCfg('🛵', 'Entrega e frete', 'Endereço da loja, quanto cobrar, adicionais, áreas e motoboys.').replace('data-fechar', 'data-fechar id="ce-fechar"')}

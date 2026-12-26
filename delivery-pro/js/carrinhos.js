@@ -25,12 +25,12 @@ function linkWhats(c) {
 
 export async function abrirCarrinhos() {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card" style="max-width:560px; width:100%; max-height:94vh; overflow-y:auto; margin:0;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
         <h3>🛒 Carrinhos abandonados</h3>
-        <button class="btn-outline-sm" type="button" data-fechar>✕</button>
+        <button class="btn-outline-sm" type="button" data-fechar>← Voltar</button>
       </div>
       <p class="gc-dica">Clientes que colocaram produtos na sacola, informaram o WhatsApp e saíram sem finalizar há mais de 20 minutos. Um "oi" amigável recupera muitas vendas.</p>
       <div id="car-lista"><p>Carregando...</p></div>

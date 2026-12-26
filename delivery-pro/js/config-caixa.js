@@ -18,7 +18,7 @@ function paraCentavos(t) {
 export function abrirConfigCaixa(foco = null) {
   const l = AppState.lojaDados || {};
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('💰', 'Caixa e taxas', 'Valores usados no fechamento do caixa e nos Indicadores.')}

@@ -13,7 +13,7 @@ const gestao = ler('js/gestao-cardapio.js'), ativar = ler('js/importar-cardapio.
   css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v319', sw.includes("const CACHE_NAME = 'delivery-pro-v324';"));
+conf('sw v319', sw.includes("const CACHE_NAME = 'delivery-pro-v325';"));
 
 const m = await import(new URL('../../js/importacao.js', import.meta.url));
 

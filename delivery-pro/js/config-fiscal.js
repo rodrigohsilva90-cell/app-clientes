@@ -14,7 +14,7 @@ const REGIMES = [['simples', 'Simples Nacional'], ['mei', 'MEI'], ['normal', 'Re
 export async function abrirConfigFiscal() {
   const f = (AppState.lojaDados && AppState.lojaDados.fiscal) || {};
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('🧾', 'Nota fiscal', 'CPF/CNPJ na nota e emissão automática da NFC-e.')}

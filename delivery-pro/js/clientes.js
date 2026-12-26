@@ -48,7 +48,7 @@ const quandoFoi = (iso) => {
 export async function abrirClientes() {
   const ehDono = true; // esta tela só abre pelo menu ⚙ Configurações, que é exclusivo do dono (o Worker confere de novo)
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card gc-form cfg-janela cl2-janela">
       ${cabecalhoCfg('📇', 'Clientes', 'Quem já pediu com WhatsApp')}
@@ -169,7 +169,7 @@ export function abrirConfigFidelidade() {
   const reais = (c) => ((Number(c) || 0) / 100).toFixed(2).replace('.', ',');
   const centavos = (t) => Math.round((Number(String(t || '').replace(/\./g, '').replace(',', '.')) || 0) * 100);
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('🎁', 'Cartão fidelidade', 'Cada pedido vira um carimbo. Cartão cheio = desconto.')}

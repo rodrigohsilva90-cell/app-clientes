@@ -1,6 +1,6 @@
 import { db, auth, formatarCentavos, showToast, esc, lerRapido, saudacao } from './config.js';
 import { AppState } from './router.js';
-import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
+import { cabecalhoCfg, barraCfg, ligarCfg, ligarEscTelaCheia } from './ui.js';
 import { abrirGestaoCardapio } from './gestao-cardapio.js';
 import { abrirConfigEntrega } from './config-entrega.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, pausarPedidos, lancarMovimento, baixaLonge, apiCaixa } from './turno.js';
@@ -55,6 +55,7 @@ const inicioDoPedido = (p) => (p.agendaLiberadaEm?.toMillis ? p.agendaLiberadaEm
 const minutosDesde = (p) => (inicioDoPedido(p) ? (Date.now() - inicioDoPedido(p)) / 60000 : 0);
 
 export async function iniciarBalcao(opcoes = {}) {
+  ligarEscTelaCheia(); // v325: Esc volta das telas cheias do painel
   const root = document.getElementById('app-root');
 
   // Nível de acesso: dono | balcao | cozinha (documento lojas/{id}/equipe/{uid})
@@ -1822,7 +1823,7 @@ async function apiEstoque(corpo) {
 
 async function abrirEstoqueRapido() {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   const lerLocal = (c) => { try { return localStorage.getItem(c); } catch (_) { return null; } };
   const guardarLocal = (c, v) => { try { localStorage.setItem(c, v); } catch (_) {} };
   const limiteGuardado = lerLocal(`gc-estoque-baixo-${AppState.lojaId}`);
@@ -2538,7 +2539,7 @@ function abrirMenuConfig() {
   const logoLoja = /^https:\/\//i.test(String(AppState.lojaDados.logoUrl || '').trim()) ? String(AppState.lojaDados.logoUrl).trim() : '';
   const CORES_GRUPO = ['azul', 'laranja', 'rosa', 'verde', 'roxo', 'cinza'];
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card gc-form cfg-janela cfg2-menu">
       ${cabecalhoCfg('⚙️', 'Configurações', 'Tudo da sua loja num lugar só')}
@@ -2862,7 +2863,7 @@ async function abrirConfigPin() {
   let temPin = false;
   try { temPin = (await apiPin({ acao: 'status' })).temPin; } catch (_) {}
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" style="max-width:420px;" novalidate>
       ${cabecalhoCfg('🔐', 'PIN do dono', temPin ? '✅ Sua loja já tem PIN. Digite um novo para trocar.' : 'Crie um PIN de 4 a 6 números.')}

@@ -9,7 +9,7 @@ const ms = (v) => (v && v.toMillis ? v.toMillis() : (Date.parse(v) || 0));
 
 export async function abrirAvaliacoes() {
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card cfg-janela av2-janela" style="max-width:560px;">
       ${cabecalhoCfg('⭐', 'Avaliações dos clientes', 'Notas de 1 toque e pinos de endereço para conferir.')}

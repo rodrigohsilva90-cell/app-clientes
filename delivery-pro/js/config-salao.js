@@ -30,7 +30,7 @@ export function salaoDaLoja(loja) {
 export function abrirConfigSalao() {
   const s = salaoDaLoja(AppState.lojaDados);
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('🍽', 'Salão e mesas', 'O garçom lança no celular, a cozinha recebe e o caixa fecha a conta.')}

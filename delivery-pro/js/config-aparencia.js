@@ -23,7 +23,7 @@ const SUGESTOES_AVISO = ['🎉 Frete grátis acima de R$ 60', '🔥 Promoção d
 export function abrirConfigAparencia() {
   const l = AppState.lojaDados || {};
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   const fotoUrl = (u) => (urlOk(u) && u ? u : '');
   overlay.innerHTML = `
     <form class="card ap-janela" novalidate>
@@ -31,7 +31,7 @@ export function abrirConfigAparencia() {
         <h3>🎨 Aparência</h3>
         <div class="ap-cab-acoes">
           ${l.slug || AppState.slug ? '<button class="btn-outline-sm" type="button" data-ver>👁️ Ver loja</button>' : ''}
-          <button class="btn-outline-sm" type="button" data-fechar aria-label="Fechar">✕</button>
+          <button class="btn-outline-sm" type="button" data-fechar aria-label="Voltar">← Voltar</button>
         </div>
       </div>
 

@@ -29,7 +29,7 @@ export function abrirConfigHorarios() {
   };
 
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('🕒', 'Horário de funcionamento', 'Fora destes horários o cardápio mostra "Fechado" e não aceita pedidos.')}

@@ -57,7 +57,7 @@ export async function montarChipAviso(el) {
 // Janela "🔔 Avisos no celular"
 export function abrirAvisosCelular(depois = () => {}) {
   const ov = document.createElement('div');
-  ov.className = 'gc-overlay';
+  ov.className = 'gc-overlay dp-tela-cheia dp-forma';
   ov.innerHTML = `
     <div class="card gc-form cfg-janela av-janela" role="dialog" aria-modal="true" aria-labelledby="av-tit" style="max-width:460px;">
       <div style="padding:16px 18px; overflow-y:auto;">

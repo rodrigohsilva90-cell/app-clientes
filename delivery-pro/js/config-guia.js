@@ -23,7 +23,7 @@ export async function abrirConfigGuia() {
   const catAtual = g.categoria || categoriaDoRamo(loja.ramo);
 
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia dp-forma';
   overlay.innerHTML = `
     <form class="card gc-form cfg-janela" novalidate>
       ${cabecalhoCfg('🗺️', 'Guia de Lojas', 'As lojas da região num lugar só. Sem comissão, em qualquer plano.')}

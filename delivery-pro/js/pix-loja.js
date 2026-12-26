@@ -144,7 +144,7 @@ export function abrirConfigPixLoja() {
   const l = AppState.lojaDados || {};
   const atual = l.pixLoja || {};
   const ov = document.createElement('div');
-  ov.className = 'gc-overlay';
+  ov.className = 'gc-overlay dp-tela-cheia dp-forma';
   ov.innerHTML = `<form class="card gc-form cfg-janela pixl-config" novalidate>
       ${cabecalhoCfg('💠', 'Chave Pix da loja', 'QR Code com o valor certo no caixa. O dinheiro cai direto na sua conta.')}
       <div class="cfg-rolagem">

@@ -103,7 +103,7 @@ export async function abrirGestaoCardapio() {
   let fotoInicial = fotoDoRascunho();
 
   const overlay = document.createElement('div');
-  overlay.className = 'gc-overlay';
+  overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="gc-janela">
       <header class="gc-topo gc2-topo">
@@ -114,7 +114,7 @@ export async function abrirGestaoCardapio() {
           <small><span class="gc2-tit-lista" id="gc-contagem"></span><span class="gc2-tit-prod" id="gc-sub-prod"></span></small>
         </div>
         ${recursoLoja('kds') ? '<button class="btn-outline-sm gc2-separador" id="gc-separador" type="button" title="Abrir a tela que separa e prepara os pedidos">🧺 Modo separador</button>' : ''}
-        <button class="cfg-x" id="gc-fechar" type="button" aria-label="Fechar">✕</button>
+        <button class="cfg-x" id="gc-fechar" type="button" aria-label="Voltar">← Voltar</button>
       </header>
       <div class="gc-modo" role="group" aria-label="Modo da tela de produtos">
         <div class="gc-modo-chave">
