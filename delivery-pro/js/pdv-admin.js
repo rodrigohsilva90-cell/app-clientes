@@ -545,6 +545,7 @@ export function auditoria(box, opcoes = {}) {
     box.querySelectorAll('[data-atalho]').forEach(x => x.classList.toggle('ativo', x === b));
     const h = new Date();
     el('[data-ate]').value = iso(h);
+    el('[data-tipo]').value = ''; el('[data-quem]').value = ''; el('[data-busca]').value = '';
     el('[data-de]').value = b.dataset.atalho === 'hoje' ? iso(h)
       : b.dataset.atalho === 'mes' ? iso(new Date(h.getFullYear(), h.getMonth(), 1))
       : iso(new Date(h.getTime() - 6 * 86400000));
@@ -681,7 +682,7 @@ export function excecoes(box) {
       <p class="gc-dica au-aviso" data-aviso aria-live="polite">Carregando...</p>
     </div>
     <div data-resumo></div>
-    <p class="gc-dica">📅 <strong>Período pelo dia do calendário, incluindo o dia final inteiro</strong> (00:00 até 23:59) — o que aconteceu hoje entra em “Hoje”. A fila <strong>A devolver</strong> não tem filtro de data: o saldo fica até zerar (pode devolver em partes). Toque numa exceção para ver o detalhe, ir ao caixa/auditoria e marcar <strong>✔ Já conferi</strong> dizendo o que você fez: fica guardado com quem e quando, e não some sozinho.</p>
+    <p class="gc-dica">📅 <strong>Período pelo dia do calendário, incluindo o dia final inteiro</strong> (00:00 até 23:59) — o que aconteceu hoje entra em “Hoje”. Cancelamento conta pelo dia em que cancelou e fechamento reaberto continua na lista, marcado. A fila <strong>A devolver</strong> não tem filtro de data: o saldo fica até zerar (pode devolver em partes). Toque numa exceção para ver o detalhe, ir ao caixa/auditoria e marcar <strong>✔ Já conferi</strong> dizendo o que você fez: fica guardado com quem e quando, e não some sozinho.</p>
     <div data-lista></div>`;
   const el = (sel) => box.querySelector(sel);
   const quando = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
@@ -694,9 +695,9 @@ export function excecoes(box) {
   // gravidade: menor = mais grave (ordem das seções na tela)
   const SECOES = [
     ['aDevolver', 1, '↩️ A devolver ao cliente (saldo até zerar, sem filtro de data)', (x) => `Pedido ${esc(x.pedido)} · ${escCru(x.rotulo || 'Devolução')}${x.infinitePay ? ` na InfinitePay (${x.infinitePay === 'pix' ? 'Pix' : 'cartão'}): devolva pelo app da InfinitePay` : ''}${x.final ? ` · cartão final ${esc(x.final)}` : ''} · devido ${reais(x.devidoCentavos)}${x.devolvidoCentavos ? ` · já devolvido ${reais(x.devolvidoCentavos)}` : ''} · <strong>saldo ${reais(x.saldoCentavos)}</strong>${x.tipo === 'pix_divergente_menor' ? ` (pagou ${reais(x.pagoCentavos)} de ${reais(x.esperadoCentavos)})` : ''}${quem(x.operador)} · ${quando(x.emMs)}`],
-    ['pinErrado', 2, '🚨 PIN do supervisor errado', (x) => `${esc(String(x.operador || '?').split(/\s+/)[0])}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''} · ${escCru(x.motivo || '')} · ${quando(x.emMs)}`],
+    ['pinErrado', 2, '🚨 PIN do supervisor errado', (x) => `${esc(String(x.operador || '?').split(/\s+/)[0])}${x.terminalId ? ` · ${esc(x.terminalId)}` : ''} · ${escCru(x.motivo || '')}${x.vezes > 1 ? ` · ${x.vezes} registros no mesmo minuto (contado 1 vez)` : ''} · ${quando(x.emMs)}`],
     ['turnosSemSelo', 3, '🔓 Turno fechado sem selo (fora do relatório Dinheiro)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · aberto ${quando(x.emMs)}`],
-    ['fechamentosDivergentes', 4, '🧾 Caixa que não bateu (falta e sobra)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · ${sobraFalta(x.diferencaCentavos)}${x.divergenteServidor ? ' · ⚠️ conta do aparelho diferente do servidor (vale o servidor)' : ''}${(x.diferencas || []).map(d => d.campo === 'precoAbaixoSemPin' ? ` · ${d.servidor} venda(s) abaixo do preço sem PIN` : d.campo === 'quantidade' ? ` · pedidos: aparelho ${d.snapshot} × servidor ${d.servidor}` : ` · ${{ faturamento: 'vendas', esperado: 'gaveta esperada', canais: 'formas de pagamento', contagemCartao: 'cartão contado', contagemPix: 'Pix contado' }[d.campo] || traduzirCru(d.campo)}: aparelho ${reais(d.snapshot)} × servidor ${reais(d.servidor)}`).join('')}${x.contagemMudou ? (x.contagemMudou.primeiraCentavos == null ? ' · ⚠️ contagem não registrada' : ` · ⚠️ 1ª contagem ${reais(x.contagemMudou.primeiraCentavos)}, fechou com ${reais(x.contagemMudou.finalCentavos)}`) : ''}${x.cartaoPix && x.cartaoPix.cartao && x.cartaoPix.cartao.diferencaCentavos ? ` · 💳 cartão ${sobraFalta(x.cartaoPix.cartao.diferencaCentavos)} (contado ${reais(x.cartaoPix.cartao.contadoCentavos)}, sistema ${reais(x.cartaoPix.cartao.esperadoCentavos)})` : ''}${x.cartaoPix && x.cartaoPix.pix && x.cartaoPix.pix.diferencaCentavos ? ` · 💠 Pix ${sobraFalta(x.cartaoPix.pix.diferencaCentavos)} (contado ${reais(x.cartaoPix.pix.contadoCentavos)}, sistema ${reais(x.cartaoPix.pix.esperadoCentavos)})` : ''}${x.dentroTolerancia ? ` · ⚖️ dentro da tolerância de ${reais(x.dentroTolerancia.toleranciaCentavos)}` : ''}${x.supervisor === 'pin' ? (x.supervisorGerente ? ` · 🔐 com PIN do gerente ${esc(String(x.supervisorGerente).split(/\s+/)[0])}` : ' · 🔐 com PIN do supervisor') : x.supervisor === 'dono' ? ' · fechado pelo dono' : ''} · ${quando(x.emMs)}`],
+    ['fechamentosDivergentes', 4, '🧾 Caixa que não bateu (falta e sobra)', (x) => `${esc(x.terminalId || '')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · ${sobraFalta(x.diferencaCentavos)}${x.reaberto ? ' · ↩ fechamento reaberto depois' : ''}${(x.diferencas || []).map(d => d.campo === 'precoAbaixoSemPin' ? ` · ${d.servidor} venda(s) abaixo do preço sem PIN` : d.campo === 'quantidade' ? ` · pedidos: aparelho ${d.snapshot} × servidor ${d.servidor}` : ` · ${{ faturamento: 'vendas', esperado: 'gaveta esperada', canais: 'formas de pagamento', contagemCartao: 'cartão contado', contagemPix: 'Pix contado' }[d.campo] || traduzirCru(d.campo)}: aparelho ${reais(d.snapshot)} × servidor ${reais(d.servidor)}`).join('')}${x.contagemMudou ? (x.contagemMudou.primeiraCentavos == null ? ' · ⚠️ contagem não registrada' : ` · ⚠️ 1ª contagem ${reais(x.contagemMudou.primeiraCentavos)}, fechou com ${reais(x.contagemMudou.finalCentavos)}`) : ''}${x.cartaoPix && x.cartaoPix.cartao && x.cartaoPix.cartao.diferencaCentavos ? ` · 💳 cartão ${sobraFalta(x.cartaoPix.cartao.diferencaCentavos)} (contado ${reais(x.cartaoPix.cartao.contadoCentavos)}, sistema ${reais(x.cartaoPix.cartao.esperadoCentavos)})` : ''}${x.cartaoPix && x.cartaoPix.pix && x.cartaoPix.pix.diferencaCentavos ? ` · 💠 Pix ${sobraFalta(x.cartaoPix.pix.diferencaCentavos)} (contado ${reais(x.cartaoPix.pix.contadoCentavos)}, sistema ${reais(x.cartaoPix.pix.esperadoCentavos)})` : ''}${x.dentroTolerancia ? ` · ⚖️ dentro da tolerância de ${reais(x.dentroTolerancia.toleranciaCentavos)}` : ''}${x.supervisor === 'pin' ? (x.supervisorGerente ? ` · 🔐 com PIN do gerente ${esc(String(x.supervisorGerente).split(/\s+/)[0])}` : ' · 🔐 com PIN do supervisor') : x.supervisor === 'dono' ? ' · fechado pelo dono' : ''} · ${quando(x.emMs)}`],
     ['aberturasDivergentes', 5, '💵 Caixa aberto com valor diferente do esperado', (x) => `${esc(x.terminalId || 'Caixa da loja')} turno ${esc(x.numeroTurno || '')}${quem(x.operador)} · abriu com ${reais(x.informadoCentavos)}, esperado ${reais(x.esperadoCentavos)} (${x.origem === 'padrao' ? 'fundo padrão' : 'último fechamento'}) · ${sobraFalta(x.diferencaCentavos)} · ${x.motivo ? `motivo: ${escCru(x.motivo)}` : 'sem motivo informado'}${x.obs ? ` · “${escCru(x.obs)}”` : ''}${x.comPin ? ' · ✔ supervisor conferiu' : ''}${x.aberto ? ' · caixa ainda aberto' : ''} · ${quando(x.emMs)}`],
     ['valeSemBaixa', 6, '🎟️ Vale-troca que não baixou (desconto mantido)', (x) => `Pedido ${esc(x.pedido)} · vale ${esc(x.codigo || '')} −${reais(x.valorCentavos)}${quem(x.operador)} · ${escCru(x.erro || '')} · ${quando(x.emMs)}`],
     ['infinitePayDuplicado', 6, '💸 Pago duas vezes', (x) => `Pedido ${esc(x.pedido)} · ${reais(x.valorCentavos)} pago a mais (${x.vezes}x): devolva pelo app de pagamento · ${quando(x.emMs)}`],
@@ -725,7 +726,7 @@ export function excecoes(box) {
     let h = 5381; for (let i = 0; i < base.length; i++) h = ((h << 5) + h + base.charCodeAt(i)) >>> 0;
     return `${k}_${h.toString(36)}`;
   };
-  let dados = null, carregando = false, timer = null;
+  let dados = null, carregando = false, timer = null, seqBusca = 0;
   const filtros = () => ({ de: el('[data-de]').value, ate: el('[data-ate]').value, tipo: el('[data-tipo]').value, quem: el('[data-quem]').value, busca: el('[data-busca]').value.trim(), mostrarConferidas: el('[data-mostrar-conferidas]').checked });
   const itens = () => {
     if (!dados) return [];
@@ -864,7 +865,7 @@ export function excecoes(box) {
       : Array.isArray(v) ? v.map(i => typeof i === 'object' ? Object.entries(i).map(([a, b]) => `${rotulo[a] || traduzirCru(a)}: ${valor(a, b)}`).join(', ') : traduzirCru(i)).join(' · ')
       : typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${rotulo[a] || traduzirCru(a)}: ${valor(a, b)}`).join(' · ')
       : traduzirCru(v);
-    const linhas = Object.entries(x).filter(([k, v]) => v !== null && v !== undefined && v !== '' && !['pedidoId', 'turnoId', 'chave', 'valorPagoCentavos', 'reforcoVenda', 'semRegistro', 'origem', 'autorizadoPor', 'supervisorGerente', 'vezes', 'pagoCentavos'].includes(k))
+    const linhas = Object.entries(x).filter(([k, v]) => v !== null && v !== undefined && v !== '' && !['pedidoId', 'turnoId', 'chave', 'valorPagoCentavos', 'reforcoVenda', 'semRegistro', 'origem', 'autorizadoPor', 'supervisorGerente', 'vezes', 'pagoCentavos', 'diferencas', 'divergenteServidor'].includes(k))
       .map(([k, v]) => `<div class="au-det-linha"><span>${esc(rotulo[k] || traduzirCru(k))}</span><strong>${esc(String(valor(k, v)))}</strong></div>`).join('');
     const ov = document.createElement('div');
     ov.className = 'gc-overlay';
@@ -910,11 +911,14 @@ export function excecoes(box) {
     if (isNaN(de) || isNaN(ateDia) || de > ateDia) { el('[data-aviso]').textContent = 'Período inválido: a data inicial está depois da final. Ajuste as datas que a lista atualiza sozinha.'; return; }
     if (ateDia - de > 61 * 86400000) { el('[data-aviso]').textContent = 'Escolha no máximo 62 dias. Ajuste as datas que a lista atualiza sozinha.'; return; }
     carregando = true; render();
+    const minhaSeq = ++seqBusca;
     try {
       // ateMs = virada do dia seguinte: o dia final entra inteiro, até 23:59
-      dados = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ateDia.getTime() + 86400000 });
+      const resposta = await apiPdv({ acao: 'excecoes', deMs: de.getTime(), ateMs: ateDia.getTime() + 86400000 });
+      if (minhaSeq !== seqBusca) return; // resposta antiga não sobrescreve o período novo
+      dados = resposta;
       popularFiltros();
-    } catch (err) { dados = null; el('[data-lista]').innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+    } catch (err) { if (minhaSeq !== seqBusca) return; dados = null; el('[data-lista]').innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
     carregando = false; render();
   }
   const buscarLogo = () => { clearTimeout(timer); timer = setTimeout(buscar, 250); };
@@ -925,6 +929,7 @@ export function excecoes(box) {
     box.querySelectorAll('[data-atalho]').forEach(x => x.classList.toggle('ativo', x === b));
     const h = new Date();
     el('[data-ate]').value = iso(h);
+    el('[data-tipo]').value = ''; el('[data-quem]').value = ''; el('[data-busca]').value = '';
     el('[data-de]').value = b.dataset.atalho === 'hoje' ? iso(h)
       : b.dataset.atalho === 'mes' ? iso(new Date(h.getFullYear(), h.getMonth(), 1))
       : iso(new Date(h.getTime() - 6 * 86400000));

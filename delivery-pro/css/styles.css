@@ -5905,3 +5905,7 @@ input[data-ativar-seguranca] { width: 92px !important; flex: 0 0 92px; text-alig
 .ex-sobra { color: #15803d; font-weight: 700; }
 .ex-conferidas { flex-direction: row !important; align-items: center; gap: 8px !important; }
 .ex-conferidas input { min-height: 0 !important; width: 20px; height: 20px; }
+
+/* v329: resumo das Exceções sem corte atrás das abas fixas */
+.ex-resumo { scroll-margin-top: 120px; }
+.gc-overlay.dp-tela-cheia .gc-lista, .rl-corpo { scroll-padding-top: 120px; }

@@ -1,0 +1,33 @@
+// v329: Exceções — PIN de hoje não some, sem duplicar, nada some sem regra escrita.
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+let ok = 0, falhas = 0;
+const conf = (n, c, extra = '') => { if (c) ok++; else { falhas++; console.log('❌', n, extra); } };
+const ler = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
+conf('sw v329', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v329';"));
+const admin = ler('js/pdv-admin.js'), css = ler('css/styles.css'), worker = ler('worker/index.js');
+conf('auditoria por criadoEm e ID mesclados', worker.includes("consultarEntre(base, 'auditoria', 'criadoEm'") && worker.includes('mapa.set(l.id, l)'));
+conf('PIN sem duplicar no mesmo minuto', worker.includes('pinVistos') && admin.includes('contado 1 vez'));
+conf('msDe aceita segundos/objeto', worker.includes('v._seconds'));
+conf('cancelamento pelo dia que cancelou', worker.includes('cancelamento conta pelo dia em que cancelou') || worker.includes('Cancelamento conta pelo dia em que cancelou'));
+conf('fechamento reaberto não some', !worker.includes("if (s.status === 'reaberto') continue;") && admin.includes('fechamento reaberto depois'));
+conf('sangria de turno antigo entra', worker.includes('deMs - 31 * 86400000'));
+conf('resposta antiga não sobrescreve', admin.includes('seqBusca') && admin.includes('resposta antiga não sobrescreve'));
+conf('atalho limpa filtro preso', admin.includes("el('[data-tipo]').value = ''"));
+conf('detalhe sem termo técnico repetido', !admin.includes('conta do aparelho diferente do servidor (vale o servidor)') && admin.includes("'diferencas', 'divergenteServidor'"));
+conf('resumo sem corte', css.includes('.ex-resumo { scroll-margin-top: 120px; }'));
+conf('regras escritas na tela', admin.includes('Cancelamento conta pelo dia em que cancelou'));
+// Caso real: PIN errado 26/12 08:04 (11:04Z) entra no Hoje
+let w = worker;
+w = w.replace('async function tokenGoogle(conta) {', 'async function tokenGoogle(conta) { return "tok-falso";\n');
+w = w.replace('async function verificarTokenFirebase(token, projectId) {', 'async function verificarTokenFirebase(token, projectId) { if (!token) throw new Error("x"); return { sub: token, auth_time: Math.floor(Date.now() / 1000) };\n');
+w += '\nexport { periodoExcecoes, noPeriodoExcecoes };\n';
+const arq = join(mkdtempSync(join(tmpdir(), 'v329-')), 'worker.mjs');
+writeFileSync(arq, w);
+const { periodoExcecoes, noPeriodoExcecoes } = await import(arq);
+const deHoje = Date.parse('2026-12-26T03:00:00Z'), ateHoje = Date.parse('2026-12-27T03:00:00Z');
+const p = periodoExcecoes(deHoje, ateHoje, Date.parse('2026-12-26T12:44:00Z'));
+conf('PIN real 08:04 entra no Hoje', noPeriodoExcecoes(Date.parse('2026-12-26T11:04:00Z'), p.deMs, p.ateMs));
+console.log(`excecoes-v329: ${ok} ok, ${falhas} falhas`);
+process.exit(falhas ? 1 : 0);

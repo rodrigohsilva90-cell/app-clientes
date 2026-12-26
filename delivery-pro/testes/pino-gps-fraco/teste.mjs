@@ -7,5 +7,5 @@ conf('avisa pino na rua errada', vit.includes('O pino caiu na'));
 conf('limite correcao 1,5km', wk.includes('metros > 1500'));
 conf('chegada so GPS bom', mot.includes('gpsFraco = precisao > 50') && mot.includes('!gpsFraco && pinoConfiavel(p) && !aindaNaLoja(p) && ateDestino'));
 conf('desvio desconta GPS', geo.includes('desvioEfetivo'));
-conf('sw v287', sw.includes("const CACHE_NAME = 'delivery-pro-v328';"));
+conf('sw v287', sw.includes("const CACHE_NAME = 'delivery-pro-v329';"));
 console.log(ok+' ok, '+falhas+' falhas'); process.exit(falhas?1:0);

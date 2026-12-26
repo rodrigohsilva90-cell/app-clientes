@@ -9,7 +9,7 @@ const gestao = ler('js/gestao-cardapio.js'), worker = ler('worker/index.js'),
   css = ler('css/styles.css'), sw = ler('sw.js'), build = ler('publish/build.mjs');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v328';"));
+conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v329';"));
 conf('importacao no cache e no bundle', sw.includes("'/js/importacao.js'") && build.includes("'js/importacao.js'"));
 
 const m = await import(new URL('../../js/importacao.js', import.meta.url));

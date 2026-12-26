@@ -7883,8 +7883,17 @@ async function pdvApi(request, env) {
       const [pedidos, fechamentos, logs, conferidasDocs] = await Promise.all([
         fs.consultarEntre(base, 'pedidos', 'criadoEm', new Date(deMs), new Date(ateMs), 3000),
         fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', deMs, ateMs, 1000),
-        fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(deMs)), String(Math.ceil(ateMs)), 2000)
-          .catch((e) => { console.error('excecoes logs', e && e.message); logsFalhou = true; return []; }),
+        // v329: auditoria pelo campo criadoEm E pelo ID, mesclados sem duplicar.
+        // Só pelo ID crescente com limite cortava os registros mais novos (o PIN de hoje sumia).
+        Promise.all([
+          fs.consultarEntre(base, 'auditoria', 'criadoEm', new Date(deMs), new Date(ateMs), 2000).catch(() => null),
+          fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(deMs)), String(Math.ceil(ateMs)), 2000).catch(() => null)
+        ]).then(([porData, porId]) => {
+          if (!porData && !porId) { logsFalhou = true; return []; }
+          const mapa = new Map();
+          for (const l of [...(porData || []), ...(porId || [])]) if (l && l.id && !mapa.has(l.id)) mapa.set(l.id, l);
+          return [...mapa.values()];
+        }),
         fs.listar(`${base}/excecoesConferidas`).catch(() => [])
       ]);
       const conferidas = {};
@@ -7894,11 +7903,13 @@ async function pdvApi(request, env) {
       if (lojaPlano && lojaPlano.donoUid) equipe.set(lojaPlano.donoUid, equipe.get(lojaPlano.donoUid) || 'Dono');
       const nomeUid = (u) => (u && equipe.get(u)) || null;
       const n = (v) => Number(v) || 0;
-      const msDe = (v) => v ? new Date(v).getTime() || null : null;
+      const msDe = (v) => { if (!v) return null; if (typeof v === 'number') return v > 1e11 ? v : v * 1000;
+        if (typeof v === 'object') { const seg = v.seconds ?? v._seconds; if (seg != null) return Number(seg) * 1000; }
+        return new Date(v).getTime() || null; };
       const nomePed = (p) => String(p.numeroPedido || String(p.id || '').slice(0, 6));
       const linha = (p, extra) => ({ pedidoId: p.id, pedido: nomePed(p), emMs: msDe(p.criadoEm), totalCentavos: n(p.totalCentavos),
         operador: p.operadorNome || nomeUid(p.operadorId), turnoId: p.turnoId || null, ...extra });
-      const turnosPer = await fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(deMs - 86400000), new Date(ateMs), 1000).catch(() => []);
+      const turnosPer = await fs.consultarEntre(base, 'turnos', 'abertoEm', new Date(deMs - 31 * 86400000), new Date(ateMs), 1000).catch(() => []);
       const out = { cancelamentos: [], descontos: [], consumo: [], trocasPagamento: [], pixManual: [], pixADevolver: [], pixDevolvidos: [], infinitePayDuplicado: [], cartaoADevolver: [], cartaoDevolvidos: [], fechamentosDivergentes: [], precoAbaixo: [], pinErrado: [], turnosSemSelo: [], aberturasDivergentes: [],
         aDevolver: [], sangriasDespesas: [], vendaDivergente: [], valeSemBaixa: [] };
       const cardapioExc = await fs.ler(`${base}/publico/cardapio_completo`).catch(() => null);
@@ -7994,14 +8005,24 @@ async function pdvApi(request, env) {
         out.pixADevolver = out.aDevolver.filter(x => x.tipo === 'pix_cancelado');
         out.cartaoADevolver = out.aDevolver.filter(x => x.tipo === 'cartao_cancelado');
       }
+      // v329: cancelamento conta pelo dia em que cancelou, mesmo se o pedido foi criado antes do período
+      {
+        const jaTem = new Set(out.cancelamentos.map(x => x.pedidoId));
+        const cancelados = await fs.consultarIgual(base, 'pedidos', 'status', 'cancelado', 1000).catch(() => []);
+        for (const p of cancelados) {
+          const cMs = msDe(p.canceladoEm);
+          if (jaTem.has(p.id) || !noPeriodoExcecoes(cMs, deMs, ateMs)) continue;
+          out.cancelamentos.push(linha(p, { motivo: textoLimpo(p.motivoCancelamento, 200) || null, por: nomeUid(p.canceladoPor) || (p.canceladoPor ? 'outro usuário' : null),
+            comPin: Boolean(p.canceladoComPin), estornado: Boolean(p.estornado), emRota: Boolean(p.canceladoEmRota), canceladoEmMs: cMs }));
+        }
+      }
       for (const s of fechamentos) {
-        if (s.status === 'reaberto') continue;
         const cs = s.conferenciaServidor || {};
         const base1 = { chave: s.id, emMs: n(s.fechadoEmMs), operador: s.operadorNome || s.fechadoPorNome || null, terminalId: s.terminalId || null, numeroTurno: s.numeroTurno || null };
         const cp = s.contagemCartaoPix && typeof s.contagemCartaoPix === 'object' ? s.contagemCartaoPix : null;
         const cpDif = cp ? Object.values(cp).some(c => c && n(c.diferencaCentavos) !== 0) : false;
         if (s.divergente || n(s.diferencaCentavos) !== 0 || cpDif) out.fechamentosDivergentes.push({ ...base1, diferencaCentavos: n(s.diferencaCentavos), divergenteServidor: Boolean(s.divergente), diferencas: (s.conferenciaServidor && Array.isArray(s.conferenciaServidor.diferencas)) ? s.conferenciaServidor.diferencas : [],
-          supervisorGerente: s.supervisorGerenteNome || null, dentroTolerancia: s.dentroTolerancia && typeof s.dentroTolerancia === 'object' ? { toleranciaCentavos: n(s.dentroTolerancia.toleranciaCentavos) } : null,
+          supervisorGerente: s.supervisorGerenteNome || null, reaberto: s.status === 'reaberto', dentroTolerancia: s.dentroTolerancia && typeof s.dentroTolerancia === 'object' ? { toleranciaCentavos: n(s.dentroTolerancia.toleranciaCentavos) } : null,
           cartaoPix: cp ? Object.fromEntries(Object.entries(cp).filter(([k]) => k === 'cartao' || k === 'pix').map(([k, c]) => [k, { contadoCentavos: n(c && c.contadoCentavos), esperadoCentavos: n(c && c.esperadoCentavos), diferencaCentavos: n(c && c.diferencaCentavos) }])) : null,
           diferencas: Array.isArray(cs.diferencas) ? cs.diferencas.slice(0, 6) : [],
           // 🔐 PIN no fechamento: quem autorizou a diferença e se o valor final era diferente da 1ª contagem
@@ -8011,15 +8032,21 @@ async function pdvApi(request, env) {
           if (a && a.tipo === 'preco') out.precoAbaixo.push({ ...base1, pedido: a.pedido, item: a.item, cobradoCentavos: n(a.cobradoCentavos), cardapioCentavos: n(a.cardapioCentavos), comPin: Boolean(a.autorizado) });
         }
       }
+      const pinVistos = new Map();
       for (const l of logs) {
         if ((l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false) {
-          const emMs = msDe(l.criadoEm);
+          const emMs = msDe(l.criadoEm) || Number(String(l.id || '').split('_')[0]) || null;
           if (!noPeriodoExcecoes(emMs, deMs, ateMs)) continue;
-          out.pinErrado.push({ emMs, operador: l.operadorNome || nomeUid(l.operadorId), motivo: l.detalhes.motivo || null, terminalId: l.terminalId || null });
+          const operador = l.operadorNome || nomeUid(l.operadorId);
+          const chavePin = [Math.floor(emMs / 60000), operador || '', l.detalhes.motivo || '', l.terminalId || ''].join('|');
+          const ja = pinVistos.get(chavePin);
+          if (ja) { ja.vezes = (ja.vezes || 1) + 1; continue; }
+          const item = { emMs, operador, motivo: l.detalhes.motivo || null, terminalId: l.terminalId || null, vezes: 1 };
+          pinVistos.set(chavePin, item); out.pinErrado.push(item);
         }
       }
       for (const k of Object.keys(out)) out[k].sort((a, b) => (b.emMs || 0) - (a.emMs || 0));
-      return jsonResponse({ deMs, ateMs, ...out, conferidas, logsFalhou, criterio: 'Período pelo dia do calendário, incluindo o dia final inteiro (00:00 até 23:59). A fila A devolver não tem filtro de data: o saldo fica até zerar.', limitado: pedidos.length >= 3000 });
+      return jsonResponse({ deMs, ateMs, ...out, conferidas, logsFalhou, criterio: 'Período pelo dia do calendário, incluindo o dia final inteiro (00:00 até 23:59). Cancelamento conta pelo dia em que cancelou. Fechamento reaberto continua na lista, marcado. A fila A devolver não tem filtro de data: o saldo fica até zerar.', limitado: pedidos.length >= 3000 });
     }
 
     // ✔ Exceção conferida (v328): o dono/gerente marca "já conferi" dizendo o que fez.
