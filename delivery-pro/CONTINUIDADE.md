@@ -42,9 +42,9 @@
 
 ## Estado atual (26/12/2026)
 
-- **v316 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v316`).
-- **v317 montada, aguardando aprovação/publicação**: corrige o travamento do
+- **v317 no ar**, aprovada por Rodrigo em 26/12/2026 às 06:57, publicada e
+  conferida idêntica ao repositório (site 200, `sw.js` servindo
+  `delivery-pro-v317`; 9 bindings mantidos). Corrige o travamento do
   painel confirmado ao vivo em 26/12/2026 (Produtos e preços não abria,
   selos presos em "Verificando loja/caixa..."). Causa: a busca de função da
   v316 era ligada antes de `abrirCentral`/`abrirMenuRelatorios` existirem e
@@ -281,4 +281,4 @@
 
 ---
 
-*Última atualização: 26/12/2026, com a v316 no ar e a v317 aguardando publicação.*
+*Última atualização: 26/12/2026, com a v317 no ar.*

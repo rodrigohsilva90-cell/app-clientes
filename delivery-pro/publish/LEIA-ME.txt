@@ -2694,4 +2694,10 @@ v317 (26/12/2026) - correcao do travamento do painel
   sw.js delivery-pro-v317.
   Teste novo travamento-v317 18 ok.
   Registro da v316 (acima) incluido neste envio.
-  Aguardando aprovacao/publicacao (GitHub -> Cloudflare).
+  Aprovada por Rodrigo as 06:57; suite 45 arquivos
+  0 falhas.
+  GitHub e2fec6d47fd46655147d99611415dedc98fc0d0d +
+  eb3eecd4a68be4d9dc574ab033c419b9d48730eb (dois envios);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha efca6fa1900e84282035cf7cc5740c8637c40ae0a4d40c7e3875259f71f2a8ca;
+  no ar = repositorio, site 200, sw.js v317.
