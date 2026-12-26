@@ -5612,3 +5612,55 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 /* contraste dos textos pequenos */
 .gc-dica, .cfg-ajuda, .pt-tile-sub, .mu-hora { color: #374151; font-size: 13.5px; }
 @media (prefers-color-scheme: dark) { .gc-dica, .cfg-ajuda, .pt-tile-sub, .mu-hora { color: #d1d5db; } }
+
+/* ===== v318: tela principal de produtos ===== */
+.gc-janela { width: min(1280px, 100%); }
+.gc-novo-linha { display: flex; gap: 8px; margin-bottom: 8px; }
+.gc-novo-produto { flex: 1; min-height: 52px; font-size: 16px; font-weight: 800; margin: 0; }
+.gc-novo-linha .gc2-nova-cat-btn { flex: 0 0 auto; min-height: 52px; padding: 0 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; }
+.gc-novo-linha .gc2-nova-cat-btn.ativo { border-color: var(--primary); color: var(--primary); }
+.gc-modo { padding: 6px 14px; }
+.gc-busca-dica { font-size: 12px; }
+.gc-lista .gc-novo-linha, .gc-lista .gc2-busca { position: sticky; z-index: 4; background: var(--bg); }
+.gc-lista .gc-novo-linha { top: -12px; padding-top: 12px; }
+.gc-lista .gc2-busca { top: 52px; padding: 4px 0 8px; margin-bottom: 4px; }
+.gc-cat-topo { flex-wrap: wrap; }
+.gc-cat-topo .gc-acoes { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.gc2-chips { flex-wrap: wrap; overflow-x: visible; }
+.gc-filtros { flex-wrap: wrap; overflow-x: visible; }
+.gc-item { flex-wrap: wrap; }
+.gc-item-info { min-width: 150px; }
+.gc2-mover { order: 5; flex-basis: 100%; justify-content: flex-end; }
+.gc-venda-caixa { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-left: auto; flex-shrink: 0; }
+.gc-venda-rotulo { font-size: 11px; font-weight: 800; color: #16a34a; }
+.gc-venda-rotulo.pausado { color: #b45309; }
+.gc-venda-rotulo.esgotado { color: var(--danger, #dc2626); }
+.gc-preco-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #bbf7d0; background: #f0fdf4; border-radius: 99px; padding: 4px 10px; cursor: pointer; font: inherit; }
+.gc-preco-lapis { font-size: 11px; font-weight: 700; color: #15803d; }
+.gc-massa-barra { position: sticky; top: 108px; z-index: 3; box-shadow: 0 4px 14px rgba(0,0,0,.10); }
+.gc-massa-barra button:disabled { opacity: .45; cursor: not-allowed; }
+.gc2-barra { flex-wrap: wrap; }
+.gc2-barra #gc-status { flex: 1 1 200px; min-width: 160px; }
+.gc2-barra #gc-salvar { flex: 0 0 auto; min-width: 140px; }
+@media (max-width: 900px) { .gc2-barra .gc-atalhos { display: none; } }
+@media (min-width: 761px) {
+  .gc-corpo { grid-template-columns: minmax(440px, 1.15fr) 1fr; }
+  .gc-janela:not(.editando) .gc-corpo { grid-template-columns: 1fr; }
+  .gc-janela:not(.editando) .gc-editor { display: none; }
+  .gc-janela:not(.editando) .gc-lista { border-right: none; }
+}
+@media (min-width: 1024px) {
+  .gc-janela:not(.editando) .gc-lista .gc-cat { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 0 14px; }
+  .gc-janela:not(.editando) .gc-cat-topo, .gc-janela:not(.editando) .gc-add-linha,
+  .gc-janela:not(.editando) .gc-sub { grid-column: 1 / -1; }
+  .gc-janela:not(.editando) .gc-sub { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 0 14px; }
+  .gc-janela:not(.editando) .gc-sub-topo, .gc-janela:not(.editando) .gc-add-prod-sub { grid-column: 1 / -1; }
+}
+/* busca de função: só o resultado, sem duplicar */
+.painel-topo.buscando-funcao .pt-ferramentas, .painel-topo.buscando-funcao .pt-favoritos { display: none; }
+.painel-topo.buscando-funcao .pt-busca-resultados { border: 2px solid #16a34a; border-radius: 14px; padding: 8px; background: #f0fdf4; }
+:root:not([data-theme="light"]) .painel-topo.buscando-funcao .pt-busca-resultados { background: rgba(22,163,74,.12); }
+/* toast com fechar */
+.toast { display: flex; align-items: flex-start; gap: 10px; }
+.toast > span { flex: 1; }
+.toast-fechar { flex-shrink: 0; background: none; border: none; color: inherit; font-size: 15px; line-height: 1; padding: 4px; cursor: pointer; opacity: .8; }

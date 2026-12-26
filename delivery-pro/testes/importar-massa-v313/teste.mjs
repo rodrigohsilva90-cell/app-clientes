@@ -9,7 +9,7 @@ const gestao = ler('js/gestao-cardapio.js'), worker = ler('worker/index.js'),
   css = ler('css/styles.css'), sw = ler('sw.js'), build = ler('publish/build.mjs');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v317';"));
+conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v318';"));
 conf('importacao no cache e no bundle', sw.includes("'/js/importacao.js'") && build.includes("'js/importacao.js'"));
 
 const m = await import(new URL('../../js/importacao.js', import.meta.url));
@@ -202,7 +202,7 @@ conf('tela duplicado escolha', gestao.includes('data-imp-duplicado') && gestao.i
 conf('tela nascem pausados escolha', gestao.includes('data-imp-pausados'));
 conf('desfazer importacao', gestao.includes('guardarSnapshot') && gestao.includes('desfazerSnapshotAgora'));
 conf('grade rapida camera continuo', gestao.includes('abrirGradeRapida') && gestao.includes('continuo: true'));
-conf('selecionar varios e massa', gestao.includes('selecionando') && gestao.includes('data-massa="pausar"') && gestao.includes('acaoEmMassa'));
+conf('selecionar varios e massa', gestao.includes('selecionando') && gestao.includes("'pausar', '⏸ Pausar'") && gestao.includes('acaoEmMassa'));
 conf('selecionar categoria e tela', gestao.includes('sel-categoria') && gestao.includes('sel-visiveis'));
 conf('arrastar ordem', gestao.includes('data-arrastar') && gestao.includes('reordenarPorArrastar') && css.includes('.gc-item.solta-antes'));
 conf('topo fim ordenar', gestao.includes('prod-topo') && gestao.includes('prod-fim') && gestao.includes('cat-ordenar'));

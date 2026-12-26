@@ -10,7 +10,7 @@ const fotos = ler('js/fotos.js'), gestao = ler('js/gestao-cardapio.js'),
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
 const perto = (a, b, t = 0.01) => Math.abs(a - b) <= t;
-conf('sw v312', sw.includes("const CACHE_NAME = 'delivery-pro-v317';"));
+conf('sw v312', sw.includes("const CACHE_NAME = 'delivery-pro-v318';"));
 
 const api = await import(new URL('../../js/frete.js', import.meta.url));
 

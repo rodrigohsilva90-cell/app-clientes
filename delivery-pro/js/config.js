@@ -82,11 +82,20 @@ export function showToast(mensagem, duracao = 3000, tipo = null) {
   if (!container) return;
   const texto = String(mensagem ?? '');
   const t = tipo || tipoDoAviso(texto);
-  while (container.children.length >= 3) container.firstElementChild.remove();
+  // v318: no máximo 2 avisos, com botão de fechar (não empilha cobrindo a tela)
+  while (container.children.length >= 2) container.firstElementChild.remove();
   const el = document.createElement('div');
   el.className = 'toast' + (t ? ` dp-toast--${t}` : '');
   el.setAttribute('role', t === 'erro' ? 'alert' : 'status');
-  el.textContent = texto;
+  const span = document.createElement('span');
+  span.textContent = texto;
+  const fechar = document.createElement('button');
+  fechar.type = 'button';
+  fechar.className = 'toast-fechar';
+  fechar.textContent = '✕';
+  fechar.setAttribute('aria-label', 'Fechar aviso');
+  fechar.onclick = () => el.remove();
+  el.append(span, fechar);
   container.appendChild(el);
   setTimeout(() => { el.classList.add('dp-sai'); setTimeout(() => el.remove(), 220); }, duracao);
 }

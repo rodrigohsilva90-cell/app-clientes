@@ -9,7 +9,7 @@ import { nivelCaixaAberto, horaFecharHoje, estadoMural, chaveAvisoMural, avisoEx
 const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.url)), 'utf8');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v316', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v317';"));
+conf('sw v316', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v318';"));
 
 // 1. Caixa aberto há dias: aviso crescente, nunca fecha sozinho
 const agora = Date.now();

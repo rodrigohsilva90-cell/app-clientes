@@ -2638,6 +2638,10 @@ function ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral, abrirMenuRelato
   };
   const desenharRes = () => {
     const termo = campo.value.trim();
+    // v318: buscando, o resto some (favoritos e grades) — só o resultado,
+    // sem a mesma função duplicada na tela
+    const topo = campo.closest('.painel-topo');
+    if (topo) topo.classList.toggle('buscando-funcao', Boolean(termo));
     if (!termo) { caixaRes.hidden = true; caixaRes.innerHTML = ''; return; }
     const achadas = buscarFuncoesPainel(termo).filter(disponivel).slice(0, 6);
     const favs = new Set(lerFav());
@@ -2648,7 +2652,7 @@ function ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral, abrirMenuRelato
         <button type="button" class="pt-busca-estrela" data-estrela="${f.id}" aria-label="${favs.has(f.id) ? 'Tirar dos favoritos' : 'Fixar nos favoritos'}" title="Fixar no topo">${favs.has(f.id) ? '⭐' : '☆'}</button>
       </div>`).join('')
       : '<p class="gc-dica">Nada encontrado. Tente "preço", "caixa", "horário" ou "motoboy".</p>';
-    caixaRes.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { caixaRes.hidden = true; campo.value = ''; acoes[b.dataset.ir](); }; });
+    caixaRes.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { caixaRes.hidden = true; campo.value = ''; const t = campo.closest('.painel-topo'); if (t) t.classList.remove('buscando-funcao'); acoes[b.dataset.ir](); }; });
     caixaRes.querySelectorAll('[data-estrela]').forEach(b => {
       b.onclick = () => {
         const atual = new Set(lerFav());

@@ -9,7 +9,7 @@ const gestao = ler('js/gestao-cardapio.js'), worker = ler('worker/index.js'),
   vitrine = ler('js/vitrine.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v317';"));
+conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v318';"));
 
 const f = await import(new URL('../../js/frete.js', import.meta.url));
 const c = await import(new URL('../../js/cardapio.js', import.meta.url));
@@ -94,7 +94,7 @@ conf('tela conflito recarregar ou manter', gestao.includes('mudancasDesdeAbertur
 conf('servidor conflito 409', worker.includes('baseHashes') && worker.includes('confirmouConflito'));
 conf('rascunho automatico recuperar descartar', gestao.includes('gc-rascunho-') && gestao.includes('Recuperar alterações')
   && gestao.includes('guardarRascunhoLocal'));
-conf('ultima sincronizacao visivel', gestao.includes('Sincronizado às') && gestao.includes('sincronizadoEm'));
+conf('ultima sincronizacao visivel', gestao.includes('Sincronizado ${quando}') && gestao.includes('sincronizadoEm'));
 
 // --- 7. Atalhos, destaque/novo, unidade ---
 conf('atalhos anunciados', gestao.includes('Ctrl+S salvar') && gestao.includes('Alt+N') && gestao.includes("e.key === '?'"));

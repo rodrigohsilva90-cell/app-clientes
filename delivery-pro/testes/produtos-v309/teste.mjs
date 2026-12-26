@@ -7,7 +7,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const frete = ler('js/frete.js'), gestao = ler('js/gestao-cardapio.js'), worker = ler('worker/index.js'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v309', sw.includes("const CACHE_NAME = 'delivery-pro-v317';"));
+conf('sw v309', sw.includes("const CACHE_NAME = 'delivery-pro-v318';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 
@@ -52,7 +52,7 @@ conf('desligar grade vira total', gestao.includes('p.controlarEstoque = true; p.
 const semComentarios = gestao.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
 conf('sem confirm nativo', !/(^|[^.\w])confirm\(/.test(semComentarios));
 conf('sem prompt nativo', !/(^|[^.\w])prompt\(/.test(semComentarios));
-conf('popup de escolha na tela', gestao.includes('function popupEscolha(msg, botoes)') && gestao.includes('gc-escolha-botoes'));
+conf('popup de escolha na tela', gestao.includes('function popupEscolha(msg, botoes, focoId = null)') && gestao.includes('gc-escolha-botoes'));
 conf('excluir com confirmacao clara', gestao.includes("'🗑️ Excluir produto'") && gestao.includes('some da vitrine depois que você tocar em 💾 Salvar'));
 conf('descartar rascunho nomeado', gestao.includes("'🗑️ Descartar rascunho'") && gestao.includes('Ele ainda não foi salvo'));
 conf('desfazer exclusao visivel', gestao.includes('id="gc-desfazer-exclusao"') && gestao.includes('ultimoExcluido = { produto: p, indice:'));
