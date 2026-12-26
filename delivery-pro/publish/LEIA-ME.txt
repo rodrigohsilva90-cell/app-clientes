@@ -2977,3 +2977,24 @@ v326 (26/12/2026) — Logo oficial RH Delivery em tudo da marca.
   Publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha dd385e760ab6878f03c35cfa75e7fb302f2bf449082a747cee8ffda946875a31;
   no ar = repositorio, site 200, sw.js v326.
+
+v327 (26/12/2026) — Sobras das conferencias de hoje.
+  1) Logo RH nao duplica mais no painel (fica o da barra
+  superior); rodape da vitrine "Cardapio digital · RH
+  Delivery" com espaco; favicon 64+32 conferido no ar.
+  2) Cabecalho fixo compacto com scroll-padding (Produtos/
+  Auditoria nao escondem a lista ao rolar); campo curto
+  (numero/hora/data) sem esticar na tela completa.
+  3) Papel Atendimento de mesas so aparece com salao ativo
+  e com mesas; cabecalho da Equipe conforme os modulos.
+  4) Exemplo de insumo pelo ramo (pet shop: kit banho;
+  hamburgueria: X-burger; generico nos demais).
+  sw.js delivery-pro-v327.
+  Teste novo sobras-v327 16 ok; suite 55 arquivos 0 falhas.
+  Aprovada por Rodrigo as 09:19 (previa das sobras).
+  GitHub e6b3cb20c8b55dc04eca35ba1341b2c826d93265 +
+  bf2ecfe2e6a1becbc695b0fcf1514127f287bfe7 (codigo/testes
+  e publish/worker.js; imagens de marca/ seguem embutidas).
+  Publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 2b05b0a4cf81554afa4b23ee637dd6b61adc90cedbde5b433065bf700954fcbb;
+  no ar = repositorio, site 200, sw.js v327.

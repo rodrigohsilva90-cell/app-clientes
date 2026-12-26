@@ -42,9 +42,14 @@
 
 ## Estado atual (26/12/2026)
 
-- **v326 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:58, publicada e
+- **v327 no ar**, aprovada por Rodrigo em 26/12/2026 às 09:19, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v326`; 9 bindings mantidos). Logo oficial do RH Delivery
+  `delivery-pro-v327`; 9 bindings mantidos). Sobras das conferências:
+  logo RH sem duplicar no painel, rodapé da vitrine com espaço, favicon
+  conferido, cabeçalho fixo compacto sem esconder a lista, campo curto
+  sem esticar, papel de mesas só com salão ativo com mesas e exemplo de
+  insumo pelo ramo (pet shop não vê X-burger). A v326 (08:58) foi o logo
+  oficial em tudo da marca: Logo oficial do RH Delivery
   (foto + GIF mandados por Rodrigo) em tudo que é da marca: página
   inicial, abertura com GIF animado, login/cadastro/assinatura, painel,
   Master, PDV, motoboy, cozinha, mesas, favicon, ícone/manifest PWA,
@@ -341,4 +346,4 @@
 
 ---
 
-*Última atualização: 26/12/2026, com a v320 no ar.*
+*Última atualização: 26/12/2026, com a v327 no ar.*
