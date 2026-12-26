@@ -2383,3 +2383,24 @@ v305 — 25/12/2026 (tela do Master sem beco sem saida; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha b35a232ab6360e7b7ed2bf538e173abf0ec22d9b0dfe8dfbf7201397db39b930;
   no ar = repositorio, site 200 v305.
+
+v306 — 25/12/2026 (indicadores do Master loja a loja; previa aprovada)
+  Painel Master abria, mas indicadores de cada loja (pedidos/
+  vendas 7 dias, ultimo pedido, caixa) ficavam em "..." para
+  sempre: erro engolido dos dois lados — no servidor, se uma
+  consulta da loja falhava, a loja era omitida da resposta; no
+  cliente, a falha caia so no console, sem timeout nem estado
+  de erro, desenhando so no fim do lote. Servidor: cada parte
+  falha sozinha (Promise.allSettled) e a loja sempre volta, com
+  falhas nomeadas. Cliente progressivo: busca loja a loja (3
+  por vez) com timeout de 15 s, desenhando conforme volta; erro
+  vira "—" com aviso e Tentar de novo so daquela loja; loja
+  sem pedido/caixa mostra zero real explicado.
+  sw.js delivery-pro-v306.
+  Teste novo master-indicadores-v306 17 ok; suite 34 arquivos
+  0 falhas.
+  GitHub 334a978d0a2cbf5b2ef3dfaa2cf7a66588d18d5c +
+  8cc17a0e521e232e8d6e238ebcbca59d8923b60c (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 78a0ced60d053b2cd6ef5dbe703546d77bb872dd807ded1b326351f9f2124b65;
+  no ar = repositorio, site 200 v306.

@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v305 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v305`).
+- **v306 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v306`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -117,6 +117,11 @@
     ou voltar para a loja; sem sessão, botão de entrar na
     própria tela; "Modo Master" no Alternar Perfil só para
     administrador.
+  - v306: indicadores do Painel Master loja a loja — servidor
+    nunca omite a loja (cada parte falha sozinha, falhas
+    nomeadas), cliente busca progressivo com timeout, erro
+    vira "—" com aviso e tentar de novo só daquela loja, loja
+    sem dados mostra zero explicado; nada de "..." eterno.
 
 ## Fluxo de trabalho obrigatório
 
@@ -203,4 +208,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v305 no ar.*
+*Última atualização: 25/12/2026, com a v306 no ar.*
