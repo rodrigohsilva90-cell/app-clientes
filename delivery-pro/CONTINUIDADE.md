@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v312 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v312`).
+- **v313 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v313`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -160,6 +160,14 @@
     e ao detalhe do cliente; foto por link tratada igual e
     link quebrado avisado com reserva; reenquadrar foto já
     salva sem reenviar; nenhuma tela estica ou espreme.
+  - v313: importar produtos (CSV/Excel .xlsx no aparelho,
+    lista colada, modelo para baixar) sempre com prévia,
+    erros linha a linha, duplicado com escolha
+    pular/atualizar/criar, pausado ou à venda, desfazer a
+    importação; cadastrar vários bipando em sequência;
+    ações em massa com prévia de → para e desfazer; ordem
+    arrastando/topo/fim/ordenar; exportar catálogo em CSV;
+    servidor confere id/preço/estoque/oferta.
 
 ## Fluxo de trabalho obrigatório
 
@@ -246,4 +254,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v312 no ar.*
+*Última atualização: 25/12/2026, com a v313 no ar.*

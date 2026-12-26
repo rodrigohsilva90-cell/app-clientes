@@ -2572,3 +2572,37 @@ v312 — 25/12/2026 (padrao de foto: enquadrar, qualidade, previa; previa aprova
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 615af87abf049a39458b463843e9e00ca2e1da493040ff99fba861bae7162e48;
   no ar = repositorio, site 200 v312.
+
+v313 — 25/12/2026 (importar produtos e acoes em massa; previa aprovada)
+  Rodrigo escolheu importar e acoes em massa; aprovou as 22:16.
+  Importar (botao na pagina de produtos): planilha CSV
+  (; , ou tabulacao, com ou sem cabecalho) e Excel .xlsx
+  lido no aparelho, sem internet; colar lista em texto em
+  varios formatos; modelo de planilha para baixar.
+  Previa antes de importar: erros nomeados linha a linha,
+  duplicado por codigo ou nome (na loja e no arquivo) com
+  escolha pular / atualizar preco e estoque / criar outro,
+  categoria da planilha ou escolhida para todos, importados
+  pausados ou a venda por escolha explicita. Nada entra sem
+  previa e confirmacao; desfazer importacao inteira.
+  Cadastrar varios rapido: grade nome+preco+codigo, bipando
+  em sequencia ou camera continua, erro na propria linha.
+  Acoes em massa: selecionar por toque, categoria inteira
+  ou os da tela; pausar, reativar, mover de categoria,
+  excluir, por/tirar oferta, ajustar estoque e preco,
+  sempre com previa de -> para, ignorados nomeados e
+  desfazer. Estoque por grade nao mexe em massa.
+  Ordem: arrastar pela alca, topo/fim, ordenar por nome
+  ou preco; setinhas continuam.
+  Exportar catalogo em CSV no mesmo formato da importacao.
+  Servidor confere (salvarCardapio): id repetido, preco
+  impossivel, estoque negativo, oferta nao mais barata,
+  alem de nome/preco/codigo duplicado.
+  sw.js delivery-pro-v313.
+  Teste novo importar-massa-v313 70 ok; suite 41 arquivos
+  0 falhas.
+  GitHub 8c5de45917346e7d3de31c92684476b5d012e1d2 +
+  b72a11dee75cf6526c37eff2b20a0f805e54d04f (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 7b6a745cd80411d8af35595b6d44a28d273ff3f44bd255add8d2f449fba1dc96;
+  no ar = repositorio, site 200 v313.
