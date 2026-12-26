@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v307 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v307`).
+- **v308 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v308`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -127,6 +127,12 @@
     banco; agora campo único `entregueEm`, mesmo critério do
     painel (concluído, 7 dias da loja virando às 5h),
     cancelado fora, erro nomeado no cartão.
+  - v308: produtos — novo nasce rascunho pausado e só vai à
+    venda com nome/preço válidos (servidor recusa item à
+    venda sem nome/preço); salvar não fecha a tela; reserva
+    sem foto (emoji/iniciais); pausado × esgotado distintos
+    sem mexer no estoque; vocabulário pelo ramo; botão
+    direto "Produtos e preços" no painel.
 
 ## Fluxo de trabalho obrigatório
 

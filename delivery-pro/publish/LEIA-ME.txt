@@ -2428,3 +2428,28 @@ v307 — 25/12/2026 (indicadores 7 dias do Master; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha 80525ec844e77e143b934f8ccbfc0e55ee6d6fc5e0b502736a38800094e38242;
   no ar = repositorio, site 200 v307.
+
+v308 — 25/12/2026 (produtos: rascunho, pausado x esgotado; previa aprovada)
+  Simulacao de cadastro: produto novo nascia a venda sem nome/
+  preco; pausar era zerar o estoque (pausado e esgotado eram a
+  mesma coisa e pausar destruia o controle); salvar fechava as
+  Configuracoes; sem foto espaco vazio; "cozinha" em pet shop;
+  Produtos escondido em Configuracoes. Correcao: produto novo
+  nasce rascunho pausado, so volta a venda com nome e preco
+  validos; salvar com item sem nome/preco bloqueia com popup
+  explicando qual e o que falta; servidor (salvarCardapio, so
+  dono) recusa catalogo com item a venda sem nome/preco e
+  grava catalogo+backup juntos; salvar nao fecha (continua em
+  Produtos, Fechar explicito); reserva sem foto (emoji da
+  categoria/iniciais em fundo colorido) na lista, editor e
+  vitrine; pausado x esgotado com selos distintos, pausar nao
+  toca no estoque, site/mesa/PDV recusam pausado nomeando o
+  motivo; vocabulario pelo ramo (separacao x cozinha); botao
+  direto "Produtos e precos" no painel (so dono).
+  sw.js delivery-pro-v308.
+  Teste novo produtos-v308 33 ok; suite 36 arquivos 0 falhas.
+  GitHub 3ef30778da5838a0cbe892a9aced06e4380314a4 +
+  71620d606c121843124e37e8a01a8839fe48f859 (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha ff6b46d1930194b22589a55c81c5dc7df39f688369530893efa61806ba3e2afa;
+  no ar = repositorio, site 200 v308.
