@@ -2801,3 +2801,38 @@ v320 (26/12/2026) - estoque por quantidade e por insumo
   publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha 24b52175f7e19b035f0b252e4390d00fedade091fe94777f1fc839cdbafc1aaa;
   no ar = repositorio, site 200, sw.js v320.
+
+v321 (26/12/2026) - equipe generica por funcao
+  Verificacao do botao Equipe: "Remover" nao fazia
+  nada visivel (confirm nativo), sem desativar
+  temporariamente, sem saber quem esta ativo agora,
+  dono duplicado como entregador inflando contagem
+  e aviso, permissao so com interruptor Gerente e
+  papel de mesas aparecendo em loja sem mesas.
+  Rodrigo lembrou que e para varios tipos de ramo:
+  nomes genericos por funcao/modulo, sem presumir
+  ramo.
+  Correcoes: Remover com confirmacao na tela
+  nomeando a pessoa; desativar/reativar (desativado
+  nao entra, nao conta no limite, historico fica);
+  presenca online/ultimo acesso e caixa aberto por
+  pessoa; dono que tambem entrega num cartao so,
+  fora da contagem e sem exigir pagamento
+  combinado; permissoes por pessoa (produtos,
+  caixa, financeiro, estoque, relatorios) ja no
+  cadastro, com confirmacao e desfazer; funcoes
+  conforme modulos ativos da loja; PIN unico por
+  pessoa.
+  sw.js delivery-pro-v321.
+  Teste novo equipe-v321 31 ok; suite 49 arquivos
+  0 falhas.
+  Aprovada por Rodrigo as 07:51.
+  GitHub 428640e0712740a9adfc8ed0d4cec2337163acb0 +
+  30af16d7309c51b500b3197ed5b150b2dc4b22c5 (dois envios,
+  incluindo firestore.rules);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 2cbda2fb610fdd26f2cb22eff889bbd3ed6878632408f5114205656d5d0f090a;
+  no ar = repositorio, site 200, sw.js v321.
+  PENDENTE: publicar o firestore.rules novo no
+  Firebase (presenca e trava de desativado nas
+  regras); ate la o servidor ja bloqueia desativado.
