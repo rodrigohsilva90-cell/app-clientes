@@ -443,7 +443,7 @@ function renderizarProdutos(dados, modoLayout) {
           const preco = temOpcoes ? precoMinimo(prod) : (oferta ? oferta.porCentavos : Number(prod.precoCentavos) || 0);
           return `
             <button class="vt-produto${modoLayout === 'varejo' ? '' : ' vt2-prod'}${indisponivel ? ' esgotado' : ''}${pausado ? ' vt-pausado' : ''}" data-prod-id="${esc(prod.id)}" data-busca="${esc(semAcento(`${prod.nome} ${prod.subcategoriaNome || ''} ${prod.descricao || ''}`))}" data-busca-op="${esc(opcoesDaBusca(prod).map(semAcento).join('|'))}" data-op-nomes="${esc(opcoesDaBusca(prod).join('|'))}" ${indisponivel ? 'disabled' : ''}>
-              <div class="vt-foto${foto ? '' : ' sem-foto'}"${foto ? '' : ` style="background:${reserva.cor}"`}>${foto ? `<img src="${foto}" alt="" loading="lazy"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : `<span class="vt2-iniciais" aria-hidden="true">${esc(reserva.texto)}</span>`}${pausado ? '<span class="vt2-esg vt2-pausado">⏸ Pausado</span>' : esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
+              <div class="vt-foto${foto ? '' : ' sem-foto'}" style="background:${reserva.cor}"><span class="vt2-iniciais" aria-hidden="true">${esc(reserva.texto)}</span>${foto ? `<img src="${foto}" alt="" loading="lazy" style="position:absolute; inset:0;" onerror="this.remove()"${prod.imagemCredito && prod.imagemCredito.autor ? ` title="Foto: ${esc(prod.imagemCredito.autor)} / Unsplash"` : ''} />` : ''}${pausado ? '<span class="vt2-esg vt2-pausado">⏸ Pausado</span>' : esgotado ? '<span class="vt2-esg">Esgotado</span>' : modoLayout === 'varejo' ? '' : '<span class="vt-mais" aria-hidden="true">+</span>'}</div>
               <div class="vt-produto-info">
                 ${oferta && !indisponivel ? `<span class="vt-oferta">🔥 Oferta</span>` : ''}
                 ${pausado ? '<small class="vt-estado-explica">⏸ Pausado — a loja tirou este produto de venda por enquanto.</small>' : esgotado ? '<small class="vt-estado-explica">⛔ Esgotado — acabou o estoque.</small>' : ''}
@@ -650,7 +650,7 @@ function abrirModalProduto(prod) {
   content.innerHTML = `
     <div class="vt-gaveta-alca" aria-hidden="true"></div>
     <div class="vt2-gtopo">
-      ${fotosProd.length ? `<div class="vt-galeria-moldura vt2-gfoto"><div class="vt-galeria" id="vt-galeria">${fotosProd.map((u, i) => `<img src="${esc(u)}" alt="Foto ${i + 1} de ${esc(prod.nome)}" loading="${i ? 'lazy' : 'eager'}"${lupa ? ` data-zoom="${i}"` : ''} />`).join('')}</div>${lupa ? '<span class="vt-lupa" aria-hidden="true">🔍</span>' : ''}</div>
+      ${fotosProd.length ? `<div class="vt-galeria-moldura vt2-gfoto"><div class="vt-galeria" id="vt-galeria">${fotosProd.map((u, i) => `<img src="${esc(u)}" alt="Foto ${i + 1} de ${esc(prod.nome)}" loading="${i ? 'lazy' : 'eager'}" onerror="this.style.visibility='hidden'"${lupa ? ` data-zoom="${i}"` : ''} />`).join('')}</div>${lupa ? '<span class="vt-lupa" aria-hidden="true">🔍</span>' : ''}</div>
         ${fotosProd.length > 1 ? `<div class="vt-galeria-pontos" id="vt-galeria-pontos">${fotosProd.map((_, i) => `<span class="${i ? '' : 'ativo'}"></span>`).join('')}</div>` : ''}` : ''}
       <button class="vt2-gbt vt2-gx" id="fechar-modal-prod" type="button" aria-label="Fechar">✕</button>
       <button class="vt2-gbt vt2-gsh" id="compartilhar-prod" type="button" aria-label="Compartilhar este produto" title="Compartilhar">📤</button>

@@ -783,7 +783,7 @@ function renderGrade() {
     const naVenda = noRecibo(p.id);
     return `<button type="button" class="pdv-prod${i === destaque ? ' destaque' : ''}${zerado ? ' zerado' : ''}" data-prod="${esc(p.id)}" ${zerado ? 'disabled' : ''}>
       ${naVenda ? `<span class="pdv2-q" title="Já na venda">${naVenda}</span>` : ''}
-      <span class="pdv-prod-foto">${p.imagemUrl ? `<img src="${esc(p.imagemUrl)}" alt="" loading="lazy" />` : '🛍️'}</span>
+      <span class="pdv-prod-foto">${p.imagemUrl ? `<img src="${esc(p.imagemUrl)}" alt="" loading="lazy" onerror="this.replaceWith('🛍️')" />` : '🛍️'}</span>
       <span class="pdv-prod-nome">${esc(p.nome)}${p.subcategoriaNome ? ` <small>${esc(p.subcategoriaNome)}</small>` : ''}</span>
       <span class="pdv-prod-rodape"><strong>${esc(preco)}</strong>${pausado ? '<span class="pdv-selo zero">⏸ Pausado</span>' : selo}</span>
       ${temAtacado(p) ? `<span class="pdv-tag-atacado">Atacado ${esc(reais(p.precoAtacadoCentavos))} a partir de ${esc(p.qtdMinimaAtacado)} un</span>` : ''}

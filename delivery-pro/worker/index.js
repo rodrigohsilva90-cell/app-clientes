@@ -1894,7 +1894,8 @@ async function devolverMarketing(fs, lojaId, p, wa) {
 }
 
 // =====================================================================
-// FOTOS: o painel comprime no celular (WebP ou JPEG, até 1200 px) e manda
+// FOTOS: o painel enquadra e trata no celular (v312: produto 1200×1200,
+// logo 800×800, capa 1600×900, WebP qualidade alta ou JPEG) e manda
 // aqui. Só o dono da loja envia. Guardadas no KV (binding FOTOS).
 // =====================================================================
 const FOTO_MAX_BYTES = 450 * 1024;

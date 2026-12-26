@@ -5,9 +5,9 @@ import { recursoLoja } from './assinatura.js';
 // 🍳 A loja usa a tela da cozinha (ou o salão): mostra "vai para a cozinha" na categoria e no produto
 const temCozinha = () => { try { return recursoLoja('kds') || Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo); } catch (_) { return true; } };
 import { AppState } from './router.js';
-import { enviarFoto } from './fotos.js';
+import { enviarFoto, enviarFotoDeLink, reenquadrarFoto } from './fotos.js';
 import { abrirLeitorCamera, validarCodigoBarras, mensagemCodigoBarras, produtosComCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
-import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos } from './frete.js';
+import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos, orientacaoFoto } from './frete.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const REGRAS = [
@@ -548,7 +548,7 @@ export async function abrirGestaoCardapio() {
     const editandoPreco = editandoPrecoId === p.id;
     return `
             <div class="gc-item${p.id === selecionadoId ? ' ativo' : ''}${estado !== 'venda' ? ' gc2-esgotado' : ''}" data-acao="abrir" data-id="${esc(p.id)}">
-              <span class="gc-item-foto"${urlSegura(p.imagemUrl) ? '' : ` style="background:${reserva.cor}" aria-hidden="true"`}>${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" />` : `<span class="gc-reserva">${esc(reserva.texto)}</span>`}</span>
+              <span class="gc-item-foto" style="background:${reserva.cor}" aria-hidden="true"><span class="gc-reserva">${esc(reserva.texto)}</span>${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" style="position:absolute; inset:0;" onerror="this.remove()" />` : ''}</span>
               <span class="gc-item-info">
                 <span class="gc-item-nome">${esc(p.nome || '(sem nome)')}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
                 ${editandoPreco ? `<span class="gc-preco-edita" data-preco-caixa>
@@ -905,18 +905,27 @@ export async function abrirGestaoCardapio() {
         </details>` : ''}
         <section class="gc-secao" data-secao-ir="foto">
         <h4 class="gc-secao-titulo"><i>📷</i>Foto</h4>
+        <p class="gc-dica">${esc(orientacaoFoto('produto'))}</p>
         <div class="gc-foto-linha">
-          <div class="gc-foto"${foto ? '' : ` style="background:${reservaFotoProduto(p, rascunho.categorias.find(c => c.id === p.categoriaId)).cor}"`}>${foto ? `<img src="${esc(foto)}" alt="" />` : `<span class="gc-reserva" aria-hidden="true">${esc(reservaFotoProduto(p, rascunho.categorias.find(c => c.id === p.categoriaId)).texto)}</span>`}</div>
+          <div class="gc-foto" style="background:${reservaFotoProduto(p, rascunho.categorias.find(c => c.id === p.categoriaId)).cor}"><span class="gc-reserva" aria-hidden="true">${esc(reservaFotoProduto(p, rascunho.categorias.find(c => c.id === p.categoriaId)).texto)}</span>${foto ? `<img src="${esc(foto)}" alt="" style="position:absolute; inset:0;" onerror="this.remove();var a=document.querySelector('[data-foto-quebrada]');if(a)a.hidden=false;" />` : ''}</div>
           <div style="flex:1; display:flex; flex-direction:column; gap:6px;">
             <button class="btn-outline-sm" data-acao="enviar-foto">📷 ${foto ? 'Trocar foto' : 'Enviar foto'}</button>
+            ${foto ? '<button class="btn-outline-sm" data-acao="reenquadrar-foto">✂️ Reenquadrar foto atual</button>' : ''}
             <input class="gc-so-completo" data-campo="imagemUrl" value="${esc(p.imagemUrl || '')}" placeholder="ou cole um link https://..." />
+            <button class="btn-outline-sm gc-so-completo" data-acao="foto-do-link">🔗 Usar o link e enquadrar</button>
           </div>
         </div>
+        <p class="gc-foto-quebrada" data-foto-quebrada hidden>⚠️ Esta foto não carregou: o link pode estar quebrado ou o site bloqueia a leitura. Para o cliente aparece a reserva colorida. Envie a foto pelo botão 📷 ou cole outro link e toque em "Usar o link e enquadrar".</p>
+        ${foto ? `<div class="gc-foto-previa-cliente" aria-label="Prévia como o cliente vê">
+          <figure class="previa-cartao"><img src="${esc(foto)}" alt="" onerror="this.closest('figure').style.display='none'" /><figcaption>cartão na vitrine<br /><strong>${esc(p.nome || 'Produto')}</strong>${p.precoCentavos ? ` · ${esc(formatarCentavos(p.precoCentavos))}` : ''}</figcaption></figure>
+          <figure class="previa-detalhe"><img src="${esc(foto)}" alt="" onerror="this.closest('figure').style.display='none'" /><figcaption>foto grande ao abrir o produto</figcaption></figure>
+        </div>` : ''}
         ${varejo ? `
           <label class="gc-so-completo" style="margin-top:12px;">Mais fotos <small>(até 4: costas, detalhe, no corpo...)</small></label>
           <div class="gc-galeria gc-so-completo">
             ${(p.fotosExtras || []).map((u, i) => `
-              <div class="gc-galeria-item"><img src="${esc(urlSegura(u))}" alt="" loading="lazy" />
+              <div class="gc-galeria-item"><img src="${esc(urlSegura(u))}" alt="" loading="lazy" onerror="this.style.display='none'" />
+                <button type="button" class="gc-foto-reenquadrar" title="Reenquadrar esta foto" data-acao="foto-extra-reenquadrar" data-i="${i}">✂️</button>
                 <button type="button" title="Usar como foto principal" data-acao="foto-principal" data-i="${i}">★</button>
                 <button type="button" title="Remover foto" data-acao="foto-remover" data-i="${i}">✕</button>
               </div>`).join('')}
@@ -1222,12 +1231,24 @@ export async function abrirGestaoCardapio() {
     if (acao === 'revisado') { delete p.cadastroIncompleto; marcarAlterado(); renderLista(); renderEditor(); showToast('✔ Marcado como revisado. Toque em 💾 Salvar.'); return; }
     if (acao === 'foto-extra') {
       alvo.disabled = true;
-      enviarFoto('produto').then(url => {
+      enviarFoto('produto', { previa: { nome: p.nome, precoTexto: p.precoCentavos ? formatarCentavos(p.precoCentavos) : '' } }).then(url => {
         alvo.disabled = false;
         if (!url || !rascunho.produtos.includes(p)) return;
         p.fotosExtras = [...(p.fotosExtras || []), url].slice(0, 4);
         marcarAlterado(); renderEditor();
         showToast('Foto adicionada! Toque em 💾 Salvar para publicar.');
+      });
+      return;
+    }
+    if (acao === 'foto-extra-reenquadrar') {
+      const i = Number(alvo.dataset.i);
+      alvo.disabled = true;
+      reenquadrarFoto((p.fotosExtras || [])[i], 'produto', { previa: { nome: p.nome, precoTexto: p.precoCentavos ? formatarCentavos(p.precoCentavos) : '' } }).then(url => {
+        alvo.disabled = false;
+        if (!url || !rascunho.produtos.includes(p)) return;
+        p.fotosExtras[i] = url;
+        marcarAlterado(); renderEditor();
+        showToast('Foto reenquadrada! Toque em 💾 Salvar para publicar.');
       });
       return;
     }
@@ -1240,9 +1261,13 @@ export async function abrirGestaoCardapio() {
       marcarAlterado(); renderLista(); renderEditor();
       return;
     }
-    if (acao === 'enviar-foto') {
+    if (acao === 'enviar-foto' || acao === 'reenquadrar-foto' || acao === 'foto-do-link') {
       alvo.disabled = true;
-      enviarFoto('produto').then(url => {
+      const previaFoto = { nome: p.nome, precoTexto: p.precoCentavos ? formatarCentavos(p.precoCentavos) : '' };
+      const pedir = acao === 'enviar-foto' ? enviarFoto('produto', { previa: previaFoto })
+        : acao === 'reenquadrar-foto' ? reenquadrarFoto(p.imagemUrl, 'produto', { previa: previaFoto })
+        : enviarFotoDeLink(p.imagemUrl, 'produto', { previa: previaFoto });
+      pedir.then(url => {
         alvo.disabled = false;
         if (!url || !rascunho.produtos.includes(p)) return;
         p.imagemUrl = url;

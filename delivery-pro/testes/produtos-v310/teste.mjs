@@ -7,7 +7,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const frete = ler('js/frete.js'), gestao = ler('js/gestao-cardapio.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v310', sw.includes("const CACHE_NAME = 'delivery-pro-v311';"));
+conf('sw v310', sw.includes("const CACHE_NAME = 'delivery-pro-v312';"));
 function pegar(src, nome) { const i = src.indexOf(nome); let j = src.indexOf(') {', i) + 2, n = 0;
   for (let k = j; k < src.length; k++) { if (src[k] === '{') n++; else if (src[k] === '}') { n--; if (!n) return src.slice(i, k + 1); } } }
 // Extrai o bloco de helpers v310 inteiro (depende de usaGrade/totalGrade etc.)

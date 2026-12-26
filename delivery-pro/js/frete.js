@@ -394,3 +394,56 @@ export function aplicarAjustePrecos(produtos, tipo, valor) {
   return previa;
 }
 export const esgotadoAgora = (prod, loja) => (usaGrade(prod) ? totalGrade(prod) <= 0 : Boolean(prod.controlarEstoque) && estoqueAtual(prod, loja) <= 0);
+
+// v312: padrão de foto. A foto enviada nunca é esticada nem espremida: o
+// enquadramento corta um retângulo na proporção exata do destino (produto
+// quadrado, logo quadrada, capa deitada) e só diminui — foto pequena nunca
+// é ampliada (ampliar borra). Qualidade alta em WebP (JPEG reserva).
+export const PADRAO_FOTO = {
+  produto: { largura: 1200, altura: 1200, rotulo: 'quadrada 1200×1200', bytesAlvo: 400 * 1024, minimoBom: 800 },
+  logo: { largura: 800, altura: 800, rotulo: 'quadrada 800×800', bytesAlvo: 250 * 1024, minimoBom: 512 },
+  capa: { largura: 1600, altura: 900, rotulo: 'deitada 1600×900', bytesAlvo: 420 * 1024, minimoBom: 1200 }
+};
+export const padraoFoto = (tipo) => PADRAO_FOTO[tipo] || PADRAO_FOTO.produto;
+const limitar = (v, min, max) => Math.min(max, Math.max(min, Number.isFinite(Number(v)) ? Number(v) : min));
+// Retângulo de corte na foto original (já girada) para o destino, com zoom
+// (1 = maior corte possível, até 4) e foco (0..1). destino = tamanho final
+// gravado: nunca maior que o corte (sem ampliar) nem maior que o padrão.
+export function enquadramentoFoto(largura, altura, tipo = 'produto', { zoom = 1, focoX = 0.5, focoY = 0.5 } = {}) {
+  const pad = padraoFoto(tipo);
+  const L = Math.max(1, Math.round(Number(largura) || 1));
+  const A = Math.max(1, Math.round(Number(altura) || 1));
+  const proporcao = pad.largura / pad.altura;
+  const z = limitar(zoom, 1, 4);
+  let sw = Math.min(L, A * proporcao) / z;
+  let sh = sw / proporcao;
+  if (sh > A) { sh = A / z; sw = sh * proporcao; }
+  const fx = limitar(focoX, 0, 1), fy = limitar(focoY, 0, 1);
+  const sx = limitar(fx * L - sw / 2, 0, Math.max(0, L - sw));
+  const sy = limitar(fy * A - sh / 2, 0, Math.max(0, A - sh));
+  const escala = Math.min(1, pad.largura / sw, pad.altura / sh);
+  const destinoLargura = Math.max(1, Math.round(sw * escala));
+  const destinoAltura = Math.max(1, Math.round(sh * escala));
+  return {
+    sx, sy, sw, sh, zoom: z, focoX: fx, focoY: fy,
+    destinoLargura, destinoAltura,
+    ampliou: destinoLargura > sw + 1 || destinoAltura > sh + 1,
+    pequena: Math.min(sw, sh * proporcao) < pad.minimoBom,
+    proporcaoDestino: destinoLargura / destinoAltura
+  };
+}
+// Arrastar na tela vira foco novo: dx/dy em pixels da área de enquadrar.
+export function focoAposArrastar(enq, largura, altura, dx, dy, larguraTela, alturaTela) {
+  const L = Math.max(1, Number(largura) || 1), A = Math.max(1, Number(altura) || 1);
+  return {
+    focoX: limitar(enq.focoX - (Number(dx) || 0) * (enq.sw / Math.max(1, larguraTela)) / L, 0, 1),
+    focoY: limitar(enq.focoY - (Number(dy) || 0) * (enq.sh / Math.max(1, alturaTela)) / A, 0, 1)
+  };
+}
+export function avisoFotoPequena(largura, altura, tipo = 'produto') {
+  const enq = enquadramentoFoto(largura, altura, tipo);
+  if (!enq.pequena) return '';
+  return `Esta foto é pequena (${Math.round(largura)}×${Math.round(altura)}). Ela entra sem ampliar, para não borrar, mas pode ficar menos nítida na tela grande do cliente. Se tiver a foto maior, prefira ela.`;
+}
+export const orientacaoFoto = (tipo = 'produto') =>
+  `Foto ${padraoFoto(tipo).rotulo}, JPG, PNG ou WebP. Você enquadra antes de salvar; a foto nunca é esticada nem espremida.`;

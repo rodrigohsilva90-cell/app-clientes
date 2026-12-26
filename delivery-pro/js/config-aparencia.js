@@ -2,7 +2,8 @@
 // Esses dados aparecem no cardápio, na prévia do WhatsApp e no ícone do app instalado.
 import { db, showToast, esc, formatarCentavos } from './config.js';
 import { AppState } from './router.js';
-import { enviarFoto } from './fotos.js';
+import { enviarFoto, enviarFotoDeLink, reenquadrarFoto } from './fotos.js';
+import { orientacaoFoto } from './frete.js';
 import { PALETAS, textoSobre, contraste, aplicarTema } from './tema.js';
 import { doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -51,14 +52,16 @@ export function abrirConfigAparencia() {
             ${['logo', 'capa'].map(t => `
             <div class="ap-foto-bloco">
               <button type="button" class="ap-foto ap-foto-${t}" data-foto="${t}" aria-label="${t === 'logo' ? 'Trocar o logo' : 'Trocar a capa'}"></button>
-              <div class="ap-foto-links">
+              <div class="ap-foto-acoes">
+                <button type="button" class="ap-link" data-reenquadrar="${t}">✂️ Reenquadrar</button>
                 <button type="button" class="ap-link" data-remover="${t}">Remover</button>
                 <button type="button" class="ap-link" data-colar="${t}">Colar link</button>
               </div>
               <input name="${t === 'logo' ? 'logo' : 'banner'}" value="${esc((t === 'logo' ? l.logoUrl : l.bannerUrl) || '')}" placeholder="https://..." class="ap-campo" hidden />
             </div>`).join('')}
           </div>
-          <p class="gc-dica" style="margin:4px 0 0;">Logo: foto quadrada. Capa: foto deitada (horizontal).</p>
+          <p class="gc-dica" style="margin:4px 0 0;">Logo: ${esc(orientacaoFoto('logo'))}<br />Capa: ${esc(orientacaoFoto('capa'))}</p>
+          <p class="gc-foto-quebrada" data-foto-quebrada-ap hidden>⚠️ Uma das fotos não carregou: o link pode estar quebrado ou o site bloqueia a leitura. Envie a foto pelo botão 📷 ou cole outro link e toque em "Usar o link e enquadrar".</p>
 
           <label class="ap-rot">Cor da loja</label>
           <div class="ap-cores">
@@ -204,6 +207,8 @@ export function abrirConfigAparencia() {
       q.classList.toggle('cheia', !!url);
       q.innerHTML = url ? `<em>📷 Trocar ${t === 'logo' ? 'logo' : 'capa'}</em>` : `<span>📷</span>${t === 'logo' ? 'Enviar logo' : 'Enviar capa'}`;
       overlay.querySelector(`[data-remover="${t}"]`).hidden = !url;
+      overlay.querySelector(`[data-reenquadrar="${t}"]`).hidden = !url;
+      if (url) { const teste = new Image(); teste.referrerPolicy = 'no-referrer'; teste.onerror = () => { const a = overlay.querySelector('[data-foto-quebrada-ap]'); if (a) a.hidden = false; }; teste.src = url; }
     }
   };
   // Como o link aparece no WhatsApp
@@ -266,7 +271,40 @@ export function abrirConfigAparencia() {
   });
   overlay.querySelectorAll('[data-remover]').forEach(b => { b.onclick = () => { campoFoto(b.dataset.remover).value = ''; atualizar(); }; });
   overlay.querySelectorAll('[data-colar]').forEach(b => {
-    b.onclick = () => { const c = campoFoto(b.dataset.colar); c.hidden = !c.hidden; if (!c.hidden) c.focus(); };
+    b.onclick = () => {
+      const c = campoFoto(b.dataset.colar);
+      c.hidden = !c.hidden;
+      let btn = b.parentElement.parentElement.querySelector('[data-usar-link]');
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'btn-outline-sm'; btn.dataset.usarLink = b.dataset.colar;
+        btn.textContent = '🔗 Usar o link e enquadrar';
+        btn.style.marginTop = '6px';
+        c.after(btn);
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const url = await enviarFotoDeLink(campoFoto(btn.dataset.usarLink).value, btn.dataset.usarLink);
+          btn.disabled = false;
+          if (!url) return;
+          campoFoto(btn.dataset.usarLink).value = url;
+          atualizar();
+          showToast('Foto pronta! Toque em 💾 Salvar.');
+        };
+      }
+      btn.hidden = c.hidden;
+      if (!c.hidden) c.focus();
+    };
+  });
+  overlay.querySelectorAll('[data-reenquadrar]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      const url = await reenquadrarFoto(campoFoto(b.dataset.reenquadrar).value, b.dataset.reenquadrar);
+      b.disabled = false;
+      if (!url) return;
+      campoFoto(b.dataset.reenquadrar).value = url;
+      atualizar();
+      showToast('Foto reenquadrada! Toque em 💾 Salvar.');
+    };
   });
   inicial = estado();
   atualizar();
