@@ -8,7 +8,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const balcao = ler('js/balcao.js'), worker = ler('worker/index.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v320', sw.includes("const CACHE_NAME = 'delivery-pro-v329';"));
+conf('sw v320', sw.includes("const CACHE_NAME = 'delivery-pro-v330';"));
 const f = await import(new URL('../../js/frete.js', import.meta.url));
 
 // Loja da simulação: 13 produtos, só 1 com controle (10 un.)

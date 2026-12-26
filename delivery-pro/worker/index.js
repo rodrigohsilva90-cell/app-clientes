@@ -7073,6 +7073,31 @@ function periodoExcecoes(deMsBruto, ateMsBruto, agoraMs = Date.now()) {
   return { deMs, ateMs };
 }
 const noPeriodoExcecoes = (emMs, deMs, ateMs) => emMs != null && emMs >= deMs && emMs < ateMs;
+// v330: data de um registro de auditoria em qualquer formato gravado (timestamp, texto, número, objeto)
+function emMsLogExcecao(l) {
+  const msDe = (v) => { if (!v) return null; if (typeof v === 'number') return v > 1e11 ? v : v * 1000;
+    if (typeof v === 'object') { const seg = v.seconds ?? v._seconds; if (seg != null) return Number(seg) * 1000; }
+    if (typeof v === 'string' && /^\d+$/.test(v.trim())) { const n = Number(v); return n > 1e11 ? n : n * 1000; }
+    return new Date(v).getTime() || null; };
+  return msDe(l && l.criadoEm) || msDe(l && l.registradoEm) || Number(String((l && l.id) || '').split('_')[0]) || null;
+}
+// v330: PIN errado das Exceções = exatamente o que a Auditoria marca 🚨 (acao PIN ou tipo pin,
+// detalhes.autorizado === false), sem exigir caixa. Agrupa repetido no mesmo minuto.
+function pinErradoDeLogs(logs, deMs, ateMs, nomeUid = () => null) {
+  const vistos = new Map(); const out = [];
+  for (const l of logs || []) {
+    if (!l || !((l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false)) continue;
+    const emMs = emMsLogExcecao(l);
+    if (!noPeriodoExcecoes(emMs, deMs, ateMs)) continue;
+    const operador = l.operadorNome || nomeUid(l.operadorId);
+    const chavePin = [Math.floor(emMs / 60000), operador || '', l.detalhes.motivo || '', l.terminalId || ''].join('|');
+    const ja = vistos.get(chavePin);
+    if (ja) { ja.vezes = (ja.vezes || 1) + 1; continue; }
+    const item = { emMs, operador, motivo: l.detalhes.motivo || null, terminalId: l.terminalId || null, vezes: 1 };
+    vistos.set(chavePin, item); out.push(item);
+  }
+  return out;
+}
 async function pdvApi(request, env) {
   try {
     if (!env.FIREBASE_SERVICE_ACCOUNT) throw new ErroPedido('Indisponível.', 503);
@@ -7885,13 +7910,22 @@ async function pdvApi(request, env) {
         fs.consultarEntre(base, 'fechamentos_caixa', 'fechadoEmMs', deMs, ateMs, 1000),
         // v329: auditoria pelo campo criadoEm E pelo ID, mesclados sem duplicar.
         // Só pelo ID crescente com limite cortava os registros mais novos (o PIN de hoje sumia).
+        // v330: além da data/ID, busca PIN direto pela ação e os registros mais novos primeiro.
+        // A busca antiga (crescente com limite) podia cortar justamente os mais novos — o PIN
+        // errado de hoje (26/12 08:04, Master, sem caixa) aparecia na Auditoria e sumia aqui.
         Promise.all([
-          fs.consultarEntre(base, 'auditoria', 'criadoEm', new Date(deMs), new Date(ateMs), 2000).catch(() => null),
-          fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(deMs)), String(Math.ceil(ateMs)), 2000).catch(() => null)
-        ]).then(([porData, porId]) => {
-          if (!porData && !porId) { logsFalhou = true; return []; }
+          fs.consultarMaiorIgual(base, 'auditoria', 'criadoEm', new Date(deMs), 2000).catch(() => null),
+          fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(deMs)), String(Math.ceil(ateMs)), 2000).catch(() => null),
+          fs.consultarIgual(base, 'auditoria', 'acao', 'PIN', 2000).catch(() => null),
+          fs.consultarIgual(base, 'auditoria', 'tipo', 'pin', 500).catch(() => null)
+        ]).then((listas) => {
+          if (listas.every(x => !x)) { logsFalhou = true; return []; }
           const mapa = new Map();
-          for (const l of [...(porData || []), ...(porId || [])]) if (l && l.id && !mapa.has(l.id)) mapa.set(l.id, l);
+          for (const l of listas.flatMap(x => x || [])) {
+            if (!l) continue;
+            const chave = l.id || [l.acao || l.tipo || '', emMsLogExcecao(l) || '', l.operadorId || l.operadorNome || '', (l.detalhes && l.detalhes.motivo) || ''].join('|');
+            if (!mapa.has(chave)) mapa.set(chave, l);
+          }
           return [...mapa.values()];
         }),
         fs.listar(`${base}/excecoesConferidas`).catch(() => [])
@@ -8032,19 +8066,7 @@ async function pdvApi(request, env) {
           if (a && a.tipo === 'preco') out.precoAbaixo.push({ ...base1, pedido: a.pedido, item: a.item, cobradoCentavos: n(a.cobradoCentavos), cardapioCentavos: n(a.cardapioCentavos), comPin: Boolean(a.autorizado) });
         }
       }
-      const pinVistos = new Map();
-      for (const l of logs) {
-        if ((l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false) {
-          const emMs = msDe(l.criadoEm) || Number(String(l.id || '').split('_')[0]) || null;
-          if (!noPeriodoExcecoes(emMs, deMs, ateMs)) continue;
-          const operador = l.operadorNome || nomeUid(l.operadorId);
-          const chavePin = [Math.floor(emMs / 60000), operador || '', l.detalhes.motivo || '', l.terminalId || ''].join('|');
-          const ja = pinVistos.get(chavePin);
-          if (ja) { ja.vezes = (ja.vezes || 1) + 1; continue; }
-          const item = { emMs, operador, motivo: l.detalhes.motivo || null, terminalId: l.terminalId || null, vezes: 1 };
-          pinVistos.set(chavePin, item); out.pinErrado.push(item);
-        }
-      }
+      out.pinErrado = pinErradoDeLogs(logs, deMs, ateMs, nomeUid);
       for (const k of Object.keys(out)) out[k].sort((a, b) => (b.emMs || 0) - (a.emMs || 0));
       return jsonResponse({ deMs, ateMs, ...out, conferidas, logsFalhou, criterio: 'Período pelo dia do calendário, incluindo o dia final inteiro (00:00 até 23:59). Cancelamento conta pelo dia em que cancelou. Fechamento reaberto continua na lista, marcado. A fila A devolver não tem filtro de data: o saldo fica até zerar.', limitado: pedidos.length >= 3000 });
     }

@@ -5,7 +5,7 @@ import { exemplosInsumoDoRamo, papeisDisponiveisEquipe } from '../../js/frete.js
 let ok=0, falhas=0;
 const conf=(n,c)=>{ if(c) ok++; else { falhas++; console.log('FALHOU',n);} };
 const ler=p=>readFileSync(new URL('../../'+p, import.meta.url),'utf8');
-conf('sw v327', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v329';"));
+conf('sw v327', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v330';"));
 const balcao=ler('js/balcao.js'), vitrine=ler('js/vitrine.js'), index=ler('index.html'), css=ler('css/styles.css'), equipe=ler('js/equipe.js');
 conf('logo nao duplicado no painel', !balcao.includes('pt-logo-rh'));
 conf('logo segue na barra superior', index.includes('topbar-logo-rh'));

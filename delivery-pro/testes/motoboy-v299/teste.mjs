@@ -5,7 +5,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const fin = ler('js/motoboy-financeiro.js'), mot = ler('js/motoboy.js'), worker = ler('worker/index.js'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v299', sw.includes("const CACHE_NAME = 'delivery-pro-v329';"));
+conf('sw v299', sw.includes("const CACHE_NAME = 'delivery-pro-v330';"));
 // meta: handler vivo, modal, sem prompt
 conf('meta sem codigo morto', !fin.includes("prompt('Quantas entregas"));
 conf('meta abre janela', fin.includes('abrirMetaPessoal') && fin.includes('data-meta-salvar'));

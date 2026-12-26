@@ -8,7 +8,7 @@ const raiz = fileURLToPath(new URL('../../', import.meta.url));
 const ler = (p) => readFileSync(raiz + p, 'utf8');
 let ok = 0, falhas = 0;
 const conf = (n, c, extra = '') => { if (c) ok++; else { falhas++; console.log('❌', n, extra); } };
-conf('sw v322', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v329';"));
+conf('sw v322', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v330';"));
 
 // Servidor: montarFluxoDia com critério único e lançamento manual
 let w = ler('worker/index.js');

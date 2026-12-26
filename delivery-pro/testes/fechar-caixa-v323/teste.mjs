@@ -7,7 +7,7 @@ const raiz = fileURLToPath(new URL('../../', import.meta.url));
 const ler = (p) => readFileSync(raiz + p, 'utf8');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v323', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v329';"));
+conf('sw v323', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v330';"));
 const turno = ler('js/turno.js'), admin = ler('js/pdv-admin.js'), balcao = ler('js/balcao.js');
 // Popup na própria tela, foco no botão seguro, Esc cancela
 conf('confirmarNaTela existe e exporta', /export function confirmarNaTela/.test(turno));

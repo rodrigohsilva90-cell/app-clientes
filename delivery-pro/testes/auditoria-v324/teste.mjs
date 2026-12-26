@@ -7,7 +7,7 @@ const raiz = fileURLToPath(new URL('../../', import.meta.url));
 const ler = (p) => readFileSync(raiz + p, 'utf8');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v324', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v329';"));
+conf('sw v324', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v330';"));
 const admin = ler('js/pdv-admin.js'), css = ler('css/styles.css'), worker = ler('worker/index.js');
 // Filtro na hora, sem botão Buscar escondido
 conf('sem botão Buscar na auditoria', !admin.includes('data-buscar>🔎 Buscar</button>\n      <button type="button" class="btn-outline-sm" data-csv'));
