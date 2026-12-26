@@ -3024,3 +3024,21 @@ v328 (26/12/2026) — Excecoes faceis de conferir.
   Publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha d5ca97f37d999d1aae6508e260614372751194da9957e8d08c7bd9074c70ef38;
   no ar = repositorio, site 200, sw.js v328.
+
+v329 (26/12/2026) — Excecoes: hoje nao some, sem duplicar.
+  Aprovada por Rodrigo as 09:44, depois da conferencia ao vivo da v328
+  (Hoje vazio, PIN errado de hoje sumido, duplicados, contagens mudando).
+  Auditoria buscada por criadoEm e por ID, mesclada sem duplicar (so pelo
+  ID crescente com limite cortava os mais novos); PIN errado repetido no
+  mesmo minuto conta 1 vez; cancelamento conta pelo dia em que cancelou;
+  fechamento reaberto continua na lista marcado; sangria de turno aberto
+  antes do periodo entra; resposta antiga nao sobrescreve periodo novo;
+  atalho limpa filtro preso; detalhe sem termo tecnico repetido; resumo
+  sem corte atras das abas. Regras escritas na tela.
+  sw.js delivery-pro-v329. Teste novo excecoes-v329 13 ok; suite 57
+  arquivos 0 falhas. SHA-256 publish/worker.js
+  9f73ff6d72ab716fdebe85963cc3fffc668262ee6b95b0f0813267f47695fd20.
+  GitHub codigo/testes cf950be966bddb717313f97bf6737fc7c5aee15c,
+  publish/worker.js d87b3026c07179fb0bb44f595c3a69107e0f1472.
+  Cloudflare 9 bindings mantidos; baixado de novo identico ao repositorio,
+  site 200, sw.js v329.
