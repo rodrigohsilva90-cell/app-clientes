@@ -9,7 +9,7 @@ const gestao = ler('js/gestao-cardapio.js'), worker = ler('worker/index.js'),
   vitrine = ler('js/vitrine.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v315';"));
+conf('sw v314', sw.includes("const CACHE_NAME = 'delivery-pro-v316';"));
 
 const f = await import(new URL('../../js/frete.js', import.meta.url));
 const c = await import(new URL('../../js/cardapio.js', import.meta.url));
@@ -45,7 +45,7 @@ conf('vendidos nao vira historico', f.diferencasProduto(
   { id: 'p', oferta: { precoCentavos: 100, dias: ['sex'], limiteQtd: 5, vendidos: 2 } }).length === 0);
 conf('servidor guarda historico', worker.includes('historicoDeCatalogosServidor') && worker.includes('segredos/historicoProdutos') && worker.includes("acao === 'historicoProdutos'"));
 conf('tela historico e voltar preco', gestao.includes('🕘 Histórico') && gestao.includes('voltar-preco') && gestao.includes('quem alterou o quê'));
-conf('desfazer nomeando acao', gestao.includes('Desfazer ${anterior.rotulo}') && worker.includes('rotulo: historicoNovos.length'));
+conf('desfazer nomeando acao', gestao.includes('rotuloDesfazer(anterior.rotulo, anterior.salvoPor)') && worker.includes('rotulo: historicoNovos.length'));
 
 // --- 3. Oferta programada ---
 const prodOferta = { precoCentavos: 1000, oferta: { precoCentavos: 800, dias: [],

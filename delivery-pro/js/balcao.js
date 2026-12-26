@@ -29,7 +29,7 @@ import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
 import { abrirEquipeAPagar } from './equipe-pagar.js';
-import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas } from './frete.js';
+import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas, nivelCaixaAberto, horaFecharHoje, alertasFotoLoja, produtoPublicoTeste, buscarFuncoesPainel, FUNCOES_PAINEL } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
 import { montarOnboarding } from './onboarding.js';
 import { lojaEmiteNfce, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
@@ -139,6 +139,11 @@ export async function iniciarBalcao(opcoes = {}) {
         <button id="btn-pedido-manual" class="pt-cta" type="button"><span class="pt-cta-ico">🧾</span><span>Novo pedido<small>Balcão / Telefone</small></span></button>
       </div>
       ${ehDono ? '<div class="modo-op" id="modo-op"></div>' : ''}
+      <div class="pt-busca-funcao">
+        <input type="search" id="pt-busca-funcao" placeholder="🔎 O que você quer fazer? (ex.: mudar preço, fechar caixa)" aria-label="Buscar função do painel" autocomplete="off" />
+        <div class="pt-favoritos" id="pt-favoritos" aria-label="Funções favoritas"></div>
+        <div class="pt-busca-resultados" id="pt-busca-resultados" hidden></div>
+      </div>
       <details class="pt-ferramentas" ${window.matchMedia('(max-width: 760px)').matches ? '' : 'open'}>
       <summary class="pt-ferr-tit">🧰 ${veIndicadores ? 'Financeiro e operação' : 'Caixa e loja'} <small>${veIndicadores ? 'caixa, fluxo, acertos, pausar, estoque, motoboys' : 'fechar caixa, troco, pausar, estoque, motoboys'}</small></summary>
       <div class="pt-ferr-corpo"><div class="pt-ferr-botoes">
@@ -229,6 +234,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <div id="print-receipt"></div>
   `;
 
+  ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral, abrirMenuRelatorios, abrirCaixaPdv: () => abrirPdv({ papel, nome: meuNome, pedirPin: pedirPinDono, apiEstoque }) });
   prepararCampainha();
   if (AppState.lojaDados.pixOnline) escutarPixPendentes();
   if (papel !== 'cozinha') escutarAgendados();
@@ -514,7 +520,10 @@ export async function iniciarBalcao(opcoes = {}) {
     }
     if (estado.caixaAberto) {
       const desde = estado.abertoEm?.toDate ? estado.abertoEm.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-      chipStatus(status, 'ok', `Caixa aberto${desde ? ` desde ${desde}` : ''}`);
+      const nivelCx = nivelCaixaAberto(estado.abertoEm?.toMillis ? estado.abertoEm.toMillis() : 0, Date.now(), horaFecharHoje(AppState.lojaDados));
+      chipStatus(status, nivelCx.nivel >= 2 ? 'perigo' : nivelCx.nivel === 1 ? 'alerta' : 'ok',
+        nivelCx.nivel ? `${nivelCx.titulo} · toque para fechar com conferência` : `Caixa aberto${desde ? ` desde ${desde}` : ''}`);
+      status.title = nivelCx.texto || status.title;
       status.title = `Fundo de troco: ${formatarCentavos(estado.fundoTrocoCentavos || 0)}`;
       // 🔐 O PIN é pedido no fim do fechamento: o de quem fecha e, se a gaveta não bater, o do supervisor (o servidor confere)
       if (btn) { tile(btn, '🔒', 'Fechar caixa', 'pt-tile-verde'); btn.onclick = () => fecharCaixa(estadoCaixa, { dono: ehDono, operadorNome: meuNome, pedirPinGerencial: pedirPinDono }); }
@@ -657,7 +666,7 @@ function atualizarCampainha() {
   faixa.classList.toggle('dp-aviso-som-urgente', pedidoSemSom);
   faixa.innerHTML = pedidoSemSom
     ? '<b>🔔 Chegou pedido novo e o som está bloqueado</b><span>Toque aqui para ligar a campainha</span>'
-    : '<b>🔔 Toque aqui para ligar o som dos pedidos</b><span>O navegador só libera o som depois de um toque na tela. Basta tocar uma vez.</span>';
+    : '<b>🔔 Som ligado neste aparelho — toque para liberar</b><span>Sua escolha fica guardada aqui. O navegador é que pede um toque a cada vez que a página abre, para liberar o som.</span>';
 }
 
 // Chamado sempre que o painel abre
@@ -962,6 +971,40 @@ function desenharAvisosLoja() {
   // A segunda chamada entra logo depois do topo, então o horário vem primeiro e o endereço fica em cima
   faixa('aviso-sem-horario', !loja.horarios, '<strong>A loja não tem horário.</strong> Para os clientes ela aparece ABERTA 24 horas, até de madrugada.', '🕒 Colocar horário', () => abrirConfigHorarios());
   faixa('aviso-sem-endereco', !coordsValidas(loja.localizacao), '<strong>A loja ainda não tem endereço.</strong> Sem ele, o cliente não vê o mapa nem o valor da entrega.', '📍 Colocar endereço', () => abrirConfigEntrega());
+  // v316: capa/logo ruins e produto de teste público avisam no painel
+  for (const a of alertasFotoLoja(loja))
+    faixa(`aviso-foto-${a.tipo}`, true, `<strong>${a.tipo === 'capa' ? 'Foto de capa' : 'Logo'}:</strong> ${esc(a.texto)}`, '✂️ Reenquadrar', () => abrirConfigAparencia());
+  avisarProdutoTestePublico();
+}
+let checouTesteEm = 0;
+async function avisarProdutoTestePublico() {
+  if (Date.now() - checouTesteEm < 60000) return;
+  checouTesteEm = Date.now();
+  try {
+    const snap = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo'));
+    const dados = snap.exists() ? snap.data() : {};
+    const cats = new Map((dados.categorias || []).map(c => [c.id, c.nome]));
+    const testes = (dados.produtos || []).filter(x => produtoPublicoTeste(x, cats.get(x.categoriaId)));
+    const lugar = document.getElementById('pt-atalhos') || document.querySelector('.painel-topo');
+    let el = document.getElementById('aviso-produto-teste');
+    if (!testes.length) { if (el) el.remove(); return; }
+    if (!lugar || el) return;
+    lugar.insertAdjacentHTML('afterend', `<div class="card aviso-endereco" id="aviso-produto-teste">🧪 <span><strong>${testes.length} produto(s) de teste à venda para cliente real:</strong> ${testes.slice(0, 3).map(x => esc(x.nome)).join(', ')}. Pause ou marque como oculto só para a loja.</span>
+      <button class="btn-primary" type="button" style="width:auto;" data-pausar-testes>⏸ Pausar agora</button>
+      <button class="btn-outline-sm" type="button" data-ver-testes>Ver produtos</button></div>`);
+    el = document.getElementById('aviso-produto-teste');
+    el.querySelector('[data-ver-testes]').onclick = () => abrirGestaoCardapio();
+    el.querySelector('[data-pausar-testes]').onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const produtos = (dados.produtos || []).map(x => testes.some(t => t.id === x.id) ? { ...x, pausado: true } : x);
+        await apiCaixa({ acao: 'salvarCardapio', categorias: dados.categorias || [], produtos,
+          idsNaAbertura: (dados.produtos || []).map(x => x.id), confirmouAbaixoDoCusto: true });
+        showToast('⏸ Produto(s) de teste pausado(s). Cliente não vê mais à venda.');
+        el.remove(); checouTesteEm = 0;
+      } catch (err) { e.currentTarget.disabled = false; showToast(err.message, 6000); }
+    };
+  } catch (_) { /* sem cardápio agora: tenta na próxima */ }
 }
 // Loja nova sem endereço: a tela do endereço abre sozinha (uma vez por dia, até ele ser colocado)
 function abrirEnderecoNoComeco(opcoes) {
@@ -1061,7 +1104,7 @@ function desenharAvisosDono() {
   box.classList.remove('hidden');
   box.innerHTML = `
     <strong>⚠️ ${itens.length === 1 ? 'Divergência para você conferir' : `${itens.length} divergências para você conferir`}</strong>
-    <ul>${itens.slice(0, 6).map(i => `<li>${i.html}</li>`).join('')}</ul>
+    <ul>${itens.slice(0, 6).map(i => `<li>${i.html} <button type="button" class="btn-outline-sm" data-aviso-item="${esc(i.id)}">✓ Já vi esta</button></li>`).join('')}</ul>
     ${itens.length > 6 ? `<small>…e mais ${itens.length - 6}.</small>` : ''}
     <p class="dp-avisos-caminho">${lojaTemPro() ? 'Onde ver depois: <b>📊 Relatórios → Como está a loja → ⚠️ Precisa da sua atenção</b>' : 'Toque em <b>Ver agora</b> para ver tudo e saber como acertar'}${concluidosHoje.some(p => baixaLonge(p)) ? '. As entregas longe também aparecem em <b>✅ Feitos</b>, no cartão do pedido' : ''}.</p>
     <div class="dp-avisos-botoes">
@@ -1070,6 +1113,7 @@ function desenharAvisosDono() {
     </div>`;
   box.querySelector('[data-aviso-ver]').onclick = () => (lojaTemPro() ? abrirIndicadoresDoAviso() : detalheAvisos(itens));
   box.querySelector('[data-aviso-ok]').onclick = () => { marcarVistos(itens.map(i => i.id)); desenharAvisosDono(); };
+  box.querySelectorAll('[data-aviso-item]').forEach(b => { b.onclick = () => { marcarVistos([b.dataset.avisoItem]); desenharAvisosDono(); }; });
 }
 
 // Plano Essencial (sem relatórios): mostra as divergências direto, com o que fazer em cada uma
@@ -2546,4 +2590,61 @@ async function ligarAvisoCelular(botao) {
     showToast(err.message || 'Não foi possível ligar o aviso.', 6000);
     botao.disabled = false; botao.textContent = 'Ligar aviso no celular';
   }
+}
+
+
+// v316: busca de função ("onde muda o preço") e favoritos fixáveis no topo.
+// Favorito fica guardado neste aparelho, por loja.
+function ligarBuscaFuncao({ ehDono, veIndicadores, abrirCentral, abrirMenuRelatorios, abrirCaixaPdv }) {
+  const campo = document.getElementById('pt-busca-funcao');
+  const caixaRes = document.getElementById('pt-busca-resultados');
+  const caixaFav = document.getElementById('pt-favoritos');
+  if (!campo || !caixaRes || !caixaFav) return;
+  const chaveFav = `dp_favoritos_${AppState.lojaId}`;
+  const lerFav = () => { try { return JSON.parse(localStorage.getItem(chaveFav) || '[]'); } catch (_) { return []; } };
+  const acoes = {
+    produtos: () => ehDono ? abrirGestaoCardapio() : showToast('Só o dono muda produtos e preços.'),
+    caixa: () => veIndicadores ? abrirCentral() : document.getElementById('btn-caixa')?.click(),
+    fluxo: () => document.getElementById('btn-fluxo')?.click(),
+    relatorios: () => abrirMenuRelatorios(),
+    acertos: () => document.getElementById('btn-acertos')?.click(),
+    contas: () => document.getElementById('btn-contas')?.click(),
+    pausa: () => document.getElementById('btn-pausa')?.click(),
+    estoque: () => document.getElementById('btn-estoque')?.click(),
+    equipe: () => document.getElementById('btn-equipe')?.click(),
+    config: () => ehDono ? abrirMenuConfig() : showToast('Só o dono abre as configurações.'),
+    frota: () => document.getElementById('btn-frota')?.click(),
+    troco: () => document.getElementById('btn-troco-motoboy')?.click()
+  };
+  const disponivel = (f) => acoes[f.id] && (f.id !== 'produtos' && f.id !== 'equipe' && f.id !== 'config' || ehDono);
+  const desenharFav = () => {
+    const favs = lerFav().map(id => FUNCOES_PAINEL.find(f => f.id === id)).filter(f => f && disponivel(f));
+    caixaFav.innerHTML = favs.map(f => `<button type="button" class="pt-fav" data-fav="${f.id}" title="${esc(f.dica)}">${f.icone} ${esc(f.nome)}</button>`).join('');
+    caixaFav.querySelectorAll('[data-fav]').forEach(b => { b.onclick = () => acoes[b.dataset.fav](); });
+  };
+  const desenharRes = () => {
+    const termo = campo.value.trim();
+    if (!termo) { caixaRes.hidden = true; caixaRes.innerHTML = ''; return; }
+    const achadas = buscarFuncoesPainel(termo).filter(disponivel).slice(0, 6);
+    const favs = new Set(lerFav());
+    caixaRes.hidden = false;
+    caixaRes.innerHTML = achadas.length ? achadas.map(f => `
+      <div class="pt-busca-item">
+        <button type="button" class="pt-busca-ir" data-ir="${f.id}"><span>${f.icone} <strong>${esc(f.nome)}</strong><small>${esc(f.dica)}</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" class="pt-busca-estrela" data-estrela="${f.id}" aria-label="${favs.has(f.id) ? 'Tirar dos favoritos' : 'Fixar nos favoritos'}" title="Fixar no topo">${favs.has(f.id) ? '⭐' : '☆'}</button>
+      </div>`).join('')
+      : '<p class="gc-dica">Nada encontrado. Tente "preço", "caixa", "horário" ou "motoboy".</p>';
+    caixaRes.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { caixaRes.hidden = true; campo.value = ''; acoes[b.dataset.ir](); }; });
+    caixaRes.querySelectorAll('[data-estrela]').forEach(b => {
+      b.onclick = () => {
+        const atual = new Set(lerFav());
+        if (atual.has(b.dataset.estrela)) atual.delete(b.dataset.estrela); else atual.add(b.dataset.estrela);
+        try { localStorage.setItem(chaveFav, JSON.stringify([...atual].slice(0, 6))); } catch (_) {}
+        desenharFav(); desenharRes();
+      };
+    });
+  };
+  campo.oninput = desenharRes;
+  campo.onkeydown = (e) => { if (e.key === 'Enter') caixaRes.querySelector('[data-ir]')?.click(); };
+  desenharFav();
 }

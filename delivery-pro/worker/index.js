@@ -466,6 +466,7 @@ async function criarPedidoSeguro(request, env) {
       const prod = produtos.find(p => p.id === pedido.produtoId);
       if (!prod) throw new ErroPedido('Um item da sua sacola não está mais à venda. Remova-o e adicione de novo.');
       if (prod.pausado) throw new ErroPedido(`"${prod.nome}" está pausado: a loja tirou este produto de venda. Remova-o da sacola.`, 409);
+      if (prod.ocultoVitrine) throw new ErroPedido(`"${prod.nome}" é vendido só na loja. Remova-o da sacola.`, 409);
       let variacao = null;
       if (usaGrade(prod)) {
         variacao = chaveGrade(prod, pedido.selecoes);
@@ -5986,6 +5987,16 @@ function terminalPublico(t) {
 // recado / tirar: só o dono. lojas/{l}/mural/{id} = { texto, porNome, emMs, ateDia, ativo } — só o servidor lê e grava.
 // =====================================================================
 const MURAL_MAX_RECADOS = 15;
+// v316: mural que zera — visto sai do selo, resolvido sai da lista e fica no
+// histórico. Antifraude/falta de caixa exige ação nomeada (abrir a tela).
+const TIPOS_MURAL_EXIGE_ACAO = new Set(['movimentoAlto', 'pinErradoRepetido', 'quebraOntem', 'caixaFechadoDivergente', 'divergencia']);
+function chaveAvisoMuralSrv(e) {
+  if (e && e.chave) return String(e.chave);
+  const base = `${(e && e.tipo) || 'aviso'}:${(e && e.emMs) || ''}:${String((e && e.texto) || '').slice(0, 80)}`;
+  let h = 5381;
+  for (let i = 0; i < base.length; i++) h = ((h * 33) ^ base.charCodeAt(i)) >>> 0;
+  return `${(e && e.tipo) || 'aviso'}_${h.toString(36)}`;
+}
 const ID_RECADO = /^r_[0-9a-f]{16}$/;
 const DIA_OK = /^\d{4}-\d{2}-\d{2}$/;
 function somarDias(dia, n) {
@@ -6039,6 +6050,26 @@ async function muralApi(request, env) {
       if (r.ativo) await fs.atualizar(`${base}/mural/${id}`, { ativo: false, tiradoEmMs: Date.now(), tiradoPor: uid });
       return jsonResponse({ ok: true });
     }
+    if (acao === 'marcar') {
+      if (!ehDono && !gerente) throw new ErroPedido('Só o dono ou o gerente marca avisos do mural.', 403);
+      const caminhoVistos = `${base}/muralVistos/${uid}`;
+      const atual = (await fs.ler(caminhoVistos).catch(() => null)) || {};
+      const vistos = { ...(atual.vistos || {}) }, resolvidos = { ...(atual.resolvidos || {}) };
+      const lista = (Array.isArray(corpo.chaves) ? corpo.chaves : [corpo.chave]).map(x => String(x || '')).filter(x => /^[A-Za-z0-9_-]{1,80}$/.test(x)).slice(0, 100);
+      if (!lista.length) throw new ErroPedido('Nenhum aviso para marcar.');
+      const como = String(corpo.como || 'visto');
+      for (const chave of lista) {
+        const tipo = chave.split('_')[0];
+        if (como === 'resolvido' && TIPOS_MURAL_EXIGE_ACAO.has(tipo) && !corpo.confirmouAcao)
+          throw new ErroPedido('Este aviso pede ação: abra a tela do problema e resolva lá. Depois ele sai do mural.', 409);
+        if (como === 'resolvido') { resolvidos[chave] = Date.now(); vistos[chave] = Date.now(); }
+        else if (como === 'reabrir') { delete resolvidos[chave]; delete vistos[chave]; }
+        else vistos[chave] = Date.now();
+      }
+      const corta = (o) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 300));
+      await fs.gravarJuntos([{ caminho: caminhoVistos, dados: { vistos: corta(vistos), resolvidos: corta(resolvidos), atualizadoEm: new Date() } }]);
+      return jsonResponse({ ok: true });
+    }
     if (acao !== 'ver') throw new ErroPedido('Ação inválida.');
 
     const recados = (await fs.listar(`${base}/mural`).catch(() => []))
@@ -6086,7 +6117,7 @@ async function muralApi(request, env) {
       const em = ms(t.abertoEm);
       const velho = turnoEsquecido(loja, em);
       add({ tipo: 'caixaAberto', nivel: velho ? 'atencao' : 'info', icone: velho ? '⚠️' : '🔓', emMs: em, ...(velho ? { abrir: 'caixas' } : {}),
-        texto: `${textoLimpo(nomeTerminal(t.terminalId), 40)} aberto${t.operadorNome ? ` por ${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)}` : ''}${t.numeroTurno ? ` · turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}${velho ? ` · ${velho}: feche o caixa` : ''}` });
+        texto: `${textoLimpo(nomeTerminal(t.terminalId), 40)} aberto${t.operadorNome ? ` por ${textoLimpo(String(t.operadorNome).split(/\s+/)[0], 30)}` : ''}${t.numeroTurno ? ` · turno #${String(t.numeroTurno).padStart(2, '0')}` : ''}${velho ? ` · ${velho}: feche com conferência — sem fechar, a gaveta mistura os dias e o "hoje" não bate` : ''}` });
     }
     for (const f of fechados) {
       if (f.status === 'reaberto') continue;
@@ -6096,7 +6127,7 @@ async function muralApi(request, env) {
       if (f.semContagem) partes.push('sem contagem');
       else partes.push(dif === 0 ? 'gaveta bateu' : `${dif < 0 ? 'faltou' : 'sobrou'} ${(Math.abs(dif) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`);
       if (f.divergente) partes.push(`conta do aparelho não bateu com o servidor · vale o servidor: ${brlDia(f.faturamentoCentavos)} de vendas`);
-      add({ tipo: 'caixaFechado', nivel: dif !== 0 || f.divergente ? 'atencao' : 'ok', icone: '🔒', emMs: Number(f.fechadoEmMs) || null, abrir: 'fechamento', fechamentoId: f.id, texto: partes.join(' · ') });
+      add({ tipo: dif !== 0 || f.divergente ? 'caixaFechadoDivergente' : 'caixaFechado', nivel: dif !== 0 || f.divergente ? 'atencao' : 'ok', icone: '🔒', emMs: Number(f.fechadoEmMs) || null, abrir: 'fechamento', fechamentoId: f.id, texto: partes.join(' · ') });
     }
 
     // 🍽 Garçons (quem mexeu nas mesas hoje) e mesas abertas
@@ -6184,7 +6215,17 @@ async function muralApi(request, env) {
 
     const peso = { atencao: 0, info: 1, ok: 2 };
     eventos.sort((a, b) => (peso[a.nivel] - peso[b.nivel]) || ((b.emMs || 0) - (a.emMs || 0)));
-    return jsonResponse({ recados, eventos: eventos.slice(0, 40), hoje, agoraMs: Date.now() });
+    const marcas = (await fs.ler(`${base}/muralVistos/${uid}`).catch(() => null)) || {};
+    const vistos = marcas.vistos || {}, resolvidos = marcas.resolvidos || {};
+    const anotados = eventos.map(e => {
+      const chave = chaveAvisoMuralSrv(e);
+      return { ...e, chave, visto: Boolean(vistos[chave]), resolvido: Boolean(resolvidos[chave]),
+        exigeAcao: TIPOS_MURAL_EXIGE_ACAO.has(e.tipo) };
+    });
+    return jsonResponse({ recados, eventos: anotados.filter(e => !e.resolvido).slice(0, 40),
+      historico: anotados.filter(e => e.resolvido).slice(0, 40),
+      badge: anotados.filter(e => !e.resolvido && !e.visto && e.nivel === 'atencao').length,
+      hoje, agoraMs: Date.now() });
   } catch (err) {
     if (err instanceof ErroPedido) return jsonResponse({ erro: err.message }, err.status);
     console.error('muralApi', err && err.stack || err);

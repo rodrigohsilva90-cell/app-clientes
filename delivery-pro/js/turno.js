@@ -3,7 +3,7 @@
 // Estado atual: lojas/{lojaId}/publico/estado  |  Histórico: lojas/{lojaId}/turnos/{turnoId}
 import { db, auth, formatarCentavos, showToast, esc } from './config.js';
 import { AppState } from './router.js';
-import { calcularRepasse } from './frete.js';
+import { calcularRepasse, nivelCaixaAberto, horaFecharHoje } from './frete.js';
 import { calcularDistanciaMetros } from './geo.js';
 import { abrirTrocoMotoboy } from './troco-motoboy.js';
 import { guardaPendencias, contagemCega, telaRevisao, corrigirPagamento, pedirPinServidor } from './fechamento.js';
@@ -725,7 +725,9 @@ export async function fecharCaixa(estado, opcoes = {}) {
     dinheiro: p.formaPagamento === 'dinheiro' && p.pagamentoStatus !== 'aprovado', motoboy: p.motoboyNome ? String(p.motoboyNome).split(/\s+/)[0] : null }));
   const trocos = (estado.movimentos || []).filter(m => m.tipo === 'troco_motoboy' && m.status === 'em_transito').map(m => ({ motoboyId: m.motoboyId || null, nome: m.motoboyNome, valorCentavos: Number(m.valorCentavos) || 0 }));
   const semAcerto = new Set(pedidos.filter(p => p.motoboyId && p.status === 'concluido' && !p.acertoId).map(p => p.motoboyId)).size;
-  const guarda = await guardaPendencias({ emAndamento, trocos, acertosPendentes: aoPendencias ? 0 : semAcerto, motoboysPendentes: (r.motoboys || []).filter(m => m.pendente) });
+  const nivelTurno = nivelCaixaAberto(estado.abertoEm?.toMillis ? estado.abertoEm.toMillis() : 0, Date.now(), horaFecharHoje(AppState.lojaDados));
+  const guarda = await guardaPendencias({ emAndamento, trocos, acertosPendentes: aoPendencias ? 0 : semAcerto, motoboysPendentes: (r.motoboys || []).filter(m => m.pendente),
+    turnoVelho: nivelTurno.nivel ? nivelTurno : null });
   if (!guarda) return false;
   // Passar para o próximo turno: quem transfere é o servidor ao selar (turnoId vazio + já contado marcado).
   const ocorrencias = [...guarda.ocorrencias];

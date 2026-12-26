@@ -7,7 +7,7 @@ const temCozinha = () => { try { return recursoLoja('kds') || Boolean(AppState.l
 import { AppState } from './router.js';
 import { enviarFoto, enviarFotoDeLink, reenquadrarFoto } from './fotos.js';
 import { abrirLeitorCamera, validarCodigoBarras, mensagemCodigoBarras, produtosComCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
-import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos, orientacaoFoto, margemProduto, margemMediaCategoria, precoAbaixoDoCusto, modelosVariacaoDoRamo, grupoDeModeloVariacao, resumoEstoqueGrade, modeloDescricaoDoRamo, sugestaoDescricao, UNIDADES_VENDA, precoPorPesoCentavos, sufixoUnidade, estadoOfertaProgramada, textoContagemOferta, hashCatalogo, mudancasDesdeAbertura } from './frete.js';
+import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos, orientacaoFoto, margemProduto, margemMediaCategoria, precoAbaixoDoCusto, modelosVariacaoDoRamo, grupoDeModeloVariacao, resumoEstoqueGrade, modeloDescricaoDoRamo, sugestaoDescricao, UNIDADES_VENDA, precoPorPesoCentavos, sufixoUnidade, estadoOfertaProgramada, textoContagemOferta, hashCatalogo, mudancasDesdeAbertura, rotuloDesfazer } from './frete.js';
 import { MODELO_PLANILHA_CSV, lerCsvProdutos, lerXlsxProdutos, lerTextoColadoProdutos, analisarImportacao, aplicarImportacao, linhasDaGradeRapida, previaMassa, aplicarMassa, moverProdutoPara, reordenarPorArrastar, ordenarCategoria, exportarCatalogoCsv } from './importacao.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -1033,7 +1033,7 @@ export async function abrirGestaoCardapio() {
               <button type="button" class="gc-arrastar" data-arrastar="${esc(p.id)}" title="Segure e arraste para mudar a ordem" aria-label="Arrastar ${esc(p.nome || 'produto')} para mudar a ordem">⠿</button>
               <span class="gc-item-foto" style="background:${reserva.cor}" aria-hidden="true"><span class="gc-reserva">${esc(reserva.texto)}</span>${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" style="position:absolute; inset:0;" onerror="this.remove()" />` : ''}</span>
               <span class="gc-item-info">
-                <span class="gc-item-nome">${p.destaque ? '⭐ ' : ''}${esc(p.nome || '(sem nome)')}${p.seloNovo ? ' <span class="gc-selo-novo">✨ novo</span>' : ''}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
+                <span class="gc-item-nome">${p.destaque ? '⭐ ' : ''}${esc(p.nome || '(sem nome)')}${p.seloNovo ? ' <span class="gc-selo-novo">✨ novo</span>' : ''}${p.ocultoVitrine ? ' <span class="gc-selo-oculto">🙈 oculto</span>' : ''}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
                 ${editandoPreco ? `<span class="gc-preco-edita" data-preco-caixa>
                     <span aria-hidden="true">R$</span>
                     <input data-preco-lista="${esc(p.id)}" inputmode="decimal" value="${centavosParaTexto(p.precoCentavos)}" aria-label="Novo preço de ${esc(p.nome || 'produto')}" />
@@ -1474,6 +1474,7 @@ export async function abrirGestaoCardapio() {
         <div class="gc-linha gc-so-completo">
           <label class="gc-check"><input type="checkbox" data-campo="destaque" ${p.destaque ? 'checked' : ''} /> ⭐ Destaque na vitrine</label>
           <label class="gc-check"><input type="checkbox" data-campo="seloNovo" ${p.seloNovo ? 'checked' : ''} /> ✨ Selo de novo</label>
+          <label class="gc-check"><input type="checkbox" data-campo="ocultoVitrine" ${p.ocultoVitrine ? 'checked' : ''} /> 🙈 Oculto na vitrine (só vende na loja/PDV)</label>
         </div>
         <div class="gc-linha gc-so-completo">
           <div><label>Unidade de venda</label><p class="gc-dica">Para mercadinho, açougue e hortifruti: o preço pode ser por quilo ou litro.</p>
@@ -1822,7 +1823,7 @@ export async function abrirGestaoCardapio() {
         .finally(() => { conferindoCodigo = false; });
       marcarAlterado();
       return;
-    } else if (el.dataset.campo === 'destaque' || el.dataset.campo === 'seloNovo') {
+    } else if (el.dataset.campo === 'destaque' || el.dataset.campo === 'seloNovo' || el.dataset.campo === 'ocultoVitrine') {
       if (el.checked) p[el.dataset.campo] = true; else delete p[el.dataset.campo];
     } else if (el.dataset.campo === 'unidadeVenda') {
       if (el.value && el.value !== 'un') p.unidadeVenda = el.value; else delete p.unidadeVenda;
@@ -2208,6 +2209,7 @@ export async function abrirGestaoCardapio() {
     if (p.controlarEstoque && Number(p.estoqueDiario) > 0) { out.estoqueDiario = Number(p.estoqueDiario); if (p.estoqueRepostoEm) out.estoqueRepostoEm = String(p.estoqueRepostoEm); }
     if (p.destaque) out.destaque = true;
     if (p.seloNovo) out.seloNovo = true;
+    if (p.ocultoVitrine) out.ocultoVitrine = true; // v316: só loja/PDV, fora da vitrine
     if (p.unidadeVenda && p.unidadeVenda !== 'un') out.unidadeVenda = p.unidadeVenda;
     if (Number(p.pesoGramas) > 0) out.pesoGramas = Math.round(Number(p.pesoGramas));
     if (p.oferta && p.oferta.precoCentavos > 0 && ((p.oferta.dias || []).length || p.oferta.inicioEm || p.oferta.fimEm)) {
@@ -2242,7 +2244,7 @@ export async function abrirGestaoCardapio() {
       const anterior = b.data();
       const quando = anterior.salvoEm?.toDate ? anterior.salvoEm.toDate().toLocaleString('pt-BR') : 'antes do último salvamento';
       // v314: desfazer nomeia a ação que será desfeita (e quem salvou)
-      const oQue = anterior.rotulo ? `Desfazer ${anterior.rotulo}${anterior.salvoPor ? `, salvo por ${anterior.salvoPor}` : ''}, e voltar o cardápio para como estava em ${quando}?`
+      const oQue = anterior.rotulo ? `${rotuloDesfazer(anterior.rotulo, anterior.salvoPor)} e voltar o cardápio para como estava em ${quando}?`
         : `Voltar o cardápio para como estava em ${quando}?`;
       if (!await popupConfirmacao(`${oQue} A versão de agora fica guardada: se mudar de ideia, toque em ↩ Desfazer de novo.`, '↩ Voltar versão anterior')) return;
       const atual = (await getDoc(refAtual)).data() || {};

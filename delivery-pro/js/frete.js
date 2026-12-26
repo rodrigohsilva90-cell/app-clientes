@@ -679,3 +679,122 @@ export function mudancasDesdeAbertura(base, atual) {
   const catsDepois = JSON.stringify(((atual && atual.categorias) || []).filter(c => ((base && base.categorias) || []).some(x => x && x.id === (c && c.id))).map(c => [c && c.id, c && c.nome]));
   return { itens, categoriasMudaram: catsAntes !== catsDepois, temConflito: itens.length > 0 || catsAntes !== catsDepois };
 }
+
+// ===================== v316: pacote do dia a dia =====================
+// Caixa aberto há dias mistura os dias: o aviso cresce com o tempo e com o
+// horário de fechar da loja. Nunca fecha sozinho — fechar é com conferência.
+export function nivelCaixaAberto(abertoEmMs, agoraMs = Date.now(), fechaHHMM = null) {
+  const aberto = Number(abertoEmMs) || 0;
+  if (!aberto || agoraMs <= aberto) return { nivel: 0, horas: 0, dias: 0, titulo: '', texto: '', lembrete: false };
+  const horas = Math.floor((agoraMs - aberto) / 3600000);
+  const dias = Math.floor(horas / 24);
+  let passouFechar = false;
+  if (fechaHHMM && /^\d{1,2}:\d{2}$/.test(String(fechaHHMM))) {
+    const [h, m] = String(fechaHHMM).split(':').map(Number);
+    const agora = new Date(agoraMs);
+    passouFechar = agora.getHours() * 60 + agora.getMinutes() >= h * 60 + m && horas >= 4;
+  }
+  const nivel = dias >= 2 ? 3 : dias >= 1 ? 2 : (horas >= 14 || passouFechar) ? 1 : 0;
+  if (!nivel) return { nivel: 0, horas, dias, titulo: '', texto: '', lembrete: false };
+  const desde = dias >= 1 ? `há ${dias} dia${dias > 1 ? 's' : ''}` : `há ${horas} horas`;
+  return {
+    nivel, horas, dias, lembrete: passouFechar,
+    titulo: nivel >= 3 ? `⚠️ Caixa aberto ${desde} — feche hoje` : nivel === 2 ? `⚠️ Caixa aberto ${desde}` : '🌙 Hora de fechar o caixa',
+    texto: 'Enquanto o caixa não fecha, a gaveta e o vendido do turno somam vários dias juntos e o "hoje" não bate com o dinheiro. Feche com conferência: pedidos em andamento, acertos pendentes e contagem da gaveta. Nada fecha sozinho.'
+  };
+}
+// Horário de fechar de hoje (última faixa do dia), para o lembrete
+export function horaFecharHoje(loja, data = new Date()) {
+  const dias = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+  const faixas = loja && loja.horarios && loja.horarios[dias[data.getDay()]];
+  if (!Array.isArray(faixas) || !faixas.length) return null;
+  const fechas = faixas.map(f => String((f && f.fecha) || '')).filter(f => /^\d{1,2}:\d{2}$/.test(f));
+  return fechas.length ? fechas.sort().at(-1) : null;
+}
+
+// Mural que zera: cada aviso tem chave estável; visto sai do selo, resolvido
+// sai da lista e fica no histórico. Antifraude/falta de caixa exige ação
+// nomeada: não dá para só marcar resolvido sem abrir a tela do problema.
+export const TIPOS_MURAL_EXIGE_ACAO = new Set(['movimentoAlto', 'pinErradoRepetido', 'quebraOntem', 'caixaFechadoDivergente', 'divergencia']);
+export function chaveAvisoMural(e) {
+  if (!e) return '';
+  if (e.chave) return String(e.chave);
+  const base = `${e.tipo || 'aviso'}:${e.emMs || ''}:${String(e.texto || '').slice(0, 80)}`;
+  let h = 5381;
+  for (let i = 0; i < base.length; i++) h = ((h * 33) ^ base.charCodeAt(i)) >>> 0;
+  return `${e.tipo || 'aviso'}_${h.toString(36)}`;
+}
+export const avisoExigeAcao = (e) => Boolean(e && (e.exigeAcao || TIPOS_MURAL_EXIGE_ACAO.has(e.tipo)));
+export function estadoMural(eventos, vistos = {}, resolvidos = {}) {
+  const lista = (eventos || []).map(e => {
+    const chave = chaveAvisoMural(e);
+    return { ...e, chave, visto: Boolean(vistos[chave]), resolvido: Boolean(resolvidos[chave]), exigeAcao: avisoExigeAcao(e) };
+  });
+  const ativos = lista.filter(e => !e.resolvido);
+  return {
+    ativos,
+    historico: lista.filter(e => e.resolvido),
+    naoVistos: ativos.filter(e => !e.visto && e.nivel === 'atencao'),
+    badge: ativos.filter(e => !e.visto && e.nivel === 'atencao').length
+  };
+}
+
+// Produto de teste publicado e produto oculto só para a loja
+const RE_TESTE = /\b(teste|testes|simula[cç][aã]o|exemplo|demo|demonstra[cç][aã]o)\b/i;
+export const produtoPareceTeste = (prod, categoriaNome = '') =>
+  Boolean(prod && !prod.excluido && (RE_TESTE.test(String(prod.nome || '')) || RE_TESTE.test(String(categoriaNome || ''))));
+export const produtoOcultoVitrine = (prod) => Boolean(prod && prod.ocultoVitrine);
+export const produtoPublicoTeste = (prod, categoriaNome = '') =>
+  produtoPareceTeste(prod, categoriaNome) && !produtoPausado(prod) && !produtoOcultoVitrine(prod);
+
+// Capa/logo que prejudicam a primeira impressão
+export function alertasFotoLoja(loja) {
+  const out = [];
+  if (!loja) return out;
+  if (!String(loja.bannerUrl || '').trim()) out.push({ tipo: 'capa', texto: 'A loja está sem foto de capa: é a primeira coisa que o cliente vê.' });
+  else if (loja.capaQuebrada) out.push({ tipo: 'capa', texto: 'A foto de capa não carregou. Reenquadre ou envie outra.' });
+  if (!String(loja.logoUrl || '').trim()) out.push({ tipo: 'logo', texto: 'A loja está sem logo.' });
+  else if (loja.logoQuebrada) out.push({ tipo: 'logo', texto: 'O logo não carregou. Reenquadre ou envie outro.' });
+  return out;
+}
+
+// Busca de função do painel ("onde muda o preço") + favoritos
+export const FUNCOES_PAINEL = [
+  { id: 'produtos', icone: '🏷️', nome: 'Produtos e preços', busca: 'preco preço produto cadastrar foto oferta estoque pausa onde muda', dica: 'Mudar preço, cadastrar, foto e pausa' },
+  { id: 'caixa', icone: '🧮', nome: 'Central do caixa', busca: 'caixa gaveta saldo fechar turno despesa sangria', dica: 'Saldo da gaveta, despesa, sangria e acertos' },
+  { id: 'fluxo', icone: '📈', nome: 'Fluxo de caixa', busca: 'fluxo entrou saiu dinheiro dia', dica: 'O que entrou e saiu, e como' },
+  { id: 'relatorios', icone: '📊', nome: 'Relatórios', busca: 'relatorio vendas indicadores historico auditoria', dica: 'Vendas, caixas, equipe e auditoria' },
+  { id: 'acertos', icone: '🤝', nome: 'Acertos dos motoboys', busca: 'acerto motoboy entregador repasse dinheiro entrega', dica: 'Repasse e dinheiro das entregas' },
+  { id: 'contas', icone: '🧾', nome: 'Contas a pagar', busca: 'conta boleto aluguel fornecedor pagar vencimento', dica: 'Lançar boleto, aluguel e fornecedor' },
+  { id: 'pausa', icone: '⏸️', nome: 'Pausar pedidos', busca: 'pausar parar fechar pedidos agora', dica: 'Parar de receber pedidos por um tempo' },
+  { id: 'estoque', icone: '📦', nome: 'Estoque', busca: 'estoque quantidade entrada baixa falta', dica: 'Entrada, baixa e o que está acabando' },
+  { id: 'equipe', icone: '👥', nome: 'Equipe', busca: 'equipe funcionario acesso gerente motoboy login', dica: 'Acessos, gerente e motoboys' },
+  { id: 'config', icone: '⚙', nome: 'Configurações', busca: 'configuracao horario logo capa frete pix senha aparencia', dica: 'Horário, logo, capa, frete e Pix' },
+  { id: 'frota', icone: '🗺️', nome: 'Motoboys', busca: 'motoboy mapa frota rota entregador onde esta', dica: 'Mapa e entregadores na rua' },
+  { id: 'troco', icone: '💵', nome: 'Troco ao motoboy', busca: 'troco motoboy entregar dinheiro', dica: 'Entregar troco para a entrega' }
+];
+export function buscarFuncoesPainel(termo) {
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const palavras = norm(termo).split(/\s+/).filter(p => p.length > 1 && !['onde', 'como', 'muda', 'mudar', 'quero', 'para'].includes(p));
+  if (!palavras.length) return FUNCOES_PAINEL.slice();
+  return FUNCOES_PAINEL
+    .map(f => ({ f, pontos: palavras.reduce((a, p) => a + (norm(f.nome).includes(p) ? 3 : norm(f.busca).includes(p) ? 2 : norm(f.dica).includes(p) ? 1 : 0), 0) }))
+    .filter(x => x.pontos > 0).sort((a, b) => b.pontos - a.pontos).map(x => x.f);
+}
+
+// Master: a próxima ação clara de cada loja
+export function proximaAcaoMaster({ ass = {}, saude = null, vencendo = false } = {}) {
+  if (ass.motivo === 'teste_vencido' || ass.motivo === 'pagamento_vencido' || ass.ativa === false)
+    return { texto: 'Chamar no WhatsApp e oferecer reativar', acao: 'whatsapp' };
+  if (vencendo || (ass.emTeste && Number(ass.diasRestantes) <= 2))
+    return { texto: 'Teste vencendo: chamar agora e fechar o plano', acao: 'whatsapp' };
+  if (saude && saude.nivel === 'risco') return { texto: 'Ligar para o dono antes que desista', acao: 'whatsapp' };
+  if (saude && saude.nivel === 'atencao') return { texto: 'Mandar WhatsApp perguntando se travou em algo', acao: 'whatsapp' };
+  if (ass.emTeste) return { texto: 'Acompanhar o teste e oferecer o plano', acao: 'plano' };
+  return { texto: 'Sem ação agora', acao: null };
+}
+
+// Vocabulário residual pelo ramo + desfazer nomeando a ação
+export const rotuloVendaBalcao = (loja) => (usaSeparacao(loja) ? 'Venda no caixa' : 'Balcão (Venda Rápida)');
+export const rotuloDesfazer = (rotulo, por = '') =>
+  `↩ Desfazer ${String(rotulo || 'última alteração').trim()}${por ? ` (salvo por ${String(por).split(/\s+/)[0]})` : ''}`;

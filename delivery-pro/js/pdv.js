@@ -8,7 +8,7 @@ import { db, auth, formatarCentavos, showToast, esc, FIREBASE_CONFIG } from './c
 import { signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { AppState } from './router.js';
 import { montarItem, opcaoPausada } from './cardapio.js';
-import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora, produtoPausado } from './frete.js';
+import { estoqueAtual, usaGrade, totalGrade, chaveGradeNomes, ehVarejo, textoLoja, valorFreteKm, adicionaisAgora, produtoPausado, produtoOcultoVitrine, rotuloVendaBalcao } from './frete.js';
 import { freteVazio, htmlFreteEntrega, ligarFreteEntrega, camposFretePedido, enderecoMudou } from './pdv-frete.js';
 import { escutarEstadoCaixa, abrirCaixa, fecharCaixa, lancarMovimento, lerBastao, registrarPassagem, conferirAbertura, registrarDivergenciaAbertura, pinsAbertura } from './turno.js';
 import { carimbarPedido, avisarCliente } from './notificar.js';
@@ -157,6 +157,8 @@ export function abrirPdv(opcoes) {
         <button type="button" class="pdv-btn-delivery" data-delivery>🔔 Delivery <b class="pdv2-cont" data-qtd-delivery>0</b></button>
         <button type="button" class="pdv-btn-mesas" data-mesas hidden>🍽 Mesas <b class="pdv2-cont" data-qtd-mesas>0</b><span class="pdv2-sub"> abertas</span></button>
         <span class="pdv-rede" data-rede>● Online</span>
+        <span class="pdv-saldo" data-saldo title="Dinheiro esperado na gaveta agora"></span>
+        <button type="button" class="pdv-sair-visivel" data-sair-visivel title="Sair do caixa">✕ Sair</button>
         <span class="pdv-mais-wrap">
           <button type="button" class="pdv-mais" data-mais aria-haspopup="true" aria-expanded="false">☰ Mais</button>
           <span class="pdv-mais-menu" data-mais-menu hidden>
@@ -193,7 +195,7 @@ export function abrirPdv(opcoes) {
         <div class="pdv-recibo">
           <button type="button" class="pdv-fechar-gaveta" data-fechar-gaveta>⌄ Voltar aos produtos</button>
           <div class="pdv-modo" role="tablist">
-            <button type="button" data-modo="balcao">Balcão (Venda Rápida)</button>
+            <button type="button" data-modo="balcao">${esc(rotuloVendaBalcao(AppState.lojaDados))}</button>
             <button type="button" data-modo="telefone">Telefone / Entrega</button>
           </div>
           <div data-form-cliente></div>
@@ -571,8 +573,27 @@ function aplicarTemaPdv(tema) {
 }
 
 // ===================== Cabeçalho =====================
+let saldoPdvEm = 0;
+async function atualizarSaldoPdv() {
+  const el = raiz && raiz.querySelector('[data-saldo]');
+  if (!el || !estado.caixaAberto || !estado.turnoId || Date.now() - saldoPdvEm < 60000) return;
+  saldoPdvEm = Date.now();
+  try {
+    const d = await apiPdv({ acao: 'saldoGaveta', turnoId: estado.turnoId });
+    if (!raiz || d.saldoCentavos == null) return;
+    const desde = d.abertoEmMs ? new Date(d.abertoEmMs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    const linhas = (d.contaSaldo && d.contaSaldo.linhas) || [];
+    const maior = linhas.flatMap(l => (l.lancamentos || []).map(x => ({ ...x, linha: l.rotulo || l.titulo || '' })))
+      .filter(x => Number(x.valorCentavos) > 0).sort((a, b) => b.valorCentavos - a.valorCentavos)[0];
+    el.innerHTML = `💵 Gaveta <strong>${esc(reais(d.saldoCentavos))}</strong><small>desde ${esc(desde)}${maior ? ` · maior entrada ${esc(reais(maior.valorCentavos))}` : ''}</small>`;
+    el.title = 'Dinheiro esperado na gaveta agora, desde a abertura do turno. A maior entrada explica saldo alto de um pedido só.';
+  } catch (_) { /* sem internet: saldo some, venda continua */ }
+}
 function renderTurno() {
   if (!raiz) return;
+  atualizarSaldoPdv();
+  const sairVis = raiz.querySelector('[data-sair-visivel]');
+  if (sairVis && !sairVis.onclick) sairVis.onclick = () => raiz.querySelector('[data-sair]')?.click();
   const el = $('[data-caixa]');
   const n = Number(estado.numeroTurno) || 0;
   $('[data-terminal]').textContent = terminal ? nomeCurto(terminal) : 'Caixa …';
@@ -788,6 +809,7 @@ function renderGrade() {
       <span class="pdv-prod-rodape"><strong>${esc(preco)}</strong>${pausado ? '<span class="pdv-selo zero">⏸ Pausado</span>' : selo}</span>
       ${temAtacado(p) ? `<span class="pdv-tag-atacado">Atacado ${esc(reais(p.precoAtacadoCentavos))} a partir de ${esc(p.qtdMinimaAtacado)} un</span>` : ''}
       ${p.cadastroIncompleto ? '<span class="pdv-tag-revisar">revisar cadastro</span>' : ''}
+      ${produtoOcultoVitrine(p) ? '<span class="pdv-tag-oculto">🙈 só na loja</span>' : ''}
     </button>`;
   }).join('');
   grade.querySelectorAll('[data-prod]').forEach(b => b.onclick = () => {

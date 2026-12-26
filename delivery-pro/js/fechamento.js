@@ -38,10 +38,10 @@ const CEDULAS = [20000, 10000, 5000, 2000, 1000, 500, 200];
 
 // ---------- Passo 1: pendências (pedidos em andamento, troco na rua, acerto de motoboy) ----------
 // Devolve { ocorrencias, acertosPendentes, pedidosTransferidos, pendenciasTroco } ou null (voltou para resolver).
-export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendentes = 0, motoboysPendentes = [] }) {
+export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendentes = 0, motoboysPendentes = [], turnoVelho = null }) {
   const quemFalta = motoboysPendentes.filter(m => m.semAcerto > 0 || m.dinheiroNaRuaCentavos > 0).slice(0, 12);
   const descFalta = (m) => `${String(m.nome || 'Motoboy').split(/\s+/)[0]}${m.dinheiroNaRuaCentavos ? ` ${reais(m.dinheiroNaRuaCentavos)} de clientes` : ''}${m.trocoNaRuaCentavos ? ` + ${reais(m.trocoNaRuaCentavos)} de troco` : ''}`;
-  if (!emAndamento.length && !trocos.length && !acertosPendentes) return Promise.resolve({ ocorrencias: [], acertosPendentes: false, pedidosTransferidos: [], pendenciasTroco: [] });
+  if (!emAndamento.length && !trocos.length && !acertosPendentes && !turnoVelho) return Promise.resolve({ ocorrencias: [], acertosPendentes: false, pedidosTransferidos: [], pendenciasTroco: [] });
   return new Promise((resolver) => {
     const overlay = document.createElement('div');
     overlay.className = 'gc-overlay';
@@ -49,10 +49,18 @@ export function guardaPendencias({ emAndamento = [], trocos = [], acertosPendent
       <div class="card fc-modal" role="dialog" aria-modal="true">
         <div class="fc-cab">
           <span class="fc-ic ${emAndamento.length || trocos.length ? 'fc-ic-verm' : 'fc-ic-amar'}" aria-hidden="true">${emAndamento.length || trocos.length ? '⛔' : '⚠️'}</span>
-          <div><h3>${emAndamento.length || trocos.length ? 'Antes de fechar' : 'Atenção'}</h3>
+          <div><h3>${turnoVelho ? 'Fechamento guiado' : emAndamento.length || trocos.length ? 'Antes de fechar' : 'Atenção'}</h3>
           <small>${(() => { const n = (emAndamento.length ? 1 : 0) + (trocos.length ? 1 : 0); return n ? `Resolva ${n === 1 ? 'este ponto' : 'estes 2 pontos'}` : 'Leia antes de continuar'; })()}</small></div>
           <button type="button" class="fc-xr" data-voltar-x aria-label="Voltar">✕</button>
         </div>
+        ${turnoVelho ? `<div class="fc-al fc-al-amar"><strong>${turnoVelho.titulo}</strong>
+          <p class="fc-al-sub">${turnoVelho.texto}</p>
+          <ol class="fc-passos">
+            <li>Confira os pedidos em andamento abaixo</li>
+            <li>Confira os acertos pendentes dos motoboys</li>
+            <li>Conte a gaveta na próxima tela (contagem cega)</li>
+            <li>Feche e abra um turno novo para o dia ficar certo</li>
+          </ol></div>` : ''}
         ${emAndamento.length ? `
           <div class="fc-al fc-al-verm">
             <strong>📦 ${emAndamento.length === 1 ? '1 pedido ainda em aberto' : `${emAndamento.length} pedidos ainda em aberto`}</strong>

@@ -6,6 +6,7 @@ import { db, showToast, esc } from './config.js';
 import { AppState } from './router.js';
 import { avisarCliente } from './notificar.js';
 import { somLigado as somDaTela, definirSom, contextoSom, destravarSom, prepararSom } from './som.js';
+import { usaSeparacao, rotuloPreparo } from './frete.js';
 import { collection, query, where, onSnapshot, doc, updateDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let audio = null;
@@ -63,7 +64,7 @@ function modalidade(p) {
 }
 
 export function iniciarKds(nome = '', { voltar = false } = {}) {
-  const varejo = AppState.lojaDados.layoutVitrine === 'varejo';
+  const varejo = usaSeparacao(AppState.lojaDados); // v316: pelo ramo, não só pelo layout
   const P = varejo
     ? { icone: '🧺', area: 'Modo separador', iniciar: '▶ Iniciar separação', etapa: 'Separando' }
     : { icone: '👨‍🍳', area: 'Modo separador', iniciar: '▶ Iniciar preparo', etapa: 'Preparo' };
@@ -215,7 +216,7 @@ export function iniciarKds(nome = '', { voltar = false } = {}) {
         ${p.liberadoEm ? '<div class="kds-liberado">📤 Balcão já chamou o motoboy</div>' : ''}
         ${p._mesa && p.garcomNome ? `<div class="kds-garcom">🧑 ${esc(p.garcomNome)}${p.origem === 'qr' ? ` · 📲 pedido pelo celular${p.clienteNome ? ` (${esc(p.clienteNome)})` : ''}` : ''}</div>` : ''}
         ${todosCancelados ? '<div class="kds-obs">❌ RODADA CANCELADA pelo garçom: não precisa fazer.</div>' : ''}
-        ${!itensCoz.length ? '<div class="kds-obs">🥤 Nada para preparar: só itens que não vão para a cozinha.</div>' : ''}
+        ${!itensCoz.length ? `<div class="kds-obs">🥤 Nada para ${varejo ? 'separar' : 'preparar'}: só itens que não vão para a ${rotuloPreparo(AppState.lojaDados).nome}.</div>` : ''}
         <ul class="kds-itens">
           ${itensCoz.map(i => `
             <li class="${i.cancelado ? 'kds-item-cancelado' : ''}"><span class="kds-qtd">${esc(i.quantidade)}x</span><span class="kds-nome">${esc(i.nome)}${i.cancelado ? ' <b>(CANCELADO)</b>' : ''}

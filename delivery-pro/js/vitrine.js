@@ -3,7 +3,7 @@ import { AppState } from './router.js';
 import { montarItem, ofertaDoDia, opcaoPausada, semOpcaoParaPedir } from './cardapio.js';
 import { avisoCompraSegura } from './ui.js';
 import { salvarPedidoLocal, pedidosRecentes, enviarAvaliacao } from './acompanhar.js';
-import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja, produtoPausado, reservaFotoProduto, textoContagemOferta, precoPorPesoCentavos, sufixoUnidade } from './frete.js';
+import { calcularFrete, coordsValidas, adicionaisAgora, modoOperacaoAtual, esgotadoAgora, valorFreteKm, usaGrade, chaveGradeNomes, textoLoja, produtoPausado, produtoOcultoVitrine, reservaFotoProduto, textoContagemOferta, precoPorPesoCentavos, sufixoUnidade } from './frete.js';
 import { situacaoLoja } from './horario.js';
 import { calcularDistanciaMetros } from './geo.js';
 import { statusAssinatura } from './plano.js';
@@ -411,7 +411,7 @@ function renderizarProdutos(dados, modoLayout) {
   const container = document.getElementById('lista-categorias');
   const abas = document.getElementById('vt-abas');
   const { categorias = [], produtos = [] } = dados;
-  const ativos = produtos.filter(p => !p.excluido);
+  const ativos = produtos.filter(p => !p.excluido && !produtoOcultoVitrine(p)); // v316: oculto só vende na loja
 
   if (!ativos.length) {
     container.innerHTML = `<div class="card"><p>Nenhum produto cadastrado nesta vitrine ainda.</p></div>`;

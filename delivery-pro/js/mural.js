@@ -5,6 +5,7 @@
 // Os dados vêm do servidor (/api/mural); os recados ficam em lojas/{l}/mural (só o servidor lê e grava).
 import { auth, esc, showToast, formatarCentavos } from './config.js';
 import { AppState } from './router.js';
+import { estadoMural, chaveAvisoMural } from './frete.js';
 
 const INTERVALO_MS = 90000;
 // No celular mostra menos (os pedidos ficam logo abaixo); o resto abre em "Ver todos"
@@ -120,14 +121,18 @@ export function montarMural(el, { dono = false, abrir = {}, modo = 'cartao' } = 
   const chaveAberto = `dp_mural_aberto_${AppState.lojaId}`;
   let aberto = modo !== 'recolhivel';
   if (modo === 'recolhivel') { try { aberto = localStorage.getItem(chaveAberto) === '1'; } catch (_) {} }
-  let dados = { recados: [], eventos: [] };
+  let dados = { recados: [], eventos: [], historico: [] };
+  let verHistorico = false;
   let falhou = false;
   let parado = false;
 
   const desenhar = () => {
-    const ev = dados.eventos || [];
+    const estado = estadoMural([...(dados.eventos || []), ...(dados.historico || [])],
+      Object.fromEntries((dados.eventos || []).filter(e => e.visto).map(e => [chaveAvisoMural(e), 1])),
+      Object.fromEntries((dados.historico || []).map(e => [chaveAvisoMural(e), 1])));
+    const ev = estado.ativos;
     const visiveis = todos || modo === 'lado' ? ev : ev.slice(0, mostrar());
-    const atencao = ev.filter(e => e.nivel === 'atencao').length;
+    const atencao = estado.badge; // v316: selo só do não visto
     el.classList.remove('hidden');
     marcarPai(el, true);
     el.classList.toggle('mu-fechado', !aberto);
@@ -141,20 +146,29 @@ export function montarMural(el, { dono = false, abrir = {}, modo = 'cartao' } = 
           : `<h3 class="mu-tit">${titulo}</h3>`}
         ${dono && aberto ? '<button type="button" class="btn-outline-sm mu-escrever" data-escrever>✍️ Recado</button>' : ''}
       </div>
-      ${aberto ? corpo(visiveis, ev) : ''}`;
+      ${aberto ? corpo(visiveis, ev, estado) : ''}`;
     const ab = el.querySelector('[data-abrir]');
     if (ab) ab.onclick = () => { aberto = !aberto; try { localStorage.setItem(chaveAberto, aberto ? '1' : '0'); } catch (_) {} desenhar(); };
     if (aberto) ligar(visiveis);
   };
-  const corpo = (visiveis, ev) => `
+  const corpo = (visiveis, ev, estado = { historico: [] }) => `
       ${htmlRecados(dados.recados || [], dono)}
       ${ev.length ? `<h4 class="mu-sub">Hoje</h4>
       <ul class="mu-lista">${visiveis.map((e, i) => {
         const pode = e.abrir && abrir[e.abrir];
         const corpo = `<span class="mu-ic" aria-hidden="true">${e.icone || '•'}</span><span class="mu-txt">${esc(e.texto)}</span>${e.emMs ? `<time class="mu-hora">${hora(e.emMs)}</time>` : ''}`;
-        return `<li class="mu-item mu-${esc(e.nivel || 'info')}">${pode ? `<button type="button" class="mu-ir" data-ir="${i}">${corpo}<span class="mu-seta" aria-hidden="true">›</span></button>` : `<div class="mu-ir mu-sem-acao">${corpo}</div>`}</li>`;
+        const acoes = `<span class="mu-acoes">
+          ${!e.visto ? `<button type="button" class="btn-outline-sm" data-marcar="visto" data-chave="${esc(e.chave)}">✓ Já vi</button>` : ''}
+          ${e.exigeAcao
+            ? `<span class="mu-exige">⚠️ Precisa resolver: toque no aviso para abrir a tela do problema.</span>`
+            : `<button type="button" class="btn-outline-sm" data-marcar="resolvido" data-chave="${esc(e.chave)}">✔ Resolvido</button>`}
+        </span>`;
+        return `<li class="mu-item mu-${esc(e.nivel || 'info')}${e.visto ? ' mu-visto' : ''}">${pode ? `<button type="button" class="mu-ir" data-ir="${i}">${corpo}<span class="mu-seta" aria-hidden="true">›</span></button>` : `<div class="mu-ir mu-sem-acao">${corpo}</div>`}${acoes}</li>`;
       }).join('')}</ul>
-      ${modo !== 'lado' && ev.length > mostrar() ? `<button type="button" class="tm-link mu-mais" data-mais>${todos ? 'Mostrar menos' : `Ver todos (${ev.length})`}</button>` : ''}`
+      ${modo !== 'lado' && ev.length > mostrar() ? `<button type="button" class="tm-link mu-mais" data-mais>${todos ? 'Mostrar menos' : `Ver todos (${ev.length})`}</button>` : ''}
+      ${ev.some(e => !e.visto) ? '<button type="button" class="tm-link" data-marcar-todos>✓ Marcar todos como vistos</button>' : ''}
+      ${estado.historico.length ? `<button type="button" class="tm-link" data-historico>${verHistorico ? 'Esconder resolvidos' : `🕘 Resolvidos (${estado.historico.length})`}</button>
+        ${verHistorico ? `<ul class="mu-lista mu-historico">${estado.historico.map(e => `<li class="mu-item"><div class="mu-ir mu-sem-acao"><span class="mu-ic">✔</span><span class="mu-txt">${esc(e.texto)}</span></div><span class="mu-acoes"><button type="button" class="btn-outline-sm" data-marcar="reabrir" data-chave="${esc(e.chave)}">↩ Reabrir</button></span></li>`).join('')}</ul>` : ''}` : ''}`
       : `<p class="mu-vazio">${falhou ? '📵 Não deu para carregar os avisos agora. A tela tenta de novo sozinha.' : '😌 Tudo tranquilo por aqui. Quando um motoboy encerrar o turno, um caixa fechar ou tiver conta para pagar, aparece aqui.'}</p>`}`;
   const ligar = (visiveis) => {
     const esc_ = el.querySelector('[data-escrever]');
@@ -162,6 +176,15 @@ export function montarMural(el, { dono = false, abrir = {}, modo = 'cartao' } = 
     const mais = el.querySelector('[data-mais]');
     if (mais) mais.onclick = () => { todos = !todos; desenhar(); };
     el.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { const e = visiveis[Number(b.dataset.ir)]; if (e && abrir[e.abrir]) abrir[e.abrir](e); }; });
+    const marcar = async (chaves, como) => {
+      try { await api({ acao: 'marcar', chaves, como }); showToast(como === 'resolvido' ? '✔ Aviso resolvido. Saiu do mural e ficou no histórico.' : como === 'reabrir' ? 'Aviso reaberto.' : '✓ Marcado como visto.'); atualizar(); }
+      catch (err) { showToast(err.message, 6000); }
+    };
+    el.querySelectorAll('[data-marcar]').forEach(b => { b.onclick = () => marcar([b.dataset.chave], b.dataset.marcar); });
+    const mt = el.querySelector('[data-marcar-todos]');
+    if (mt) mt.onclick = () => marcar((dados.eventos || []).filter(e => !e.visto).map(e => chaveAvisoMural(e)), 'visto');
+    const hist = el.querySelector('[data-historico]');
+    if (hist) hist.onclick = () => { verHistorico = !verHistorico; desenhar(); };
     ligarTirar(el, atualizar);
   };
 
@@ -171,7 +194,7 @@ export function montarMural(el, { dono = false, abrir = {}, modo = 'cartao' } = 
       const [d, equipe] = await Promise.all([api({ acao: 'ver' }), dono ? eventosEquipe() : Promise.resolve([])]);
       const peso = { atencao: 0, info: 1, ok: 2 };
       const eventos = [...(d.eventos || []), ...equipe].sort((a, b) => (peso[a.nivel] - peso[b.nivel]) || ((b.emMs || 0) - (a.emMs || 0)));
-      dados = { recados: d.recados || [], eventos };
+      dados = { recados: d.recados || [], eventos, historico: d.historico || [] };
       falhou = false;
     } catch (err) { console.error('mural', err); falhou = true; }
     desenhar();

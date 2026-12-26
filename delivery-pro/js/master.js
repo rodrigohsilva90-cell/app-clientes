@@ -5,6 +5,7 @@ import { statusAssinatura, limitesLoja, DIAS_TESTE, RECURSOS, recursoLiberado } 
 import { RAMOS, cardapioDoRamo, buscasDosModelos, BUSCA_FOTO, BUSCA_RAMO } from './importar-cardapio.js';
 import { doc, setDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { cabecalhoCfg, barraCfg, ligarCfg } from './ui.js';
+import { proximaAcaoMaster } from './frete.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 let lojas = [];
@@ -340,6 +341,7 @@ function cartao({ l, ass, st, vencendo, saude }) {
       ${saude ? `<div class="ms-saude ms-saude-${saude.nivel}"><strong>${SAUDE[saude.nivel][0]} ${SAUDE[saude.nivel][1]}</strong>${saude.motivos.length ? ` · ${esc(saude.motivos.join(' e '))}` : ''}${saude.nivel === 'risco' ? '<small>Ligue para o dono antes que ele desista.</small>' : ''}</div>` : ''}
       <p class="ms-limites" title="Limites: funcionários, motoboys e caixas">${textoLimites(l)}${textoRecursos(l) ? ` · 🎛 ${textoRecursos(l)}` : ''}</p>
       ${vencendo ? '<div class="tr-alerta" style="margin:6px 0;">⏳ Vence em menos de 2 dias.</div>' : ''}
+      ${(() => { const prox = proximaAcaoMaster({ ass, saude, vencendo }); return prox.acao ? `<p class="ms-proxima">👉 <strong>Próxima ação:</strong> ${esc(prox.texto)}</p>` : ''; })()}
       ${suportes[l.id] > Date.now() ? `<button class="btn-primary ms-btn-suporte" type="button" data-suporte="${esc(l.id)}">${modosSuporte[l.id] === 'mexer' ? '🛠 Abrir o painel (suporte)' : '🆘 Voltar à sessão de suporte'}</button>` : ''}
       <div class="ms-acoes3">
         ${zap ? `<a class="btn-outline-sm" href="https://wa.me/55${esc(zap.replace(/^55/, ''))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : '<span class="btn-outline-sm ms-sem" aria-disabled="true">💬 Sem WhatsApp</span>'}

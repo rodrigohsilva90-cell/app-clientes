@@ -5581,3 +5581,34 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .gm-item { flex-wrap: wrap; }
 .gm-item > span:first-child { flex: 1 1 140px; min-width: 110px; }
 .gm-prod-info { flex: 1 1 130px; min-width: 110px; }
+
+/* v316: pacote do dia a dia */
+.pt-busca-funcao { margin: 10px 0; }
+#pt-busca-funcao { width: 100%; min-height: 48px; font-size: 16px; padding: 10px 14px; border-radius: 12px; border: 2px solid var(--border, #d1d5db); }
+.pt-favoritos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pt-favoritos:empty { margin-top: 0; }
+.pt-fav { min-height: 44px; padding: 8px 14px; border-radius: 99px; font-weight: 700; }
+.pt-busca-resultados { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pt-busca-item { display: flex; gap: 6px; align-items: stretch; }
+.pt-busca-ir { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; min-height: 52px; padding: 8px 12px; border-radius: 12px; }
+.pt-busca-ir small { display: block; color: var(--text-muted, #4b5563); font-size: 13px; }
+.pt-busca-estrela { min-width: 52px; font-size: 22px; border-radius: 12px; }
+.mu-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px 34px; align-items: center; }
+.mu-acoes .btn-outline-sm { min-height: 40px; }
+.mu-visto { opacity: .72; }
+.mu-exige { font-size: 13px; font-weight: 700; color: #92400e; }
+.mu-historico { opacity: .8; }
+.fc-passos { margin: 8px 0 0 20px; line-height: 1.7; }
+.gc-selo-oculto { background: #374151; color: #fff; border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 700; }
+.pdv-tag-oculto { background: #374151; color: #fff; border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 700; width: fit-content; }
+.pdv-saldo { color: var(--pdv-texto); font-size: 14px; display: flex; flex-direction: column; line-height: 1.2; }
+.pdv-saldo small { color: #cbd5e1; font-size: 12px; }
+.pdv-sair-visivel { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-weight: 800; }
+.pdv-atalhos { flex-wrap: wrap; overflow-x: visible; }
+.pdv-atalhos button { flex: 1 1 auto; min-height: 40px; white-space: normal; }
+.pdv-prod-foto { aspect-ratio: 4 / 3; height: auto; overflow: hidden; border-radius: 8px; background: #f3f4f6; }
+.pdv-prod-foto img { width: 100%; height: 100%; max-height: none; object-fit: contain; object-position: center; }
+.ms-proxima { background: #fffbeb; border: 1px solid #f59e0b; border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+/* contraste dos textos pequenos */
+.gc-dica, .cfg-ajuda, .pt-tile-sub, .mu-hora { color: #374151; font-size: 13.5px; }
+@media (prefers-color-scheme: dark) { .gc-dica, .cfg-ajuda, .pt-tile-sub, .mu-hora { color: #d1d5db; } }
