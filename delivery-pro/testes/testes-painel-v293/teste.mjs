@@ -46,5 +46,5 @@ conf('confirmar só com pagamento', pdv.includes("querySelector('[data-confirmar
 conf('finalizar sem itens desabilitado', pdv.includes("$('[data-finalizar]').disabled = !venda.itens.length;"));
 conf('busca limpa após venda', pdv.includes('limparBuscaPdv();'));
 conf('sem frase defeito botão', ![balcao, pdv, ind].some(x => x.includes('não é defeito do botão')));
-conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v326';"));
+conf('sw v293', sw.includes("const CACHE_NAME = 'delivery-pro-v327';"));
 console.log(`testes-painel-v293: ${ok} ok, ${falhas} falhas`); process.exit(falhas ? 1 : 0);

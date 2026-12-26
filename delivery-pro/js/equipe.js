@@ -42,7 +42,7 @@ const explicarEquipe = (msg) => popupEquipe(msg, [{ id: 'cancelar', texto: 'Ente
 const htmlPermissoes = (prefixo, atuais) => PERMISSOES_EQUIPE.map(([k, ic, nome, dica]) =>
   chaveCfg('', atuais[k], `${ic} ${nome}`, dica, `data-${prefixo}="${k}"`)).join('');
 
-const salaoLigado = () => Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && recursoLiberado(AppState.lojaDados, 'mesas'));
+const salaoLigado = () => Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo && Number(AppState.lojaDados.salao.mesas) > 0 && recursoLiberado(AppState.lojaDados, 'mesas'));
 const kdsLiberado = () => recursoLiberado(AppState.lojaDados, 'kds');
 
 async function chamarApi(corpo) {
@@ -62,7 +62,7 @@ export function abrirEquipe() {
   overlay.className = 'gc-overlay dp-tela-cheia';
   overlay.innerHTML = `
     <div class="card cfg-janela eq-janela">
-      ${cabecalhoCfg('👥', 'Equipe da loja', 'Quem entra no painel, no preparo/separação, nas mesas e nas entregas — conforme os módulos da sua loja.')}
+      ${cabecalhoCfg('👥', 'Equipe da loja', salaoLigado() ? 'Quem entra no painel, no preparo/separação, nas mesas e nas entregas.' : 'Quem entra no painel, no preparo/separação e nas entregas — conforme os módulos da sua loja.')}
       <div class="cfg-rolagem">
         <div id="eq-lista"><p class="cfg-ajuda">Carregando...</p></div>
         <button type="button" class="btn-primary eq-abrir-add" data-abrir-add>➕ Adicionar pessoa</button>

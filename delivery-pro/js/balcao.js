@@ -10,7 +10,7 @@ import { iniciarKds } from './kds.js';
 import { abrirPdv } from './pdv.js';
 import { abrirEquipe } from './equipe.js';
 import { ligarPresencaEquipe } from './presenca-equipe.js';
-import { permissoesDaPessoa } from './frete.js';
+import { permissoesDaPessoa, exemplosInsumoDoRamo } from './frete.js';
 import { situacaoLoja } from './horario.js';
 import { limitesLoja } from './plano.js';
 import { abrirConfigHorarios } from './config-horarios.js';
@@ -141,7 +141,7 @@ export async function iniciarBalcao(opcoes = {}) {
     <div class="card painel-topo pt2">
       <div class="pt-cabeca">
         <div class="pt-ident">
-          <div class="pt-loja"><img class="logo-rh-ic pt-logo-rh" src="/marca/icone-rh-64.png" alt="RH Delivery" width="30" height="30" title="RH Delivery" />${ehDono && auth.currentUser && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(auth.currentUser.photoURL || '')) ? `<img class="pt-foto-dono" src="${esc(auth.currentUser.photoURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${esc(AppState.lojaDados.nome)}</div>
+          <div class="pt-loja">${ehDono && auth.currentUser && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(auth.currentUser.photoURL || '')) ? `<img class="pt-foto-dono" src="${esc(auth.currentUser.photoURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${esc(AppState.lojaDados.nome)}</div>
           ${saudacao(meuNome || (auth.currentUser && auth.currentUser.displayName), papel)}
         </div>
         <div class="pt-chips">
@@ -1960,7 +1960,7 @@ async function abrirEstoqueRapido() {
     caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
       ${cabecalhoCfg('🧾', 'Ficha técnica — Por insumo', p.nome)}
       <div class="cfg-rolagem cfg2-rolagem">
-        <p class="es2-dica">Quanto este produto consome de cada insumo <strong>por venda</strong>. Ex.: X-burger consome pão 1 un, carne 0,15 kg e queijo 1 un. Cada venda baixa os insumos sozinha; quando falta insumo para montar, o produto aparece esgotado na vitrine.</p>
+        <p class="es2-dica">Quanto este produto consome de cada insumo <strong>por venda</strong>. Ex.: ${esc(exemplosInsumoDoRamo(AppState.lojaDados).produto)} consome ${esc(exemplosInsumoDoRamo(AppState.lojaDados).insumos)}. Cada venda baixa os insumos sozinha; quando falta insumo para montar, o produto aparece esgotado na vitrine.</p>
         <div data-linhas></div>
         <button type="button" class="btn-outline-sm es2-add-insumo" data-add>+ Adicionar insumo</button>
         <p class="es2-mov-efeito" data-efeito></p>
@@ -2135,7 +2135,7 @@ async function abrirEstoqueRapido() {
   function secaoInsumos(termo, filtroSit = '') {
     const vis = insumos.filter(i => achaProdutoEstoque(i, termo) && (!filtroSit || situacaoInsumo(i) === filtroSit));
     const cab = `<h3 class="es2-secao">🧺 Por insumo — não vão para a vitrine (${insumos.length})</h3>
-      <p class="es2-dica">É o que a loja usa para montar os produtos: o cliente compra o produto pronto (ex.: X-burger), mas o estoque guarda os insumos dele (ex.: pão, carne e queijo). Monte a <strong>🧾 ficha técnica</strong> no cartão do produto e cada venda baixa os insumos sozinha.</p>
+      <p class="es2-dica">É o que a loja usa para montar os produtos: o cliente compra o produto pronto (ex.: ${esc(exemplosInsumoDoRamo(AppState.lojaDados).produto)}), mas o estoque guarda os insumos dele (ex.: ${esc(exemplosInsumoDoRamo(AppState.lojaDados).insumos)}). Monte a <strong>🧾 ficha técnica</strong> no cartão do produto e cada venda baixa os insumos sozinha.</p>
       <button type="button" class="btn-outline-sm es2-ativar-todos" data-novo-insumo>+ Novo insumo</button>`;
     if (!insumos.length) return cab + '<p class="gc-dica">Nenhum insumo cadastrado. Se cada produto da vitrine já tem saldo próprio no controle 📦 Por quantidade, você não precisa cadastrar insumo.</p>';
     if (!vis.length) return cab + '<p class="gc-dica">Nenhum insumo com esse nome, código ou situação.</p>';
@@ -2513,7 +2513,7 @@ const menuConfig = () => [
     { icone: '🧾', busca: 'nota fiscal nfce nfc-e cpf cnpj cupom sefaz paulista', nome: cadeadoPro('Nota fiscal (CPF e NFC-e)'), dica: 'CPF/CNPJ na nota e emissão da Nota Fiscal Paulista', abrir: () => exigirPro('A nota fiscal') && import('./config-fiscal.js').then(m => m.abrirConfigFiscal()) }
   ] },
   { titulo: '👥 Equipe', itens: [
-    { icone: '👥', busca: 'equipe funcionario funcionarios balcao gerente cozinha garcom motoboy entregador login acesso usuario', nome: 'Equipe e entregadores', dica: 'Balcão, gerente, cozinha, garçom e motoboys', abrir: () => abrirEquipe() },
+    { icone: '👥', busca: 'equipe funcionario funcionarios balcao gerente cozinha garcom motoboy entregador login acesso usuario', nome: 'Equipe e entregadores', dica: 'Quem trabalha na loja e o que cada um pode abrir', abrir: () => abrirEquipe() },
     { icone: '🛵', busca: 'repasse motoboy entregador diaria pagamento chuva meta acerto', nome: cadeadoPro('Repasse dos motoboys'), dica: 'Diária, valor por entrega, chuva e meta', abrir: () => exigirPro('O repasse dos motoboys') && abrirConfigRepasse() }
   ] },
   { titulo: '🔒 Segurança', itens: [

@@ -8,7 +8,7 @@ const ler = (p) => readFileSync(fileURLToPath(new URL('../../' + p, import.meta.
 const balcao = ler('js/balcao.js'), worker = ler('worker/index.js'), css = ler('css/styles.css'), sw = ler('sw.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v320', sw.includes("const CACHE_NAME = 'delivery-pro-v326';"));
+conf('sw v320', sw.includes("const CACHE_NAME = 'delivery-pro-v327';"));
 const f = await import(new URL('../../js/frete.js', import.meta.url));
 
 // Loja da simulação: 13 produtos, só 1 com controle (10 un.)
@@ -84,7 +84,7 @@ conf('formatar qtd insumo', f.formatarQtdInsumo(0.15, 'kg') === '0,15 kg');
 conf('esgotado por receita na vitrine', f.esgotadoAgora({ ...xburger, receitaDisponivel: 0 }, loja) === true
   && f.esgotadoAgora({ ...xburger, receitaDisponivel: 7 }, loja) === false);
 conf('por quantidade sem ficha nao muda', f.disponivelReceita(produtos[0], insumos) === null && f.esgotadoAgora(produtos[0], loja) === false);
-conf('tela dois controles genericos', trecho.includes('📦 Por quantidade') && trecho.includes('🧺 Por insumo — não vão para a vitrine') && trecho.includes('Ficha técnica — Por insumo') && trecho.includes('X-burger'));
+conf('tela dois controles genericos', trecho.includes('📦 Por quantidade') && trecho.includes('🧺 Por insumo — não vão para a vitrine') && trecho.includes('Ficha técnica — Por insumo') && trecho.includes('exemplosInsumoDoRamo'));
 conf('estoque sem nome de ramo', !/hamburgueria|varejo|pet shop/i.test(trecho));
 conf('servidor insumos privados', worker.includes('segredos/estoqueInsumos') && worker.includes("corpo.acao === 'insumo-salvar'") && worker.includes("corpo.acao === 'receita'"));
 conf('venda baixa insumo', worker.includes('mexerInsumosDaVenda(fs, lojaId, itens, -1') && worker.includes('atualizarDisponibilidadeReceita'));

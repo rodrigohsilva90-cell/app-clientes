@@ -478,6 +478,23 @@ const EXEMPLOS_RAMO = {
   acai: { nome: 'Ex: Açaí 500ml', descricao: 'Ex: com leite ninho e morango', categoria: 'Ex: Açaí, Cremes, Bebidas', tamanhos: 'Ex.: 300ml, 500ml, 700ml', cores: 'Ex.: Roxo', grupo: 'Ex: Acompanhamentos', opcao: 'Ex: Leite ninho' },
   marmitaria: { nome: 'Ex: Marmita executiva', descricao: 'Ex: arroz, feijão, frango grelhado e salada', categoria: 'Ex: Marmitas, Bebidas, Sobremesas', tamanhos: 'Ex.: Pequena, Média, Grande', cores: 'Ex.: Branco', grupo: 'Ex: Acompanhamentos', opcao: 'Ex: Farofa' }
 };
+// Exemplo de insumo pelo ramo: pet shop nao ve X-burger (v327)
+const EXEMPLOS_INSUMO_RAMO = {
+  petshop: { produto: 'kit banho', insumos: 'shampoo pet 0,05 L, condicionador 0,03 L e toalha 1 un' },
+  mercadinho: { produto: 'cesta basica montada', insumos: 'arroz 1 un, feijao 1 un e oleo 1 un' },
+  farmacia: { produto: 'kit curativo', insumos: 'gaze 2 un, esparadrapo 1 un e antisseptico 0,02 L' },
+  roupas: { produto: 'conjunto', insumos: 'camiseta 1 un e bermuda 1 un' },
+  calcados: { produto: 'kit corrida', insumos: 'tenis 1 un e meia 1 un' },
+  adega: { produto: 'combo festa', insumos: 'cerveja 6 un, gelo 1 kg e copo 6 un' },
+  pizzaria: { produto: 'pizza grande', insumos: 'massa 1 un, molho 0,15 kg e mussarela 0,2 kg' },
+  hamburgueria: { produto: 'X-burger', insumos: 'pao 1 un, carne 0,15 kg e queijo 1 un' },
+  acai: { produto: 'acai 500ml', insumos: 'polpa de acai 0,4 kg, leite ninho 0,03 kg e morango 0,05 kg' },
+  marmitaria: { produto: 'marmita executiva', insumos: 'arroz 0,2 kg, feijao 0,15 kg e frango 0,12 kg' }
+};
+export function exemplosInsumoDoRamo(loja) {
+  const ramo = String((loja && loja.ramo) || '').toLowerCase();
+  return EXEMPLOS_INSUMO_RAMO[ramo] || { produto: 'produto pronto', insumos: 'insumo A 1 un e insumo B 0,1 kg' };
+}
 export function exemplosDoRamo(loja) {
   const ramo = String((loja && loja.ramo) || '').toLowerCase();
   if (EXEMPLOS_RAMO[ramo]) return EXEMPLOS_RAMO[ramo];

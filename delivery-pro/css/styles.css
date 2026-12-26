@@ -5863,3 +5863,26 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .es2-seguranca input[data-seguranca-campo],
 input[data-ativar-seguranca] { width: 92px !important; flex: 0 0 92px; text-align: center; }
 .cfg-rolagem .hr2-faixa input[type="time"] { flex: 0 1 150px; max-width: 150px; }
+
+/* ===== v327: sobras das conferencias =====
+   Cabecalho fixo compacto (nao come a tela nem esconde a lista ao rolar),
+   campo curto sem esticar e selo do rodape com espaco garantido. */
+.gc-overlay.dp-tela-cheia > *,
+.gc-overlay.dp-tela-cheia .cfg-rolagem,
+.gc-overlay.dp-tela-cheia .gc-lista { scroll-padding-top: 72px; }
+.gc-overlay.dp-tela-cheia .cfg-cab,
+.gc-overlay.dp-tela-cheia .gc-topo,
+.gc-overlay.dp-tela-cheia .ep-topo { padding-top: 6px; padding-bottom: 6px; box-shadow: 0 6px 14px -10px rgba(15,23,42,.35); }
+.gc-overlay.dp-tela-cheia .au-topo { position: static; }
+.gc-overlay.dp-tela-cheia .au-dia { top: 0; z-index: 4; }
+.gc-overlay.dp-tela-cheia .gc-lista .gc-novo-linha,
+.gc-overlay.dp-tela-cheia .gc-lista .gc2-busca,
+.gc-overlay.dp-tela-cheia .gc-massa-barra { position: static; }
+.gc-overlay.dp-tela-cheia input[type="number"],
+.gc-overlay.dp-tela-cheia input[type="time"],
+.gc-overlay.dp-tela-cheia input[type="date"] { max-width: 220px; }
+.gc-overlay.dp-tela-cheia .cfg-rolagem input[type="number"],
+.gc-overlay.dp-tela-cheia .cfg-rolagem input[type="time"],
+.gc-overlay.dp-tela-cheia .cfg-rolagem input[type="date"] { width: auto; min-width: 140px; }
+.gc-atalhos { white-space: normal; overflow-wrap: break-word; }
+.vt-selo-rh { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
