@@ -6352,6 +6352,23 @@ function precoValidoProdutoServidor(prod) {
 }
 // Devolve a explicação do primeiro problema, ou null se o catálogo pode gravar.
 // Só cobra nome/preço de item À VENDA (não pausado e não excluído).
+// v309: estoque só muda quando a tela diz que o campo foi mexido
+// (idsEstoqueEditado). Pausar, trocar preço ou salvar outra coisa nunca
+// apaga o controle nem a quantidade gravados — a pausa antiga zerava o
+// estoque e o salvamento seguinte gravava a perda por cima.
+function preservarEstoqueCardapio(produtos, atuais, idsEstoqueEditado) {
+  const editados = new Set(Array.isArray(idsEstoqueEditado) ? idsEstoqueEditado.map(String) : []);
+  const servidor = new Map((atuais || []).filter(x => x && x.id).map(x => [x.id, x]));
+  return (produtos || []).map(x => {
+    const sv = x && servidor.get(x.id);
+    if (!sv || editados.has(String(x.id))) return x;
+    if (x.controlarGrade && sv.estoqueGrade) return { ...x, estoqueGrade: Object.fromEntries(Object.keys(x.estoqueGrade || {}).map(k => [k, k in sv.estoqueGrade ? Number(sv.estoqueGrade[k]) || 0 : x.estoqueGrade[k]])) };
+    if (sv.controlarGrade && sv.estoqueGrade && !x.controlarEstoque && !x.controlarGrade) return { ...x, controlarGrade: true, estoqueGrade: { ...sv.estoqueGrade } };
+    if (sv.controlarEstoque && !x.controlarEstoque && !x.controlarGrade) return { ...x, controlarEstoque: true, estoque: Number(sv.estoque) || 0, ...(Number(sv.estoqueDiario) > 0 ? { estoqueDiario: Number(sv.estoqueDiario) } : {}), ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) };
+    if (x.controlarEstoque) return { ...x, estoque: Number(sv.estoque) || 0, ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) };
+    return x;
+  });
+}
 function erroCardapioParaSalvar(categorias, produtos) {
   if (!Array.isArray(categorias) || !Array.isArray(produtos)) return 'Catálogo inválido: categorias e produtos precisam ser listas.';
   if (categorias.length > 200 || produtos.length > 3000) return 'Catálogo grande demais para salvar de uma vez.';
@@ -8019,9 +8036,10 @@ async function pdvApi(request, env) {
           if (cat) { categoriasFinais.push(cat); categoriasNovas.push(cat); }
         }
       });
+      const produtosPreservados = preservarEstoqueCardapio(produtos, (atual && atual.produtos) || [], corpo.idsEstoqueEditado);
       const escritas = [];
       if (atual) escritas.push({ caminho: `${base}/publico/cardapio_backup`, dados: { categorias: atual.categorias || [], produtos: atual.produtos || [], salvoEm: new Date() } });
-      escritas.push({ caminho, dados: { categorias: categoriasFinais, produtos: [...produtos, ...novosOk], atualizadoEm: new Date() } });
+      escritas.push({ caminho, dados: { categorias: categoriasFinais, produtos: [...produtosPreservados, ...novosOk], atualizadoEm: new Date() } });
       await fs.gravarJuntos(escritas);
       return jsonResponse({ ok: true, novos: novosOk, categoriasNovas });
     }

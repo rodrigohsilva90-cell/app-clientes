@@ -5345,3 +5345,8 @@ button.es2-hist-bt[hidden], .es2-hist[hidden] { display: none; }
 .vt2-esg.vt2-pausado { background: rgba(180,83,9,.92); }
 .vt-estado-explica { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin: 2px 0; }
 .vt-foto.sem-foto { display: flex; align-items: center; justify-content: center; }
+
+/* v309: popup de escolha do cardápio (excluir/descartar/fechar) com botões grandes */
+.gc-escolha-botoes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.gc-escolha-botoes button { min-height: 52px; width: 100%; font-size: 15px; }
+.gc-popup-campo { width: 100%; min-height: 52px; font-size: 16px; }

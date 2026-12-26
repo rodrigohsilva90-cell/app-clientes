@@ -275,4 +275,21 @@ export function reservaFotoProduto(prod, categoria) {
 export const usaGrade = (p) => Boolean(p && p.controlarGrade && p.estoqueGrade && typeof p.estoqueGrade === 'object');
 export const chaveGradeNomes = (tamanho, cor) => `${tamanho == null ? '-' : String(tamanho).trim()}|${cor == null ? '-' : String(cor).trim()}`;
 export const totalGrade = (p) => Object.values(p.estoqueGrade || {}).reduce((a, n) => a + Math.max(0, Number(n) || 0), 0);
+// v309: estoque só muda quando o campo de estoque foi mexido nesta tela.
+// Pausar, trocar preço ou salvar qualquer outra coisa nunca apaga o controle
+// nem a quantidade que estão no servidor (a pausa antiga zerava o estoque e
+// o salvar seguinte gravava a perda por cima).
+export function preservarEstoqueServidor(produtos, doServidor, estoqueEditado) {
+  const editados = estoqueEditado instanceof Set ? estoqueEditado : new Set(estoqueEditado || []);
+  const servidor = new Map((doServidor || []).filter(x => x && x.id).map(x => [x.id, x]));
+  return (produtos || []).map(x => {
+    const sv = servidor.get(x.id);
+    if (!sv || editados.has(x.id)) return x;
+    if (x.controlarGrade && sv.estoqueGrade) return { ...x, estoqueGrade: Object.fromEntries(Object.keys(x.estoqueGrade || {}).map(k => [k, k in sv.estoqueGrade ? Number(sv.estoqueGrade[k]) || 0 : x.estoqueGrade[k]])) };
+    if (sv.controlarGrade && sv.estoqueGrade && !x.controlarEstoque && !x.controlarGrade) return { ...x, controlarGrade: true, estoqueGrade: { ...sv.estoqueGrade } };
+    if (sv.controlarEstoque && !x.controlarEstoque && !x.controlarGrade) return { ...x, controlarEstoque: true, estoque: Number(sv.estoque) || 0, ...(Number(sv.estoqueDiario) > 0 ? { estoqueDiario: Number(sv.estoqueDiario) } : {}), ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) };
+    if (x.controlarEstoque) return { ...x, estoque: Number(sv.estoque) || 0, ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) };
+    return x;
+  });
+}
 export const esgotadoAgora = (prod, loja) => (usaGrade(prod) ? totalGrade(prod) <= 0 : Boolean(prod.controlarEstoque) && estoqueAtual(prod, loja) <= 0);

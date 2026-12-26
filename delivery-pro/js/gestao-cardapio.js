@@ -6,7 +6,7 @@ import { recursoLoja } from './assinatura.js';
 const temCozinha = () => { try { return recursoLoja('kds') || Boolean(AppState.lojaDados.salao && AppState.lojaDados.salao.ativo); } catch (_) { return true; } };
 import { AppState } from './router.js';
 import { enviarFoto } from './fotos.js';
-import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto } from './frete.js';
+import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor } from './frete.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const REGRAS = [
@@ -62,6 +62,12 @@ export async function abrirGestaoCardapio() {
   let selecionadoId = null;  // produto aberto no formulário
   const estoqueEditado = new Set(); // produtos cujo estoque foi mexido aqui (os outros mantêm o valor do servidor ao salvar)
   let alterado = false;
+  let ultimoExcluido = null; // { produto, indice } para desfazer a exclusão antes de salvar
+  // Foto do cardápio como veio do servidor: "alterado" é a diferença para ela,
+  // então descartar um rascunho novo volta a ficar sem alteração nenhuma.
+  const fotoDoRascunho = () => JSON.stringify({ categorias: rascunho.categorias, produtos: rascunho.produtos },
+    (k, v) => ((k === 'grupos' || k === 'fotosExtras') && Array.isArray(v) && !v.length ? undefined : v));
+  let fotoInicial = fotoDoRascunho();
 
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
@@ -89,6 +95,8 @@ export async function abrirGestaoCardapio() {
       </div>
       <div class="cfg-barra gc2-barra">
         <button class="btn-outline-sm" id="gc-desfazer" type="button" title="Voltar o cardápio para como estava antes do último salvamento">↩ Desfazer</button>
+        <button class="btn-outline-sm gc-perigo" id="gc-descartar" type="button" hidden title="Jogar fora as mudanças desta tela e voltar ao cardápio salvo">🗑️ Descartar alterações</button>
+        <button class="btn-outline-sm" id="gc-desfazer-exclusao" type="button" hidden>↩ Desfazer exclusão</button>
         <small id="gc-status" class="gc-status"></small>
         <button class="btn-outline-sm" id="gc-fechar2" type="button">Fechar</button>
         <button class="btn-primary cfg-salvar-quieto" id="gc-salvar" type="button">💾 Salvar</button>
@@ -99,8 +107,8 @@ export async function abrirGestaoCardapio() {
   document.body.style.overflow = 'hidden';
   const $ = (sel) => overlay.querySelector(sel);
   // 📦 Atalho para o Modo separador (21/12/2026): com mudança sem salvar, pergunta antes de sair
-  if ($('#gc-separador')) $('#gc-separador').onclick = () => {
-    if (alterado && !confirm('Há mudanças no cardápio sem salvar. Sair para o Modo separador mesmo assim?')) return;
+  if ($('#gc-separador')) $('#gc-separador').onclick = async () => {
+    if (alterado && !(await resolverAlteracoes('sair para o Modo separador'))) return;
     window.location.href = `/${encodeURIComponent(AppState.slug)}/cozinha`;
   };
 
@@ -119,11 +127,63 @@ export async function abrirGestaoCardapio() {
     ov.addEventListener('click', (e) => { if (e.target === ov) fecharPopup(); });
     ov.querySelector('[data-fechar]').focus();
   }
-  const marcarAlterado = () => {
-    alterado = true;
-    $('#gc-status').textContent = '● Alterações não salvas';
-    $('#gc-salvar').classList.remove('cfg-salvar-quieto');
+  // Popup de escolha na própria tela (botões grandes). Nada de confirm()/
+  // prompt() do navegador: a janelinha nativa some para quem usa luva e para
+  // a automação — foi assim que "Excluir produto" parecia não responder.
+  function popupEscolha(msg, botoes) {
+    return new Promise((resolve) => {
+      document.querySelectorAll('.gc-popup-explica').forEach(x => x.remove());
+      const ov = document.createElement('div');
+      ov.className = 'gc-overlay gc-popup-explica';
+      ov.innerHTML = `<div class="card gc-form tm-janela" role="dialog" aria-modal="true">
+        <p class="tm-explica">${esc(msg)}</p>
+        <div class="gc-escolha-botoes">${botoes.map(b => `<button type="button" class="${b.classe || 'btn-outline-sm'}" data-escolha="${esc(b.id)}">${esc(b.texto)}</button>`).join('')}</div>
+      </div>`;
+      document.body.appendChild(ov);
+      const fim = (id) => { ov.remove(); resolve(id); };
+      ov.querySelectorAll('[data-escolha]').forEach(b => { b.onclick = () => fim(b.dataset.escolha); });
+      ov.addEventListener('click', (e) => { if (e.target === ov) fim(botoes[botoes.length - 1].id); });
+      const primeiro = ov.querySelector('[data-escolha]');
+      if (primeiro) primeiro.focus();
+    });
+  }
+  const popupConfirmacao = async (msg, textoConfirmar) =>
+    (await popupEscolha(msg, [
+      { id: 'confirmar', texto: textoConfirmar, classe: 'btn-primary' },
+      { id: 'cancelar', texto: 'Não, voltar' }
+    ])) === 'confirmar';
+  function popupTexto(msg, valorInicial) {
+    return new Promise((resolve) => {
+      document.querySelectorAll('.gc-popup-explica').forEach(x => x.remove());
+      const ov = document.createElement('div');
+      ov.className = 'gc-overlay gc-popup-explica';
+      ov.innerHTML = `<div class="card gc-form tm-janela" role="dialog" aria-modal="true">
+        <p class="tm-explica">${esc(msg)}</p>
+        <input class="gc-popup-campo" maxlength="40" value="${esc(valorInicial || '')}" />
+        <div class="gc-escolha-botoes">
+          <button type="button" class="btn-primary" data-ok>Confirmar</button>
+          <button type="button" class="btn-outline-sm" data-cancelar>Não, voltar</button>
+        </div>
+      </div>`;
+      document.body.appendChild(ov);
+      const campo = ov.querySelector('.gc-popup-campo');
+      const fim = (v) => { ov.remove(); resolve(v); };
+      ov.querySelector('[data-ok]').onclick = () => fim(campo.value);
+      ov.querySelector('[data-cancelar]').onclick = () => fim(null);
+      ov.addEventListener('click', (e) => { if (e.target === ov) fim(null); });
+      campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fim(campo.value); } });
+      campo.focus();
+      campo.select();
+    });
+  }
+  const atualizarEstadoAlterado = () => {
+    alterado = custosMudou || fotoDoRascunho() !== fotoInicial;
+    $('#gc-status').textContent = alterado ? '● Alterações não salvas' : '';
+    $('#gc-salvar').classList.toggle('cfg-salvar-quieto', !alterado);
+    $('#gc-descartar').hidden = !alterado;
+    return alterado;
   };
+  const marcarAlterado = () => { atualizarEstadoAlterado(); };
   // Busca da lista e o campo "nova categoria" (aparece ao tocar em "+ Categoria", ou sozinho quando não há nenhuma)
   let busca = '';
   let mostrarNovaCat = false;
@@ -136,13 +196,39 @@ export async function abrirGestaoCardapio() {
     if (campo) { campo.focus(); $('#gc-lista').scrollTop = 0; }
   };
 
-  const fechar = () => {
-    if (alterado && !confirm('Existem alterações não salvas. Sair mesmo assim?')) return;
-    overlay.remove();
-    document.body.style.overflow = '';
-  };
+  const fecharDeVez = () => { overlay.remove(); document.body.style.overflow = ''; };
+  // Alterações não salvas: a pessoa escolhe salvar, descartar ou continuar.
+  // Devolve true quando pode sair da tela.
+  async function resolverAlteracoes(paraOnde) {
+    if (!atualizarEstadoAlterado()) return true;
+    const escolha = await popupEscolha(`Existem alterações nos produtos que ainda não foram salvas. O que você quer fazer antes de ${paraOnde}?`, [
+      { id: 'salvar', texto: '💾 Salvar e sair', classe: 'btn-primary' },
+      { id: 'descartar', texto: '🗑️ Descartar alterações e sair', classe: 'btn-outline-sm gc-perigo' },
+      { id: 'continuar', texto: 'Continuar editando' }
+    ]);
+    if (escolha === 'continuar') return false;
+    if (escolha === 'salvar') return salvarCardapio();
+    return true; // descartar: sai sem gravar; o cardápio salvo continua como estava
+  }
+  const fechar = async () => { if (await resolverAlteracoes('fechar')) fecharDeVez(); };
   $('#gc-fechar').onclick = fechar;
   $('#gc-fechar2').onclick = fechar;
+  $('#gc-descartar').onclick = async () => {
+    if (!await popupConfirmacao('Descartar as alterações desta tela? O cardápio volta a ficar como está salvo, e o que você mexeu aqui se perde.', '🗑️ Descartar alterações')) return;
+    fecharDeVez();
+    abrirGestaoCardapio(); // reabre lendo o cardápio salvo do servidor
+  };
+  $('#gc-desfazer-exclusao').onclick = () => {
+    if (!ultimoExcluido) return;
+    rascunho.produtos.splice(Math.min(ultimoExcluido.indice, rascunho.produtos.length), 0, ultimoExcluido.produto);
+    selecionadoId = ultimoExcluido.produto.id;
+    ultimoExcluido = null;
+    $('#gc-desfazer-exclusao').hidden = true;
+    marcarAlterado();
+    renderLista();
+    renderEditor();
+    showToast('Produto de volta na lista. Toque em 💾 Salvar para confirmar.');
+  };
   $('#gc-lista').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.id === 'gc-nova-cat-nome') { e.preventDefault(); $('#gc-lista [data-acao="nova-categoria"]').click(); }
   });
@@ -270,7 +356,7 @@ export async function abrirGestaoCardapio() {
     marcarAlterado();
   }
 
-  $('#gc-lista').onclick = (e) => {
+  $('#gc-lista').onclick = async (e) => {
     const alvo = e.target.closest('[data-acao]');
     if (!alvo) return;
     const acao = alvo.dataset.acao;
@@ -287,7 +373,7 @@ export async function abrirGestaoCardapio() {
       marcarAlterado();
       showToast(`Categoria "${nome.trim()}" criada. Agora toque em "+ Produto em ${nome.trim()}".`);
     } else if (acao === 'cat-renomear') {
-      const nome = prompt('Novo nome da categoria:', cats[i].nome);
+      const nome = await popupTexto('Novo nome da categoria:', cats[i].nome);
       if (!nome || !nome.trim()) return;
       cats[i].nome = nome.trim().slice(0, 40);
       marcarAlterado();
@@ -298,7 +384,7 @@ export async function abrirGestaoCardapio() {
       [cats[i + 1], cats[i]] = [cats[i], cats[i + 1]];
       marcarAlterado();
     } else if (acao === 'nova-sub') {
-      const nome = prompt(`Nova subcategoria dentro de "${cats[i].nome}"\n(ex.: Broto, Grande, Pedaço, Inteiro):`);
+      const nome = await popupTexto(`Nova subcategoria dentro de "${cats[i].nome}" (ex.: Broto, Grande, Pedaço, Inteiro):`, '');
       if (!nome || !nome.trim()) return;
       cats[i].subcategorias = cats[i].subcategorias || [];
       if (cats[i].subcategorias.some(x => x.nome.trim().toLowerCase() === nome.trim().toLowerCase())) { showToast('Já existe essa subcategoria.'); return; }
@@ -308,14 +394,14 @@ export async function abrirGestaoCardapio() {
       showToast(`Subcategoria "${nome.trim()}" criada. Toque em "+ Produto em ${nome.trim()}".`);
     } else if (acao === 'sub-renomear') {
       const sb = cats[i].subcategorias[Number(alvo.dataset.s)];
-      const nome = prompt('Novo nome da subcategoria:', sb.nome);
+      const nome = await popupTexto('Novo nome da subcategoria:', sb.nome);
       if (!nome || !nome.trim()) return;
       sb.nome = nome.trim().slice(0, 30);
       marcarAlterado();
     } else if (acao === 'sub-excluir') {
       const sb = cats[i].subcategorias[Number(alvo.dataset.s)];
       const dela = rascunho.produtos.filter(p => p.subcategoriaId === sb.id);
-      if (!confirm(`Excluir a subcategoria "${sb.nome}"?${dela.length ? `\n\nOs ${dela.length} produto(s) dela continuam em "${cats[i].nome}", só sem subcategoria.` : ''}`)) return;
+      if (!await popupConfirmacao(`Excluir a subcategoria "${sb.nome}"?${dela.length ? ` Os ${dela.length} produto(s) dela continuam em "${cats[i].nome}", só sem subcategoria.` : ''}`, '🗑️ Excluir subcategoria')) return;
       dela.forEach(p => { delete p.subcategoriaId; });
       cats[i].subcategorias.splice(Number(alvo.dataset.s), 1);
       marcarAlterado();
@@ -328,7 +414,7 @@ export async function abrirGestaoCardapio() {
     } else if (acao === 'cat-excluir') {
       const qtd = rascunho.produtos.filter(p => p.categoriaId === cats[i].id).length;
       if (qtd) { showToast(`Esta categoria tem ${qtd} produto(s). Mova ou exclua os produtos antes.`); return; }
-      if (!confirm(`Excluir a categoria "${cats[i].nome}"?`)) return;
+      if (!await popupConfirmacao(`Excluir a categoria "${cats[i].nome}"? Ela some da vitrine depois de salvar.`, '🗑️ Excluir categoria')) return;
       cats.splice(i, 1);
       marcarAlterado();
     } else if (acao === 'novo-produto') {
@@ -613,7 +699,7 @@ export async function abrirGestaoCardapio() {
 
         <div class="gc-rodape">
           <button class="btn-outline-sm" data-acao="duplicar">📄 Duplicar</button>
-          <button class="btn-outline-sm gc-perigo" data-acao="excluir">🗑️ Excluir produto</button>
+          <button class="btn-outline-sm gc-perigo" data-acao="excluir">${idsNaAbertura.has(p.id) ? '🗑️ Excluir produto' : '🗑️ Descartar rascunho'}</button>
         </div>
       </div>
     `;
@@ -693,10 +779,18 @@ export async function abrirGestaoCardapio() {
       if (el.checked) {
         const antigo = p.estoqueGrade || {};
         p.estoqueGrade = Object.fromEntries(chavesGrade(p).map(k => [k, Number(antigo[k]) || 0]));
+        // A quantidade que já tinha não some: entra na primeira combinação
+        const tinha = p.controlarEstoque ? Math.max(0, Math.round(Number(p.estoque) || 0)) : 0;
+        if (tinha > 0 && totalGrade(p) === 0) p.estoqueGrade[chavesGrade(p)[0]] = tinha;
         p.controlarGrade = true;
         delete p.controlarEstoque; delete p.estoque; delete p.estoqueDiario;
         secoesAbertas.set(`${p.id}:estoque`, true);
-      } else { delete p.controlarGrade; }
+      } else {
+        // Desligar a grade vira estoque único com o total — nunca apaga a quantidade
+        const total = totalGrade(p);
+        delete p.controlarGrade; delete p.estoqueGrade;
+        p.controlarEstoque = true; p.estoque = total; p.estoqueRepostoEm = diaDaLoja(AppState.lojaDados);
+      }
     } else if (el.dataset.campo === 'subcategoriaId') {
       if (el.value) p.subcategoriaId = el.value; else delete p.subcategoriaId;
     }
@@ -730,7 +824,7 @@ export async function abrirGestaoCardapio() {
     renderEditor();
   };
 
-  $('#gc-editor').onclick = (e) => {
+  $('#gc-editor').onclick = async (e) => {
     // Atalhos do topo: abre a parte escolhida e rola até ela
     const ir = e.target.closest('[data-ir]');
     if (ir) {
@@ -791,7 +885,7 @@ export async function abrirGestaoCardapio() {
       p.precoCentavos = 0;
       secoesAbertas.set(`${p.id}:tamanhos`, true);
     } else if (acao === 'rem-tamanhos') {
-      if (!confirm('Tirar os tamanhos deste produto? Depois informe o preço único dele.')) return;
+      if (!await popupConfirmacao('Tirar os tamanhos deste produto? Depois informe o preço único dele.', 'Tirar tamanhos')) return;
       const i = p.grupos.findIndex(g => g.tipo === 'tamanho');
       if (i >= 0) { p.precoCentavos = Number(p.grupos[i].opcoes[0]?.precoCentavos) || 0; p.grupos.splice(i, 1); }
     } else if (acao === 'add-cores') {
@@ -799,13 +893,13 @@ export async function abrirGestaoCardapio() {
       p.grupos.splice(iT + 1, 0, { tipo: 'cor', titulo: 'Cor', minimo: 1, maximo: 1, regraDePreco: 'SOMA', opcoes: [{ nome: '', precoCentavos: 0 }, { nome: '', precoCentavos: 0 }] });
       secoesAbertas.set(`${p.id}:cores`, true);
     } else if (acao === 'rem-cores') {
-      if (!confirm('Tirar as cores deste produto?')) return;
+      if (!await popupConfirmacao('Tirar as cores deste produto?', 'Tirar cores')) return;
       const i = p.grupos.findIndex(g => g.tipo === 'cor');
       if (i >= 0) p.grupos.splice(i, 1);
     } else if (acao === 'add-grupo') {
       p.grupos.push({ titulo: '', minimo: 0, maximo: 1, regraDePreco: 'SOMA', opcoes: [{ nome: '', precoCentavos: 0 }] });
     } else if (acao === 'rem-grupo') {
-      if (!confirm('Remover este grupo de opções?')) return;
+      if (!await popupConfirmacao('Remover este grupo de opções?', 'Remover grupo')) return;
       p.grupos.splice(gi, 1);
     } else if (acao === 'add-opcao') {
       p.grupos[gi].opcoes = p.grupos[gi].opcoes || [];
@@ -822,7 +916,7 @@ export async function abrirGestaoCardapio() {
       const iguais = [];
       if (chave) rascunho.produtos.forEach(x => (x.grupos || []).forEach(g => { if (g.tipo === 'cor') return; (g.opcoes || []).forEach(y => { if (y !== o && semAcento(String(y.nome || '').trim()) === chave && Boolean(y.pausada) !== pausar) iguais.push({ x, y }); }); }));
       const produtosIguais = [...new Set(iguais.map(i => i.x))];
-      const todos = produtosIguais.length && confirm(`"${nome}" também aparece em ${produtosIguais.length} ${produtosIguais.length === 1 ? 'outro produto' : 'outros produtos'} (${produtosIguais.slice(0, 3).map(x => x.nome).join(', ')}${produtosIguais.length > 3 ? '…' : ''}).\n\n${pausar ? 'Marcar que acabou' : 'Voltar a vender'} em todos?`);
+      const todos = produtosIguais.length && await popupConfirmacao(`"${nome}" também aparece em ${produtosIguais.length} ${produtosIguais.length === 1 ? 'outro produto' : 'outros produtos'} (${produtosIguais.slice(0, 3).map(x => x.nome).join(', ')}${produtosIguais.length > 3 ? '…' : ''}). ${pausar ? 'Marcar que acabou' : 'Voltar a vender'} em todos?`, pausar ? 'Marcar em todos' : 'Voltar em todos');
       [{ y: o }, ...(todos ? iguais : [])].forEach(({ y }) => { if (pausar) y.pausada = true; else delete y.pausada; });
       const grupoObrig = (p.grupos || []).find(g => Number(g.minimo) > 0 && (g.opcoes || []).filter(y => !y.pausada).length < Number(g.minimo));
       showToast(`${pausar ? `"${nome}" marcado como acabou` : `"${nome}" voltou`}${todos ? ` em ${produtosIguais.length + 1} produtos` : ''}. Toque em 💾 Salvar para os clientes verem.${grupoObrig ? ` Atenção: "${grupoObrig.titulo}" ficou sem opção, então "${p.nome}" aparece esgotado.` : ''}`, 7000);
@@ -833,9 +927,19 @@ export async function abrirGestaoCardapio() {
       rascunho.produtos.splice(rascunho.produtos.indexOf(p) + 1, 0, c);
       selecionadoId = c.id;
     } else if (acao === 'excluir') {
-      if (!confirm(`Excluir "${p.nome || 'este produto'}" do cardápio?`)) return;
-      rascunho.produtos.splice(rascunho.produtos.indexOf(p), 1);
+      const ehRascunho = !idsNaAbertura.has(p.id);
+      const nomeProd = (p.nome || '').trim() || 'este rascunho sem nome';
+      const confirmou = await popupConfirmacao(
+        ehRascunho
+          ? `Descartar "${nomeProd}"? Ele ainda não foi salvo, então some da lista agora e nada muda para os clientes.`
+          : `Excluir "${nomeProd}" do cardápio? Ele some da vitrine depois que você tocar em 💾 Salvar. Antes de salvar, dá para desfazer aqui na tela.`,
+        ehRascunho ? '🗑️ Descartar rascunho' : '🗑️ Excluir produto');
+      if (!confirmou) return;
+      ultimoExcluido = { produto: p, indice: rascunho.produtos.indexOf(p) };
+      rascunho.produtos.splice(ultimoExcluido.indice, 1);
       selecionadoId = null;
+      $('#gc-desfazer-exclusao').hidden = false;
+      showToast(ehRascunho ? 'Rascunho descartado.' : `"${nomeProd}" excluído da lista. Toque em 💾 Salvar para valer, ou em ↩ Desfazer exclusão.`, 6000);
     } else return;
     marcarAlterado();
     renderLista();
@@ -960,7 +1064,8 @@ export async function abrirGestaoCardapio() {
     if (usaGrade(p) && (p.grupos || []).some(g => g.tipo === 'tamanho' || g.tipo === 'cor')) {
       out.controlarGrade = true;
       out.estoqueGrade = Object.fromEntries(chavesGrade(p).map(k => [k, Math.max(0, Math.round(Number(p.estoqueGrade[k]) || 0))]));
-    } else if (p.controlarEstoque) { out.controlarEstoque = true; out.estoque = Number(p.estoque) || 0; }
+    } else if (p.controlarGrade && p.estoqueGrade) { out.controlarEstoque = true; out.estoque = totalGrade(p); }
+    else if (p.controlarEstoque) { out.controlarEstoque = true; out.estoque = Number(p.estoque) || 0; }
     if (p.controlarEstoque && Number(p.estoqueDiario) > 0) { out.estoqueDiario = Number(p.estoqueDiario); if (p.estoqueRepostoEm) out.estoqueRepostoEm = String(p.estoqueRepostoEm); }
     if (p.oferta && p.oferta.precoCentavos > 0 && (p.oferta.dias || []).length) out.oferta = { precoCentavos: p.oferta.precoCentavos, dias: [...p.oferta.dias] };
     if (p.grupos?.length) {
@@ -985,7 +1090,7 @@ export async function abrirGestaoCardapio() {
       if (!b.exists()) { showToast('Ainda não há uma versão anterior para voltar.'); return; }
       const anterior = b.data();
       const quando = anterior.salvoEm?.toDate ? anterior.salvoEm.toDate().toLocaleString('pt-BR') : 'antes do último salvamento';
-      if (!confirm(`Voltar o cardápio para como estava em ${quando}?\n\nA versão de agora fica guardada: se mudar de ideia, toque em ↩ Desfazer de novo.`)) return;
+      if (!await popupConfirmacao(`Voltar o cardápio para como estava em ${quando}? A versão de agora fica guardada: se mudar de ideia, toque em ↩ Desfazer de novo.`, '↩ Voltar versão anterior')) return;
       const atual = (await getDoc(refAtual)).data() || {};
       const estoqueAgora = new Map((atual.produtos || []).map(x => [x.id, x]));
       const produtos = (anterior.produtos || []).map(x => {
@@ -1001,9 +1106,9 @@ export async function abrirGestaoCardapio() {
     } catch (err) { console.error(err); showToast('Não foi possível desfazer agora.'); }
   };
 
-  $('#gc-salvar').onclick = async () => {
+  async function salvarCardapio() {
     const erro = validar();
-    if (erro) { popupExplicacao(erro); marcarErro(erro); return; }
+    if (erro) { popupExplicacao(erro); marcarErro(erro); return false; }
     const btn = $('#gc-salvar');
     btn.disabled = true;
     btn.textContent = 'Salvando...';
@@ -1011,14 +1116,9 @@ export async function abrirGestaoCardapio() {
       const ref = doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo');
       const atual = await getDoc(ref);
       const doServidor = atual.exists() ? atual.data() : null;
-      // Estoque que mudou com vendas enquanto você editava: mantém o número do servidor
-      const estoqueServidor = new Map((doServidor && doServidor.produtos || []).map(x => [x.id, x]));
-      const produtosFinais = rascunho.produtos.map(limpar).map(x => {
-        const sv = estoqueServidor.get(x.id);
-        if (!estoqueEditado.has(x.id) && sv && x.controlarGrade && sv.estoqueGrade) return { ...x, estoqueGrade: Object.fromEntries(Object.keys(x.estoqueGrade).map(k => [k, k in sv.estoqueGrade ? Number(sv.estoqueGrade[k]) || 0 : x.estoqueGrade[k]])) };
-        if (estoqueEditado.has(x.id) || !sv || !x.controlarEstoque) return x;
-        return { ...x, estoque: Number(sv.estoque) || 0, ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) };
-      });
+      // Estoque só muda se o campo foi mexido aqui: pausar/preço/outra edição
+      // nunca apaga o controle nem a quantidade que estão no servidor (v309)
+      const produtosFinais = preservarEstoqueServidor(rascunho.produtos.map(limpar), (doServidor && doServidor.produtos) || [], estoqueEditado);
       // Produto criado no caixa (cadastro relâmpago) enquanto esta tela estava aberta: entra junto, não some
       const daqui = new Set(produtosFinais.map(x => x.id));
       const novosDoCaixa = (doServidor && doServidor.produtos || []).filter(x => !idsNaAbertura.has(x.id) && !daqui.has(x.id) && !x.excluido);
@@ -1037,7 +1137,8 @@ export async function abrirGestaoCardapio() {
         acao: 'salvarCardapio',
         categorias: rascunho.categorias.map(c => ({ id: c.id, nome: c.nome, ...(c.vaiParaKds === false ? { vaiParaKds: false } : {}), ...((c.subcategorias || []).length ? { subcategorias: c.subcategorias.map(sb => ({ id: sb.id, nome: sb.nome.trim().slice(0, 30) })) } : {}) })),
         produtos: produtosFinais,
-        idsNaAbertura: [...idsNaAbertura]
+        idsNaAbertura: [...idsNaAbertura],
+        idsEstoqueEditado: [...estoqueEditado]
       });
       // Produto do caixa que entrou enquanto salvava: o servidor juntou e devolveu
       (gravado.novos || []).forEach(x => {
@@ -1048,6 +1149,9 @@ export async function abrirGestaoCardapio() {
         if (!rascunho.categorias.some(y => y.id === c.id)) rascunho.categorias.push(copia(c));
       });
       estoqueEditado.clear();
+      rascunho.produtos.forEach(x => idsNaAbertura.add(x.id));
+      ultimoExcluido = null;
+      $('#gc-desfazer-exclusao').hidden = true;
       let custoFalhou = false;
       if (custosMudou) {
         const ids = new Set(produtosFinais.map(x => x.id));
@@ -1055,24 +1159,26 @@ export async function abrirGestaoCardapio() {
           .then(() => { custosMudou = false; })
           .catch(err => { custoFalhou = true; showToast('⚠️ Cardápio salvo, mas o custo não: ' + err.message, 6000); });
       }
-      alterado = false;
-      $('#gc-status').textContent = '✓ Salvo';
-      $('#gc-salvar').classList.add('cfg-salvar-quieto');
+      fotoInicial = fotoDoRascunho();
+      atualizarEstadoAlterado();
+      $('#gc-status').textContent = alterado ? '● Alterações não salvas' : '✓ Salvo';
       renderLista();
       renderEditor();
-      if (custoFalhou) return;
+      if (custoFalhou) return false;
       // v308: salvar NÃO fecha — continua em Produtos para seguir editando;
       // sair é pelo botão Fechar (ou ✕)
       showToast(textoLoja('✅ Cardápio salvo! Os clientes já veem a versão nova.', AppState.lojaDados));
-      return;
+      return true;
     } catch (err) {
       console.error(err);
       popupExplicacao(err.code === 'permission-denied' ? 'Sem permissão para alterar o cardápio.' : (err.message || 'Erro ao salvar. Tente de novo.'));
+      return false;
     } finally {
       btn.disabled = false;
       btn.textContent = '💾 Salvar';
     }
-  };
+  }
+  $('#gc-salvar').onclick = () => salvarCardapio();
 
   renderLista();
   renderEditor();
