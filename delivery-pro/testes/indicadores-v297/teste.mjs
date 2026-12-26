@@ -70,7 +70,7 @@ conferir('saldo operacional com conta aberta ou — explicado, sem R$ 0,00 mudo'
   ind.includes('SALDO OPERACIONAL (CAIXAS FECHADOS NO PERÍODO)') && ind.includes('Não é zero — é falta de fechamento'));
 conferir('gaveta sem fechamento vira — explicado', ind.includes('Nenhum caixa fechou') && ind.includes('para conferir a gaveta'));
 conferir('venda com caixa aberto antigo não é estado vazio', ind.includes('!n(a.pedidos) && !turnos && !n(a.caixasAbertos)'));
-conferir('sw.js na v297', sw.includes("delivery-pro-v319"));
+conferir('sw.js na v297', sw.includes("delivery-pro-v320"));
 
 console.log(`\n${ok} ok, ${falhas} falhas`);
 process.exit(falhas ? 1 : 0);

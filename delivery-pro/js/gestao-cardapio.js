@@ -474,7 +474,7 @@ export async function abrirGestaoCardapio() {
     limiteEstoqueBaixo = Math.min(999, Math.max(0, Math.round(Number(e.target.value) || 0)));
     guardarLocal(`gc-estoque-baixo-${AppState.lojaId}`, String(limiteEstoqueBaixo));
     renderLista();
-    showToast(`Aviso de estoque baixo: quando restarem até ${limiteEstoqueBaixo} un.`);
+    showToast(`🛟 Estoque de segurança padrão: avisar com até ${limiteEstoqueBaixo} un. nos produtos sem limite próprio.`);
   });
   $('#gc-lista').addEventListener('keydown', (e) => {
     if (e.target.dataset && e.target.dataset.precoLista) {
@@ -1072,9 +1072,9 @@ export async function abrirGestaoCardapio() {
           `<button type="button" data-acao="filtro" data-filtro="${f}" class="${filtroLista === f ? 'on' : ''}" aria-pressed="${filtroLista === f}">${t} <small>${contagemFiltro(f)}</small></button>`).join('')}
       </div>
       ${baixos.length ? `<div class="gc-alerta-estoque" role="alert">
-        <button type="button" data-acao="filtro" data-filtro="estoque">⚠️ ${baixos.length} ${baixos.length === 1 ? 'produto' : 'produtos'} com estoque baixo ou esgotado: ${esc(baixos.slice(0, 3).map(x => x.nome || '(sem nome)').join(', '))}${baixos.length > 3 ? ` e mais ${baixos.length - 3}` : ''}. Toque para ver.</button>
-        ${completo() ? `<label>Avisar quando restarem até <input id="gc-limite-estoque" type="number" min="0" max="999" inputmode="numeric" value="${limiteEstoqueBaixo}" aria-label="Limite do aviso de estoque baixo" /> un.</label>` : ''}
-      </div>` : completo() ? `<p class="gc-dica gc-estoque-ok">📦 Estoque: aviso quando restarem até ${limiteEstoqueBaixo} un. <label class="gc-limite-inline">Mudar para <input id="gc-limite-estoque" type="number" min="0" max="999" inputmode="numeric" value="${limiteEstoqueBaixo}" aria-label="Limite do aviso de estoque baixo" /></label></p>` : ''}
+        <button type="button" data-acao="filtro" data-filtro="estoque">🛟 ${baixos.length} ${baixos.length === 1 ? 'produto' : 'produtos'} no estoque de segurança ou esgotado: ${esc(baixos.slice(0, 3).map(x => x.nome || '(sem nome)').join(', '))}${baixos.length > 3 ? ` e mais ${baixos.length - 3}` : ''}. Toque para ver.</button>
+        ${completo() ? `<label>🛟 Segurança padrão — avisar com até <input id="gc-limite-estoque" type="number" min="0" max="999" inputmode="numeric" value="${limiteEstoqueBaixo}" aria-label="Estoque de segurança padrão em unidades" /> un.</label>` : ''}
+      </div>` : completo() ? `<p class="gc-dica gc-estoque-ok">🛟 Estoque de segurança padrão: avisar com até ${limiteEstoqueBaixo} un. nos produtos sem limite próprio. <label class="gc-limite-inline">Mudar para <input id="gc-limite-estoque" type="number" min="0" max="999" inputmode="numeric" value="${limiteEstoqueBaixo}" aria-label="Estoque de segurança padrão em unidades" /></label></p>` : ''}
       ${novaCatAberta ? `<div class="gc-nova-cat">
         <input id="gc-nova-cat-nome" maxlength="40" placeholder="Nova categoria (${exemplos.categoria})" aria-label="Nome da nova categoria" />
         <button class="btn-primary" type="button" data-acao="nova-categoria">+ Criar</button>

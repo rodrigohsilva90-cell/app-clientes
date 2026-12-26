@@ -29,8 +29,9 @@ import { modoOperacaoAtual } from './frete.js';
 import { qrSvg, abrirQrLoja } from './qr.js';
 import { abrirConfigRepasse, abrirAcertos } from './repasse.js';
 import { abrirEquipeAPagar } from './equipe-pagar.js';
-import { calcularRepasse, estoqueAtual, usaGrade, textoLoja, coordsValidas, nivelCaixaAberto, horaFecharHoje, alertasFotoLoja, produtoPublicoTeste, buscarFuncoesPainel, FUNCOES_PAINEL } from './frete.js';
+import { calcularRepasse, estoqueAtual, usaGrade, controlaEstoque, situacaoEstoque, resumoEstoqueLoja, achaProdutoEstoque, diferencaContagem, LIMITE_ESTOQUE_BAIXO_PADRAO, temReceita, disponivelReceita, formatarQtdInsumo, situacaoInsumo, custoReceitaCentavos, UNIDADES_INSUMO, limiteSegurancaProduto, limiteSegurancaInsumo, limiteSegurancaInsumoPadrao, cruzouEstoqueSeguranca, entrouEstoqueSeguranca, textoLoja, coordsValidas, nivelCaixaAberto, horaFecharHoje, alertasFotoLoja, produtoPublicoTeste, buscarFuncoesPainel, FUNCOES_PAINEL } from './frete.js';
 import { baixarBackupLoja } from './backup.js';
+import { abrirLeitorCamera } from './codigo-barras.js';
 import { montarOnboarding } from './onboarding.js';
 import { lojaEmiteNfce, formatarDocumento, chamarFiscal, TEXTO_STATUS_NOTA } from './fiscal.js';
 import { collection, query, where, onSnapshot, doc, getDoc, getDocFromServer, getDocs, updateDoc, setDoc, runTransaction, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -399,6 +400,7 @@ export async function iniciarBalcao(opcoes = {}) {
       caixas: () => abrirMenuRelatorios('caixas'),
       excecoes: () => abrirMenuRelatorios('excecoes'),
       fechamento: (e) => { if (e && e.fechamentoId) import('./indicadores.js').then(m => m.abrirFechamentoSelado(e.fechamentoId)).catch(() => abrirMenuRelatorios('caixas')); else abrirMenuRelatorios('caixas'); },
+      estoque: () => abrirEstoqueRapido(),
       ...(ehDono ? { contas: () => exigirPro('As contas a pagar') && abrirMenuRelatorios('contas'), equipe: () => exigirPro('O pagamento da equipe') && abrirEquipeAPagar() } : {})
     } });
   }).catch(err => console.error('mural', err));
@@ -1787,7 +1789,11 @@ function devolverEstoque(pedidoId) {
   apiEstoque({ acao: 'devolver', pedidoId }).catch(err => showToast('⚠️ Cancelado, mas o estoque não voltou: ' + err.message, 6000));
 }
 
-// ===================== Estoque rápido (todos da equipe) =====================
+// ===================== Estoque (todos da equipe) =====================
+// v320: todos os produtos aparecem (com e sem controle), Contar na própria
+// tela (antes era prompt() nativo, invisível/bloqueável — botão mudo),
+// busca com código de barras, limite de "acabando" visível e histórico
+// por período/produto. Um vocabulário só: Entrada, Baixa e Contar.
 async function apiEstoque(corpo) {
   const u = auth.currentUser;
   const r = await fetch('/api/estoque', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await u.getIdToken()}` }, body: JSON.stringify({ lojaId: AppState.lojaId, ...corpo }) });
@@ -1799,24 +1805,48 @@ async function apiEstoque(corpo) {
 async function abrirEstoqueRapido() {
   const overlay = document.createElement('div');
   overlay.className = 'gc-overlay';
+  const lerLocal = (c) => { try { return localStorage.getItem(c); } catch (_) { return null; } };
+  const guardarLocal = (c, v) => { try { localStorage.setItem(c, v); } catch (_) {} };
+  const limiteGuardado = lerLocal(`gc-estoque-baixo-${AppState.lojaId}`);
+  let limite = limiteGuardado === null || limiteGuardado === '' ? LIMITE_ESTOQUE_BAIXO_PADRAO
+    : Math.min(999, Math.max(0, Math.round(Number(limiteGuardado) || 0)));
   overlay.innerHTML = `
     <div class="card gc-form cfg-janela es2-janela">
-      ${cabecalhoCfg('📦', 'Estoque de hoje', 'Perdas, reposição e contagem')}
+      ${cabecalhoCfg('📦', 'Estoque', 'Entrada, baixa e contagem de todos os produtos')}
       <div class="cfg-rolagem es2-rolagem">
         <div class="es2-resumo" data-resumo hidden>
+          <button type="button" class="es2-r es2-r-tot" data-filtro=""><b>0</b>📦 Produtos da loja</button>
           <button type="button" class="es2-r es2-r-esg" data-filtro="esg"><b>0</b>❌ Esgotados</button>
-          <button type="button" class="es2-r es2-r-aca" data-filtro="aca"><b>0</b>⚠️ Acabando</button>
+          <button type="button" class="es2-r es2-r-aca" data-filtro="aca"><b>0</b><span data-aca-rot>🛟 Segurança / acabando</span></button>
           <button type="button" class="es2-r es2-r-ok" data-filtro="ok"><b>0</b>✅ Com estoque</button>
+          <button type="button" class="es2-r es2-r-sem" data-filtro="sem"><b>0</b>➖ Sem controle</button>
         </div>
-        <input type="search" class="es2-busca" data-busca placeholder="🔎 Procurar produto..." autocomplete="off" hidden />
+        <p class="es2-limite" data-limite hidden>🛟 <span><b>Estoque de segurança:</b> Avisar que está acabando quando restarem até
+          <input type="number" min="0" max="999" inputmode="numeric" data-limite-campo value="${limite}" aria-label="Estoque de segurança padrão em unidades" /> un. nos produtos sem limite próprio. Ao entrar nesse limite, o dono recebe aviso no mural antes de esgotar; o aviso não repete a cada venda.</span></p>
+        <div data-seguranca></div>
+        <div class="es2-busca-linha" data-busca-linha hidden>
+          <input type="search" class="es2-busca" data-busca placeholder="🔎 Procurar por nome ou bipar o código..." autocomplete="off" />
+          <button type="button" class="es2-b es2-def" data-camera aria-label="Ler código de barras com a câmera">📷</button>
+        </div>
         <div class="es2-atalhos" data-atalhos hidden>
           <button type="button" class="es2-at es2-at-ent" data-mov="entrada"><span aria-hidden="true">➕</span><b>Entrada</b><small>Chegou mercadoria</small></button>
           <button type="button" class="es2-at es2-at-bx" data-mov="baixa"><span aria-hidden="true">➖</span><b>Baixa</b><small>Saiu sem ser venda</small></button>
+          <button type="button" class="es2-at es2-at-ct" data-mov="contar"><span aria-hidden="true">✏️</span><b>Contar</b><small>Conferir na prateleira</small></button>
         </div>
-        <button type="button" class="btn-outline-sm es2-hist-bt" data-historico hidden>📜 Ajustes de hoje (quem, quando e por quê)</button>
-        <div data-hist class="es2-hist" hidden></div>
-        <p class="es2-dica">Em cada produto: <strong>➕ Adicionar</strong> (chegou mercadoria) ou <strong>➖ Retirar</strong> (perda, avaria, venda no balcão), com a quantidade e o motivo. As vendas do caixa e do site descontam sozinhas. O estoque nunca fica negativo.</p>
-        <div data-lista class="es2-lista"><p class="gc-dica">Carregando...</p></div>
+        <button type="button" class="btn-outline-sm es2-hist-bt" data-historico hidden>📜 Movimentações (quem, quando e por quê)</button>
+        <div data-hist class="es2-hist" hidden>
+          <div class="es2-hist-filtros">
+            <span data-hist-dias>
+              <button type="button" class="es2-chip ativo" data-dias="1">Hoje</button>
+              <button type="button" class="es2-chip" data-dias="7">7 dias</button>
+              <button type="button" class="es2-chip" data-dias="30">30 dias</button>
+            </span>
+            <select data-hist-prod aria-label="Movimentações de um produto"><option value="">Todos os produtos</option></select>
+          </div>
+          <div data-hist-lista></div>
+        </div>
+        <p class="es2-dica">Em cada produto: <strong>➕ Entrada</strong> (chegou mercadoria), <strong>➖ Baixa</strong> (perda, avaria, uso interno) ou <strong>✏️ Contar</strong> (quantidade conferida na prateleira). As vendas do caixa e do site descontam sozinhas. O estoque nunca fica negativo.</p>
+        <div data-lista><p class="gc-dica">Carregando...</p></div>
       </div>
     </div>`;
   document.body.appendChild(overlay);
@@ -1824,98 +1854,448 @@ async function abrirEstoqueRapido() {
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
   const lista = overlay.querySelector('[data-lista]');
   const campoBusca = overlay.querySelector('[data-busca]');
-  let produtos = [];
+  let todos = [];
+  let insumos = [];
   let filtro = '';
-  // Situação: esgotado (0), acabando (até 3) ou com estoque
-  const situacao = (q) => (q <= 0 ? 'esg' : q <= 3 ? 'aca' : 'ok');
-  const qtdTexto = (q) => (q <= 0 ? 'Esgotado' : `${q} un.`);
+  const controlados = () => todos.filter(p => controlaEstoque(p));
+  const semControle = () => todos.filter(p => !controlaEstoque(p));
   const totalDe = (p) => (usaGrade(p) ? Object.values(p.estoqueGrade).reduce((a, q) => a + Math.max(0, Number(q) || 0), 0) : estoqueAtual(p, AppState.lojaDados));
+  const limProduto = (p) => limiteSegurancaProduto(p, limite);
   const sitProduto = (p) => {
-    if (!usaGrade(p)) return situacao(totalDe(p));
+    if (!controlaEstoque(p)) return 'sem';
+    if (!usaGrade(p)) return situacaoEstoque(totalDe(p), limProduto(p));
     const qs = Object.values(p.estoqueGrade).map(q => Number(q) || 0);
-    return totalDe(p) <= 0 ? 'esg' : qs.some(q => q <= 3) ? 'aca' : 'ok';
+    return totalDe(p) <= 0 ? 'esg' : qs.some(q => situacaoEstoque(q, limProduto(p)) !== 'ok') ? 'aca' : 'ok';
   };
+  const editorSegurancaProduto = (p) => {
+    const lim = limProduto(p), st = sitProduto(p);
+    return `<div class="es2-seguranca es2-seguranca-${st}">
+      <span>${st === 'esg' ? '❌ <b>Esgotado</b>' : st === 'aca' ? '🛟 <b>Entrou no estoque de segurança</b> — repor antes de esgotar' : '🛟 Estoque de segurança'} · avisar o dono com até</span>
+      <input type="number" min="0" max="999" inputmode="numeric" value="${lim}" data-seguranca-campo="${esc(p.id)}" aria-label="Estoque de segurança de ${esc(p.nome)} em unidades" />
+      <span>un.${usaGrade(p) ? ' por tamanho/cor' : ''}</span>
+      <button type="button" class="es2-b es2-def" data-seguranca-salvar="${esc(p.id)}">Salvar limite</button>
+      <small>0 desliga o aviso deste produto.</small>
+    </div>`;
+  };
+  const qtdTexto = (q) => (q <= 0 ? 'Esgotado' : `${q} un.`);
+  const nomeVar = (k) => k.split('|').filter(x => x !== '-').join(' · ');
+  const MOTIVOS_BAIXA = [['quebra', '💥 Perda ou avaria'], ['venda_balcao', '🧾 Venda no balcão (sem passar no caixa)'], ['consumo', '🍽 Consumo da equipe'], ['brinde', '🎁 Brinde ou cortesia'], ['acerto', '🔢 Ajuste de contagem']];
+  const MOTIVOS_ENTRADA = [['reposicao', '📦 Reposição (chegou mercadoria)'], ['acerto', '🔢 Ajuste de contagem']];
+  const MOTIVOS_CONTAR = [['acerto', '🔢 Contagem na prateleira'], ['quebra', '💥 Perda ou avaria achada na contagem'], ['consumo', '🍽 Uso interno achado na contagem']];
+  const NOME_MOTIVO = { quebra: 'Perda ou avaria', venda_balcao: 'Venda no balcão', consumo: 'Consumo da equipe', brinde: 'Brinde ou cortesia',
+    acerto: 'Ajuste de contagem', reposicao: 'Reposição', venda: 'Venda', devolucao: 'Devolução', ativar: 'Controle ativado' };
+
+  function cartaoControlado(p) {
+    const st = sitProduto(p);
+    if (usaGrade(p)) {
+      return `<div class="es2-pr es2-${st}">
+        <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt">${qtdTexto(totalDe(p))}</span></div>
+        <div class="es2-sub">Por tamanho e cor</div>
+        ${editorSegurancaProduto(p)}
+        ${resumoReceita(p)}
+        <div class="es2-vars">${Object.entries(p.estoqueGrade).map(([k, q]) => `
+          <div class="es2-vl es2-${situacaoEstoque(q, limProduto(p))}">
+            <span class="es2-vn">${esc(nomeVar(k))} <small>${q <= 0 ? 'esgotado' : q + ' un.'}</small></span>
+            <button type="button" class="es2-b es2-perda" data-baixa="${esc(p.id)}" data-var="${esc(k)}" aria-label="Baixa">➖</button>
+            <button type="button" class="es2-b es2-mais" data-entrada="${esc(p.id)}" data-var="${esc(k)}" aria-label="Entrada">➕</button>
+            <button type="button" class="es2-b es2-def" data-contar="${esc(p.id)}" data-var="${esc(k)}" aria-label="Contar">✏️</button>
+          </div>`).join('')}</div>
+      </div>`;
+    }
+    const q = totalDe(p);
+    return `<div class="es2-pr es2-${st}">
+      <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt">${qtdTexto(q)}</span></div>
+      ${Number(p.estoqueDiario) > 0 ? `<div class="es2-sub">repõe ${Number(p.estoqueDiario)} todo dia</div>` : ''}
+      ${editorSegurancaProduto(p)}
+      ${resumoReceita(p)}
+      <div class="es2-bts">
+        <button type="button" class="es2-b es2-perda" data-baixa="${esc(p.id)}">➖ Baixa</button>
+        <button type="button" class="es2-b es2-mais" data-entrada="${esc(p.id)}">➕ Entrada</button>
+        <button type="button" class="es2-b es2-def" data-contar="${esc(p.id)}">✏️ Contar</button>
+      </div>
+      <div class="es2-bts es2-bts-1"><button type="button" class="es2-b es2-def" data-ficha="${esc(p.id)}">🧾 Ficha técnica — Por insumo${temReceita(p) ? '' : ' (montar com insumos)'}</button></div>
+    </div>`;
+  }
+  // 🧾 Ficha técnica: o que o produto consome de insumo por venda
+  const insumoPorId = (id) => insumos.find(i => i.id === id);
+  function resumoReceita(p) {
+    if (!temReceita(p)) return '';
+    const disp = disponivelReceita(p, insumos);
+    const partes = p.receita.map(r => {
+      const ins = insumoPorId(r.insumoId);
+      return ins ? `${esc(ins.nome)} ${formatarQtdInsumo(r.qtd, ins.unidade)}` : 'insumo removido';
+    }).join(' · ');
+    const custo = custoReceitaCentavos(p, insumos);
+    return `<div class="es2-receita">🧾 Por insumo — consome por venda: ${partes}<br>
+      ${disp > 0 ? `✅ Dá para montar <b>${disp}</b>` : '❌ <b>Esgotado: falta insumo para montar</b>'}${custo != null ? ` · custo dos insumos ${formatarCentavos(custo)}` : ''}</div>`;
+  }
+  function abrirFicha(p) {
+    if (!insumos.length) {
+      popupPainel('Primeiro cadastre os insumos na seção "🧺 Por insumo" desta tela (ex.: pão, carne, queijo). Depois volte aqui e monte a ficha técnica do produto.');
+      return;
+    }
+    const caixa = document.createElement('div');
+    caixa.className = 'gc-overlay';
+    let linhas = (p.receita || []).map(r => ({ insumoId: r.insumoId, qtd: r.qtd }));
+    if (!linhas.length) linhas = [{ insumoId: insumos[0].id, qtd: 1 }];
+    caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
+      ${cabecalhoCfg('🧾', 'Ficha técnica — Por insumo', p.nome)}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <p class="es2-dica">Quanto este produto consome de cada insumo <strong>por venda</strong>. Ex.: X-burger consome pão 1 un, carne 0,15 kg e queijo 1 un. Cada venda baixa os insumos sozinha; quando falta insumo para montar, o produto aparece esgotado na vitrine.</p>
+        <div data-linhas></div>
+        <button type="button" class="btn-outline-sm es2-add-insumo" data-add>+ Adicionar insumo</button>
+        <p class="es2-mov-efeito" data-efeito></p>
+      </div>
+      <div class="es2-mov-rodape">
+        <button type="button" class="btn-primary es2-mov-ok" data-ok>💾 Salvar a ficha técnica</button>
+        ${temReceita(p) ? '<button type="button" class="btn-outline-sm" data-tirar>Tirar a ficha técnica deste produto</button>' : ''}
+      </div>
+    </div>`;
+    document.body.appendChild(caixa);
+    const fechar = () => caixa.remove();
+    caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
+    caixa.onclick = (e) => { if (e.target === caixa) fechar(); };
+    const box = caixa.querySelector('[data-linhas]'), efeito = caixa.querySelector('[data-efeito]'), ok = caixa.querySelector('[data-ok]');
+    function pintar() {
+      box.innerHTML = linhas.map((l, idx) => {
+        const ins = insumoPorId(l.insumoId) || insumos[0];
+        return `<div class="es2-ficha-linha">
+          <select data-f-insumo="${idx}" aria-label="Insumo">${insumos.map(i => `<option value="${esc(i.id)}" ${i.id === l.insumoId ? 'selected' : ''}>${esc(i.nome)} (tem ${formatarQtdInsumo(i.saldo, i.unidade)})</option>`).join('')}</select>
+          <input type="number" min="0" step="any" inputmode="decimal" value="${l.qtd}" data-f-qtd="${idx}" aria-label="Quantidade por venda" />
+          <span>${esc(ins.unidade)}</span>
+          <button type="button" class="es2-b es2-perda" data-f-remover="${idx}" aria-label="Tirar este insumo da ficha">✕</button>
+        </div>`;
+      }).join('');
+      box.querySelectorAll('[data-f-insumo]').forEach(sel => sel.onchange = () => { linhas[Number(sel.dataset.fInsumo)].insumoId = sel.value; pintar(); });
+      box.querySelectorAll('[data-f-qtd]').forEach(inp => inp.oninput = () => { linhas[Number(inp.dataset.fQtd)].qtd = Number(String(inp.value).replace(',', '.')); conta(); });
+      box.querySelectorAll('[data-f-remover]').forEach(b => b.onclick = () => { linhas.splice(Number(b.dataset.fRemover), 1); pintar(); });
+      conta();
+    }
+    function conta() {
+      const validas = linhas.filter(l => l.insumoId && Number(l.qtd) > 0);
+      const disp = validas.length ? disponivelReceita({ receita: validas }, insumos) : null;
+      efeito.innerHTML = validas.length
+        ? (disp > 0 ? `Com o estoque de hoje, dá para montar <b>${disp}</b> deste produto.` : '❌ Com o estoque de hoje, <b>não dá para montar nenhum</b>: o produto fica esgotado na vitrine até chegar insumo.')
+        : 'Escolha ao menos um insumo e quanto o produto consome dele por venda.';
+      ok.disabled = !validas.length || validas.length !== linhas.length;
+    }
+    caixa.querySelector('[data-add]').onclick = () => { linhas.push({ insumoId: insumos[0].id, qtd: 1 }); pintar(); };
+    const salvar = async (receita) => {
+      ok.disabled = true; ok.textContent = 'Salvando...';
+      try {
+        const d = await apiEstoque({ acao: 'receita', produtoId: p.id, receita });
+        showToast(receita.length ? `🧾 Ficha de ${p.nome} salva: dá para montar ${d.receitaDisponivel}.` : `🧾 Ficha de ${p.nome} retirada.`);
+        fechar();
+      } catch (err) { popupPainel(err.message); ok.disabled = false; ok.textContent = '💾 Salvar a ficha técnica'; }
+      await carregar();
+    };
+    ok.onclick = () => { if (!ok.disabled) salvar(linhas.map(l => ({ insumoId: l.insumoId, qtd: Number(l.qtd) }))); };
+    const btTirar = caixa.querySelector('[data-tirar]');
+    if (btTirar) btTirar.onclick = () => salvar([]);
+    pintar();
+  }
+
+  // 🧺 Por insumo: cadastro, entrada/baixa/contagem (quantidade pode ser quebrada)
+  function abrirInsumoCadastro(insumo = null) {
+    const caixa = document.createElement('div');
+    caixa.className = 'gc-overlay';
+    caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
+      ${cabecalhoCfg('🧺', insumo ? 'Editar insumo' : 'Novo insumo', 'Por insumo: não aparece na vitrine, é o que a loja usa para montar os produtos')}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <label class="es2-mov-l">Nome</label>
+        <input type="text" class="es2-campo" data-i-nome maxlength="60" placeholder="Ex.: Pão de hambúrguer" value="${esc(insumo?.nome || '')}" />
+        <label class="es2-mov-l">Unidade</label>
+        <select class="es2-mov-sel" data-i-unidade>${UNIDADES_INSUMO.map(u => `<option value="${u}" ${insumo?.unidade === u ? 'selected' : ''}>${u}</option>`).join('')}</select>
+        ${insumo ? `<p class="es2-dica">Saldo de hoje: <b>${formatarQtdInsumo(insumo.saldo, insumo.unidade)}</b>. Para mudar o saldo, use Entrada, Baixa ou Contar no cartão do insumo.</p>`
+          : `<label class="es2-mov-l">Quantidade que tem hoje</label>
+             <input type="number" class="es2-campo" data-i-saldo min="0" step="any" inputmode="decimal" value="0" />`}
+        <label class="es2-mov-l">Custo por unidade (R$)</label>
+        <input type="number" class="es2-campo" data-i-custo min="0" step="any" inputmode="decimal" value="${insumo ? (Number(insumo.custoCentavos) || 0) / 100 : 0}" />
+        <label class="es2-mov-l">🛟 Estoque de segurança — avisar o dono quando restarem até</label>
+        <input type="number" class="es2-campo" data-i-limite min="0" step="any" inputmode="decimal" value="${insumo ? limiteSegurancaInsumo(insumo) : limiteSegurancaInsumoPadrao('un')}" />
+        <p class="es2-dica">Ao entrar nesse limite, o dono recebe aviso no mural antes de esgotar, com quantos produtos ainda dá para montar. O aviso não repete a cada venda. 0 desliga.</p>
+        <label class="es2-mov-l">Código de barras (se tiver)</label>
+        <input type="text" class="es2-campo" data-i-codigo maxlength="30" value="${esc(insumo?.codigoBarras || '')}" />
+      </div>
+      <div class="es2-mov-rodape">
+        <button type="button" class="btn-primary es2-mov-ok" data-ok>💾 Salvar o insumo</button>
+        ${insumo ? '<button type="button" class="btn-outline-sm" data-excluir>🗑 Excluir este insumo</button>' : ''}
+      </div>
+    </div>`;
+    document.body.appendChild(caixa);
+    const fechar = () => caixa.remove();
+    caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
+    caixa.onclick = (e) => { if (e.target === caixa) fechar(); };
+    const ok = caixa.querySelector('[data-ok]');
+    if (!insumo) caixa.querySelector('[data-i-unidade]').onchange = (e) => { caixa.querySelector('[data-i-limite]').value = limiteSegurancaInsumoPadrao(e.target.value); };
+    ok.onclick = async () => {
+      const nome = caixa.querySelector('[data-i-nome]').value.trim();
+      if (!nome) { popupPainel('Escreva o nome do insumo (ex.: Pão de hambúrguer, Carne moída, Queijo).'); return; }
+      ok.disabled = true; ok.textContent = 'Salvando...';
+      try {
+        await apiEstoque({ acao: 'insumo-salvar', insumo: {
+          id: insumo?.id || null, nome,
+          unidade: caixa.querySelector('[data-i-unidade]').value,
+          saldo: insumo ? undefined : Number(String(caixa.querySelector('[data-i-saldo]').value).replace(',', '.')) || 0,
+          custoCentavos: Math.round((Number(String(caixa.querySelector('[data-i-custo]').value).replace(',', '.')) || 0) * 100),
+          limite: Number(String(caixa.querySelector('[data-i-limite]').value).replace(',', '.')) || 0,
+          codigoBarras: caixa.querySelector('[data-i-codigo]').value.trim() || null
+        } });
+        showToast(`🧺 Insumo ${nome} salvo.`);
+        fechar();
+      } catch (err) { popupPainel(err.message); ok.disabled = false; ok.textContent = '💾 Salvar o insumo'; }
+      await carregar();
+    };
+    const btExcluir = caixa.querySelector('[data-excluir]');
+    if (btExcluir) btExcluir.onclick = async () => {
+      btExcluir.disabled = true;
+      try {
+        await apiEstoque({ acao: 'insumo-excluir', insumoId: insumo.id });
+        showToast(`🗑 Insumo ${insumo.nome} excluído.`);
+        fechar();
+      } catch (err) { popupPainel(err.message); btExcluir.disabled = false; }
+      await carregar();
+    };
+    setTimeout(() => caixa.querySelector('[data-i-nome]').focus(), 50);
+  }
+  function abrirMovInsumo(insumo, tipo) {
+    const entrada = tipo === 'entrada', contar = tipo === 'contar';
+    const caixa = document.createElement('div');
+    caixa.className = 'gc-overlay';
+    caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
+      ${cabecalhoCfg(entrada ? '➕' : contar ? '✏️' : '➖', `${entrada ? 'Entrada' : contar ? 'Contar' : 'Baixa'} — ${insumo.nome}`, `Tem ${formatarQtdInsumo(insumo.saldo, insumo.unidade)}`)}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <label class="es2-mov-l">${contar ? `Quantas (${insumo.unidade}) você contou?` : `Quantas (${insumo.unidade})?`}</label>
+        <input type="number" class="es2-campo es2-campo-grande" data-qtd min="0" step="any" inputmode="decimal" value="${contar ? insumo.saldo : 1}" />
+        <label class="es2-mov-l">Motivo</label>
+        <div class="es2-mov-mot">${(entrada ? MOTIVOS_ENTRADA : contar ? MOTIVOS_CONTAR : MOTIVOS_BAIXA).map(([m, t], i) =>
+          `<label><input type="radio" name="es2-imot" value="${m}" ${i === 0 ? 'checked' : ''}/> ${t}</label>`).join('')}</div>
+      </div>
+      <div class="es2-mov-rodape">
+        <p class="es2-mov-efeito" data-efeito></p>
+        <button type="button" class="btn-primary es2-mov-ok" data-ok>${entrada ? '➕ Dar entrada' : contar ? '✏️ Salvar a contagem' : '➖ Dar baixa'}</button>
+      </div>
+    </div>`;
+    document.body.appendChild(caixa);
+    const fechar = () => caixa.remove();
+    caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
+    caixa.onclick = (e) => { if (e.target === caixa) fechar(); };
+    const campo = caixa.querySelector('[data-qtd]'), efeito = caixa.querySelector('[data-efeito]'), ok = caixa.querySelector('[data-ok]');
+    const qtd = () => Number(String(campo.value).replace(',', '.'));
+    const conta = () => {
+      const q = qtd(), at = Number(insumo.saldo) || 0;
+      let pode = Number.isFinite(q) && q >= 0;
+      if (contar) efeito.innerHTML = pode ? `Tem ${formatarQtdInsumo(at, insumo.unidade)} e você contou ${formatarQtdInsumo(q, insumo.unidade)}: o saldo passa a ser <b>${formatarQtdInsumo(q, insumo.unidade)}</b>.` : 'Digite a quantidade contada (0 ou mais).';
+      else if (!pode || q <= 0) { pode = false; efeito.textContent = 'Digite a quantidade (maior que zero).'; }
+      else if (!entrada && q > at) { pode = false; efeito.innerHTML = `⛔ Só tem ${formatarQtdInsumo(at, insumo.unidade)}. Não dá para dar baixa em ${formatarQtdInsumo(q, insumo.unidade)}.`; }
+      else efeito.innerHTML = `Tem ${formatarQtdInsumo(at, insumo.unidade)} → vai ficar <b>${formatarQtdInsumo(entrada ? at + q : at - q, insumo.unidade)}</b>.`;
+      if (pode) {
+        const depois = contar ? q : entrada ? at + q : at - q;
+        const lim = limiteSegurancaInsumo(insumo);
+        if (cruzouEstoqueSeguranca(at, depois, lim)) efeito.innerHTML += `<br>🛟 Ao salvar, entra no <b>estoque de segurança</b> (até ${formatarQtdInsumo(lim, insumo.unidade)}) e o dono recebe aviso no mural antes de esgotar.`;
+        else if (entrouEstoqueSeguranca(depois, lim) && entrouEstoqueSeguranca(at, lim)) efeito.innerHTML += `<br>🛟 Já está no estoque de segurança (até ${formatarQtdInsumo(lim, insumo.unidade)}); o aviso não repete.`;
+      }
+      ok.disabled = !pode;
+    };
+    campo.oninput = conta; conta();
+    ok.onclick = async () => {
+      if (ok.disabled) return;
+      const rotulo = ok.textContent;
+      ok.disabled = true; ok.textContent = 'Salvando...';
+      try {
+        const motivo = caixa.querySelector('input[name="es2-imot"]:checked')?.value || 'acerto';
+        await apiEstoque({ acao: 'insumo-mov', insumoId: insumo.id, motivo,
+          ...(contar ? { definir: qtd() } : { delta: entrada ? qtd() : -qtd() }) });
+        showToast(`🧺 ${insumo.nome} atualizado.`);
+        fechar();
+      } catch (err) { popupPainel(err.message); ok.disabled = false; ok.textContent = rotulo; }
+      await carregar();
+    };
+    setTimeout(() => { campo.focus(); campo.select(); }, 50);
+  }
+  function secaoInsumos(termo, filtroSit = '') {
+    const vis = insumos.filter(i => achaProdutoEstoque(i, termo) && (!filtroSit || situacaoInsumo(i) === filtroSit));
+    const cab = `<h3 class="es2-secao">🧺 Por insumo — não vão para a vitrine (${insumos.length})</h3>
+      <p class="es2-dica">É o que a loja usa para montar os produtos: o cliente compra o produto pronto (ex.: X-burger), mas o estoque guarda os insumos dele (ex.: pão, carne e queijo). Monte a <strong>🧾 ficha técnica</strong> no cartão do produto e cada venda baixa os insumos sozinha.</p>
+      <button type="button" class="btn-outline-sm es2-ativar-todos" data-novo-insumo>+ Novo insumo</button>`;
+    if (!insumos.length) return cab + '<p class="gc-dica">Nenhum insumo cadastrado. Se cada produto da vitrine já tem saldo próprio no controle 📦 Por quantidade, você não precisa cadastrar insumo.</p>';
+    if (!vis.length) return cab + '<p class="gc-dica">Nenhum insumo com esse nome, código ou situação.</p>';
+    return cab + `<div class="es2-lista">${vis.map(i => {
+      const st = situacaoInsumo(i);
+      const usados = todos.filter(p => temReceita(p) && p.receita.some(r => r.insumoId === i.id));
+      const usadoEm = usados.map(p => p.nome);
+      const limIns = limiteSegurancaInsumo(i);
+      const montar = usados.slice(0, 4).map(p => `${p.nome}: dá para montar ${disponivelReceita(p, insumos)}`).join(' · ');
+      return `<div class="es2-pr es2-${st}">
+        <div class="es2-pl"><strong>${esc(i.nome)}</strong><span class="es2-qt">${formatarQtdInsumo(i.saldo, i.unidade)}</span></div>
+        <div class="es2-sub">${st === 'esg' ? `❌ <b>esgotado</b> (segurança até ${formatarQtdInsumo(limIns, i.unidade)})` : st === 'aca' ? `🛟 <b>entrou no estoque de segurança</b> (avisa até ${formatarQtdInsumo(limIns, i.unidade)}) — repor antes de esgotar` : `🛟 segurança: avisa até ${formatarQtdInsumo(limIns, i.unidade)}`}${Number(i.custoCentavos) > 0 ? ` · custo ${formatarCentavos(i.custoCentavos)}/${esc(i.unidade)}` : ''}${usadoEm.length ? `<br>🧾 Usado em: ${esc(usadoEm.slice(0, 4).join(', '))}${montar ? `<br>${esc(montar)}` : ''}` : ''}</div>
+        <div class="es2-bts es2-bts-4">
+          <button type="button" class="es2-b es2-perda" data-i-baixa="${esc(i.id)}">➖ Baixa</button>
+          <button type="button" class="es2-b es2-mais" data-i-entrada="${esc(i.id)}">➕ Entrada</button>
+          <button type="button" class="es2-b es2-def" data-i-contar="${esc(i.id)}">✏️ Contar</button>
+          <button type="button" class="es2-b es2-def" data-i-editar="${esc(i.id)}">⚙️ Editar</button>
+        </div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+
   function desenhar() {
-    const termo = campoBusca.value.trim().toLowerCase();
-    const cont = { esg: 0, aca: 0, ok: 0 };
-    produtos.forEach(p => { cont[sitProduto(p)]++; });
+    const termo = campoBusca.value.trim();
+    const r = resumoEstoqueLoja(todos, AppState.lojaDados, limite);
+    const cont = { '': r.total, esg: r.esg, aca: r.aca, ok: r.ok, sem: r.semControle };
     overlay.querySelectorAll('[data-filtro]').forEach(b => {
       b.querySelector('b').textContent = cont[b.dataset.filtro];
       b.classList.toggle('ativo', filtro === b.dataset.filtro);
     });
-    const vis = produtos.filter(p => (!filtro || sitProduto(p) === filtro) && (!termo || String(p.nome || '').toLowerCase().includes(termo)));
-    if (!vis.length) { lista.innerHTML = `<p class="gc-dica">Nenhum produto ${termo ? 'com esse nome' : 'nessa situação'}.${filtro ? ' Toque no quadrinho de novo para ver todos.' : ''}</p>`; return; }
-    lista.innerHTML = vis.map(p => {
-      const st = sitProduto(p);
-      if (usaGrade(p)) {
-        // Produto com tamanho/cor: uma linha para cada combinação
-        return `<div class="es2-pr es2-${st}">
-          <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt">${qtdTexto(totalDe(p))}</span></div>
-          <div class="es2-sub">Por tamanho e cor</div>
-          <div class="es2-vars">${Object.entries(p.estoqueGrade).map(([k, q]) => `
-            <div class="es2-vl es2-${situacao(q)}">
-              <span class="es2-vn">${esc(k.split('|').filter(x => x !== '-').join(' · '))} <small>${q <= 0 ? 'esgotado' : q + ' un.'}</small></span>
-              <button type="button" class="es2-b es2-perda" data-tirar="${esc(p.id)}" data-var="${esc(k)}" ${q <= 0 ? 'disabled' : ''} aria-label="Retirar">➖</button>
-              <button type="button" class="es2-b es2-mais" data-por="${esc(p.id)}" data-var="${esc(k)}" aria-label="Adicionar">➕</button>
-              <button type="button" class="es2-b es2-def" data-definir="${esc(p.id)}" data-var="${esc(k)}" aria-label="Definir quantidade">✏️</button>
-            </div>`).join('')}</div>
-        </div>`;
-      }
-      const q = totalDe(p);
-      return `<div class="es2-pr es2-${st}">
-        <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt">${qtdTexto(q)}</span></div>
-        ${Number(p.estoqueDiario) > 0 ? `<div class="es2-sub">repõe ${Number(p.estoqueDiario)} todo dia</div>` : ''}
-        <div class="es2-bts">
-          <button type="button" class="es2-b es2-perda" data-tirar="${esc(p.id)}" ${q <= 0 ? 'disabled' : ''}>➖ Retirar</button>
-          <button type="button" class="es2-b es2-mais" data-por="${esc(p.id)}">➕ Adicionar</button>
-          <button type="button" class="es2-b es2-def" data-definir="${esc(p.id)}">✏️ Contar</button>
-        </div>
-      </div>`;
-    }).join('');
-    const comVar = (b) => (b.dataset.var ? { variacao: b.dataset.var } : {});
-    // ➕/➖ em cada produto (21/12/2026): abre a quantidade e o motivo já com o produto escolhido
-    lista.querySelectorAll('[data-tirar]').forEach(b => b.onclick = () => abrirMovimento('baixa', { produtoId: b.dataset.tirar, variacao: b.dataset.var }));
-    lista.querySelectorAll('[data-por]').forEach(b => b.onclick = () => abrirMovimento('entrada', { produtoId: b.dataset.por, variacao: b.dataset.var }));
-    lista.querySelectorAll('[data-definir]').forEach(b => b.onclick = () => {
-      const p = produtos.find(x => x.id === b.dataset.definir);
-      const atual = b.dataset.var ? Number(p.estoqueGrade[b.dataset.var]) || 0 : estoqueAtual(p, AppState.lojaDados);
-      const t = prompt(`Quantas unidades de "${p.nome}"${b.dataset.var ? ` (${b.dataset.var.split('|').filter(x => x !== '-').join(' · ')})` : ''} tem agora?`, String(atual));
-      if (t === null) return;
-      const valor = Math.round(Number(String(t).replace(',', '.')));
-      if (!Number.isFinite(valor) || valor < 0 || valor > 100000) { showToast('Número inválido.'); return; }
-      mexer({ acao: 'definir', produtoId: p.id, valor, ...comVar(b) }, b);
+    overlay.querySelector('[data-aca-rot]').textContent = `🛟 Segurança / acabando`;
+    const emSeguranca = [];
+    for (const p of controlados()) {
+      const lim = limProduto(p);
+      if (usaGrade(p)) for (const [k, q] of Object.entries(p.estoqueGrade || {})) if (entrouEstoqueSeguranca(q, lim)) emSeguranca.push(`${p.nome} (${nomeVar(k)}): ${q} un. · segurança até ${lim} un.`);
+      else if (entrouEstoqueSeguranca(totalDe(p), lim)) emSeguranca.push(`${p.nome}: ${totalDe(p)} un. · segurança até ${lim} un.`);
+    }
+    for (const i of insumos) {
+      const lim = limiteSegurancaInsumo(i);
+      if (!entrouEstoqueSeguranca(i.saldo, lim)) continue;
+      const montar = todos.filter(p => temReceita(p) && p.receita.some(r => r.insumoId === i.id)).slice(0, 4)
+        .map(p => `${p.nome}: dá para montar ${disponivelReceita(p, insumos)}`).join(' · ');
+      emSeguranca.push(`${i.nome}: ${formatarQtdInsumo(i.saldo, i.unidade)} · segurança até ${formatarQtdInsumo(lim, i.unidade)}${montar ? ` · ${montar}` : ''}`);
+    }
+    overlay.querySelector('[data-seguranca]').innerHTML = emSeguranca.length
+      ? `<div class="es2-alerta-seguranca" role="alert"><b>🛟 Estoque de segurança — repor antes de esgotar (${emSeguranca.length})</b><ul>${emSeguranca.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('')}</ul>${emSeguranca.length > 12 ? `<small>e mais ${emSeguranca.length - 12} item(ns) abaixo.</small>` : ''}</div>` : '';
+    const passa = (p) => achaProdutoEstoque(p, termo);
+    const visCtrl = controlados().filter(p => passa(p) && (!filtro || sitProduto(p) === filtro));
+    const visSem = semControle().filter(p => passa(p) && (!filtro || filtro === 'sem'));
+    let html = '';
+    if (visCtrl.length) html += `<h3 class="es2-secao">📦 Por quantidade (${visCtrl.length})</h3><p class="es2-dica">Produto da vitrine com saldo próprio: cada venda desconta a quantidade dele.</p><div class="es2-lista">${visCtrl.map(cartaoControlado).join('')}</div>`;
+    if (visSem.length) {
+      html += `<h3 class="es2-secao">📦 Por quantidade — sem controle ainda (${visSem.length})</h3>
+        <p class="es2-dica">Estes produtos vendem sem descontar de lugar nenhum. Ative o controle por quantidade com o saldo que tem hoje — depois, cada venda desconta sozinha. Se o produto é montado com insumos, monte a ficha técnica no controle 🧺 Por insumo.</p>
+        ${visSem.length > 1 ? '<button type="button" class="btn-outline-sm es2-ativar-todos" data-ativar-todos>✅ Ativar por quantidade em todos estes</button>' : ''}
+        <div class="es2-lista">${visSem.map(p => `<div class="es2-pr es2-sem">
+          <div class="es2-pl"><strong>${esc(p.nome)}</strong><span class="es2-qt es2-qt-sem">sem controle</span></div>
+          ${resumoReceita(p)}
+          <div class="es2-bts es2-bts-2"><button type="button" class="es2-b es2-mais" data-ativar="${esc(p.id)}">✅ Ativar por quantidade</button><button type="button" class="es2-b es2-def" data-ficha="${esc(p.id)}">🧾 Ficha técnica — Por insumo</button></div>
+        </div>`).join('')}</div>`;
+    }
+    if (!filtro || filtro === 'sem') html += secaoInsumos(termo);
+    else if (['esg', 'aca', 'ok'].includes(filtro)) html += secaoInsumos(termo, filtro);
+    if (!html) html = `<p class="gc-dica">Nenhum produto ${termo ? 'com esse nome ou código' : 'nessa situação'}.${filtro ? ' Toque no quadrinho de novo para ver todos.' : ''}</p>`;
+    lista.innerHTML = html;
+    const abrir = (tipo) => (b) => {
+      const p = todos.find(x => x.id === (b.dataset.baixa || b.dataset.entrada || b.dataset.contar));
+      const q = b.dataset.var ? Number(p.estoqueGrade[b.dataset.var]) || 0 : totalDe(p);
+      if (tipo === 'baixa' && q <= 0) { popupPainel(`"${p.nome}" está esgotado: não tem unidade para dar baixa. Quando chegar mercadoria, use ➕ Entrada.`); return; }
+      abrirMovimento(tipo, { produtoId: p.id, variacao: b.dataset.var });
+    };
+    lista.querySelectorAll('[data-baixa]').forEach(b => b.onclick = () => abrir('baixa')(b));
+    lista.querySelectorAll('[data-entrada]').forEach(b => b.onclick = () => abrir('entrada')(b));
+    lista.querySelectorAll('[data-contar]').forEach(b => b.onclick = () => abrir('contar')(b));
+    lista.querySelectorAll('[data-ativar]').forEach(b => b.onclick = () => abrirAtivar([todos.find(x => x.id === b.dataset.ativar)]));
+    const btTodos = lista.querySelector('[data-ativar-todos]');
+    if (btTodos) btTodos.onclick = () => abrirAtivar(visSem);
+    lista.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => abrirFicha(todos.find(x => x.id === b.dataset.ficha)));
+    lista.querySelectorAll('[data-seguranca-salvar]').forEach(b => b.onclick = async () => {
+      const prod = todos.find(x => x.id === b.dataset.segurancaSalvar);
+      const campo = lista.querySelector(`[data-seguranca-campo="${CSS.escape(prod.id)}"]`);
+      const valor = Math.round(Number(campo.value));
+      if (!Number.isFinite(valor) || valor < 0 || valor > 999) { popupPainel('Digite o estoque de segurança em unidades inteiras, de 0 a 999. Use 0 para desligar o aviso deste produto.'); return; }
+      b.disabled = true; b.textContent = 'Salvando...';
+      try {
+        const d = await apiEstoque({ acao: 'seguranca', produtoId: prod.id, limite: valor });
+        showToast(valor ? `🛟 ${prod.nome}: avisar o dono com até ${valor} un.${d.alertasNovos && d.alertasNovos.length ? ' Já entrou no estoque de segurança: aviso no mural.' : ''}` : `🛟 ${prod.nome}: aviso de segurança desligado.`);
+      } catch (err) { popupPainel(err.message); }
+      await carregar();
     });
+    const btNovoInsumo = lista.querySelector('[data-novo-insumo]');
+    if (btNovoInsumo) btNovoInsumo.onclick = () => abrirInsumoCadastro();
+    const movInsumo = (tipo) => (b) => {
+      const ins = insumos.find(i => i.id === (b.dataset.iBaixa || b.dataset.iEntrada || b.dataset.iContar));
+      if (tipo === 'baixa' && !(Number(ins.saldo) > 0)) { popupPainel(`"${ins.nome}" está esgotado: não tem saldo para dar baixa. Quando chegar, use ➕ Entrada.`); return; }
+      abrirMovInsumo(ins, tipo);
+    };
+    lista.querySelectorAll('[data-i-baixa]').forEach(b => b.onclick = () => movInsumo('baixa')(b));
+    lista.querySelectorAll('[data-i-entrada]').forEach(b => b.onclick = () => movInsumo('entrada')(b));
+    lista.querySelectorAll('[data-i-contar]').forEach(b => b.onclick = () => movInsumo('contar')(b));
+    lista.querySelectorAll('[data-i-editar]').forEach(b => b.onclick = () => abrirInsumoCadastro(insumos.find(i => i.id === b.dataset.iEditar)));
   }
-  overlay.querySelectorAll('[data-filtro]').forEach(b => { b.onclick = () => { filtro = filtro === b.dataset.filtro ? '' : b.dataset.filtro; desenhar(); }; });
-  overlay.querySelectorAll('[data-mov]').forEach(b => { b.onclick = () => abrirMovimento(b.dataset.mov); });
-  // ➕ Entrada / ➖ Baixa (v234): escolhe o produto, a quantidade e (na baixa) o motivo, numa tela só
-  const MOTIVOS_BAIXA = [['quebra', '💥 Perda ou avaria'], ['venda_balcao', '🧾 Venda no balcão (sem passar no caixa)'], ['consumo', '🍽 Consumo da equipe'], ['brinde', '🎁 Brinde ou cortesia'], ['acerto', '🔢 Ajuste de contagem']];
-  const MOTIVOS_ENTRADA = [['reposicao', '📦 Reposição (chegou mercadoria)'], ['acerto', '🔢 Ajuste de contagem']];
-  const NOME_MOTIVO = Object.fromEntries([...MOTIVOS_BAIXA, ...MOTIVOS_ENTRADA].map(([m, t]) => [m, t.replace(/^\S+\s/, '')]));
-  const nomeVar = (k) => k.split('|').filter(x => x !== '-').join(' · ');
-  function abrirMovimento(tipo, pre = null) {
-    const entrada = tipo === 'entrada';
-    const motivos = entrada ? MOTIVOS_ENTRADA : MOTIVOS_BAIXA;
+
+  // ✅ Ativar controle: quantidade inicial de cada um, com prévia antes de gravar
+  function abrirAtivar(produtos) {
     const caixa = document.createElement('div');
     caixa.className = 'gc-overlay';
     caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
-      ${cabecalhoCfg(entrada ? '➕' : '➖', entrada ? 'Entrada no estoque' : 'Baixa no estoque', entrada ? 'Chegou mercadoria' : 'Saiu sem ser venda')}
+      ${cabecalhoCfg('✅', 'Ativar controle — Por quantidade', produtos.length === 1 ? produtos[0].nome : `${produtos.length} produtos`)}
+      <div class="cfg-rolagem cfg2-rolagem">
+        <p class="es2-dica">Digite quantas unidades tem hoje e o <b>estoque de segurança</b> de cada um. Depois de ativar, cada venda desconta sozinha; ao entrar na segurança, o dono recebe aviso no mural antes de esgotar.</p>
+        ${produtos.map(p => `<div class="es2-ativar-linha"><span>${esc(p.nome)}</span>
+          <label>tem <input type="number" min="0" max="100000" inputmode="numeric" value="0" data-ativar-qtd="${esc(p.id)}" aria-label="Quantidade inicial de ${esc(p.nome)}" /> un.</label>
+          <label>🛟 avisar até <input type="number" min="0" max="999" inputmode="numeric" value="${limProduto(p)}" data-ativar-seguranca="${esc(p.id)}" aria-label="Estoque de segurança de ${esc(p.nome)}" /> un.</label></div>`).join('')}
+        <p class="es2-mov-efeito" data-efeito></p>
+      </div>
+      <div class="es2-mov-rodape"><button type="button" class="btn-primary es2-mov-ok" data-ok>✅ Ativar ${produtos.length === 1 ? 'o controle' : `os ${produtos.length} produtos`}</button></div>
+    </div>`;
+    document.body.appendChild(caixa);
+    const fechar = () => caixa.remove();
+    caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
+    caixa.onclick = (e) => { if (e.target === caixa) fechar(); };
+    const efeito = caixa.querySelector('[data-efeito]'), ok = caixa.querySelector('[data-ok]');
+    const ler = () => produtos.map(p => ({ produtoId: p.id, nome: p.nome,
+      quantidade: Math.round(Number(caixa.querySelector(`[data-ativar-qtd="${CSS.escape(p.id)}"]`).value)),
+      seguranca: Math.round(Number(caixa.querySelector(`[data-ativar-seguranca="${CSS.escape(p.id)}"]`).value)) }));
+    const conta = () => {
+      const itens = ler();
+      const valido = itens.every(i => Number.isFinite(i.quantidade) && i.quantidade >= 0 && i.quantidade <= 100000 && Number.isFinite(i.seguranca) && i.seguranca >= 0 && i.seguranca <= 999);
+      efeito.innerHTML = valido
+        ? itens.map(i => `${esc(i.nome)}: começa com <b>${i.quantidade} un.</b> · 🛟 avisar até <b>${i.seguranca} un.</b>${entrouEstoqueSeguranca(i.quantidade, i.seguranca) ? ' — já entra na segurança e avisa o dono' : ''}`).join('<br>')
+        : 'Digite a quantidade inicial (0 ou mais) e o estoque de segurança (0 a 999) de cada produto.';
+      ok.disabled = !valido;
+    };
+    caixa.querySelectorAll('[data-ativar-qtd], [data-ativar-seguranca]').forEach(i => { i.oninput = conta; });
+    conta();
+    ok.onclick = async () => {
+      if (ok.disabled) return;
+      ok.disabled = true; ok.textContent = 'Ativando...';
+      try {
+        const d = await apiEstoque({ acao: 'ativar', itens: ler().map(({ produtoId, quantidade, seguranca }) => ({ produtoId, quantidade, seguranca })) });
+        showToast(`✅ Controle ativado em ${d.ativados.length} produto(s).`);
+        fechar();
+      } catch (err) { popupPainel(err.message); ok.disabled = false; ok.textContent = '✅ Ativar o controle'; }
+      await carregar();
+    };
+  }
+
+  // Entrada / Baixa / Contar numa tela só, com prévia e confirmar sempre visíveis
+  function abrirMovimento(tipo, pre = null) {
+    const entrada = tipo === 'entrada', contar = tipo === 'contar';
+    const motivos = entrada ? MOTIVOS_ENTRADA : contar ? MOTIVOS_CONTAR : MOTIVOS_BAIXA;
+    const titulo = entrada ? 'Entrada no estoque' : contar ? 'Contar o estoque' : 'Baixa no estoque';
+    const caixa = document.createElement('div');
+    caixa.className = 'gc-overlay';
+    caixa.innerHTML = `<div class="card gc-form cfg-janela es2-mov">
+      ${cabecalhoCfg(entrada ? '➕' : contar ? '✏️' : '➖', titulo, entrada ? 'Chegou mercadoria' : contar ? 'Quantidade conferida na prateleira' : 'Saiu sem ser venda')}
       <div class="cfg-rolagem cfg2-rolagem">
         <label class="es2-mov-l">Produto</label>
-        ${produtos.length >= 6 ? '<input type="search" class="es2-busca" data-mbusca placeholder="🔎 Procurar..." autocomplete="off" />' : ''}
-        <select data-mprod class="es2-mov-sel" size="${Math.min(6, Math.max(3, produtos.length))}"></select>
+        <div class="es2-busca-linha">
+          <input type="search" class="es2-busca" data-mbusca placeholder="🔎 Procurar por nome ou bipar o código..." autocomplete="off" />
+          <button type="button" class="es2-b es2-def" data-mcamera aria-label="Ler código de barras com a câmera">📷</button>
+        </div>
+        <select data-mprod class="es2-mov-sel" size="5"></select>
         <div data-mvarw hidden><label class="es2-mov-l">Tamanho / cor</label><select data-mvar class="es2-mov-sel"></select></div>
-        <label class="es2-mov-l">Quantas unidades?</label>
+        <label class="es2-mov-l">${contar ? 'Quantas unidades você contou?' : 'Quantas unidades?'}</label>
         <div class="es2-mov-qtd">
           <button type="button" class="es2-b" data-mmenos aria-label="Menos">−</button>
-          <input type="number" inputmode="numeric" min="1" max="1000" step="1" value="1" data-mqtd />
+          <input type="number" inputmode="numeric" min="${contar ? 0 : 1}" max="100000" step="1" value="${contar ? 0 : 1}" data-mqtd />
           <button type="button" class="es2-b" data-mmais aria-label="Mais">+</button>
         </div>
         <label class="es2-mov-l">${entrada ? 'Motivo' : 'O que aconteceu?'}</label>
-          <div class="es2-mov-mot">${motivos.map(([m, t], i) => `<label><input type="radio" name="es2-mot" value="${m}" ${i === 0 ? 'checked' : ''}/> ${t}</label>`).join('')}</div>
+        <div class="es2-mov-mot">${motivos.map(([m, t], i) => `<label><input type="radio" name="es2-mot" value="${m}" ${i === 0 ? 'checked' : ''}/> ${t}</label>`).join('')}</div>
+      </div>
+      <div class="es2-mov-rodape">
         <p class="es2-mov-efeito" data-mefeito></p>
-        <button type="button" class="btn-primary es2-mov-ok" data-mok>${entrada ? '➕ Dar entrada' : '➖ Dar baixa'}</button>
-      </div></div>`;
+        <button type="button" class="btn-primary es2-mov-ok" data-mok>${entrada ? '➕ Dar entrada' : contar ? '✏️ Salvar a contagem' : '➖ Dar baixa'}</button>
+      </div>
+    </div>`;
     document.body.appendChild(caixa);
     const fechar = () => caixa.remove();
     caixa.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = fechar; });
@@ -1923,13 +2303,13 @@ async function abrirEstoqueRapido() {
     const selP = caixa.querySelector('[data-mprod]'), selV = caixa.querySelector('[data-mvar]'), wV = caixa.querySelector('[data-mvarw]');
     const campoQ = caixa.querySelector('[data-mqtd]'), efeito = caixa.querySelector('[data-mefeito]'), ok = caixa.querySelector('[data-mok]');
     const busca = caixa.querySelector('[data-mbusca]');
-    const prod = () => produtos.find(x => x.id === selP.value);
+    const prod = () => controlados().find(x => x.id === selP.value);
     const atualDe = (p) => (!p ? 0 : usaGrade(p) ? Number(p.estoqueGrade[selV.value]) || 0 : estoqueAtual(p, AppState.lojaDados));
     const qtd = () => Math.round(Number(campoQ.value));
     function listar() {
-      const termo = (busca?.value || '').trim().toLowerCase();
+      const termo = busca.value.trim();
       const antes = selP.value;
-      const vis = produtos.filter(p => !termo || String(p.nome || '').toLowerCase().includes(termo));
+      const vis = controlados().filter(p => achaProdutoEstoque(p, termo));
       selP.innerHTML = vis.map(p => `<option value="${esc(p.id)}">${esc(p.nome)} (${qtdTexto(totalDe(p))})</option>`).join('');
       if (vis.some(p => p.id === antes)) selP.value = antes; else if (vis.length) selP.value = vis[0].id;
       variacoes();
@@ -1942,79 +2322,140 @@ async function abrirEstoqueRapido() {
         if (antes in p.estoqueGrade) selV.value = antes;
         wV.hidden = false;
       } else { selV.innerHTML = ''; wV.hidden = true; }
+      if (contar && p) campoQ.value = String(atualDe(p));
       conta();
     }
     function conta() {
       const p = prod(), q = qtd(), at = atualDe(p);
-      let msg = '', pode = Boolean(p) && Number.isFinite(q) && q >= 1 && q <= 1000;
-      if (!p) msg = 'Nenhum produto com esse nome.';
-      else if (!pode) msg = 'Digite de 1 a 1000 unidades.';
-      else if (!entrada && q > at) { pode = false; msg = `⛔ Só tem ${at} un. Não dá para baixar ${q}.`; }
+      let msg = '', pode = Boolean(p);
+      if (!p) msg = controlados().length ? 'Nenhum produto com controle tem esse nome ou código. Limpe a busca para ver todos.' : 'Nenhum produto controla o estoque ainda. Feche esta tela e ative o controle na lista de "Sem controle".';
+      else if (contar) {
+        const d = diferencaContagem(at, q);
+        if (!d) { pode = false; msg = 'Digite a quantidade contada (0 ou mais).'; }
+        else msg = `${esc(d.texto)}${d.diferenca ? ` O estoque passa a ser <b>${d.contado} un.</b>` : ''}`;
+      } else if (!Number.isFinite(q) || q < 1 || q > 1000) { pode = false; msg = 'Digite de 1 a 1000 unidades.'; }
+      else if (!entrada && q > at) { pode = false; msg = `⛔ Só tem ${at} un. Não dá para dar baixa em ${q}.`; }
       else msg = `Tem ${at} un. → vai ficar <b>${entrada ? at + q : at - q} un.</b>`;
+      if (pode && p) {
+        const depois = contar ? q : entrada ? at + q : at - q;
+        const lim = limProduto(p);
+        if (cruzouEstoqueSeguranca(at, depois, lim)) msg += `<br>🛟 Ao salvar, entra no <b>estoque de segurança</b> (até ${lim} un.) e o dono recebe aviso no mural antes de esgotar.`;
+        else if (entrouEstoqueSeguranca(depois, lim) && entrouEstoqueSeguranca(at, lim)) msg += `<br>🛟 Já está no estoque de segurança (até ${lim} un.); o aviso não repete.`;
+      }
       efeito.innerHTML = msg;
       ok.disabled = !pode;
     }
-    if (busca) busca.oninput = listar;
-    selP.onchange = variacoes; selV.onchange = conta; campoQ.oninput = conta;
-    caixa.querySelector('[data-mmenos]').onclick = () => { campoQ.value = String(Math.max(1, (qtd() || 1) - 1)); conta(); };
-    caixa.querySelector('[data-mmais]').onclick = () => { campoQ.value = String(Math.min(1000, (qtd() || 0) + 1)); conta(); };
+    busca.oninput = listar;
+    caixa.querySelector('[data-mcamera]').onclick = () => lerCodigo((codigo) => { busca.value = codigo; listar(); });
+    selP.onchange = variacoes; selV.onchange = () => { if (contar && prod()) campoQ.value = String(atualDe(prod())); conta(); };
+    campoQ.oninput = conta;
+    caixa.querySelector('[data-mmenos]').onclick = () => { campoQ.value = String(Math.max(contar ? 0 : 1, (qtd() || 0) - 1)); conta(); };
+    caixa.querySelector('[data-mmais]').onclick = () => { campoQ.value = String(Math.min(100000, (qtd() || 0) + 1)); conta(); };
     ok.onclick = async () => {
       const p = prod(), q = qtd();
       if (!p || ok.disabled) return;
-      const motivo = caixa.querySelector('input[name="es2-mot"]:checked')?.value || (entrada ? 'reposicao' : 'quebra');
+      const motivo = caixa.querySelector('input[name="es2-mot"]:checked')?.value || motivos[0][0];
+      const rotulo = ok.textContent;
       ok.disabled = true; ok.textContent = 'Salvando...';
       try {
-        const d = await apiEstoque({ produtoId: p.id, delta: entrada ? q : -q, motivo, ...(usaGrade(p) ? { variacao: selV.value } : {}) });
-        showToast(`${entrada ? '➕' : '➖'} ${q} un. de ${p.nome}${d.estoque != null ? ` · agora: ${d.estoque} un.` : ''}`);
+        const corpo = contar
+          ? { acao: 'definir', produtoId: p.id, valor: q, motivo, ...(usaGrade(p) ? { variacao: selV.value } : {}) }
+          : { produtoId: p.id, delta: entrada ? q : -q, motivo, ...(usaGrade(p) ? { variacao: selV.value } : {}) };
+        const d = await apiEstoque(corpo);
+        showToast(contar ? `✏️ ${p.nome}: estoque contado em ${d.estoque} un.`
+          : `${entrada ? '➕' : '➖'} ${q} un. de ${p.nome}${d.estoque != null ? ` · agora: ${d.estoque} un.` : ''}`);
         fechar();
-      } catch (err) { showToast(err.message); ok.disabled = false; ok.textContent = entrada ? '➕ Dar entrada' : '➖ Dar baixa'; }
+      } catch (err) { popupPainel(err.message); ok.disabled = false; ok.textContent = rotulo; }
       await carregar();
     };
     listar();
-    // Veio do ➕/➖ do produto: já vem escolhido (e a variação, se tiver)
-    if (pre && pre.produtoId && produtos.some(x => x.id === pre.produtoId)) {
+    if (pre && pre.produtoId && controlados().some(x => x.id === pre.produtoId)) {
       selP.value = pre.produtoId; variacoes();
-      if (pre.variacao && prod() && usaGrade(prod()) && pre.variacao in prod().estoqueGrade) { selV.value = pre.variacao; conta(); }
+      if (pre.variacao && prod() && usaGrade(prod()) && pre.variacao in prod().estoqueGrade) {
+        selV.value = pre.variacao;
+        if (contar) campoQ.value = String(atualDe(prod()));
+        conta();
+      }
       setTimeout(() => { campoQ.focus(); campoQ.select(); }, 50);
-    } else setTimeout(() => (busca || campoQ).focus(), 50);
+    } else setTimeout(() => busca.focus(), 50);
   }
-  // 📜 Ajustes de hoje: quem tirou ou pôs, quanto, por quê e a hora (o servidor grava em cada ajuste)
+  function lerCodigo(aoLer) {
+    try { abrirLeitorCamera({ titulo: '📷 Ler código de barras', aoLer: (codigo) => { aoLer(codigo); return true; } }); }
+    catch (_) { popupPainel('Não consegui abrir a câmera agora. Digite o nome do produto ou o código na busca.'); }
+  }
+
+  // 📜 Movimentações por período e produto
   const btHist = overlay.querySelector('[data-historico]'), boxHist = overlay.querySelector('[data-hist]');
-  btHist.onclick = async () => {
-    if (!boxHist.hidden) { boxHist.hidden = true; return; }
-    boxHist.hidden = false; boxHist.innerHTML = '<p class="gc-dica">Carregando...</p>';
+  const histLista = overlay.querySelector('[data-hist-lista]'), histProd = overlay.querySelector('[data-hist-prod]');
+  let histDias = 1;
+  async function carregarHistorico() {
+    histLista.innerHTML = '<p class="gc-dica">Carregando...</p>';
     try {
-      const { ajustes } = await apiEstoque({ acao: 'ajustes' });
-      boxHist.innerHTML = ajustes.length ? ajustes.map(a => {
-        const q = a.acao === 'definir' ? `contou ${a.valor} un.` : `${a.delta > 0 ? '➕' : '➖'} ${Math.abs(a.delta)} un.`;
-        const h = a.em ? new Date(a.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-        return `<div class="mb-bag-linha"><span>${esc(h)} · ${esc(a.nome)}${a.variacao ? ` (${esc(nomeVar(a.variacao))})` : ''} · ${esc(NOME_MOTIVO[a.motivo] || a.motivo || '')}${a.porNome ? ` · ${esc(String(a.porNome).split(/\s+/)[0])}` : ''}${a.antes != null && a.depois != null ? ` <small>(${a.antes} → ${a.depois})</small>` : ''}</span><b>${q}</b></div>`;
-      }).join('') : '<p class="gc-dica">Nenhum ajuste hoje.</p>';
-    } catch (err) { boxHist.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+      const filtroInsumo = histProd.value.startsWith('insumo:') ? histProd.value.slice(7) : '';
+      const resposta = await apiEstoque({ acao: 'ajustes', dias: histDias, produtoId: filtroInsumo ? undefined : (histProd.value || undefined) });
+      const ajustes = filtroInsumo ? resposta.ajustes.filter(a => a.insumoId === filtroInsumo) : resposta.ajustes;
+      const parcial = resposta.parcial;
+      const rotuloAcao = (a) => a.acao === 'definir' ? `contou ${a.valor} un.`
+        : a.acao === 'ativar' ? `ativou com ${a.valor} un.`
+        : a.acao === 'receita' ? '🧾 ficha técnica'
+        : a.insumoId ? (a.acao === 'insumo-definir' ? `contou ${formatarQtdInsumo(a.valor, a.unidade || 'un')}`
+          : a.delta == null ? 'cadastro' : `${a.delta > 0 ? '➕' : '➖'} ${formatarQtdInsumo(Math.abs(a.delta), a.unidade || 'un')}`)
+        : `${a.delta > 0 ? '➕' : '➖'} ${Math.abs(a.delta)} un.`;
+      histLista.innerHTML = (ajustes.length ? ajustes.map(a => {
+        const quando = a.em ? new Date(a.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        return `<div class="mb-bag-linha"><span>${esc(quando)} · ${esc(a.nome)}${a.variacao ? ` (${esc(nomeVar(a.variacao))})` : ''} · ${esc(NOME_MOTIVO[a.motivo] || a.motivo || '')}${a.pedidoId ? ` · pedido ${esc(String(a.pedidoId).slice(0, 12))}` : ''}${a.porNome ? ` · ${esc(String(a.porNome).split(/\s+/)[0])}` : ''}${a.antes != null && a.depois != null ? ` <small>(${a.antes} → ${a.depois})</small>` : ''}</span><b>${rotuloAcao(a)}</b></div>`;
+      }).join('') : `<p class="gc-dica">Nenhuma movimentação ${histDias === 1 ? 'hoje' : `nos últimos ${histDias} dias`}${histProd.value ? ' deste produto' : ''}.</p>`)
+        + (parcial ? '<p class="gc-dica">Mostrando as movimentações mais recentes do período.</p>' : '');
+    } catch (err) { histLista.innerHTML = `<p class="gc-dica">${esc(err.message)}</p>`; }
+  }
+  btHist.onclick = () => {
+    boxHist.hidden = !boxHist.hidden;
+    if (!boxHist.hidden) carregarHistorico();
   };
+  overlay.querySelectorAll('[data-dias]').forEach(b => b.onclick = () => {
+    histDias = Number(b.dataset.dias);
+    overlay.querySelectorAll('[data-dias]').forEach(x => x.classList.toggle('ativo', x === b));
+    carregarHistorico();
+  });
+  histProd.onchange = carregarHistorico;
+
+  overlay.querySelectorAll('[data-filtro]').forEach(b => { b.onclick = () => { filtro = filtro === b.dataset.filtro ? '' : b.dataset.filtro; desenhar(); }; });
+  overlay.querySelectorAll('[data-mov]').forEach(b => { b.onclick = () => {
+    if (!controlados().length) { popupPainel('Nenhum produto controla o estoque ainda. Na lista "Sem controle" abaixo, toque em ✅ Ativar controle e digite a quantidade que tem hoje.'); return; }
+    abrirMovimento(b.dataset.mov);
+  }; });
   campoBusca.oninput = desenhar;
+  overlay.querySelector('[data-camera]').onclick = () => lerCodigo((codigo) => { campoBusca.value = codigo; desenhar(); });
+  overlay.querySelector('[data-limite-campo]').onchange = (e) => {
+    limite = Math.min(999, Math.max(0, Math.round(Number(e.target.value) || 0)));
+    e.target.value = limite;
+    guardarLocal(`gc-estoque-baixo-${AppState.lojaId}`, String(limite));
+    showToast(`🛟 Estoque de segurança padrão: avisar com até ${limite} un. nos produtos sem limite próprio.`);
+    desenhar();
+  };
   async function carregar() {
     try {
-      const snap = await getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo'));
-      produtos = ((snap.exists() && snap.data().produtos) || []).filter(p => p.controlarEstoque || usaGrade(p));
-    } catch (err) { lista.innerHTML = '<p class="gc-dica">Não foi possível carregar.</p>'; return; }
-    if (!produtos.length) { lista.innerHTML = '<p class="gc-dica">Nenhum produto com controle de estoque. Ligue em ⚙ Configurações → Produtos e preços → produto → "Controlar estoque".</p>'; return; }
+      const [snap, dadosInsumos] = await Promise.all([
+        getDoc(doc(db, 'lojas', AppState.lojaId, 'publico', 'cardapio_completo')),
+        apiEstoque({ acao: 'insumos' }).catch(() => ({ insumos: [] }))
+      ]);
+      todos = (snap.exists() && snap.data().produtos) || [];
+      insumos = dadosInsumos.insumos || [];
+    } catch (err) { lista.innerHTML = '<p class="gc-dica">Não foi possível carregar. Confira a internet e abra o Estoque de novo.</p>'; return; }
     overlay.querySelector('[data-resumo]').hidden = false;
+    overlay.querySelector('[data-limite]').hidden = false;
+    overlay.querySelector('[data-busca-linha]').hidden = false;
     overlay.querySelector('[data-atalhos]').hidden = false;
     btHist.hidden = false;
-    campoBusca.hidden = produtos.length < 6;
+    const prodAntes = histProd.value;
+    histProd.innerHTML = '<option value="">Todos os produtos e insumos</option>' + todos.map(p => `<option value="${esc(p.id)}">${esc(p.nome)}</option>`).join('') + insumos.map(i => `<option value="insumo:${esc(i.id)}">🧺 ${esc(i.nome)}</option>`).join('');
+    if (todos.some(p => p.id === prodAntes) || insumos.some(i => 'insumo:' + i.id === prodAntes)) histProd.value = prodAntes;
+    if (!todos.length) { lista.innerHTML = '<p class="gc-dica">A loja ainda não tem produtos. Cadastre em Produtos e preços e volte aqui para ativar o controle.</p>'; return; }
     desenhar();
-  }
-  async function mexer(corpo, botao) {
-    if (botao) botao.disabled = true;
-    try {
-      const d = await apiEstoque(corpo);
-      showToast(d.estoque != null ? `Estoque agora: ${d.estoque} un.` : 'Estoque atualizado.');
-    } catch (err) { showToast(err.message); }
-    await carregar();
   }
   carregar();
 }
+
 
 // ===================== Menu único de configurações do dono =====================
 // Tudo o que é ajuste da loja fica aqui, separado por assunto, para o painel ter poucos botões.

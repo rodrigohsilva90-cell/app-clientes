@@ -488,6 +488,17 @@ async function criarPedidoSeguro(request, env) {
       return { produtoId: prod.id, nome: nomeNoPedido(prod), quantidade, unitarioCentavos, detalhes, ...(variacao ? { variacao } : {}) };
     });
 
+    // v320: ficha técnica — sem insumo para montar, o produto está esgotado
+    if (itens.some(i => temReceitaSrv(produtos.find(p => p.id === i.produtoId)))) {
+      const insumosLoja = await lerInsumos(fs, lojaId);
+      for (const i of itens) {
+        const prod = produtos.find(p => p.id === i.produtoId);
+        if (!temReceitaSrv(prod)) continue;
+        const disp = disponivelReceitaSrv(prod, insumosLoja);
+        if (disp <= 0) throw new ErroPedido(`"${prod.nome}" está esgotado.`, 409);
+        if (pedidoPorProduto[prod.id] > disp) throw new ErroPedido(`Só temos ${disp} unidade(s) de "${prod.nome}". Diminua a quantidade.`, 409);
+      }
+    }
     const subtotalCentavos = itens.reduce((acc, i) => acc + i.unitarioCentavos * i.quantidade, 0);
     if (subtotalCentavos <= 0) throw new ErroPedido('Total do pedido inválido.');
     const minimo = Number(loja.pedidoMinimoCentavos) || 0;
@@ -4800,9 +4811,216 @@ async function mexerNoEstoque(fs, lojaId, loja, mudar) {
     if (!mexeu) return resultado;
     // Reserva de estoque do site: se faltar qualquer item, não grava nada (o pedido é recusado)
     if (mudar.tudoOuNada && mudar.faltas && mudar.faltas.length) return null;
-    if (await fs.atualizarSeVersao(caminho, { produtos }, lido.versao)) return resultado;
+    if (await fs.atualizarSeVersao(caminho, { produtos }, lido.versao)) {
+      await verificarEstoqueSeguranca(fs, lojaId, loja, { produtos });
+      return resultado;
+    }
   }
   throw new Error('estoque: muitas gravações ao mesmo tempo');
+}
+
+// v320: insumos (pão, carne, queijo...) não vão para a vitrine; ficam no
+// documento privado da loja. Produto com ficha técnica (receita) consome
+// insumos a cada venda e esgota quando falta insumo para montar.
+const caminhoInsumos = (lojaId) => `lojas/${lojaId}/segredos/estoqueInsumos`;
+const arredInsumo = (q) => Math.round((Number(q) || 0) * 1000) / 1000;
+const temReceitaSrv = (prod) => Array.isArray(prod && prod.receita) && prod.receita.some(r => r && r.insumoId && Number(r.qtd) > 0);
+async function lerInsumos(fs, lojaId) {
+  const doc = await fs.ler(caminhoInsumos(lojaId)).catch(() => null);
+  return Array.isArray(doc && doc.insumos) ? doc.insumos : [];
+}
+function disponivelReceitaSrv(prod, insumos) {
+  if (!temReceitaSrv(prod)) return null;
+  const mapa = new Map((insumos || []).map(i => [i.id, i]));
+  let disp = Infinity;
+  for (const r of prod.receita) {
+    const ins = mapa.get(r.insumoId);
+    if (!ins || !(Number(r.qtd) > 0)) return 0;
+    disp = Math.min(disp, Math.floor((Number(ins.saldo) || 0) / Number(r.qtd) + 1e-9));
+  }
+  return Math.max(0, disp === Infinity ? 0 : disp);
+}
+function consumoReceitaSrv(produtos, itens) {
+  const mapa = new Map((produtos || []).map(p => [p.id, p]));
+  const consumo = {};
+  for (const i of itens || []) {
+    const prod = mapa.get(i.produtoId);
+    if (!temReceitaSrv(prod)) continue;
+    for (const r of prod.receita) {
+      if (!r.insumoId || !(Number(r.qtd) > 0)) continue;
+      consumo[r.insumoId] = arredInsumo((consumo[r.insumoId] || 0) + Number(r.qtd) * (Number(i.quantidade) || 0));
+    }
+  }
+  return consumo;
+}
+// Mexe nos saldos dos insumos com trava de versão. tudoOuNada: se faltar
+// qualquer um, não grava nada. Sem tudoOuNada, nunca fica negativo e a
+// falta volta em faltas (divergência para o dono conferir).
+async function mexerInsumos(fs, lojaId, deltas, { tudoOuNada = false, faltas = null } = {}) {
+  const ids = Object.keys(deltas || {}).filter(id => Number(deltas[id]) !== 0);
+  if (!ids.length) return { ok: true, saldos: {} };
+  for (let tentativa = 0; tentativa < 4; tentativa++) {
+    const lido = await fs.lerComVersao(caminhoInsumos(lojaId));
+    const insumos = (Array.isArray(lido && lido.dados.insumos) ? lido.dados.insumos : []).map(i => ({ ...i }));
+    const saldos = {};
+    const faltasTentativa = [];
+    let mexeu = false;
+    for (const ins of insumos) {
+      if (!(ins.id in deltas)) continue;
+      const novo = arredInsumo((Number(ins.saldo) || 0) + Number(deltas[ins.id]));
+      if (novo < 0) faltasTentativa.push({ insumoId: ins.id, nome: ins.nome, faltou: arredInsumo(-novo), unidade: ins.unidade || 'un' });
+      ins.saldo = Math.max(0, novo);
+      saldos[ins.id] = ins.saldo;
+      mexeu = true;
+    }
+    if (!mexeu) return { ok: true, saldos };
+    if (tudoOuNada && faltasTentativa.length) { if (faltas) faltas.push(...faltasTentativa); return { ok: false, faltas: faltasTentativa, saldos: {} }; }
+    const dados = { insumos, atualizadoEm: new Date().toISOString() };
+    const gravou = lido ? await fs.atualizarSeVersao(caminhoInsumos(lojaId), dados, lido.versao)
+      : await fs.criarSeNaoExiste(caminhoInsumos(lojaId), dados);
+    if (gravou) {
+      if (faltas) faltas.push(...faltasTentativa);
+      await verificarEstoqueSeguranca(fs, lojaId, null, { insumos });
+      return { ok: !faltasTentativa.length, faltas: faltasTentativa, saldos };
+    }
+  }
+  throw new Error('insumos: muitas gravações ao mesmo tempo');
+}
+
+// 🛟 Estoque de segurança (v320): ao entrar no limite (antes de esgotar),
+// o dono recebe aviso no mural. O estado fica guardado no servidor: o aviso
+// nasce só no cruzamento, não repete a cada venda/baixa e só volta a nascer
+// depois que o saldo sobe acima do limite e cruza de novo.
+const caminhoSegurancaEstoque = (lojaId) => `lojas/${lojaId}/segredos/estoqueSeguranca`;
+const ESTOQUE_SEGURANCA_PADRAO_SRV = 5;
+function limiteSegurancaProdutoSrv(prod) {
+  const bruto = prod && prod.estoqueSeguranca;
+  const n = bruto === undefined || bruto === null || bruto === '' ? ESTOQUE_SEGURANCA_PADRAO_SRV : Number(bruto);
+  return Number.isFinite(n) ? Math.min(999, Math.max(0, Math.round(n))) : ESTOQUE_SEGURANCA_PADRAO_SRV;
+}
+function limiteSegurancaInsumoSrv(insumo) {
+  const padrao = ({ un: 5, kg: 1, g: 500, L: 1, ml: 500 })[insumo && insumo.unidade] ?? 5;
+  const bruto = insumo && insumo.limite;
+  const n = bruto === undefined || bruto === null || bruto === '' ? padrao : Number(bruto);
+  return Number.isFinite(n) ? Math.max(0, arredInsumo(n)) : padrao;
+}
+const formatarQtdSegurancaSrv = (q, unidade = 'un') =>
+  `${arredInsumo(q).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${unidade}`;
+function hashSegurancaSrv(texto) {
+  let h = 5381;
+  const t = String(texto || '');
+  for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+function alertasSegurancaAtuaisSrv(produtos, insumos, loja) {
+  const hoje = diaDaLoja(loja);
+  const alertas = [];
+  for (const prod of produtos || []) {
+    if (!prod || prod.excluido || prod.pausado) continue;
+    const limite = limiteSegurancaProdutoSrv(prod);
+    if (!(limite > 0)) continue;
+    if (usaGrade(prod)) {
+      for (const [variacao, qtd] of Object.entries(prod.estoqueGrade || {})) {
+        const saldo = Math.max(0, Math.round(Number(qtd) || 0));
+        if (saldo <= limite) alertas.push({ chave: `produto_${prod.id}_${hashSegurancaSrv(variacao)}`, tipoItem: 'produto',
+          produtoId: prod.id, nome: String(prod.nome || 'Produto').slice(0, 80),
+          variacao: variacao.split('|').filter(x => x !== '-').join(' · ') || null,
+          saldo, limite, unidade: 'un', montar: [] });
+      }
+    } else if (prod.controlarEstoque) {
+      const saldo = Math.max(0, Math.round(estoqueAtual(prod, hoje) || 0));
+      if (saldo <= limite) alertas.push({ chave: `produto_${prod.id}`, tipoItem: 'produto', produtoId: prod.id,
+        nome: String(prod.nome || 'Produto').slice(0, 80), variacao: null, saldo, limite, unidade: 'un', montar: [] });
+    }
+  }
+  for (const ins of insumos || []) {
+    const limite = limiteSegurancaInsumoSrv(ins);
+    const saldo = Math.max(0, arredInsumo(ins.saldo));
+    if (!(limite > 0) || saldo > limite) continue;
+    const montar = (produtos || []).filter(prod => prod && !prod.excluido && !prod.pausado && temReceitaSrv(prod)
+      && prod.receita.some(r => r.insumoId === ins.id)).slice(0, 6)
+      .map(prod => ({ produtoId: prod.id, nome: String(prod.nome || 'Produto').slice(0, 80), quantidade: disponivelReceitaSrv(prod, insumos) }));
+    alertas.push({ chave: `insumo_${ins.id}`, tipoItem: 'insumo', insumoId: ins.id,
+      nome: String(ins.nome || 'Insumo').slice(0, 80), variacao: null, saldo, limite,
+      unidade: ins.unidade || 'un', montar });
+  }
+  return alertas;
+}
+async function verificarEstoqueSeguranca(fs, lojaId, loja = null, conhecidos = {}) {
+  try {
+    const [produtos, insumos, lojaAtual] = await Promise.all([
+      conhecidos.produtos ? Promise.resolve(conhecidos.produtos) : produtosDaLoja(fs, lojaId),
+      conhecidos.insumos ? Promise.resolve(conhecidos.insumos) : lerInsumos(fs, lojaId),
+      loja ? Promise.resolve(loja) : fs.ler(`lojas/${lojaId}`).catch(() => null)
+    ]);
+    const atuais = alertasSegurancaAtuaisSrv(produtos, insumos, lojaAtual);
+    const caminho = caminhoSegurancaEstoque(lojaId);
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      const lido = await fs.lerComVersao(caminho);
+      const anteriores = (lido && lido.dados && lido.dados.alertas) || {};
+      const agoraMs = Date.now();
+      const alertas = {};
+      const novos = [];
+      for (const a of atuais) {
+        const antes = anteriores[a.chave];
+        const item = { ...a, emMs: antes && Number(antes.emMs) ? Number(antes.emMs) : agoraMs };
+        alertas[a.chave] = item;
+        if (!antes) novos.push(item);
+      }
+      const mudou = JSON.stringify(alertas) !== JSON.stringify(anteriores);
+      if (!mudou) return { alertas: Object.values(alertas), novos: [] };
+      const dados = { alertas, atualizadoEm: new Date().toISOString() };
+      const gravou = lido ? await fs.atualizarSeVersao(caminho, dados, lido.versao)
+        : await fs.criarSeNaoExiste(caminho, dados);
+      if (gravou) return { alertas: Object.values(alertas), novos };
+    }
+  } catch (err) { console.error('estoque seguranca', err && err.message); }
+  return { alertas: [], novos: [] };
+}
+function textoAlertaSegurancaSrv(a) {
+  const saldo = formatarQtdSegurancaSrv(a.saldo, a.unidade || 'un');
+  const limite = formatarQtdSegurancaSrv(a.limite, a.unidade || 'un');
+  const nome = `${a.nome}${a.variacao ? ` (${a.variacao})` : ''}`;
+  const montar = Array.isArray(a.montar) && a.montar.length
+    ? ` · ${a.montar.map(m => `${m.nome}: dá para montar ${m.quantidade}`).join(' · ')}` : '';
+  return Number(a.saldo) <= 0
+    ? `Estoque de segurança: ${nome} esgotou (segurança até ${limite})${montar} — repor para voltar a vender.`
+    : `Estoque de segurança: ${nome} restam ${saldo} (avisa até ${limite})${montar} — repor antes de esgotar.`;
+}
+// Mantém receitaDisponivel no produto público para a vitrine mostrar
+// esgotado sem expor os insumos. Só grava quando o número muda.
+async function atualizarDisponibilidadeReceita(fs, lojaId) {
+  try {
+    const insumos = await lerInsumos(fs, lojaId);
+    const caminho = `lojas/${lojaId}/publico/cardapio_completo`;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      const lido = await fs.lerComVersao(caminho);
+      if (!lido) return;
+      const produtos = (lido.dados.produtos || []).map(p => ({ ...p }));
+      let mexeu = false;
+      for (const prod of produtos) {
+        if (!temReceitaSrv(prod)) continue;
+        const disp = disponivelReceitaSrv(prod, insumos);
+        if (Number(prod.receitaDisponivel) !== disp) { prod.receitaDisponivel = disp; mexeu = true; }
+      }
+      if (!mexeu) return;
+      if (await fs.atualizarSeVersao(caminho, { produtos }, lido.versao)) return;
+    }
+  } catch (err) { console.error('disponibilidade receita', err && err.message); }
+}
+async function produtosDaLoja(fs, lojaId) {
+  const cardapio = await fs.ler(`lojas/${lojaId}/publico/cardapio_completo`).catch(() => null);
+  return (cardapio && cardapio.produtos) || [];
+}
+// Baixa/devolve os insumos da receita dos itens vendidos.
+async function mexerInsumosDaVenda(fs, lojaId, itens, sinal, opcoes = {}) {
+  const produtos = await produtosDaLoja(fs, lojaId);
+  const consumo = consumoReceitaSrv(produtos, itens);
+  const deltas = Object.fromEntries(Object.entries(consumo).map(([id, q]) => [id, sinal * q]));
+  if (!Object.keys(deltas).length) return { ok: true, faltas: [] };
+  const r = await mexerInsumos(fs, lojaId, deltas, opcoes);
+  if (r.ok || !opcoes.tudoOuNada) await atualizarDisponibilidadeReceita(fs, lojaId);
+  return r;
 }
 async function baixarEstoque(fs, lojaId, loja, itens, faltas = null) {
   const qtd = {};
@@ -4816,7 +5034,11 @@ async function baixarEstoque(fs, lojaId, loja, itens, faltas = null) {
     });
     return Object.keys(deltas).length ? deltas : null;
   };
-  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas, contarOferta: qtd });
+  const resultado = await mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas, contarOferta: qtd });
+  // v320: ficha técnica — a venda também consome os insumos (nunca negativo;
+  // falta vira divergência para o dono conferir, igual ao produto)
+  try { await mexerInsumosDaVenda(fs, lojaId, itens, -1, { faltas }); } catch (err) { console.error('insumos venda', err && err.message); }
+  return resultado;
 }
 
 // Reserva atômica para o pedido do site: confere e baixa na MESMA gravação (trava de versão).
@@ -4833,7 +5055,11 @@ async function reservarEstoque(fs, lojaId, loja, itens) {
     });
     return Object.keys(deltas).length ? deltas : null;
   };
+  const faltasIns = [];
+  const reservaIns = await mexerInsumosDaVenda(fs, lojaId, itens, -1, { tudoOuNada: true, faltas: faltasIns });
+  if (!reservaIns.ok) return { ok: false, faltas: faltasIns };
   await mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual - qtd[p.id] : undefined), grade, faltas, tudoOuNada: true, contarOferta: qtd });
+  if (faltas.length) { try { await mexerInsumosDaVenda(fs, lojaId, itens, 1); } catch (_) {} }
   return { ok: faltas.length === 0, faltas };
 }
 // Desfaz uma reserva (pedido repetido ou Pix que não pôde ser criado)
@@ -4845,7 +5071,9 @@ async function desfazerReserva(fs, lojaId, loja, itens) {
     itens.filter(i => i.produtoId === p.id).forEach(i => { if (i.variacao) deltas[i.variacao] = (deltas[i.variacao] || 0) + (Number(i.quantidade) || 0); });
     return Object.keys(deltas).length ? deltas : null;
   };
-  return mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual + qtd[p.id] : undefined), grade, contarOferta: Object.fromEntries(Object.entries(qtd).map(([k, v]) => [k, -v])) });
+  const resultado = await mexerNoEstoque(fs, lojaId, loja, { calc: (p, atual) => (qtd[p.id] ? atual + qtd[p.id] : undefined), grade, contarOferta: Object.fromEntries(Object.entries(qtd).map(([k, v]) => [k, -v])) });
+  try { await mexerInsumosDaVenda(fs, lojaId, itens, 1); } catch (err) { console.error('insumos desfazer', err && err.message); }
+  return resultado;
 }
 
 // Pedido cancelado antes de sair da loja: devolve ao estoque o que foi baixado na venda e devolve o
@@ -4882,6 +5110,7 @@ async function devolverPedidoCancelado(fs, lojaId, loja, pedidoId) {
   };
   const estoque = await mexerNoEstoque(fs, lojaId, loja, { grade,
     calc: (prod, atual) => (qtd[prod.id] && (mesmoDia || !(Number(prod.estoqueDiario) > 0)) ? atual + qtd[prod.id] : undefined) });
+  try { await mexerInsumosDaVenda(fs, lojaId, itens, 1); } catch (err) { console.error('insumos devolver', err && err.message); }
   return { devolvido: true, estoque };
 }
 
@@ -4959,18 +5188,194 @@ async function ajustarEstoque(request, env) {
       if (!/^[A-Za-z0-9_]{6,100}$/.test(pedidoId)) throw new ErroPedido('Pedido inválido.');
       return jsonResponse({ ok: true, ...(await devolverPedidoCancelado(fs, lojaId, loja, pedidoId)) });
     }
-    // 📜 Ajustes de hoje (21/12/2026): quem tirou ou pôs, quanto, por quê e quando (Estoque de hoje)
+    // 📜 Movimentações (v320: hoje/7/30 dias, por produto; entrada, baixa,
+    // contagem, ativação, venda e devolução — quem, quando e por quê)
     if (corpo.acao === 'ajustes') {
-      const inicio = instanteNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', diaDaLoja(loja), 0);
-      const [lista, cardapio, equipe] = await Promise.all([fs.consultarMaiorIgual(`lojas/${lojaId}`, 'estoqueAjustes', 'em', new Date(inicio), 300).catch(() => []),
+      const dias = [1, 7, 30].includes(Math.round(Number(corpo.dias))) ? Math.round(Number(corpo.dias)) : 1;
+      const inicioDia = instanteNoFuso((loja && loja.fusoHorario) || 'America/Sao_Paulo', diaDaLoja(loja), 0);
+      const inicio = inicioDia - (dias - 1) * 86400000;
+      const soProduto = typeof corpo.produtoId === 'string' && corpo.produtoId ? corpo.produtoId.slice(0, 60) : '';
+      const [lista, cardapio, equipe] = await Promise.all([fs.consultarMaiorIgual(`lojas/${lojaId}`, 'estoqueAjustes', 'em', new Date(inicio), 1000).catch(() => []),
         fs.ler(`lojas/${lojaId}/publico/cardapio_completo`), fs.listar(`lojas/${lojaId}/equipe`).catch(() => [])]);
       const nomeProd = (id) => (((cardapio && cardapio.produtos) || []).find(p => p.id === id) || {}).nome || 'Produto';
       const nomeEq = (id) => ((equipe.find(e => e.id === id) || {}).nome) || null;
-      const ajustes = lista.filter(a => a.produtoId && (a.acao === 'delta' || a.acao === 'definir'))
-        .sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 40)
-        .map(a => ({ produtoId: a.produtoId, nome: nomeProd(a.produtoId), variacao: a.variacao || null, acao: a.acao, delta: a.delta == null ? null : Number(a.delta), valor: a.valor == null ? null : Number(a.valor),
-          antes: a.antes == null ? null : Number(a.antes), depois: a.depois == null ? null : Number(a.depois), motivo: a.motivo || null, porNome: a.porNome || nomeEq(a.por) || null, em: a.em }));
-      return jsonResponse({ ajustes });
+      const linhas = [];
+      for (const a of lista) {
+        const base = { variacao: a.variacao || null, porNome: a.porNome || nomeEq(a.por) || null, em: a.em,
+          antes: a.antes == null ? null : Number(a.antes), depois: a.depois == null ? null : Number(a.depois) };
+        if (a.insumoId) {
+          linhas.push({ ...base, produtoId: null, insumoId: a.insumoId, nome: a.nome || 'Insumo', unidade: a.unidade || null,
+            acao: a.acao, delta: a.delta == null ? null : Number(a.delta), valor: a.valor == null ? null : Number(a.valor), motivo: a.motivo || null });
+        } else if (a.produtoId && ['delta', 'definir', 'ativar', 'receita'].includes(a.acao)) {
+          linhas.push({ ...base, produtoId: a.produtoId, nome: nomeProd(a.produtoId), acao: a.acao,
+            delta: a.delta == null ? null : Number(a.delta), valor: a.valor == null ? null : Number(a.valor), motivo: a.motivo || null });
+        } else if (['venda', 'devolver', 'devolucao'].includes(a.acao) && Array.isArray(a.itens)) {
+          for (const it of a.itens) {
+            const q = Math.round(Number(it.quantidade) || 0);
+            if (!it.produtoId || !q) continue;
+            linhas.push({ ...base, antes: null, depois: null, produtoId: it.produtoId, nome: nomeProd(it.produtoId),
+              variacao: it.variacao || null, acao: a.acao, delta: a.acao === 'venda' ? -q : q, valor: null,
+              motivo: a.acao === 'venda' ? 'venda' : 'devolucao', pedidoId: a.pedidoId || null });
+          }
+        }
+      }
+      const ajustes = linhas.filter(a => !soProduto || a.produtoId === soProduto)
+        .sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 200);
+      return jsonResponse({ ajustes, dias, parcial: lista.length >= 1000 });
+    }
+    // ✅ Ativar controle (v320): um produto ou vários, com quantidade inicial.
+    // Quem já controla (ou usa tamanho/cor) fica como está e volta nomeado.
+    if (corpo.acao === 'ativar') {
+      const brutos = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 200) : [];
+      const itens = brutos.map(i => ({ produtoId: String(i && i.produtoId || ''), quantidade: Math.round(Number(i && i.quantidade)),
+        seguranca: i && i.seguranca !== undefined && i.seguranca !== null && i.seguranca !== '' ? Math.round(Number(i.seguranca)) : ESTOQUE_SEGURANCA_PADRAO_SRV }))
+        .filter(i => /^[A-Za-z0-9_-]{1,60}$/.test(i.produtoId) && Number.isFinite(i.quantidade) && i.quantidade >= 0 && i.quantidade <= 100000
+          && Number.isFinite(i.seguranca) && i.seguranca >= 0 && i.seguranca <= 999);
+      if (!itens.length) throw new ErroPedido('Escolha ao menos um produto e a quantidade inicial (0 ou mais).');
+      const quer = new Map(itens.map(i => [i.produtoId, i.quantidade]));
+      const segurancaQuer = new Map(itens.map(i => [i.produtoId, i.seguranca]));
+      const ativadosSet = new Set();
+      const r = await mexerNoEstoque(fs, lojaId, loja, { forcar: [...quer.keys()], calc: (p) => {
+        if (!quer.has(p.id) || p.controlarEstoque || usaGrade(p)) return undefined;
+        ativadosSet.add(p.id);
+        p.estoqueSeguranca = segurancaQuer.get(p.id);
+        return quer.get(p.id);
+      } });
+      const ativados = [...ativadosSet];
+      if (!ativados.length) throw new ErroPedido('Esses produtos já controlam o estoque (ou usam tamanho/cor). Nada mudou.', 409);
+      for (const id of ativados) {
+        try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`,
+          { produtoId: id, acao: 'ativar', delta: null, valor: quer.get(id), antes: null, depois: r[id], porNome, motivo: 'ativar', por: uid, em: new Date(), resultado: r[id] }); } catch (_) {}
+      }
+      return jsonResponse({ ok: true, ativados, estoque: r });
+    }
+
+    // 🛟 Limite de segurança por produto (Por quantidade; grade vale por variação)
+    if (corpo.acao === 'seguranca') {
+      const produtoIdSeg = String(corpo.produtoId || '');
+      const limiteSeg = Math.round(Number(corpo.limite));
+      if (!/^[A-Za-z0-9_-]{1,60}$/.test(produtoIdSeg)) throw new ErroPedido('Produto inválido.');
+      if (!Number.isFinite(limiteSeg) || limiteSeg < 0 || limiteSeg > 999)
+        throw new ErroPedido('Estoque de segurança inválido: unidades inteiras de 0 a 999. Use 0 para desligar o aviso.');
+      const caminhoSeg = `lojas/${lojaId}/publico/cardapio_completo`;
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const lido = await fs.lerComVersao(caminhoSeg);
+        if (!lido) throw new ErroPedido('Cardápio não encontrado.', 404);
+        const produtos = (lido.dados.produtos || []).map(pr => ({ ...pr }));
+        const prod = produtos.find(pr => pr.id === produtoIdSeg);
+        if (!prod) throw new ErroPedido('Produto não encontrado. Recarregue a tela.', 404);
+        if (!prod.controlarEstoque && !usaGrade(prod)) throw new ErroPedido('Ative o controle por quantidade antes de definir o estoque de segurança.', 409);
+        prod.estoqueSeguranca = limiteSeg;
+        if (await fs.atualizarSeVersao(caminhoSeg, { produtos }, lido.versao)) {
+          const seg = await verificarEstoqueSeguranca(fs, lojaId, loja, { produtos });
+          return jsonResponse({ ok: true, produtoId: produtoIdSeg, limite: limiteSeg, alertasNovos: seg.novos });
+        }
+      }
+      throw new ErroPedido('Muitas gravações ao mesmo tempo. Tente de novo.', 409);
+    }
+
+    // 🧾 Insumos e ficha técnica (v320)
+    if (corpo.acao === 'insumos') {
+      return jsonResponse({ insumos: await lerInsumos(fs, lojaId) });
+    }
+    if (corpo.acao === 'insumo-salvar' || corpo.acao === 'insumo-excluir' || corpo.acao === 'insumo-mov') {
+      const caminho = caminhoInsumos(lojaId);
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const lido = await fs.lerComVersao(caminho);
+        const insumos = (Array.isArray(lido && lido.dados.insumos) ? lido.dados.insumos : []).map(i => ({ ...i }));
+        let registro = null;
+        if (corpo.acao === 'insumo-salvar') {
+          const e = corpo.insumo || {};
+          const nome = textoLimpo(e.nome, 60);
+          const unidade = ['un', 'kg', 'g', 'L', 'ml'].includes(e.unidade) ? e.unidade : null;
+          if (!nome) throw new ErroPedido('Escreva o nome do insumo (ex.: Pão de hambúrguer).');
+          if (!unidade) throw new ErroPedido('Escolha a unidade do insumo: un, kg, g, L ou ml.');
+          const custo = Math.round(Number(e.custoCentavos) || 0);
+          const limite = arredInsumo(Math.max(0, Number(e.limite) || 0));
+          if (custo < 0 || custo > 10000000) throw new ErroPedido('Custo do insumo inválido.');
+          const existente = e.id ? insumos.find(i => i.id === String(e.id)) : null;
+          if (existente) {
+            Object.assign(existente, { nome, unidade, custoCentavos: custo, limite, codigoBarras: textoLimpo(e.codigoBarras, 30) || null });
+            registro = { insumoId: existente.id, nome, acao: 'insumo-editar' };
+          } else {
+            const saldo = arredInsumo(Number(e.saldo) || 0);
+            if (saldo < 0 || saldo > 1000000) throw new ErroPedido('Quantidade inicial do insumo inválida (0 ou mais).');
+            const novo = { id: `ins_${crypto.randomUUID().slice(0, 8)}`, nome, unidade, saldo, custoCentavos: custo, limite, codigoBarras: textoLimpo(e.codigoBarras, 30) || null };
+            insumos.push(novo);
+            registro = { insumoId: novo.id, nome, acao: 'insumo-criar', valor: saldo, depois: saldo };
+          }
+        } else if (corpo.acao === 'insumo-excluir') {
+          const id = String(corpo.insumoId || '');
+          const idx = insumos.findIndex(i => i.id === id);
+          if (idx < 0) throw new ErroPedido('Insumo não encontrado. Recarregue a tela.', 404);
+          const produtos = await produtosDaLoja(fs, lojaId);
+          const usando = produtos.filter(pr => temReceitaSrv(pr) && pr.receita.some(r => r.insumoId === id)).map(pr => pr.nome);
+          if (usando.length) throw new ErroPedido(`Este insumo está na ficha técnica de: ${usando.slice(0, 5).join(', ')}. Tire ele da ficha antes de excluir.`, 409);
+          registro = { insumoId: id, nome: insumos[idx].nome, acao: 'insumo-excluir' };
+          insumos.splice(idx, 1);
+        } else {
+          const id = String(corpo.insumoId || '');
+          const ins = insumos.find(i => i.id === id);
+          if (!ins) throw new ErroPedido('Insumo não encontrado. Recarregue a tela.', 404);
+          const antes = arredInsumo(ins.saldo);
+          let depois;
+          if (corpo.definir !== undefined && corpo.definir !== null) {
+            depois = arredInsumo(corpo.definir);
+            if (!Number.isFinite(depois) || depois < 0 || depois > 1000000) throw new ErroPedido('Quantidade contada inválida (0 ou mais).');
+          } else {
+            const d = arredInsumo(corpo.delta);
+            if (!d || Math.abs(d) > 100000) throw new ErroPedido('Quantidade inválida.');
+            depois = arredInsumo(antes + d);
+            if (depois < 0) throw new ErroPedido(`Só tem ${antes} ${ins.unidade} de ${ins.nome}. Não dá para dar baixa em ${Math.abs(d)}.`, 409);
+          }
+          ins.saldo = depois;
+          registro = { insumoId: id, nome: ins.nome, unidade: ins.unidade, acao: corpo.definir != null ? 'insumo-definir' : 'insumo-delta',
+            delta: corpo.definir != null ? null : arredInsumo(corpo.delta), valor: corpo.definir != null ? depois : null,
+            antes, depois, motivo: ['quebra', 'consumo', 'brinde', 'acerto', 'reposicao', 'venda_balcao'].includes(corpo.motivo) ? corpo.motivo : 'acerto' };
+        }
+        const dados = { insumos, atualizadoEm: new Date().toISOString() };
+        const gravou = lido ? await fs.atualizarSeVersao(caminho, dados, lido.versao) : await fs.criarSeNaoExiste(caminho, dados);
+        if (!gravou) continue;
+        if (registro) {
+          try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`,
+            { ...registro, porNome, por: uid, em: new Date() }); } catch (_) {}
+        }
+        await atualizarDisponibilidadeReceita(fs, lojaId);
+        const segIns = await verificarEstoqueSeguranca(fs, lojaId, loja, { insumos });
+        return jsonResponse({ ok: true, insumos, alertasNovos: segIns.novos });
+      }
+      throw new ErroPedido('Muitas gravações ao mesmo tempo. Tente de novo.', 409);
+    }
+    if (corpo.acao === 'receita') {
+      const produtoId = String(corpo.produtoId || '');
+      const insumos = await lerInsumos(fs, lojaId);
+      const idsValidos = new Set(insumos.map(i => i.id));
+      const receitaBruta = Array.isArray(corpo.receita) ? corpo.receita.slice(0, 30) : [];
+      const receita = [];
+      for (const r of receitaBruta) {
+        const insumoId = String(r && r.insumoId || '');
+        const qtd = arredInsumo(r && r.qtd);
+        if (!idsValidos.has(insumoId)) throw new ErroPedido('Um insumo da ficha não existe mais. Recarregue a tela e monte a ficha de novo.');
+        if (!(qtd > 0) || qtd > 10000) throw new ErroPedido('Quantidade da ficha inválida: quanto o produto consome de cada insumo por venda (maior que zero).');
+        if (!receita.some(x => x.insumoId === insumoId)) receita.push({ insumoId, qtd });
+      }
+      const caminho = `lojas/${lojaId}/publico/cardapio_completo`;
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const lido = await fs.lerComVersao(caminho);
+        if (!lido) throw new ErroPedido('Cardápio não encontrado.', 404);
+        const produtos = (lido.dados.produtos || []).map(pr => ({ ...pr }));
+        const prod = produtos.find(pr => pr.id === produtoId);
+        if (!prod) throw new ErroPedido('Produto não encontrado. Recarregue a tela.', 404);
+        if (receita.length) { prod.receita = receita; prod.receitaDisponivel = disponivelReceitaSrv(prod, insumos); }
+        else { delete prod.receita; delete prod.receitaDisponivel; }
+        if (await fs.atualizarSeVersao(caminho, { produtos }, lido.versao)) {
+          try { await fs.criarSeNaoExiste(`lojas/${lojaId}/estoqueAjustes/${Date.now()}_${uid.slice(0, 8)}_${crypto.randomUUID().slice(0, 6)}`,
+            { produtoId, nome: prod.nome, acao: 'receita', motivo: 'receita', porNome, por: uid, em: new Date() }); } catch (_) {}
+          const segRec = await verificarEstoqueSeguranca(fs, lojaId, loja, { produtos, insumos });
+          return jsonResponse({ ok: true, receita, receitaDisponivel: prod.receitaDisponivel ?? null, alertasNovos: segRec.novos });
+        }
+      }
+      throw new ErroPedido('Muitas gravações ao mesmo tempo. Tente de novo.', 409);
     }
     const produtoId = String(corpo.produtoId || '');
     if (!/^[A-Za-z0-9_-]{1,60}$/.test(produtoId)) throw new ErroPedido('Produto inválido.');
@@ -5989,7 +6394,7 @@ function terminalPublico(t) {
 const MURAL_MAX_RECADOS = 15;
 // v316: mural que zera — visto sai do selo, resolvido sai da lista e fica no
 // histórico. Antifraude/falta de caixa exige ação nomeada (abrir a tela).
-const TIPOS_MURAL_EXIGE_ACAO = new Set(['movimentoAlto', 'pinErradoRepetido', 'quebraOntem', 'caixaFechadoDivergente', 'divergencia']);
+const TIPOS_MURAL_EXIGE_ACAO = new Set(['movimentoAlto', 'pinErradoRepetido', 'quebraOntem', 'caixaFechadoDivergente', 'divergencia', 'estoqueSeguranca']);
 function chaveAvisoMuralSrv(e) {
   if (e && e.chave) return String(e.chave);
   const base = `${(e && e.tipo) || 'aviso'}:${(e && e.emMs) || ''}:${String((e && e.texto) || '').slice(0, 80)}`;
@@ -6213,6 +6618,14 @@ async function muralApi(request, env) {
       }
     }
 
+    // 🛟 Estoque de segurança: aviso nasce no cruzamento e fica até repor
+    // acima do limite. Verificar aqui também pega item que já estava abaixo
+    // quando o recurso entrou; o estado guardado evita repetir a cada venda.
+    const seguranca = await verificarEstoqueSeguranca(fs, lojaId, loja);
+    for (const a of seguranca.alertas) add({ tipo: 'estoqueSeguranca', nivel: 'atencao', icone: '🛟',
+      emMs: Number(a.emMs) || null, abrir: 'estoque', chave: `estoqueSeguranca_${a.chave}_${Number(a.emMs) || 0}`,
+      texto: textoAlertaSegurancaSrv(a) });
+
     const peso = { atencao: 0, info: 1, ok: 2 };
     eventos.sort((a, b) => (peso[a.nivel] - peso[b.nivel]) || ((b.emMs || 0) - (a.emMs || 0)));
     const marcas = (await fs.ler(`${base}/muralVistos/${uid}`).catch(() => null)) || {};
@@ -6410,12 +6823,23 @@ function preservarEstoqueCardapio(produtos, atuais, idsEstoqueEditado) {
   const servidor = new Map((atuais || []).filter(x => x && x.id).map(x => [x.id, x]));
   return (produtos || []).map(x => {
     const sv = x && servidor.get(x.id);
-    if (!sv || editados.has(String(x.id))) return x;
-    if (x.controlarGrade && sv.estoqueGrade) return { ...x, estoqueGrade: Object.fromEntries(Object.keys(x.estoqueGrade || {}).map(k => [k, k in sv.estoqueGrade ? Number(sv.estoqueGrade[k]) || 0 : x.estoqueGrade[k]])) };
-    if (sv.controlarGrade && sv.estoqueGrade && !x.controlarEstoque && !x.controlarGrade) return { ...x, controlarGrade: true, estoqueGrade: { ...sv.estoqueGrade } };
-    if (sv.controlarEstoque && !x.controlarEstoque && !x.controlarGrade) return { ...x, controlarEstoque: true, estoque: Number(sv.estoque) || 0, ...(Number(sv.estoqueDiario) > 0 ? { estoqueDiario: Number(sv.estoqueDiario) } : {}), ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) };
-    if (x.controlarEstoque) return { ...x, estoque: Number(sv.estoque) || 0, ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) };
-    return x;
+    if (!sv) return x;
+    // v320: ficha técnica só muda pela tela Estoque; salvar o catálogo
+    // nunca apaga nem inventa receita/disponibilidade.
+    const comReceita = (obj) => {
+      const out = { ...obj };
+      if (Array.isArray(sv.receita) && sv.receita.length) { out.receita = sv.receita; out.receitaDisponivel = sv.receitaDisponivel ?? null; }
+      else { delete out.receita; delete out.receitaDisponivel; }
+      // 🛟 Limite de segurança só muda pela tela Estoque; salvar o catálogo não apaga.
+      if (sv.estoqueSeguranca !== undefined && sv.estoqueSeguranca !== null) out.estoqueSeguranca = sv.estoqueSeguranca;
+      return out;
+    };
+    if (editados.has(String(x.id))) return comReceita(x);
+    if (x.controlarGrade && sv.estoqueGrade) return comReceita({ ...x, estoqueGrade: Object.fromEntries(Object.keys(x.estoqueGrade || {}).map(k => [k, k in sv.estoqueGrade ? Number(sv.estoqueGrade[k]) || 0 : x.estoqueGrade[k]])) });
+    if (sv.controlarGrade && sv.estoqueGrade && !x.controlarEstoque && !x.controlarGrade) return comReceita({ ...x, controlarGrade: true, estoqueGrade: { ...sv.estoqueGrade } });
+    if (sv.controlarEstoque && !x.controlarEstoque && !x.controlarGrade) return comReceita({ ...x, controlarEstoque: true, estoque: Number(sv.estoque) || 0, ...(Number(sv.estoqueDiario) > 0 ? { estoqueDiario: Number(sv.estoqueDiario) } : {}), ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) });
+    if (x.controlarEstoque) return comReceita({ ...x, estoque: Number(sv.estoque) || 0, ...(sv.estoqueRepostoEm ? { estoqueRepostoEm: sv.estoqueRepostoEm } : {}) });
+    return comReceita(x);
   });
 }
 // v311: código de barras no servidor (mesma regra da tela, js/codigo-barras.js):
@@ -6563,6 +6987,10 @@ function erroCardapioParaSalvar(categorias, produtos) {
     if (!Number.isFinite(preco) || preco < 0 || preco > 10000000) return `Preço inválido em "${nome}". Confira o preço antes de salvar.`;
     if (p.controlarEstoque && (!Number.isFinite(Number(p.estoque)) || Number(p.estoque) < 0 || Number(p.estoque) > 1000000)) {
       return `Estoque inválido em "${nome}": só unidades inteiras, sem número negativo.`;
+    }
+    if (p.estoqueSeguranca !== undefined && p.estoqueSeguranca !== null
+      && (!Number.isInteger(Number(p.estoqueSeguranca)) || Number(p.estoqueSeguranca) < 0 || Number(p.estoqueSeguranca) > 999)) {
+      return `Estoque de segurança inválido em "${nome}": unidades inteiras de 0 a 999.`;
     }
     if (p.oferta && Number(p.oferta.precoCentavos) > 0 && preco > 0 && Number(p.oferta.precoCentavos) >= preco) {
       return `A oferta de "${nome}" precisa ser mais barata que o preço normal.`;
@@ -8203,6 +8631,7 @@ async function pdvApi(request, env) {
         const gravou = lido ? await fs.atualizarSeVersao(caminho, dados, lido.versao) : await fs.criarSeNaoExiste(caminho, dados);
         if (gravou) {
           await gravarLogPdv(fs, lojaId, { ...quem, acao: 'CADASTRO_RELAMPAGO', autorizadoPor: autorizado, detalhes: { produtoId: produto.id, nome: nomeProd, precoCentavos: preco, codigoBarras: codigoBarras || null, estoque } });
+          await verificarEstoqueSeguranca(fs, lojaId, lojaPlano, { produtos: [...produtos, produto] });
           return jsonResponse({ ok: true, produto });
         }
       }
@@ -8315,6 +8744,7 @@ async function pdvApi(request, env) {
       if (historicoNovos.length)
         escritas.push({ caminho: caminhoHist, dados: { itens: [...historicoNovos, ...histAntes].slice(0, 500), atualizadoEm: new Date() } });
       await fs.gravarJuntos(escritas);
+      await verificarEstoqueSeguranca(fs, lojaId, lojaPlano, { produtos: [...produtosPreservados, ...novosOk] });
       return jsonResponse({ ok: true, novos: novosOk, categoriasNovas, sincronizadoEm: em,
         hash: hashCatalogoServidor(categoriasFinais, [...produtosPreservados, ...novosOk]) });
     }
@@ -10682,6 +11112,7 @@ async function montarItensMesa(fs, base, loja, brutos, autor, agora) {
       ...(typeof b.variacao === 'string' && b.variacao ? { variacao: b.variacao.slice(0, 80) } : {}) };
   });
   conferirEstoqueMesa(produtos, novos, loja);
+  await conferirReceitaMesa(fs, lojaIdDeBase(base), produtos, novos);
   return { novos, produtos };
 }
 // Estoque na mesa (garçom, caixa e QR): mesma conferência do pedido do site. Esgotado ou quantidade maior que a do estoque = recusa.
@@ -10706,6 +11137,20 @@ function conferirEstoqueMesa(produtos, novos, loja) {
       if (tem <= 0) throw new ErroPedido(`"${prod.nome}" está esgotado.`, 409);
       if (porProduto[prod.id] > tem) throw new ErroPedido(`Só temos ${tem} unidade(s) de "${prod.nome}".`, 409);
     }
+  }
+}
+const lojaIdDeBase = (base) => String(base || '').split('/')[1] || '';
+async function conferirReceitaMesa(fs, lojaId, produtos, novos) {
+  if (!novos.some(i => temReceitaSrv(produtos.find(p => p.id === i.produtoId)))) return;
+  const insumos = await lerInsumos(fs, lojaId);
+  const porProduto = {};
+  novos.forEach(i => { porProduto[i.produtoId] = (porProduto[i.produtoId] || 0) + i.quantidade; });
+  for (const i of novos) {
+    const prod = produtos.find(p => p.id === i.produtoId);
+    if (!temReceitaSrv(prod)) continue;
+    const disp = disponivelReceitaSrv(prod, insumos);
+    if (disp <= 0) throw new ErroPedido(`"${prod.nome}" está esgotado.`, 409);
+    if (porProduto[prod.id] > disp) throw new ErroPedido(`Só temos ${disp} unidade(s) de "${prod.nome}".`, 409);
   }
 }
 // Pedidos do QR e chamados que ficam guardados até 3 horas (depois somem sozinhos)
@@ -10737,7 +11182,7 @@ function aplicarRodada(m, raw, nn, novos, chave, autor, salao, agora) {
 // Estoque: baixa uma vez por lançamento (marcador com a chave)
 async function baixarEstoqueRodada(fs, base, lojaId, loja, nn, chave, uid, novos, produtos) {
   try {
-    const comEstoque = novos.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p)); });
+    const comEstoque = novos.filter(i => { const p = produtos.find(x => x.id === i.produtoId); return p && (p.controlarEstoque || usaGrade(p) || temReceitaSrv(p)); });
     if (comEstoque.length && await fs.criarSeNaoExiste(`${base}/estoqueAjustes/mesa_${nn}_${chave}`, { acao: 'mesa', mesa: nn, por: uid, em: new Date(), itens: comEstoque.map(i => ({ produtoId: i.produtoId, quantidade: i.quantidade, selecoes: i.selecoes })) })) {
       await baixarEstoque(fs, lojaId, loja, comEstoque);
     }

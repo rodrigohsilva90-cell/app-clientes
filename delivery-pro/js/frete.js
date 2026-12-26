@@ -296,6 +296,33 @@ export function preservarEstoqueServidor(produtos, doServidor, estoqueEditado) {
 // Estoque visível: quantidade que a lista mostra (grade soma as combinações;
 // "repor todo dia" vale a quantidade cheia no primeiro movimento do dia).
 export const LIMITE_ESTOQUE_BAIXO_PADRAO = 5;
+// v320: estoque de segurança — o dono é avisado ao ENTRAR no limite, antes
+// de esgotar. Produto sem limite próprio usa o padrão da tela (5 un.).
+export const ESTOQUE_SEGURANCA_PADRAO = LIMITE_ESTOQUE_BAIXO_PADRAO;
+export function limiteSegurancaProduto(prod, padrao = ESTOQUE_SEGURANCA_PADRAO) {
+  const bruto = prod && prod.estoqueSeguranca;
+  const n = bruto === undefined || bruto === null || bruto === '' ? Number(padrao) : Number(bruto);
+  return Number.isFinite(n) ? Math.min(999, Math.max(0, Math.round(n))) : ESTOQUE_SEGURANCA_PADRAO;
+}
+export function limiteSegurancaInsumoPadrao(unidade = 'un') {
+  return ({ un: 5, kg: 1, g: 500, L: 1, ml: 500 })[unidade] ?? 5;
+}
+export function limiteSegurancaInsumo(insumo) {
+  const bruto = insumo && insumo.limite;
+  const n = bruto === undefined || bruto === null || bruto === ''
+    ? limiteSegurancaInsumoPadrao(insumo && insumo.unidade) : Number(bruto);
+  return Number.isFinite(n) ? Math.max(0, Math.round(n * 1000) / 1000) : limiteSegurancaInsumoPadrao(insumo && insumo.unidade);
+}
+// Cruzou = estava acima do limite e ficou nele/abaixo (zero incluído).
+// Limite 0 desliga o aviso de segurança; já estar abaixo não repete.
+export function cruzouEstoqueSeguranca(antes, depois, limite) {
+  const lim = Number(limite) || 0;
+  return lim > 0 && Number(antes) > lim && Number(depois) <= lim;
+}
+export function entrouEstoqueSeguranca(saldo, limite) {
+  const lim = Number(limite) || 0;
+  return lim > 0 && Number(saldo) <= lim;
+}
 export function quantidadeEstoqueProduto(prod, loja) {
   if (!prod) return null;
   if (usaGrade(prod)) return totalGrade(prod);
@@ -305,7 +332,7 @@ export function quantidadeEstoqueProduto(prod, loja) {
 export function seloEstoqueProduto(prod, loja, limite = LIMITE_ESTOQUE_BAIXO_PADRAO) {
   const qtd = quantidadeEstoqueProduto(prod, loja);
   if (qtd === null) return null;
-  const lim = Math.max(0, Math.round(Number(limite) || 0));
+  const lim = limiteSegurancaProduto(prod, limite);
   if (qtd <= 0) return { tipo: 'esgotado', qtd: 0, texto: '⛔ esgotado' };
   if (qtd <= lim) return { tipo: 'baixo', qtd, texto: qtd === 1 ? '⚠️ resta 1' : `⚠️ restam ${qtd}` };
   return { tipo: 'ok', qtd, texto: `📦 ${qtd} em estoque` };
@@ -314,6 +341,95 @@ export const estoqueBaixoProduto = (prod, loja, limite) => {
   const selo = seloEstoqueProduto(prod, loja, limite);
   return Boolean(selo && selo.tipo !== 'ok');
 };
+
+// v320: tela Estoque completa — todos os produtos contam, com ou sem controle.
+export const controlaEstoque = (prod) => Boolean(prod && (prod.controlarEstoque || usaGrade(prod)));
+export function situacaoEstoque(qtd, limite = LIMITE_ESTOQUE_BAIXO_PADRAO) {
+  const lim = Math.min(999, Math.max(0, Math.round(Number(limite) || 0)));
+  const q = Math.round(Number(qtd) || 0);
+  return q <= 0 ? 'esg' : q <= lim ? 'aca' : 'ok';
+}
+export function resumoEstoqueLoja(produtos, loja, limite = LIMITE_ESTOQUE_BAIXO_PADRAO) {
+  const r = { total: 0, esg: 0, aca: 0, ok: 0, semControle: 0, controlados: 0 };
+  for (const prod of produtos || []) {
+    r.total++;
+    if (!controlaEstoque(prod)) { r.semControle++; continue; }
+    r.controlados++;
+    const lim = limiteSegurancaProduto(prod, limite);
+    if (usaGrade(prod)) {
+      const qs = Object.values(prod.estoqueGrade || {}).map(q => Math.round(Number(q) || 0));
+      const total = qs.reduce((a, q) => a + Math.max(0, q), 0);
+      r[total <= 0 ? 'esg' : qs.some(q => situacaoEstoque(q, lim) !== 'ok') ? 'aca' : 'ok']++;
+    } else r[situacaoEstoque(quantidadeEstoqueProduto(prod, loja), lim)]++;
+  }
+  return r;
+}
+const semAcentoEstoque = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function achaProdutoEstoque(prod, termo) {
+  const t = semAcentoEstoque(termo).trim();
+  if (!t) return true;
+  const digitos = t.replace(/\D/g, '');
+  if (digitos.length >= 4 && [prod.codigoBarras, prod.codigo].some(c => String(c || '').replace(/\D/g, '') === digitos)) return true;
+  return semAcentoEstoque([prod.nome, prod.codigo, prod.codigoBarras].filter(Boolean).join(' ')).includes(t);
+}
+// v320: insumos (não vão para a vitrine) e ficha técnica do produto.
+// Ex.: X-burger consome pão 1 un, carne 0,15 kg, queijo 1 un por venda.
+export const UNIDADES_INSUMO = ['un', 'kg', 'g', 'L', 'ml'];
+export const arredondarInsumo = (q) => Math.round((Number(q) || 0) * 1000) / 1000;
+export function formatarQtdInsumo(q, unidade = 'un') {
+  const n = arredondarInsumo(q);
+  return `${n.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${unidade}`;
+}
+export function disponivelReceita(prod, insumos) {
+  if (!temReceita(prod)) return null;
+  const mapa = new Map((insumos || []).map(i => [i.id, i]));
+  let disp = Infinity;
+  for (const r of prod.receita) {
+    const ins = mapa.get(r.insumoId);
+    const qtd = Number(r.qtd);
+    if (!ins || !(qtd > 0)) return 0; // insumo sumiu: não dá para montar
+    disp = Math.min(disp, Math.floor((Number(ins.saldo) || 0) / qtd + 1e-9));
+  }
+  return Math.max(0, disp === Infinity ? 0 : disp);
+}
+export function consumoReceita(produtos, itens) {
+  const mapa = new Map((produtos || []).map(p => [p.id, p]));
+  const consumo = {};
+  for (const i of itens || []) {
+    const prod = mapa.get(i.produtoId);
+    if (!temReceita(prod)) continue;
+    for (const r of prod.receita) {
+      if (!r.insumoId || !(Number(r.qtd) > 0)) continue;
+      consumo[r.insumoId] = arredondarInsumo((consumo[r.insumoId] || 0) + Number(r.qtd) * (Number(i.quantidade) || 0));
+    }
+  }
+  return consumo;
+}
+export function situacaoInsumo(insumo) {
+  const saldo = Number(insumo && insumo.saldo) || 0;
+  const limite = limiteSegurancaInsumo(insumo);
+  return saldo <= 0 ? 'esg' : entrouEstoqueSeguranca(saldo, limite) ? 'aca' : 'ok';
+}
+export function custoReceitaCentavos(prod, insumos) {
+  if (!temReceita(prod)) return null;
+  const mapa = new Map((insumos || []).map(i => [i.id, i]));
+  let total = 0;
+  for (const r of prod.receita) {
+    const ins = mapa.get(r.insumoId);
+    if (!ins) return null;
+    total += (Number(ins.custoCentavos) || 0) * (Number(r.qtd) || 0);
+  }
+  return Math.round(total);
+}
+export function diferencaContagem(atual, contado) {
+  const a = Math.round(Number(atual) || 0), c = Math.round(Number(contado));
+  if (!Number.isFinite(c) || c < 0 || c > 100000) return null;
+  const dif = c - a;
+  return { atual: a, contado: c, diferenca: dif,
+    texto: dif === 0 ? `Tem ${a} un. e você contou ${c}: bateu, nada muda.`
+      : dif > 0 ? `Tem ${a} un. e você contou ${c}: sobraram ${dif} un.`
+      : `Tem ${a} un. e você contou ${c}: faltaram ${Math.abs(dif)} un.` };
+}
 // Filtros rápidos da lista de produtos
 export function passaFiltroProduto(prod, filtro, loja, limite, custos = {}) {
   if (!filtro || filtro === 'todos') return true;
@@ -399,7 +515,11 @@ export function aplicarAjustePrecos(produtos, tipo, valor) {
   });
   return previa;
 }
-export const esgotadoAgora = (prod, loja) => (usaGrade(prod) ? totalGrade(prod) <= 0 : Boolean(prod.controlarEstoque) && estoqueAtual(prod, loja) <= 0);
+// v320: produto com ficha técnica esgota quando falta insumo para montar
+// (receitaDisponivel é calculado pelo servidor a cada movimento de insumo).
+export const temReceita = (prod) => Array.isArray(prod && prod.receita) && prod.receita.some(r => r && r.insumoId && Number(r.qtd) > 0);
+export const esgotadoAgora = (prod, loja) => (temReceita(prod) && prod.receitaDisponivel != null && Number(prod.receitaDisponivel) <= 0)
+  || (usaGrade(prod) ? totalGrade(prod) <= 0 : Boolean(prod.controlarEstoque) && estoqueAtual(prod, loja) <= 0);
 
 // v312: padrão de foto. A foto enviada nunca é esticada nem espremida: o
 // enquadramento corta um retângulo na proporção exata do destino (produto
@@ -767,7 +887,7 @@ export const FUNCOES_PAINEL = [
   { id: 'acertos', icone: '🤝', nome: 'Acertos dos motoboys', busca: 'acerto motoboy entregador repasse dinheiro entrega', dica: 'Repasse e dinheiro das entregas' },
   { id: 'contas', icone: '🧾', nome: 'Contas a pagar', busca: 'conta boleto aluguel fornecedor pagar vencimento', dica: 'Lançar boleto, aluguel e fornecedor' },
   { id: 'pausa', icone: '⏸️', nome: 'Pausar pedidos', busca: 'pausar parar fechar pedidos agora', dica: 'Parar de receber pedidos por um tempo' },
-  { id: 'estoque', icone: '📦', nome: 'Estoque', busca: 'estoque quantidade entrada baixa falta', dica: 'Entrada, baixa e o que está acabando' },
+  { id: 'estoque', icone: '📦', nome: 'Estoque', busca: 'estoque quantidade entrada baixa falta seguranca acabando repor', dica: 'Entrada, baixa e estoque de segurança' },
   { id: 'equipe', icone: '👥', nome: 'Equipe', busca: 'equipe funcionario acesso gerente motoboy login', dica: 'Acessos, gerente e motoboys' },
   { id: 'config', icone: '⚙', nome: 'Configurações', busca: 'configuracao horario logo capa frete pix senha aparencia', dica: 'Horário, logo, capa, frete e Pix' },
   { id: 'frota', icone: '🗺️', nome: 'Motoboys', busca: 'motoboy mapa frota rota entregador onde esta', dica: 'Mapa e entregadores na rua' },

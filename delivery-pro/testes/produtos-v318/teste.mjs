@@ -9,7 +9,7 @@ const css = ler('css/styles.css');
 const balcao = ler('js/balcao.js');
 const config = ler('js/config.js');
 
-conf('sw v318', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v319';"));
+conf('sw v318', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v320';"));
 // 1 lista larga / grade / sem corte
 conf('janela larga', css.includes('.gc-janela { width: min(1280px, 100%); }'));
 conf('sem editor vazio ocupando', css.includes('.gc-janela:not(.editando) .gc-editor { display: none; }'));
@@ -28,7 +28,7 @@ conf('contagem filtrando x de y', gc.includes('de ${todos.find'));
 // 3 básico de verdade
 conf('ferramentas só completo', gc.includes('${completo() || desfazerSnapshot ? `<div class="gc-ferramentas"'));
 conf('filtros avançados só completo', gc.includes("...(completo() ? [['estoque', '⚠️ Estoque baixo'], ['sem-custo'"));
-conf('limite estoque só completo', gc.includes("${completo() ? `<label>Avisar quando restarem até"));
+conf('limite estoque só completo', gc.includes("${completo() ? `<label>🛟 Segurança padrão — avisar com até"));
 conf('ordem só completo', gc.includes('${completo() ? `<span class="gc-acoes gc2-mover">'));
 conf('interruptor rotulado', gc.includes('gc-venda-rotulo') && gc.includes("'À venda' : estado === 'pausado' ? 'Pausado'"));
 conf('preço lápis visível', gc.includes('gc-preco-lapis') && gc.includes('✏️ mudar'));

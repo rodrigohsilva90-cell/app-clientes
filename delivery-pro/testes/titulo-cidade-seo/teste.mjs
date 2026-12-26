@@ -17,5 +17,5 @@ conf('titulo limite', longo.length<=65 && !longo.includes('| Peça online'));
 conf('desc com cidade', descricaoLoja({nome:'La dolce massa',descricao:'Bolos caseiros',endereco:'Rua X - Biritiba Mirim/SP'}).endsWith('em Biritiba Mirim/SP.'));
 conf('desc sem duplicar', !descricaoLoja({nome:'L',descricao:'Bolos em Biritiba Mirim',endereco:'Rua X - Biritiba Mirim/SP'}).includes('Biritiba Mirim em'));
 conf('usa tituloLoja', w.includes('const titulo = tituloLoja(pub);'));
-conf('sw v290', sw.includes("const CACHE_NAME = 'delivery-pro-v319';"));
+conf('sw v290', sw.includes("const CACHE_NAME = 'delivery-pro-v320';"));
 console.log(ok+' ok, '+f+' falhas'); process.exit(f?1:0);
