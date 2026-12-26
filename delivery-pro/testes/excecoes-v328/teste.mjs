@@ -8,7 +8,7 @@ import { join } from 'node:path';
 let ok = 0, falhas = 0;
 const conf = (n, c, extra = '') => { if (c) ok++; else { falhas++; console.log('❌', n, extra); } };
 const ler = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
-conf('sw v328', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v330';"));
+conf('sw v328', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v331';"));
 const admin = ler('js/pdv-admin.js'), css = ler('css/styles.css'), worker = ler('worker/index.js');
 const frete = ler('js/frete.js'), balcao = ler('js/balcao.js');
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 let ok = 0, falhas = 0;
 const conf = (n, c, extra = '') => { if (c) ok++; else { falhas++; console.log('❌', n, extra); } };
 const ler = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
-conf('sw v330', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v330';"));
+conf('sw v331', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v331';"));
 const worker = ler('worker/index.js');
 conf('busca PIN direto pela ação', worker.includes("consultarIgual(base, 'auditoria', 'acao', 'PIN'"));
 conf('busca mais novos primeiro', worker.includes("consultarMaiorIgual(base, 'auditoria', 'criadoEm'"));

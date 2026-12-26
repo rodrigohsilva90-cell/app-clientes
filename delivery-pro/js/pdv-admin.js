@@ -19,7 +19,7 @@ const NOME_ACAO = {
   DEVOLUCAO_CLIENTE: '↩ Devolveu ao cliente', DEVOLUCAO_CARTAO: '↩ Devolveu no cartão', VENDA_DIVERGENTE: '⚠️ Venda com valor divergente',
   VALE_SEM_BAIXA: '⚠️ Vale-troca que não baixou', CONTAGEM_REFEITA: '⚠️ Contagem refeita', MOTOBOY_REABRIU_TURNO: 'Entregador reabriu o turno',
   ENTREGA_MOTOBOY_NAO_CONFERE: '⚠️ Entrega que não confere', HISTORICO_PAGAMENTOS: 'Abriu o histórico de pagamentos',
-  BAIXA_FROTA: 'Baixa de entrega da frota', PRESENCA_MOTOBOY: 'Presença do entregador', QR_MESAS_TROCADOS: 'Trocou os QR das mesas',
+  EQUIPE_DESATIVADA: '⏸ Desativou pessoa da equipe', EQUIPE_REATIVADA: '▶ Reativou pessoa da equipe', EQUIPE_ALTERADA: '👥 Desativou/reativou pessoa da equipe', BAIXA_FROTA: 'Baixa de entrega da frota', PRESENCA_MOTOBOY: 'Presença do entregador', QR_MESAS_TROCADOS: 'Trocou os QR das mesas',
   ESTORNO_MESA: 'Estornou item da mesa', TRANSFERIR_MESA: 'Transferiu mesa', EXCECAO_CONFERIDA: '✔ Conferiu uma exceção'
 };
 // v324: código que ainda não tem nome vira texto legível, nunca código cru na tela
@@ -171,15 +171,19 @@ function cartaoTurno(t, lista, { fechavel = false, fechando = false } = {}) {
     </div>`;
 }
 
-const ehAlerta = (l) => ALERTA.has(l.acao) || (l.acao === 'PIN' && l.detalhes && l.detalhes.autorizado === false) || (l.acao === 'FECHAMENTO_TURNO' && l.detalhes && l.detalhes.fechouPorOutro);
-const ehPinErrado = (l) => (l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false;
+const ehAlerta = (l) => ALERTA.has(l.acao) || ehPinErrado(l) || (l.acao === 'FECHAMENTO_TURNO' && l.detalhes && l.detalhes.fechouPorOutro);
+// v331: registro antigo de desativar/reativar gravado como PIN (sem autorizado/motivo) não é PIN errado
+const acaoLog = (l) => { const d = (l && l.detalhes) || {};
+  if (l && l.acao === 'PIN' && d.pessoaId && d.nome && ['equipe', 'entregadores'].includes(d.tipo) && d.autorizado === undefined && !d.motivo) return 'EQUIPE_ALTERADA';
+  return (l && l.acao) || (l && l.tipo === 'pin' ? 'PIN' : ''); };
+const ehPinErrado = (l) => acaoLog(l) === 'PIN' && l.detalhes && l.detalhes.autorizado === false;
 // Selo consistente: dono é dono em todo registro (papel ou autorização), PIN só quando foi PIN
 const seloQuem = (l) => (l.papel === 'dono' || l.autorizadoPorSupervisor === 'Dono' ? ' · ✔ Dono'
   : l.autorizadoPorSupervisor ? ` · ✔ ${esc(l.autorizadoPorSupervisor)}` : '');
 const quemLog = (l) => String(l.operadorNome || '').split(/\s+/)[0] || nomePapel(l.papel) || '—';
 function linhaLog(l, idx = null) {
   const quando = l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-  const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '?');
+  const acao = acaoLog(l) || '?';
   const pinErrado = ehPinErrado(l);
   const tocavel = idx !== null;
   return `<div class="pa-log${ehAlerta({ ...l, acao }) ? ' alerta' : ''}${pinErrado ? ' pa-pin-errado' : ''}${tocavel ? ' pa-log-tocavel' : ''}"${tocavel ? ` role="button" tabindex="0" data-log="${idx}" title="Toque para ver o detalhe"` : ''}>
@@ -213,7 +217,8 @@ function resumoDetalhes(acao, d) {
     if (d.justificativa) partes.push(d.justificativa);
   }
   if (acao === 'ABERTURA_DIVERGENTE' && d.esperado != null) partes.push(`esperado ${reais(d.esperado)}, abriu com ${reais(d.informado)}${d.obs ? ` · “${d.obs}”` : ''}`);
-  if (acao === 'PIN') partes.push(d.autorizado ? 'certo ✅' : '🚨 PIN ERRADO');
+  if (acao === 'PIN' && d.autorizado === true) partes.push('certo ✅');
+  if (acao === 'PIN' && d.autorizado === false) partes.push('🚨 PIN ERRADO');
   if (d.de && d.para && acao !== 'AJUSTE_REPASSE') partes.push(`${valorLegivel(d.de)} → ${valorLegivel(d.para)}`);
   if (d.vale) partes.push(`vale ${d.vale}`);
   if (acao === 'QUITACAO_MOTOBOY') partes.push(`${d.entregas || 0} entrega(s) · ${d.pagoComo === 'pix' ? 'Pix' : 'dinheiro'}${d.periodo === 'dia' ? ' · só o dia' : ''}`);
@@ -568,7 +573,7 @@ export function auditoria(box, opcoes = {}) {
 // Detalhe de um registro: tudo traduzido; fechamento com malote/contagem/selo e caminho para o fechamento
 function detalheLog(box, l) {
   if (!l) return;
-  const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '');
+  const acao = acaoLog(l);
   const d = l.detalhes || {};
   const rotulo = { numeroTurno: 'Turno', snapshotId: 'Selo do fechamento', retirada: 'Malote retirado', informado: 'Contou na gaveta', esperado: 'Esperado na gaveta', diferenca: 'Diferença', total: 'Vendas do turno', totalCentavos: 'Total', valorCentavos: 'Valor', motivo: 'Motivo', justificativa: 'Justificativa', numeroPedido: 'Pedido', codigoRecibo: 'Recibo', nome: 'Item', quantidade: 'Quantidade', itens: 'Itens', de: 'De', para: 'Para', vale: 'Vale-troca', autorizado: 'PIN certo?', via: 'Como conferiu', operadorDoCaixa: 'Operador do caixa', fechouPorOutro: 'Fechou no lugar de outro', semContagem: 'Selado sem contagem', versao: 'Versão', versaoAnterior: 'Versão anterior', obs: 'Observação', mesas: 'Mesas', mesa: 'Mesa', item: 'Item', entregas: 'Entregas', pagoComo: 'Pago como', periodo: 'Período', linhas: 'Linhas', supervisorNome: 'Supervisor', supervisorGerente: 'Gerente que autorizou', dentroTolerancia: 'Dentro da tolerância', divergente: 'Conta do aparelho diferente do servidor', pinCaixa: 'PIN do caixa', naoBateu: 'Não bateu na 1ª contagem', evento: 'Evento', modo: 'Modo', minutos: 'Minutos', telas: 'Telas', pedido: 'Pedido', valor: 'Valor', pago: 'Pago', saldoCentavos: 'Saldo', tipo: 'Tipo' };
   const ehCentavos = (k) => /centavos$/i.test(k) || ['retirada', 'informado', 'esperado', 'diferenca', 'total', 'valor', 'pago'].includes(k);
@@ -1007,7 +1012,7 @@ function linhasVendasCsv(pedidos) {
 function linhasLogsCsv(logs) {
   const cab = ['Data e hora', 'Ação', 'Caixa', 'Operador', 'Papel', 'Autorizado por', 'Detalhes', 'Turno'];
   return [cab, ...logs.map(l => {
-    const acao = l.acao || (l.tipo === 'pin' ? 'PIN' : '');
+    const acao = acaoLog(l);
     return [l.criadoEm ? new Date(l.criadoEm).toLocaleString('pt-BR') : '', nomeAcao(acao), l.terminalId || '', l.operadorNome || '', l.papel || '', l.autorizadoPorSupervisor || '', resumoDetalhes(acao, l.detalhes || {}), l.turnoId || ''];
   })];
 }

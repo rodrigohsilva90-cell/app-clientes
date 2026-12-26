@@ -9,7 +9,7 @@ const modulo = ler('js/codigo-barras.js'), gestao = ler('js/gestao-cardapio.js')
   sw = ler('sw.js'), build = ler('publish/build.mjs'), frete = ler('js/frete.js');
 let ok = 0, falhas = 0;
 const conf = (n, c) => { if (c) ok++; else { falhas++; console.log('❌', n); } };
-conf('sw v311', sw.includes("const CACHE_NAME = 'delivery-pro-v330';"));
+conf('sw v311', sw.includes("const CACHE_NAME = 'delivery-pro-v331';"));
 conf('modulo no cache e no build', sw.includes("'/js/codigo-barras.js'") && build.includes("'js/codigo-barras.js'"));
 
 const api = await import(new URL('../../js/codigo-barras.js', import.meta.url));

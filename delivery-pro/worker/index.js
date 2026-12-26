@@ -5574,9 +5574,9 @@ async function pinDono(request, env) {
 const ACOES_LOG = new Set(['LOGIN', 'ABERTURA_TURNO', 'VENDA', 'SANGRIA', 'SUPRIMENTO', 'DESPESA', 'CANCELAMENTO_ITEM', 'DESCONTO', 'CADASTRO_RELAMPAGO',
   'ENTRADA_ESTOQUE', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO', 'TRANSFERENCIA_MOTOBOY',
   'BLOQUEIO_INATIVIDADE', 'TROCA_OPERADOR', 'DIVERGENCIA_ESTOQUE', 'AJUSTE_PAGAMENTO', 'PIN',
-  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'BAIXA_FROTA', 'PRESENCA_MOTOBOY', 'QR_MESAS_TROCADOS', 'ESTORNO_MESA', 'TRANSFERIR_MESA']);
+  'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'PRECO_ABAIXO', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'ABERTURA_DIVERGENTE', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'EQUIPE_DESATIVADA', 'EQUIPE_REATIVADA', 'BAIXA_FROTA', 'PRESENCA_MOTOBOY', 'QR_MESAS_TROCADOS', 'ESTORNO_MESA', 'TRANSFERIR_MESA', 'EXCECAO_CONFERIDA']);
 // Estas só o servidor grava (o caixa não consegue mandar uma falsa)
-const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'BAIXA_FROTA', 'PRESENCA_MOTOBOY', 'QR_MESAS_TROCADOS', 'ESTORNO_MESA', 'TRANSFERIR_MESA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'EXCECAO_CONFERIDA'];
+const ACOES_SO_SERVIDOR = ['DIVERGENCIA_ESTOQUE', 'PIN', 'ABERTURA_TURNO', 'FECHAMENTO_TURNO', 'TRANSFERENCIA_TERMINAL', 'QUITACAO_MOTOBOY', 'DIVERGENCIA_REPASSE', 'AJUSTE_REPASSE', 'TRANSFERENCIA_PENDENCIAS', 'TROCO_MOTOBOY', 'REABERTURA_TURNO', 'SUPORTE', 'PAGAMENTO_EQUIPE', 'DEVOLUCAO_PIX', 'DEVOLUCAO_CLIENTE', 'DEVOLUCAO_CARTAO', 'VENDA_DIVERGENTE', 'VALE_SEM_BAIXA', 'CONTAGEM_REFEITA', 'FECHAMENTO_DIA', 'SAIDA_CAIXA_LIBERADA', 'CREDENCIAL_EQUIPE', 'BAIXA_FROTA', 'PRESENCA_MOTOBOY', 'QR_MESAS_TROCADOS', 'ESTORNO_MESA', 'TRANSFERIR_MESA', 'MOTOBOY_REABRIU_TURNO', 'ENTREGA_MOTOBOY_NAO_CONFERE', 'HISTORICO_PAGAMENTOS', 'EXCECAO_CONFERIDA', 'EQUIPE_DESATIVADA', 'EQUIPE_REATIVADA'];
 // Ocorrências críticas ficam 12 meses; rotina, 90 dias (campo expiraEm para a política TTL do Firestore)
 const ACOES_CRITICAS = new Set(['CANCELAMENTO_ITEM', 'DESCONTO', 'DEVOLUCAO_TROCA', 'SAIDA_TELA_CHEIA', 'FECHAMENTO_TURNO', 'ESTORNO', 'CONSUMO_INTERNO',
   'TRANSFERENCIA_MOTOBOY', 'PAGAMENTO_EQUIPE', 'DIVERGENCIA_ESTOQUE', 'SANGRIA', 'CADASTRO_RELAMPAGO', 'ENTRADA_ESTOQUE', 'AJUSTE_PAGAMENTO',
@@ -7081,12 +7081,21 @@ function emMsLogExcecao(l) {
     return new Date(v).getTime() || null; };
   return msDe(l && l.criadoEm) || msDe(l && l.registradoEm) || Number(String((l && l.id) || '').split('_')[0]) || null;
 }
-// v330: PIN errado das Exceções = exatamente o que a Auditoria marca 🚨 (acao PIN ou tipo pin,
-// detalhes.autorizado === false), sem exigir caixa. Agrupa repetido no mesmo minuto.
+// v331: registro antigo de desativar/reativar da equipe (v321-v323) foi gravado como acao PIN,
+// porque EQUIPE_DESATIVADA/EQUIPE_REATIVADA não estavam na lista de ações e o fallback era PIN.
+// Ele tem pessoaId+nome+tipo (equipe/entregadores) e NÃO tem autorizado/motivo: não é PIN errado.
+function acaoLogNormalizada(l) {
+  const d = (l && l.detalhes) || {};
+  if (l && l.acao === 'PIN' && d.pessoaId && d.nome && ['equipe', 'entregadores'].includes(d.tipo)
+    && d.autorizado === undefined && !d.motivo) return 'EQUIPE_ALTERADA';
+  return (l && l.acao) || (l && l.tipo === 'pin' ? 'PIN' : '');
+}
+// PIN errado das Exceções = acao PIN/tipo pin com detalhes.autorizado === false, sem exigir
+// caixa nem contexto. Agrupa repetido no mesmo minuto.
 function pinErradoDeLogs(logs, deMs, ateMs, nomeUid = () => null) {
   const vistos = new Map(); const out = [];
   for (const l of logs || []) {
-    if (!l || !((l.acao === 'PIN' || l.tipo === 'pin') && l.detalhes && l.detalhes.autorizado === false)) continue;
+    if (!l || acaoLogNormalizada(l) !== 'PIN' || !l.detalhes || l.detalhes.autorizado !== false) continue;
     const emMs = emMsLogExcecao(l);
     if (!noPeriodoExcecoes(emMs, deMs, ateMs)) continue;
     const operador = l.operadorNome || nomeUid(l.operadorId);
@@ -8706,7 +8715,8 @@ async function pdvApi(request, env) {
       const ate = Number(corpo.ateMs) || Date.now() + 60000;
       const logs = await fs.consultarIntervaloIds(base, 'auditoria', String(Math.floor(de)), String(Math.ceil(ate)), 1000);
       const filtro = ACOES_LOG.has(corpo.filtroAcao) || /^[A-Z][A-Z_]{2,39}$/.test(String(corpo.filtroAcao || '')) ? corpo.filtroAcao : null;
-      return jsonResponse({ logs: logs.filter(l => !filtro || l.acao === filtro || (filtro === 'PIN' && l.tipo === 'pin')) });
+      const norm = logs.map(l => ({ ...l, acao: acaoLogNormalizada(l) }));
+      return jsonResponse({ logs: norm.filter(l => !filtro || l.acao === filtro) });
     }
 
     // ---------- PIN rápido do operador (desbloquear a tela depois de 3 min parado) ----------

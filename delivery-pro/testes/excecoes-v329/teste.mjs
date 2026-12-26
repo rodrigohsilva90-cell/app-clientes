@@ -5,7 +5,7 @@ import { join } from 'node:path';
 let ok = 0, falhas = 0;
 const conf = (n, c, extra = '') => { if (c) ok++; else { falhas++; console.log('❌', n, extra); } };
 const ler = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
-conf('sw v329', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v330';"));
+conf('sw v329', ler('sw.js').includes("const CACHE_NAME = 'delivery-pro-v331';"));
 const admin = ler('js/pdv-admin.js'), css = ler('css/styles.css'), worker = ler('worker/index.js');
 conf('auditoria mesclada sem duplicar', worker.includes('mapa.set(chave, l)'));
 conf('PIN sem duplicar no mesmo minuto', worker.includes('pinErradoDeLogs') && admin.includes('contado 1 vez'));
