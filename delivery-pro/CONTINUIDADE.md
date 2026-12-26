@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v309 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v309`).
+- **v310 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v310`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -139,6 +139,13 @@
     continuar; estoque só muda quando o campo é mexido (tela e
     servidor restauram controle/quantidade/grade; pausar,
     reativar e trocar preço não tocam no estoque).
+  - v310: produtos — chave 🌱 Básico | 🧰 Completo lembrada
+    por loja (nada se perde ao trocar; oculto ativo avisado);
+    preço editável direto na lista; estoque visível com
+    alerta de baixo (limite configurável, padrão 5); duplicar
+    no cartão; filtros rápidos e busca por código; exemplos
+    pelo ramo; alvos de toque maiores; ajuste de preço em
+    massa por categoria no Completo, com prévia.
 
 ## Fluxo de trabalho obrigatório
 
@@ -225,4 +232,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v309 no ar.*
+*Última atualização: 25/12/2026, com a v310 no ar.*

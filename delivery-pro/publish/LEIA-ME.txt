@@ -2477,3 +2477,33 @@ v309 — 25/12/2026 (produtos: excluir/descartar e estoque; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha ec8450cd2c954c426c4942f4079f7dc42a73ae3eb2241791032e0c0cede170bd;
   no ar = repositorio, site 200 v309.
+
+v310 — 25/12/2026 (produtos: chave Basico/Completo; previa aprovada)
+  Auditoria de facilidade de Produtos e precos; Rodrigo pediu
+  chave Basico/Completo e corrigir o que fosse preciso.
+  Chave no topo lembrada por aparelho/loja (padrao Basico):
+  Basico so nome, preco, foto, categoria, descricao curta,
+  a venda/pausado e estoque simples; Completo tudo (atacado,
+  custo, codigos, tamanhos, cores, opcoes, oferta, grade).
+  Nada se perde ao trocar; oculto ativo vem avisado com
+  "Ver no Completo"; validacao em campo escondido abre o
+  Completo sozinha. Preco editavel direto na lista (produto
+  com tamanhos avisa que o preco e por tamanho). Estoque
+  visivel na lista (restam 2 / esgotado / 10 em estoque),
+  alerta de estoque baixo no topo, limite configuravel
+  (padrao 5). Duplicar no cartao (copia pausada, estoque
+  zerado). Filtros rapidos com contagem (pausados, sem foto,
+  estoque baixo); busca por nome ou codigo. Exemplos e
+  termos pelo ramo (pet shop sugere racao, nao pizza),
+  explicacao curta nos campos avancados, obrigatorio com *.
+  Celular: alvos de toque maiores, nome sem truncar, salvar
+  alcancavel. Ajuste de preco em massa por categoria so no
+  Completo, com previa de -> para e confirmacao (ajusta
+  base, tamanhos e oferta junto, piso de 1 centavo).
+  sw.js delivery-pro-v310.
+  Teste novo produtos-v310 41 ok; suite 38 arquivos 0 falhas.
+  GitHub b775bcbee11d0e1ae8590df0bc6f34ff1b7df4c3 +
+  292a271a86606a8cd99794c284bb37875ec87710 (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha b9b4c730f4a9d7741bdc634686c2ebcc1dbdd919b525366b8665748e02668dfd;
+  no ar = repositorio, site 200 v310.
