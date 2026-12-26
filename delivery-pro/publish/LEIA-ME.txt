@@ -2701,3 +2701,35 @@ v317 (26/12/2026) - correcao do travamento do painel
   publicado na Cloudflare (9 bindings, keep_bindings).
   worker.js sha efca6fa1900e84282035cf7cc5740c8637c40ae0a4d40c7e3875259f71f2a8ca;
   no ar = repositorio, site 200, sw.js v317.
+
+v318 (26/12/2026) - tela principal de produtos melhorada
+  Simulacao como dono apos a v317: lista espremida em
+  ~460px com 2/3 da tela vazios, sem botao "+ Novo
+  produto" ("+ Categoria" em destaque), Basico igual ao
+  Completo na lista, rodape de salvar cortado, descartar
+  perdia busca/posicao, toasts empilhando, horario de
+  sincronizado sem dia/fuso, selecionar varios com
+  confirmacao dupla e busca de funcao duplicando entrada.
+  Correcoes: janela ate 1280px, lista em grade 2-3
+  colunas sem produto aberto, "+ Novo produto" e busca
+  fixos no topo, "+ Categoria" secundario, contagem
+  consistente com rascunho; Basico de verdade na lista
+  (some importar/exportar/filtros avancados/sem-custo
+  repetido), interruptor com rotulo A venda/Pausado/
+  Esgotado longe dos icones de ordem, preco em chip com
+  "mudar" visivel; rodape sem espremer/cortar, descartar
+  mantem busca e posicao, foco do dialogo no botao
+  seguro, toasts com fechar e no maximo 2, sincronizado
+  com dia e fuso da loja; selecionar varios com acoes
+  so com selecao, sair claro e sem confirmacao dupla
+  onde ha desfazer; busca de funcao esconde o resto e
+  sem duplicar.
+  sw.js delivery-pro-v318.
+  Teste novo produtos-v318 35 ok; suite 46 arquivos
+  0 falhas.
+  Aprovada por Rodrigo as 07:10.
+  GitHub 5a7fafc4b9c1cf37a62d934f47c8b80468f14838 +
+  544ba11d9e5e6862e94621f2e17856bae36c2935 (dois envios);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 942dd511f780a80514a6f514765de13d6e2d12d2940082f07be6605e0aa222e3;
+  no ar = repositorio, site 200, sw.js v318.

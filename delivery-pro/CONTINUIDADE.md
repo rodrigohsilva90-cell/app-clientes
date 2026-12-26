@@ -42,14 +42,17 @@
 
 ## Estado atual (26/12/2026)
 
-- **v317 no ar**, aprovada por Rodrigo em 26/12/2026 às 06:57, publicada e
+- **v318 no ar**, aprovada por Rodrigo em 26/12/2026 às 07:10, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v317`; 9 bindings mantidos). Corrige o travamento do
-  painel confirmado ao vivo em 26/12/2026 (Produtos e preços não abria,
-  selos presos em "Verificando loja/caixa..."). Causa: a busca de função da
-  v316 era ligada antes de `abrirCentral`/`abrirMenuRelatorios` existirem e
-  o erro abortava a inicialização do painel. Inclui o registro pendente da
-  v316 neste arquivo e no `publish/LEIA-ME.txt`.
+  `delivery-pro-v318`; 9 bindings mantidos). Melhora a tela principal de
+  produtos a partir da simulação como dono: lista em grade usando a
+  largura, "+ Novo produto" em destaque no topo, Básico enxuto de verdade
+  na lista, interruptor com rótulo, preço com "mudar" visível, rodapé de
+  salvar sem cortar, descartar mantendo busca/posição, toasts com fechar,
+  sincronizado com dia/fuso da loja, selecionar vários sem confirmação
+  dupla onde há desfazer e busca de função sem duplicar entrada. A v317
+  (06:57) corrigiu o travamento do painel da v316; a conferência ao vivo
+  da v317 destravou e a simulação de produtos rodou sem salvar nada.
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -195,6 +198,12 @@
     função ligada na ordem certa e protegida, botões
     principais ligados ao desenhar, verificação com
     prazo e tentar de novo).
+  - v318: tela principal de produtos — lista em grade
+    larga, "+ Novo produto" no topo, Básico enxuto na
+    lista, interruptor com rótulo, preço com "mudar",
+    rodapé sem cortar, descartar mantém o lugar,
+    sincronizado com dia/fuso, massa sem confirmação
+    dupla e busca de função sem duplicar.
 
 ## Fluxo de trabalho obrigatório
 
@@ -281,4 +290,4 @@
 
 ---
 
-*Última atualização: 26/12/2026, com a v317 no ar.*
+*Última atualização: 26/12/2026, com a v318 no ar.*
