@@ -2836,3 +2836,36 @@ v321 (26/12/2026) - equipe generica por funcao
   PENDENTE: publicar o firestore.rules novo no
   Firebase (presenca e trava de desativado nas
   regras); ate la o servidor ja bloqueia desativado.
+
+v322 (26/12/2026) — Fluxo de caixa arrumado.
+  Verificacao ao vivo: tres totais para o mesmo dia
+  (saldo, sangria "sem ser despesa", sobra), datas
+  diferentes entre dia e mes sem explicacao, mural
+  dizendo caixa fechado com o mesmo caixa aberto ha
+  dias, sem grafico/semana/intervalo, exportar
+  escondido e sem "quanto tenho agora".
+  Correcoes: numero principal "Quanto tenho agora"
+  (gaveta + online de hoje a cair no banco +
+  dinheiro na rua/a receber, separados e somados);
+  sangria/suprimento/sobra com o mesmo rotulo no
+  dia e no mes (sangria e interno, nunca despesa);
+  criterio unico de dia da loja (vira as 5h) escrito
+  na tela; mural coerente com caixa aberto/fechado;
+  periodos Dia/Semana/Mes/Intervalo (ate 62 dias)
+  no proprio Fluxo, grafico entradas x saidas por
+  dia e comparacao com o periodo anterior; categoria
+  tocavel abrindo os lancamentos; lancar entrada/
+  saida manual com categoria a partir do Fluxo;
+  exportar CSV direto no Fluxo.
+  sw.js delivery-pro-v322.
+  Teste novo fluxo-v322 20 ok; suite 50 arquivos
+  0 falhas.
+  Aprovada por Rodrigo as 08:11.
+  GitHub ae278a7ad88d3811cbcedbddbe7ec66ced3f6886 +
+  048ce60ebe626b061290627e3e3ebe55bd378f75 (dois
+  envios: codigo/testes e publish/worker.js);
+  publicado na Cloudflare (9 bindings, keep_bindings).
+  worker.js sha 792281afb5bd7c88d5d12834c41523923e2817f5a9a4a0f2106bfb88276fe0d5;
+  no ar = repositorio, site 200, sw.js v322.
+  Regras do Firestore da v321 publicadas no
+  Firebase em 26/12/2026 as 07:56 (538 linhas).

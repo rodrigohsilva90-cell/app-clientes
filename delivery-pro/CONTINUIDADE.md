@@ -42,15 +42,21 @@
 
 ## Estado atual (26/12/2026)
 
-- **v321 no ar**, aprovada por Rodrigo em 26/12/2026 às 07:51, publicada e
+- **v322 no ar**, aprovada por Rodrigo em 26/12/2026 às 08:11, publicada e
   conferida idêntica ao repositório (site 200, `sw.js` servindo
-  `delivery-pro-v321`; 9 bindings mantidos). Equipe genérica por
-  função/módulo (vários ramos): Remover funcionando, desativar/reativar,
-  presença online/último acesso e caixa aberto por pessoa, dono que
-  também entrega sem duplicar, permissões por pessoa já no cadastro e
-  PIN único. **Falta publicar o `firestore.rules` novo no Firebase**
-  (presença e trava de desativado nas regras); até lá o servidor já
-  bloqueia desativado. A v320 (07:40) arrumou o Estoque nos dois controles
+  `delivery-pro-v322`; 9 bindings mantidos). Fluxo de caixa arrumado:
+  número principal "Quanto tenho agora" (gaveta + online de hoje +
+  dinheiro na rua/a receber), sangria/suprimento/sobra com o mesmo
+  rótulo no dia e no mês, critério único de dia da loja (vira às 5h)
+  escrito na tela, períodos Dia/Semana/Mês/Intervalo com gráfico e
+  comparação, categoria tocável, lançamento manual com categoria e
+  exportar CSV direto no Fluxo. A v321 (07:51) arrumou a Equipe
+  genérica por função/módulo (vários ramos): Remover funcionando,
+  desativar/reativar, presença online/último acesso e caixa aberto por
+  pessoa, dono que também entrega sem duplicar, permissões por pessoa
+  já no cadastro e PIN único; o `firestore.rules` da v321 foi
+  publicado no Firebase em 26/12/2026 às 07:56 (538 linhas). A v320
+  (07:40) arrumou o Estoque nos dois controles
   genéricos pedidos por Rodrigo: **Por quantidade** (produto da vitrine
   com saldo próprio; todos aparecem, sem controle com ativar, Contar
   funcionando, busca com código de barras, limite visível, histórico
@@ -270,10 +276,6 @@
 
 ## Pendências e próximos passos
 
-- **Publicar o `firestore.rules` da v321 no Firebase** (projeto
-  delivery-pro-38f75), remotamente na tela do Rodrigo como na v295:
-  presença da equipe e trava de desativado nas regras só valem depois
-  disso. O servidor já bloqueia desativado sem as regras novas.
 
 - **Teste do mapa 3D (v292+) no aparelho** do Rodrigo ainda pendente.
 - **SEO, opção 4** — conteúdo/páginas para atrair dono de loja (ex.: "vender
