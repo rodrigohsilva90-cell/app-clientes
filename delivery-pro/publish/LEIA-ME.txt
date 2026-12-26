@@ -2507,3 +2507,38 @@ v310 — 25/12/2026 (produtos: chave Basico/Completo; previa aprovada)
   publicado na Cloudflare (9 bindings antes e depois).
   worker.js sha b9b4c730f4a9d7741bdc634686c2ebcc1dbdd919b525366b8665748e02668dfd;
   no ar = repositorio, site 200 v310.
+
+v311 — 25/12/2026 (codigo de barras: camera, validacao, duplicado; previa aprovada)
+  Auditoria ao vivo: leitora fisica ja funcionava no PDV e a
+  busca achava por codigo; faltava camera, validacao do
+  digito e aviso de duplicado. Rodrigo aprovou as 21:47.
+  Camera no cadastro (campo tambem no Basico, botao ao
+  lado): le EAN-13/8, UPC-A/E, Code 128/39 e QR, preenche
+  com som e vibracao. Leitor compartilhado
+  js/codigo-barras.js: BarcodeDetector nativo sem internet
+  (com lanterna) e reserva html5-qrcode no iPhone (internet
+  na primeira vez, depois guardada). Camera negada ou
+  indisponivel explica e volta ao digitar/leitora.
+  Camera no PDV sempre visivel: le e lanca como a leitora
+  fisica (varios seguidos, +1); codigo desconhecido oferece
+  cadastrar com este codigo, cadastro rapido ja preenchido
+  e tambem com camera.
+  Digito verificador (EAN-13/8, UPC-A/E) conferido ao
+  digitar, bipar e ler: aviso nomeando o digito esperado;
+  codigo fora do padrao so com confirmacao explicita "Usar
+  como codigo interno" (codigoBarrasInterno), na tela, no
+  cadastro rapido e no servidor.
+  Duplicado avisa nomeando o outro produto no cadastro, no
+  cadastro rapido e no servidor ao salvar (salvarCardapio e
+  cadastroRapido); bipar codigo repetido antigo no PDV
+  mostra escolha, nunca lanca o errado; duplicar produto
+  nao copia o codigo. Bipar na busca do catalogo abre o
+  produto (Enter), com foco sinalizado e camera na busca.
+  sw.js delivery-pro-v311.
+  Teste novo codigo-barras-v311 58 ok; suite 39 arquivos
+  0 falhas.
+  GitHub 67ab2e8c9a5255aaba912f1d380ebc93892b90eb +
+  980996e048063a64cdab45dde03de68e229b13fe (dois envios);
+  publicado na Cloudflare (9 bindings antes e depois).
+  worker.js sha 334c91d28fa9468cb6386359c09bd649c55f3e993e3b2aab9b3312e043c5b9ef;
+  no ar = repositorio, site 200 v311.

@@ -42,8 +42,8 @@
 
 ## Estado atual (25/12/2026)
 
-- **v310 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
-  (site 200, `sw.js` servindo `delivery-pro-v310`).
+- **v311 no ar**, publicada em 25/12/2026 e conferida idêntica ao repositório
+  (site 200, `sw.js` servindo `delivery-pro-v311`).
 - Resumo das versões recentes (detalhes no `publish/LEIA-ME.txt`):
   - v275: aviso antes de sair para Waze/Google Maps (GPS pausa fora do app).
   - v276: ganhos de hoje e meta do dia do motoboy.
@@ -146,6 +146,12 @@
     no cartão; filtros rápidos e busca por código; exemplos
     pelo ramo; alvos de toque maiores; ajuste de preço em
     massa por categoria no Completo, com prévia.
+  - v311: código de barras — câmera no cadastro (também no
+    Básico) e no PDV lendo EAN/UPC/QR (nativo sem internet;
+    iPhone precisa de internet na primeira leitura), dígito
+    verificador conferido com aviso e confirmação de código
+    interno, duplicado nomeando o outro produto na tela e no
+    servidor, bipar na busca abre o produto.
 
 ## Fluxo de trabalho obrigatório
 
@@ -232,4 +238,4 @@
 
 ---
 
-*Última atualização: 25/12/2026, com a v310 no ar.*
+*Última atualização: 25/12/2026, com a v311 no ar.*
