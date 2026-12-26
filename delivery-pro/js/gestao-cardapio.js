@@ -8,6 +8,7 @@ import { AppState } from './router.js';
 import { enviarFoto, enviarFotoDeLink, reenquadrarFoto } from './fotos.js';
 import { abrirLeitorCamera, validarCodigoBarras, mensagemCodigoBarras, produtosComCodigoBarras, normalizarCodigoBarras } from './codigo-barras.js';
 import { diaDaLoja, esgotadoAgora, estoqueAtual, usaGrade, chaveGradeNomes, totalGrade, textoLoja, rotuloPreparo, produtoPausado, faltaNoProduto, reservaFotoProduto, preservarEstoqueServidor, LIMITE_ESTOQUE_BAIXO_PADRAO, seloEstoqueProduto, estoqueBaixoProduto, passaFiltroProduto, ocultosAtivosProduto, exemplosDoRamo, previaAjustePrecos, aplicarAjustePrecos, orientacaoFoto } from './frete.js';
+import { MODELO_PLANILHA_CSV, lerCsvProdutos, lerXlsxProdutos, lerTextoColadoProdutos, analisarImportacao, aplicarImportacao, linhasDaGradeRapida, previaMassa, aplicarMassa, moverProdutoPara, reordenarPorArrastar, ordenarCategoria, exportarCatalogoCsv } from './importacao.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const REGRAS = [
@@ -73,6 +74,10 @@ export async function abrirGestaoCardapio() {
     : Math.min(999, Math.max(0, Math.round(Number(limiteGuardado) || 0)));
   let filtroLista = 'todos'; // todos | pausados | sem-foto | estoque
   let editandoPrecoId = null; // preço editável direto na lista
+  // v313: importar, cadastrar vários, ações em massa e ordem arrastando
+  let selecionando = false; // modo selecionar vários produtos
+  const selecionados = new Set();
+  let desfazerSnapshot = null; // { rotulo, categorias, produtos, custos } de antes da importação/ação em massa
   const exemplos = exemplosDoRamo(AppState.lojaDados);
   const estoqueEditado = new Set(); // produtos cujo estoque foi mexido aqui (os outros mantêm o valor do servidor ao salvar)
   let alterado = false;
@@ -476,6 +481,400 @@ export async function abrirGestaoCardapio() {
     campo.addEventListener('input', () => campo.classList.remove('gc-erro-campo'), { once: true });
   }
 
+  // ---------- v313: importar, vários rápido, massa, ordem, exportar ----------
+  const guardarSnapshot = (rotulo) => {
+    desfazerSnapshot = { rotulo, categorias: copia(rascunho.categorias), produtos: copia(rascunho.produtos), custos: { ...custos } };
+  };
+  async function desfazerSnapshotAgora() {
+    if (!desfazerSnapshot) return;
+    const snap = desfazerSnapshot;
+    const escolha = await popupEscolha(`Desfazer ${snap.rotulo}? A lista volta a ficar como estava antes. Se você já salvou, toque em 💾 Salvar depois para valer para os clientes.`, [
+      { id: 'desfazer', texto: '↩ Desfazer agora', classe: 'btn-primary' },
+      { id: 'voltar', texto: 'Não, voltar' }
+    ]);
+    if (escolha !== 'desfazer') return;
+    rascunho.categorias = copia(snap.categorias);
+    rascunho.produtos = copia(snap.produtos);
+    custos = { ...snap.custos };
+    custosMudou = true;
+    rascunho.produtos.forEach(p => { p.fotosExtras = (Array.isArray(p.fotos) ? p.fotos.slice(1) : []).filter(u => urlSegura(u)); estoqueEditado.add(p.id); });
+    selecionados.clear();
+    selecionadoId = null;
+    desfazerSnapshot = null;
+    marcarAlterado();
+    renderLista();
+    renderEditor();
+    showToast('↩ Desfeito na lista. Toque em 💾 Salvar para valer para os clientes.', 6000);
+  }
+  const baixarArquivo = (nome, conteudo, tipo = 'text/csv;charset=utf-8') => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + conteudo], { type: tipo }));
+    a.download = nome;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+
+  // Janela grande reutilizável (importar / vários rápido)
+  function janelaGrande(titulo, html) {
+    document.querySelectorAll('.gc-janela-grande').forEach(x => x.remove());
+    const ov = document.createElement('div');
+    ov.className = 'gc-overlay gc-janela-grande';
+    ov.innerHTML = `<div class="card gc-form gc-janela-caixa" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
+      <div class="gc-janela-topo"><h3>${esc(titulo)}</h3><button type="button" class="cfg-x" data-fechar-janela aria-label="Fechar">✕</button></div>
+      <div class="gc-janela-corpo">${html}</div>
+    </div>`;
+    document.body.appendChild(ov);
+    const fecharJanela = () => ov.remove();
+    ov.querySelector('[data-fechar-janela]').onclick = fecharJanela;
+    ov.addEventListener('click', (e) => { if (e.target === ov) fecharJanela(); });
+    return { ov, fecharJanela, $: (s) => ov.querySelector(s), $$: (s) => [...ov.querySelectorAll(s)] };
+  }
+
+  // 📥 Importar: planilha CSV/Excel ou lista colada, sempre com prévia,
+  // erros linha a linha e escolha do que fazer com duplicado.
+  function abrirImportar() {
+    let linhasLidas = null, avisoLeitura = '';
+    const { ov, fecharJanela, $, $$ } = janelaGrande('📥 Importar produtos', `
+      <p class="gc-dica">Traga os produtos de uma planilha ou de uma lista colada. <strong>Nada entra sem você conferir a prévia</strong> e confirmar. Depois de importar, ainda precisa tocar em 💾 Salvar — e dá para desfazer a importação inteira.</p>
+      <div class="gc-imp-fontes">
+        <label class="btn-outline-sm">📄 Planilha CSV ou Excel (.xlsx)<input type="file" data-imp-arquivo accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden /></label>
+        <button type="button" class="btn-outline-sm" data-imp-modelo>⬇️ Baixar modelo de planilha</button>
+      </div>
+      <label>Ou cole a lista aqui <small>(um produto por linha: nome e preço)</small></label>
+      <textarea data-imp-texto rows="5" placeholder="Rações:&#10;Ração para cães 15kg - R$ 189,90&#10;Bolinha de borracha 19,90"></textarea>
+      <button type="button" class="btn-outline-sm" data-imp-ler-texto>🔎 Ler a lista colada</button>
+      <div class="gc-linha gc-imp-opcoes">
+        <div><label>Categoria dos importados</label>
+          <select data-imp-categoria>
+            <option value="">Usar a categoria da planilha/lista (cria a que não existir)</option>
+            ${rascunho.categorias.map(c => `<option value="${esc(c.id)}">Todos em ${esc(c.nome)}</option>`).join('')}
+          </select></div>
+        <div><label>Produto repetido (mesmo código ou nome)</label>
+          <select data-imp-duplicado>
+            <option value="pular">Pular o repetido (não mexe no que já tem)</option>
+            <option value="atualizar">Atualizar preço e estoque do que já tem</option>
+            <option value="criar">Criar outro produto mesmo assim</option>
+          </select></div>
+      </div>
+      <label class="gc-check"><input type="checkbox" data-imp-pausados checked /> Importar pausados (você confere e põe à venda depois)</label>
+      <label class="gc-check"><input type="checkbox" data-imp-internos /> Aceitar código fora do padrão como código interno da loja</label>
+      <div data-imp-previa><p class="gc-dica">Escolha a planilha ou cole a lista para ver a prévia aqui.</p></div>
+      <div class="gc-escolha-botoes">
+        <button type="button" class="btn-primary" data-imp-confirmar disabled>Importar para a lista</button>
+        <button type="button" class="btn-outline-sm" data-imp-cancelar>Não, voltar</button>
+      </div>`);
+    const opcoes = () => ({
+      acaoDuplicado: $('[data-imp-duplicado]').value,
+      nascemPausados: $('[data-imp-pausados]').checked,
+      categoriaDestinoId: $('[data-imp-categoria]').value || null,
+      aceitarInternos: $('[data-imp-internos]').checked,
+      hoje: diaDaLoja(AppState.lojaDados)
+    });
+    const pintarPrevia = () => {
+      const caixa = $('[data-imp-previa]');
+      const btn = $('[data-imp-confirmar]');
+      if (!linhasLidas) { btn.disabled = true; return; }
+      const analisadas = analisarImportacao(linhasLidas, rascunho.produtos);
+      const ops = opcoes();
+      const simulacao = aplicarImportacao(rascunho, analisadas, ops);
+      const r = simulacao.resumo;
+      const destinoNome = ops.categoriaDestinoId
+        ? (rascunho.categorias.find(c => c.id === ops.categoriaDestinoId) || {}).nome : null;
+      caixa.innerHTML = `
+        ${avisoLeitura ? `<p class="gc-imp-aviso">⚠️ ${esc(avisoLeitura)}</p>` : ''}
+        <p class="gc-imp-resumo"><strong>${analisadas.length} linha(s) lidas:</strong>
+          ${r.criados} novo(s)${ops.nascemPausados ? ' pausado(s)' : ' à venda'} ·
+          ${r.atualizados} atualizado(s) · ${r.pulados} repetido(s) pulado(s) ·
+          ${r.erros} com erro (ficam de fora)
+          ${r.categoriasCriadas.length ? `· categoria(s) nova(s): ${esc(r.categoriasCriadas.join(', '))}` : ''}
+          ${destinoNome ? `· todos em "${esc(destinoNome)}"` : ''}
+          ${r.semCodigo ? `· ${r.semCodigo} cópia(s) sem código de barras (código repetido)` : ''}</p>
+        <div class="gc-imp-tabela-caixa"><table class="gc-imp-tabela">
+          <tr><th>Linha</th><th>Produto</th><th>Categoria</th><th>Preço</th><th>Código</th><th>Estoque</th><th>Situação</th></tr>
+          ${analisadas.slice(0, 200).map(l => {
+            const situacao = l.erros.length ? `❌ ${esc(l.erros.join('; '))}`
+              : l.codigoInterno && !ops.aceitarInternos ? '⚠️ código interno — marque a caixa acima para aceitar'
+              : l.duplicado ? (ops.acaoDuplicado === 'pular'
+                  ? `⏭️ repetido (${l.duplicado.tipo === 'codigo' ? 'mesmo código' : 'mesmo nome'} de "${esc(l.duplicado.nome)}") — pula`
+                  : ops.acaoDuplicado === 'atualizar' && l.duplicado.produtoId
+                    ? `🔁 repetido — atualiza "${esc(l.duplicado.nome)}"`
+                    : '➕ repetido — cria outro')
+              : '✔ novo';
+            return `<tr class="${l.erros.length ? 'erro' : l.duplicado ? 'duplicado' : ''}">
+              <td>${l.numero}</td><td>${esc(l.nome || '(sem nome)')}</td><td>${esc(destinoNome || l.categoria || 'Importados')}</td>
+              <td>${l.precoCentavos ? formatarCentavos(l.precoCentavos) : '—'}</td>
+              <td>${esc(l.codigoBarras || '—')}</td><td>${l.estoque === null ? '—' : l.estoque}</td>
+              <td>${situacao}${l.avisos.length ? `<br /><small>${esc(l.avisos.join('; '))}</small>` : ''}</td></tr>`;
+          }).join('')}
+        </table></div>
+        ${analisadas.length > 200 ? '<p class="gc-dica">Mostrando as primeiras 200 linhas na prévia; a importação vale para todas.</p>' : ''}`;
+      btn.disabled = !(r.criados + r.atualizados > 0);
+      btn.textContent = `Importar ${r.criados + r.atualizados} produto(s) para a lista`;
+      return analisadas;
+    };
+    const receber = (resultado) => {
+      if (resultado.erro) { popupExplicacao(resultado.erro); return; }
+      linhasLidas = resultado.linhas;
+      avisoLeitura = resultado.aviso || '';
+      pintarPrevia();
+    };
+    $('[data-imp-arquivo]').onchange = async (e) => {
+      const arquivo = e.target.files && e.target.files[0];
+      if (!arquivo) return;
+      try {
+        if (/\.xlsx$/i.test(arquivo.name)) receber(await lerXlsxProdutos(await arquivo.arrayBuffer()));
+        else receber(lerCsvProdutos(await arquivo.text()));
+      } catch (err) { popupExplicacao(err.message || 'Não consegui ler este arquivo. Salve a planilha como CSV e tente de novo.'); }
+      e.target.value = '';
+    };
+    $('[data-imp-ler-texto]').onclick = () => receber(lerTextoColadoProdutos($('[data-imp-texto]').value));
+    $('[data-imp-modelo]').onclick = () => baixarArquivo('modelo-produtos.csv', MODELO_PLANILHA_CSV);
+    $$('[data-imp-categoria], [data-imp-duplicado], [data-imp-pausados], [data-imp-internos]')
+      .forEach(el => { el.onchange = pintarPrevia; });
+    $('[data-imp-cancelar]').onclick = fecharJanela;
+    $('[data-imp-confirmar]').onclick = () => {
+      const analisadas = analisarImportacao(linhasLidas || [], rascunho.produtos);
+      guardarSnapshot('a importação');
+      const resultado = aplicarImportacao(rascunho, analisadas, opcoes());
+      rascunho.categorias = resultado.categorias;
+      rascunho.produtos = resultado.produtos;
+      resultado.idsEstoqueEditado.forEach(id => estoqueEditado.add(id));
+      Object.assign(custos, resultado.custos);
+      if (Object.keys(resultado.custos).length) custosMudou = true;
+      rascunho.produtos.forEach(p => { if (!p.fotosExtras) p.fotosExtras = []; });
+      fecharJanela();
+      marcarAlterado();
+      renderLista();
+      renderEditor();
+      const r = resultado.resumo;
+      showToast(`📥 ${r.criados} produto(s) importado(s)${r.atualizados ? ` e ${r.atualizados} atualizado(s)` : ''}. Confira e toque em 💾 Salvar. Para voltar atrás: ↩ Desfazer importação.`, 8000);
+    };
+  }
+
+  // ⚡ Cadastrar vários rápido: grade nome + preço + código, bipando em sequência
+  function abrirGradeRapida() {
+    const { ov, fecharJanela, $, $$ } = janelaGrande('⚡ Cadastrar vários rápido', `
+      <p class="gc-dica">Um produto por linha: nome, preço e código de barras. Bipe com a leitora no campo do código (Enter pula para a próxima linha) ou toque em 📷 para ler vários seguidos com a câmera. Erro aparece na linha, nomeado.</p>
+      <div class="gc-linha">
+        <div><label>Categoria</label>
+          <select data-grade-categoria>
+            ${rascunho.categorias.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}
+            <option value="__nova">+ Nova categoria…</option>
+          </select></div>
+        <div data-grade-nova-cat hidden><label>Nome da nova categoria</label>
+          <input data-grade-nova-nome maxlength="40" placeholder="${esc(exemplos.categoria)}" /></div>
+      </div>
+      <label class="gc-check"><input type="checkbox" data-grade-pausados checked /> Cadastrar pausados (confere depois)</label>
+      <div class="gc-grade-rapida" data-grade-linhas></div>
+      <div class="gc-imp-fontes">
+        <button type="button" class="btn-outline-sm" data-grade-mais>+ Linha</button>
+        <button type="button" class="btn-outline-sm" data-grade-camera>📷 Bipar vários com a câmera</button>
+      </div>
+      <div data-grade-erros></div>
+      <div class="gc-escolha-botoes">
+        <button type="button" class="btn-primary" data-grade-salvar>Adicionar todos à lista</button>
+        <button type="button" class="btn-outline-sm" data-grade-cancelar>Não, voltar</button>
+      </div>`);
+    const caixaLinhas = $('[data-grade-linhas]');
+    const novaLinha = (focoNome = false) => {
+      const div = document.createElement('div');
+      div.className = 'gc-grade-linha';
+      div.innerHTML = `
+        <input data-g-nome maxlength="80" placeholder="${esc(exemplos.nome)}" aria-label="Nome do produto" />
+        <input data-g-preco inputmode="decimal" placeholder="0,00" aria-label="Preço" />
+        <span class="gc-codigo-linha"><input data-g-codigo inputmode="numeric" maxlength="20" placeholder="código (bipe aqui)" aria-label="Código de barras" />
+        <button type="button" class="gc-camera-btn" data-g-camera title="Ler com a câmera" aria-label="Ler código com a câmera">📷</button></span>
+        <button type="button" class="btn-outline-sm" data-g-remover aria-label="Remover linha">✕</button>
+        <small class="gc-grade-erro" data-g-erro></small>`;
+      caixaLinhas.appendChild(div);
+      div.querySelector('[data-g-remover]').onclick = () => div.remove();
+      div.querySelector('[data-g-camera]').onclick = () => {
+        abrirLeitorCamera({
+          titulo: '📷 Ler código de barras',
+          instrucao: 'Aponte para o código da embalagem.',
+          aoLer: (codigo) => {
+            div.querySelector('[data-g-codigo]').value = normalizarCodigoBarras(codigo);
+            const nome = div.querySelector('[data-g-nome]');
+            if (!nome.value.trim()) nome.focus(); else div.querySelector('[data-g-preco]').focus();
+            return true;
+          }
+        });
+      };
+      div.querySelector('[data-g-codigo]').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const linhas = $$('.gc-grade-linha');
+        const i = linhas.indexOf(div);
+        if (i === linhas.length - 1) novaLinha(true);
+        else linhas[i + 1].querySelector('[data-g-nome]').focus();
+      });
+      if (focoNome) div.querySelector('[data-g-nome]').focus();
+      return div;
+    };
+    for (let i = 0; i < 5; i++) novaLinha();
+    $('[data-grade-mais]').onclick = () => novaLinha(true);
+    $('[data-grade-categoria]').onchange = (e) => {
+      $('[data-grade-nova-cat]').hidden = e.target.value !== '__nova';
+      if (e.target.value === '__nova') $('[data-grade-nova-nome]').focus();
+    };
+    $('[data-grade-camera]').onclick = () => {
+      abrirLeitorCamera({
+        titulo: '📷 Bipar vários produtos',
+        instrucao: 'Aponte para cada embalagem, uma de cada vez. Cada código vira uma linha nova; depois você escreve nome e preço.',
+        continuo: true,
+        aoLer: (codigo, controles) => {
+          const cod = normalizarCodigoBarras(codigo);
+          const jaTem = $$('[data-g-codigo]').some(c => normalizarCodigoBarras(c.value) === cod)
+            || rascunho.produtos.some(p => normalizarCodigoBarras(p.codigoBarras) === cod);
+          if (jaTem) { controles.status(`⚠️ O código ${cod} já está na lista ou num produto da loja. Pulei este.`); return false; }
+          const vazia = $$('.gc-grade-linha').find(d => !d.querySelector('[data-g-codigo]').value.trim()
+            && !d.querySelector('[data-g-nome]').value.trim());
+          const linha = vazia || novaLinha();
+          linha.querySelector('[data-g-codigo]').value = cod;
+          controles.status(`✔ ${cod} entrou na grade. Aponte para o próximo ou toque em Pronto.`);
+          return true;
+        }
+      });
+    };
+    $('[data-grade-cancelar]').onclick = fecharJanela;
+    $('[data-grade-salvar]').onclick = () => {
+      const sel = $('[data-grade-categoria]');
+      let categoriaId = sel.value, categoriaNome = '';
+      if (sel.value === '__nova') {
+        categoriaNome = $('[data-grade-nova-nome]').value.trim().slice(0, 40);
+        if (!categoriaNome) { popupExplicacao('Escreva o nome da nova categoria, ou escolha uma que já existe.'); return; }
+        categoriaId = null;
+      } else {
+        categoriaNome = (rascunho.categorias.find(c => c.id === categoriaId) || {}).nome || '';
+      }
+      const grade = $$('.gc-grade-linha').map(d => ({
+        nome: d.querySelector('[data-g-nome]').value,
+        preco: d.querySelector('[data-g-preco]').value,
+        codigoBarras: d.querySelector('[data-g-codigo]').value,
+        el: d
+      }));
+      const linhas = analisarImportacao(linhasDaGradeRapida(grade, categoriaNome), rascunho.produtos);
+      // Erro por linha, pintado na própria linha; duplicado também barra aqui
+      let temErro = false;
+      const preenchidas = grade.filter(g => g.nome.trim() || g.preco.trim() || g.codigoBarras.trim());
+      preenchidas.forEach((g, i) => {
+        const l = linhas[i];
+        const problemas = [...(l ? l.erros : []),
+          ...(l && l.duplicado ? [`repetido: ${l.duplicado.tipo === 'codigo' ? 'mesmo código' : 'mesmo nome'} de "${l.duplicado.nome}"`] : []),
+          ...(l && l.codigoInterno ? ['código fora do padrão: confira ou apague o código'] : [])];
+        const erroEl = g.el.querySelector('[data-g-erro]');
+        erroEl.textContent = problemas.length ? `❌ ${problemas.join('; ')}` : '';
+        g.el.classList.toggle('com-erro', problemas.length > 0);
+        if (problemas.length) temErro = true;
+      });
+      if (!linhas.length) { popupExplicacao('Escreva pelo menos um produto: nome e preço.'); return; }
+      if (temErro) { popupExplicacao('Tem linha com problema na grade (marcada em vermelho). Corrija ou apague a linha para adicionar todos de uma vez.'); return; }
+      guardarSnapshot('o cadastro rápido');
+      const resultado = aplicarImportacao(rascunho, linhas, {
+        acaoDuplicado: 'pular',
+        nascemPausados: $('[data-grade-pausados]').checked,
+        categoriaDestinoId: categoriaId,
+        aceitarInternos: false,
+        hoje: diaDaLoja(AppState.lojaDados)
+      });
+      rascunho.categorias = resultado.categorias;
+      rascunho.produtos = resultado.produtos;
+      rascunho.produtos.forEach(p => { if (!p.fotosExtras) p.fotosExtras = []; });
+      fecharJanela();
+      marcarAlterado();
+      renderLista();
+      renderEditor();
+      showToast(`⚡ ${resultado.resumo.criados} produto(s) adicionado(s) à lista. Confira e toque em 💾 Salvar.`, 7000);
+    };
+  }
+
+  // ☑️ Ação em massa com prévia do que muda e desfazer
+  async function acaoEmMassa(acao) {
+    const ids = [...selecionados];
+    if (!ids.length) { popupExplicacao('Selecione pelo menos um produto na lista (toque na caixinha dele) para usar a ação em massa.'); return; }
+    let params = { hoje: diaDaLoja(AppState.lojaDados) };
+    let titulo = '';
+    if (acao === 'pausar') titulo = '⏸ Pausar os selecionados';
+    else if (acao === 'reativar') titulo = '▶ Voltar os selecionados à venda';
+    else if (acao === 'excluir') titulo = '🗑️ Excluir os selecionados';
+    else if (acao === 'tirar-oferta') titulo = '🔥 Tirar a oferta dos selecionados';
+    else if (acao === 'mover') {
+      const escolha = await popupEscolha('Mover os produtos selecionados para qual categoria?', [
+        ...rascunho.categorias.map(c => ({ id: c.id, texto: c.nome })),
+        { id: '__voltar', texto: 'Não, voltar' }
+      ]);
+      if (escolha === '__voltar') return;
+      params.categoriaId = escolha;
+      params.categoriaNome = (rascunho.categorias.find(c => c.id === escolha) || {}).nome || '';
+      titulo = `↪ Mover para "${params.categoriaNome}"`;
+    } else if (acao === 'oferta') {
+      const texto = await popupTexto('Desconto da oferta em % (ex.: 10 = 10% mais barato, todos os dias). Para preço fixo ou dias certos, ajuste no produto.', '10');
+      if (texto === null) return;
+      const pct = Number(String(texto).replace(',', '.'));
+      if (!Number.isFinite(pct) || pct <= 0 || pct >= 100) { popupExplicacao('Escreva o desconto em porcentagem, entre 1 e 99. Ex.: 10 para 10% mais barato.'); return; }
+      params.descontoPercentual = pct;
+      titulo = `🔥 Oferta de ${pct}% nos selecionados`;
+    } else if (acao === 'estoque') {
+      const modo = await popupEscolha('Ajustar o estoque dos selecionados como?', [
+        { id: 'somar', texto: 'Somar unidades (chegou mercadoria)', classe: 'btn-primary' },
+        { id: 'definir', texto: 'Definir a quantidade exata' },
+        { id: 'voltar', texto: 'Não, voltar' }
+      ]);
+      if (modo === 'voltar') return;
+      const texto = await popupTexto(modo === 'somar' ? 'Quantas unidades somar em cada um? (use - para tirar)' : 'Quantidade exata de cada um:', '');
+      if (texto === null) return;
+      const valor = Math.round(Number(String(texto).replace(',', '.')));
+      if (!Number.isFinite(valor) || (modo === 'definir' && valor < 0) || valor === 0) {
+        popupExplicacao('Escreva a quantidade em unidades inteiras. Para somar, pode usar número negativo para tirar.'); return;
+      }
+      params = { ...params, modo, valor };
+      titulo = modo === 'somar' ? `📦 Somar ${valor} un. no estoque` : `📦 Estoque de ${valor} un. para cada um`;
+    } else if (acao === 'preco') {
+      const tipo = await popupEscolha('Ajustar o preço dos selecionados como?', [
+        { id: 'percentual', texto: 'Porcentagem (%)', classe: 'btn-primary' },
+        { id: 'reais', texto: 'Valor em R$' },
+        { id: 'voltar', texto: 'Não, voltar' }
+      ]);
+      if (tipo === 'voltar') return;
+      const texto = await popupTexto(tipo === 'percentual' ? 'Quantos %? (use - para baixar)' : 'Quantos R$? (use - para baixar)', '');
+      if (texto === null) return;
+      const bruto = Number(String(texto).trim().replace(/\./g, '').replace(',', '.'));
+      if (!Number.isFinite(bruto) || bruto === 0) { popupExplicacao('Escreva quanto ajustar. Ex.: 5 para subir 5%, -2,50 para baixar R$ 2,50.'); return; }
+      params = { ...params, tipo, valor: tipo === 'percentual' ? bruto : Math.round(bruto * 100) };
+      titulo = '💲 Ajustar preço dos selecionados';
+    }
+    const previa = previaMassa(rascunho.produtos, ids, acao, params);
+    if (!previa.alterados.length) {
+      popupExplicacao(`Nada para mudar: ${previa.ignorados.map(x => `"${x.nome}" (${x.motivo})`).join('; ') || 'nenhum produto selecionado'}.`);
+      return;
+    }
+    const valorTexto = (x, lado) => x.dinheiro ? formatarCentavos(x[lado]) : x[lado];
+    const { ov, fecharJanela, $ } = janelaGrande(titulo, `
+      <p class="gc-dica">Confira o que muda. Nada muda até você confirmar, e depois ainda precisa tocar em 💾 Salvar. Dá para desfazer aqui na tela.</p>
+      <div class="gc-imp-tabela-caixa"><table class="gc-imp-tabela">
+        <tr><th>Produto</th><th>De</th><th>Para</th></tr>
+        ${previa.alterados.slice(0, 200).map(x => `<tr><td>${esc(x.nome)}${x.comTamanhos ? ' <small>(tamanhos)</small>' : ''}</td><td>${esc(valorTexto(x, 'de'))}</td><td><strong>${esc(valorTexto(x, 'para'))}</strong></td></tr>`).join('')}
+      </table></div>
+      ${previa.ignorados.length ? `<p class="gc-dica">Ficam de fora: ${previa.ignorados.map(x => `"${esc(x.nome)}" (${esc(x.motivo)})`).join('; ')}.</p>` : ''}
+      <div class="gc-escolha-botoes">
+        <button type="button" class="btn-primary" data-massa-confirmar>Aplicar em ${previa.alterados.length} produto(s)</button>
+        <button type="button" class="btn-outline-sm" data-massa-cancelar>Não, voltar</button>
+      </div>`);
+    $('[data-massa-cancelar]').onclick = fecharJanela;
+    $('[data-massa-confirmar]').onclick = () => {
+      guardarSnapshot('a ação em massa');
+      const resultado = aplicarMassa(rascunho, ids, acao, params);
+      rascunho.produtos = resultado.produtos;
+      resultado.idsEstoqueEditado.forEach(id => estoqueEditado.add(id));
+      if (acao === 'excluir' && selecionadoId && !rascunho.produtos.some(p => p.id === selecionadoId)) selecionadoId = null;
+      fecharJanela();
+      marcarAlterado();
+      renderLista();
+      renderEditor();
+      showToast(`✔ ${resultado.previa.alterados.length} produto(s) alterado(s) na lista. Toque em 💾 Salvar para valer. Para voltar: ↩ Desfazer.`, 7000);
+    };
+  }
+
   // ---------- Lista da esquerda: categorias e produtos ----------
   function renderLista() {
     const lista = $('#gc-lista-itens');
@@ -496,7 +895,30 @@ export async function abrirGestaoCardapio() {
     const novaCatAberta = mostrarNovaCat || !nCat;
     $('#gc-mostrar-nova-cat').classList.toggle('ativo', novaCatAberta);
 
+    const visiveis = blocos.flatMap(b => b.itens);
     lista.innerHTML = `
+      <div class="gc-ferramentas" role="group" aria-label="Importar, cadastrar vários, selecionar e exportar">
+        <button type="button" data-acao="importar">📥 Importar</button>
+        <button type="button" data-acao="grade-rapida">⚡ Vários rápido</button>
+        <button type="button" data-acao="selecionar" class="${selecionando ? 'on' : ''}" aria-pressed="${selecionando}">☑️ Selecionar vários</button>
+        <button type="button" data-acao="exportar">⬇️ Exportar</button>
+        ${desfazerSnapshot ? `<button type="button" data-acao="desfazer-snapshot">↩ Desfazer ${esc(desfazerSnapshot.rotulo)}</button>` : ''}
+      </div>
+      ${selecionando ? `<div class="gc-massa-barra" role="group" aria-label="Ações em massa">
+        <strong>${selecionados.size} selecionado(s)</strong>
+        <button type="button" data-acao="sel-visiveis">Selecionar os ${visiveis.length} da tela</button>
+        <button type="button" data-acao="sel-limpar">Limpar</button>
+        <span class="gc-massa-acoes">
+          <button type="button" data-massa="pausar">⏸ Pausar</button>
+          <button type="button" data-massa="reativar">▶ Reativar</button>
+          <button type="button" data-massa="mover">↪ Mover</button>
+          <button type="button" data-massa="oferta">🔥 Oferta</button>
+          <button type="button" data-massa="tirar-oferta">Tirar oferta</button>
+          <button type="button" data-massa="estoque">📦 Estoque</button>
+          <button type="button" data-massa="preco">💲 Preço</button>
+          <button type="button" class="gc-perigo" data-massa="excluir">🗑️ Excluir</button>
+        </span>
+      </div>` : ''}
       <div class="gc-filtros" role="group" aria-label="Filtros rápidos">
         ${[['todos', 'Todos'], ['pausados', '⏸ Pausados'], ['sem-foto', '🖼️ Sem foto'], ['estoque', '⚠️ Estoque baixo']].map(([f, t]) =>
           `<button type="button" data-acao="filtro" data-filtro="${f}" class="${filtroLista === f ? 'on' : ''}" aria-pressed="${filtroLista === f}">${t} <small>${contagemFiltro(f)}</small></button>`).join('')}
@@ -522,6 +944,8 @@ export async function abrirGestaoCardapio() {
                 <button title="Renomear categoria" aria-label="Renomear categoria" data-acao="cat-renomear" data-i="${b.ci}">✏️</button>
                 ${temCozinha() ? (() => { const r = rotuloPreparo(AppState.lojaDados); return `<button title="${b.cat.vaiParaKds === false ? `Esta categoria NÃO vai para a ${r.nome} (toque para mandar)` : `Esta categoria vai para a ${r.nome} (toque para não mandar)`}" data-acao="cat-cozinha" data-i="${b.ci}" class="gc-cat-coz${b.cat.vaiParaKds === false ? ' gc-cat-coz-nao' : ''}">${b.cat.vaiParaKds === false ? r.sem : `${r.icone} ${r.nome}`}</button>`; })() : ''}
                 ${completo() && b.itens.length ? `<button title="Ajustar os preços desta categoria de uma vez (+% ou +R$)" data-acao="cat-precos" data-i="${b.ci}">💲 Preços</button>` : ''}
+                ${b.itens.length > 1 ? `<button title="Ordenar os produtos desta categoria por nome ou preço" data-acao="cat-ordenar" data-i="${b.ci}">⇅ Ordenar</button>` : ''}
+                ${selecionando && b.itens.length ? `<button title="Selecionar todos os produtos desta categoria" data-acao="sel-categoria" data-i="${b.ci}">☑️ Categoria</button>` : ''}
                 <button title="Excluir categoria" aria-label="Excluir categoria" data-acao="cat-excluir" data-i="${b.ci}">🗑️</button>
               </span>` : ''}
           </div>
@@ -547,7 +971,9 @@ export async function abrirGestaoCardapio() {
     const temTamanhos = (p.grupos || []).some(g => g.tipo === 'tamanho');
     const editandoPreco = editandoPrecoId === p.id;
     return `
-            <div class="gc-item${p.id === selecionadoId ? ' ativo' : ''}${estado !== 'venda' ? ' gc2-esgotado' : ''}" data-acao="abrir" data-id="${esc(p.id)}">
+            <div class="gc-item${p.id === selecionadoId ? ' ativo' : ''}${estado !== 'venda' ? ' gc2-esgotado' : ''}${selecionados.has(p.id) ? ' selecionado' : ''}" data-acao="abrir" data-id="${esc(p.id)}">
+              ${selecionando ? `<input type="checkbox" class="gc-sel-caixa" data-sel="${esc(p.id)}" ${selecionados.has(p.id) ? 'checked' : ''} aria-label="Selecionar ${esc(p.nome || 'produto')}" />` : ''}
+              <button type="button" class="gc-arrastar" data-arrastar="${esc(p.id)}" title="Segure e arraste para mudar a ordem" aria-label="Arrastar ${esc(p.nome || 'produto')} para mudar a ordem">⠿</button>
               <span class="gc-item-foto" style="background:${reserva.cor}" aria-hidden="true"><span class="gc-reserva">${esc(reserva.texto)}</span>${urlSegura(p.imagemUrl) ? `<img src="${esc(urlSegura(p.imagemUrl))}" alt="" loading="lazy" style="position:absolute; inset:0;" onerror="this.remove()" />` : ''}</span>
               <span class="gc-item-info">
                 <span class="gc-item-nome">${esc(p.nome || '(sem nome)')}${p.oferta && p.oferta.precoCentavos ? ' 🔥' : ''}${p.cadastroIncompleto ? ' <span class="gc-revisar">⚠️ revisar</span>' : ''}</span>
@@ -567,8 +993,10 @@ export async function abrirGestaoCardapio() {
               </span>
               <span class="gc-acoes gc2-mover">
                 <button type="button" title="Duplicar produto" aria-label="Duplicar ${esc(p.nome || 'produto')}" data-acao="prod-duplicar" data-id="${esc(p.id)}">📄</button>
+                <button type="button" title="Mover para o topo da categoria" aria-label="Mover ${esc(p.nome || 'produto')} para o topo" data-acao="prod-topo" data-id="${esc(p.id)}">⤒</button>
                 <button type="button" title="Subir" aria-label="Subir ${esc(p.nome || 'produto')}" data-acao="prod-subir" data-id="${esc(p.id)}">↑</button>
                 <button type="button" title="Descer" aria-label="Descer ${esc(p.nome || 'produto')}" data-acao="prod-descer" data-id="${esc(p.id)}">↓</button>
+                <button type="button" title="Mover para o fim da categoria" aria-label="Mover ${esc(p.nome || 'produto')} para o fim" data-acao="prod-fim" data-id="${esc(p.id)}">⤓</button>
               </span>
               <button type="button" role="switch" aria-checked="${estado === 'venda' ? 'true' : 'false'}" title="${estado === 'pausado' ? 'Pausado: toque para voltar a vender' : estado === 'esgotado' ? 'Esgotado: acabou o estoque — reponha o estoque para voltar' : 'À venda: toque para pausar'}" aria-label="${estado === 'pausado' ? 'Pausado' : estado === 'esgotado' ? 'Esgotado' : 'À venda'}" class="gc2-sw${estado === 'venda' ? ' on' : estado === 'pausado' ? ' pausado' : ''}" data-acao="prod-venda" data-id="${esc(p.id)}"><i></i></button>
             </div>
@@ -628,6 +1056,7 @@ export async function abrirGestaoCardapio() {
   }
 
   $('#gc-lista').onclick = async (e) => {
+    if (e.target.closest('[data-sel]') || e.target.closest('[data-arrastar]')) return; // selecionar/arrastar não abre o produto
     if (e.target.closest('[data-preco-caixa]') && !e.target.closest('button')) return;
     const alvo = e.target.closest('[data-acao]');
     if (!alvo) return;
@@ -635,7 +1064,44 @@ export async function abrirGestaoCardapio() {
     const i = Number(alvo.dataset.i);
     const cats = rascunho.categorias;
 
-    if (acao === 'filtro') {
+    if (acao === 'importar') { abrirImportar(); return; }
+    else if (acao === 'grade-rapida') { abrirGradeRapida(); return; }
+    else if (acao === 'exportar') {
+      baixarArquivo('produtos-da-loja.csv', exportarCatalogoCsv(rascunho.categorias, rascunho.produtos, custos));
+      showToast('⬇️ Planilha baixada com os produtos da lista (o mesmo formato da importação: serve de backup).', 6000);
+      return;
+    }
+    else if (acao === 'desfazer-snapshot') { await desfazerSnapshotAgora(); return; }
+    else if (acao === 'selecionar') {
+      selecionando = !selecionando;
+      if (!selecionando) selecionados.clear();
+      else showToast('☑️ Toque na caixinha dos produtos e escolha a ação em massa no topo da lista.', 5000);
+    }
+    else if (acao === 'sel-visiveis') {
+      $('#gc-lista').querySelectorAll('.gc-item[data-id]').forEach(el => selecionados.add(el.dataset.id));
+    }
+    else if (acao === 'sel-limpar') selecionados.clear();
+    else if (acao === 'sel-categoria') {
+      rascunho.produtos.filter(x => x.categoriaId === cats[i].id).forEach(x => selecionados.add(x.id));
+    }
+    else if (acao === 'cat-ordenar') {
+      const escolha = await popupEscolha(`Ordenar os produtos de "${cats[i].nome}" como? A ordem nova vale depois de 💾 Salvar.`, [
+        { id: 'nome', texto: '🔤 Por nome (A–Z)', classe: 'btn-primary' },
+        { id: 'preco', texto: '💲 Por preço (menor primeiro)' },
+        { id: 'voltar', texto: 'Não, voltar' }
+      ]);
+      if (escolha === 'voltar') return;
+      guardarSnapshot('a ordenação');
+      rascunho.produtos = ordenarCategoria(rascunho.produtos, cats[i].id, escolha);
+      marcarAlterado();
+      showToast(`⇅ "${cats[i].nome}" ordenada por ${escolha === 'nome' ? 'nome' : 'preço'}. Toque em 💾 Salvar.`, 5000);
+    }
+    else if (acao === 'prod-topo' || acao === 'prod-fim') {
+      e.stopPropagation();
+      rascunho.produtos = moverProdutoPara(rascunho.produtos, alvo.dataset.id, acao === 'prod-topo' ? 'topo' : 'fim');
+      marcarAlterado();
+    }
+    else if (acao === 'filtro') {
       filtroLista = alvo.dataset.filtro || 'todos';
     } else if (acao === 'preco-editar') {
       e.stopPropagation();
@@ -772,6 +1238,67 @@ export async function abrirGestaoCardapio() {
     renderLista();
     renderEditor();
   };
+
+  // ☑️ Caixinha de seleção e botões da barra de ações em massa
+  $('#gc-lista').addEventListener('change', (e) => {
+    if (!e.target.dataset || !e.target.dataset.sel) return;
+    if (e.target.checked) selecionados.add(e.target.dataset.sel);
+    else selecionados.delete(e.target.dataset.sel);
+    renderLista();
+  });
+  $('#gc-lista').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-massa]');
+    if (btn) { e.stopPropagation(); acaoEmMassa(btn.dataset.massa); }
+  }, true);
+  // ⠿ Arrastar para mudar a ordem (dedo ou mouse), dentro da categoria.
+  // As setinhas e topo/fim continuam para quem preferir tocar.
+  let arrastando = null;
+  $('#gc-lista').addEventListener('pointerdown', (e) => {
+    const pega = e.target.closest('[data-arrastar]');
+    if (!pega) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const item = pega.closest('.gc-item');
+    arrastando = { id: pega.dataset.arrastar, item, alvoId: null, antes: true };
+    item.classList.add('arrastando');
+    try { pega.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  $('#gc-lista').addEventListener('pointermove', (e) => {
+    if (!arrastando) return;
+    e.preventDefault();
+    const listaEl = $('#gc-lista');
+    const caixaLista = listaEl.getBoundingClientRect();
+    if (e.clientY < caixaLista.top + 48) listaEl.scrollTop -= 14;
+    else if (e.clientY > caixaLista.bottom - 48) listaEl.scrollTop += 14;
+    const sob = document.elementFromPoint(e.clientX, e.clientY);
+    const itemAlvo = sob && sob.closest ? sob.closest('.gc-item[data-id]') : null;
+    listaEl.querySelectorAll('.gc-item.solta-antes, .gc-item.solta-depois')
+      .forEach(el => el.classList.remove('solta-antes', 'solta-depois'));
+    if (!itemAlvo || itemAlvo.dataset.id === arrastando.id) { arrastando.alvoId = null; return; }
+    const caixa = itemAlvo.getBoundingClientRect();
+    arrastando.antes = e.clientY < caixa.top + caixa.height / 2;
+    arrastando.alvoId = itemAlvo.dataset.id;
+    itemAlvo.classList.add(arrastando.antes ? 'solta-antes' : 'solta-depois');
+  });
+  const soltarArrasto = () => {
+    if (!arrastando) return;
+    const { id, alvoId, antes, item } = arrastando;
+    arrastando = null;
+    if (item) item.classList.remove('arrastando');
+    $('#gc-lista').querySelectorAll('.gc-item.solta-antes, .gc-item.solta-depois')
+      .forEach(el => el.classList.remove('solta-antes', 'solta-depois'));
+    if (!alvoId) return;
+    const antesOrdem = rascunho.produtos.map(p => p.id).join(',');
+    rascunho.produtos = reordenarPorArrastar(rascunho.produtos, id, alvoId, antes);
+    if (rascunho.produtos.map(p => p.id).join(',') !== antesOrdem) {
+      marcarAlterado();
+      showToast('Ordem mudada na lista. Toque em 💾 Salvar para os clientes verem.', 4000);
+    }
+    renderLista();
+    renderEditor();
+  };
+  $('#gc-lista').addEventListener('pointerup', soltarArrasto);
+  $('#gc-lista').addEventListener('pointercancel', soltarArrasto);
 
   // ---------- Editor da direita: um produto ----------
   function renderEditor() {

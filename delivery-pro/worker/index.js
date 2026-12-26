@@ -6422,6 +6422,24 @@ function erroCardapioParaSalvar(categorias, produtos) {
   if (categorias.length > 200 || produtos.length > 3000) return 'Catálogo grande demais para salvar de uma vez.';
   const erroCodigo = erroCodigoBarrasProdutos(produtos);
   if (erroCodigo) return erroCodigo;
+  // v313: importação e ação em massa gravam por aqui, então o servidor confere
+  // também id repetido, preço e estoque impossíveis — nunca grava torto.
+  const idsVistos = new Set();
+  for (const p of produtos) {
+    if (!p || typeof p !== 'object') return 'Catálogo inválido: produto sem dados na lista.';
+    const nome = String(p.nome || '').trim().slice(0, 60) || '(sem nome)';
+    if (!p.id || typeof p.id !== 'string') return `Produto "${nome}" sem identificação. Recarregue a tela e tente de novo.`;
+    if (idsVistos.has(p.id)) return `O produto "${nome}" aparece duas vezes na lista. Recarregue a tela e tente de novo.`;
+    idsVistos.add(p.id);
+    const preco = Number(p.precoCentavos);
+    if (!Number.isFinite(preco) || preco < 0 || preco > 10000000) return `Preço inválido em "${nome}". Confira o preço antes de salvar.`;
+    if (p.controlarEstoque && (!Number.isFinite(Number(p.estoque)) || Number(p.estoque) < 0 || Number(p.estoque) > 1000000)) {
+      return `Estoque inválido em "${nome}": só unidades inteiras, sem número negativo.`;
+    }
+    if (p.oferta && Number(p.oferta.precoCentavos) > 0 && preco > 0 && Number(p.oferta.precoCentavos) >= preco) {
+      return `A oferta de "${nome}" precisa ser mais barata que o preço normal.`;
+    }
+  }
   for (const p of produtos) {
     if (!p || typeof p !== 'object' || p.excluido || p.pausado) continue;
     const nome = String(p.nome || '').trim();
